@@ -1,0 +1,7 @@
+# Cargo workspace configuration.
+#
+# OCCT_ROOT points cadrum's build.rs at the vendored prebuilt OCCT 8.0.0
+# static libraries (see docs/THIRD_PARTY_LICENSES.md). Relative to this file's
+# directory, so builds work offline without re-downloading the 732 MB tarball.
+[env]
+OCCT_ROOT = { value = "vendor/occt-8.0.0", relative = true }

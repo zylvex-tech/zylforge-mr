@@ -1,0 +1,42 @@
+[package]
+name = "zylforge-kernel"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hmac = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+log = { workspace = true }
+env_logger = { workspace = true }
+uuid = { workspace = true }
+automerge = { workspace = true }
+cadrum = "=0.8.16"
+
+# Optional HTTP transport for cloud/local AI providers. Pinned to the exact
+# version already resolved in Cargo.lock (transitively via tauri) so enabling
+# `cloud-http` is a purely offline compile — no new crate is downloaded.
+#
+# Rustls is enabled from the already cached and locked reqwest graph. Certificate
+# and hostname verification remain enabled by reqwest/rustls-platform-verifier.
+reqwest = { version = "=0.13.4", default-features = false, features = [
+    "blocking",
+    "json",
+    "rustls",
+], optional = true }
+
+[features]
+# Compiles the real ReqwestTransport and registers configured network
+# providers. Off by default so the standard build/tests pull in no HTTP stack.
+cloud-http = ["dep:reqwest"]
+
+[dev-dependencies]
+tempfile = "3.10"

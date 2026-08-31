@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/kernel",
+    "crates/step-parser",
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["ZylForge Team"]
+license = "Proprietary"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+hmac = "0.12.1"
+thiserror = "1.0"
+anyhow = "1.0"
+automerge = "0.5"
+uuid = { version = "1.8", features = ["v4", "serde"] }
+log = "0.4"
+env_logger = "0.11"

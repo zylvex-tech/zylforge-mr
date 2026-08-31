@@ -1,0 +1,101 @@
+.project-switcher {
+  position: relative;
+}
+
+.project-switcher-button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: #f8f9fa;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: #333;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  min-width: 200px;
+  justify-content: space-between;
+}
+
+.project-switcher-button:hover {
+  background: #e0e0e0;
+  border-color: #d0d0d0;
+}
+
+.project-switcher-button.guest-mode {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border-color: #667eea;
+}
+
+.project-switcher-button.guest-mode:hover {
+  background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+  border-color: #764ba2;
+}
+
+.workspace-icon {
+  font-size: 1.25rem;
+  flex-shrink: 0;
+}
+
+.project-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-switcher-icon {
+  font-size: 0.75rem;
+  color: #666;
+  transition: transform 0.3s ease;
+}
+
+.project-switcher-button:hover .project-switcher-icon {
+  transform: rotate(180deg);
+}
+
+.project-switcher-button.guest-mode .project-switcher-icon {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* Dark mode support */
+@media (prefers-color-scheme: dark) {
+  .project-switcher-button {
+    background: #2a2a4e;
+    border-color: #3a3a5e;
+    color: #e0e0e0;
+  }
+
+  .project-switcher-button:hover {
+    background: #3a3a5e;
+    border-color: #4a4a6e;
+  }
+
+  .project-switcher-icon {
+    color: #a0a0a0;
+  }
+
+  .project-switcher-button:hover .project-switcher-icon {
+    color: #e0e0e0;
+  }
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+  .project-switcher-button {
+    padding: 0.5rem 0.75rem;
+    min-width: 150px;
+    font-size: 0.85rem;
+  }
+
+  .workspace-icon {
+    font-size: 1.1rem;
+  }
+
+  .project-name {
+    font-size: 0.8rem;
+  }
+}

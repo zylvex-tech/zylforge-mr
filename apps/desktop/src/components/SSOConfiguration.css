@@ -1,0 +1,323 @@
+.sso-configuration-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  padding: 2rem;
+}
+
+.sso-configuration-card {
+  background: white;
+  border-radius: 16px;
+  padding: 3rem;
+  max-width: 500px;
+  width: 100%;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+
+.sso-header {
+  text-align: center;
+  margin-bottom: 2rem;
+}
+
+.sso-icon {
+  font-size: 3rem;
+  margin-bottom: 1rem;
+}
+
+.sso-header h1 {
+  font-size: 2rem;
+  font-weight: 700;
+  color: #1a1a2e;
+  margin-bottom: 0.5rem;
+}
+
+.sso-subtitle {
+  font-size: 1rem;
+  color: #666;
+  line-height: 1.5;
+}
+
+.auth-error {
+  background: #fee;
+  border: 1px solid #fcc;
+  color: #c33;
+  padding: 0.75rem;
+  border-radius: 8px;
+  margin-bottom: 1.5rem;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.institution-selection {
+  margin-bottom: 1.5rem;
+}
+
+.institution-selection h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #333;
+  margin-bottom: 1rem;
+}
+
+.institution-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.institution-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem;
+  background: #f8f9fa;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.institution-option:hover {
+  border-color: #667eea;
+  background: rgba(102, 126, 234, 0.05);
+}
+
+.institution-option.selected {
+  border-color: #667eea;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+}
+
+.institution-info {
+  flex: 1;
+}
+
+.institution-name {
+  font-size: 1rem;
+  font-weight: 600;
+  color: inherit;
+  margin-bottom: 0.25rem;
+}
+
+.institution-domain {
+  font-size: 0.85rem;
+  color: inherit;
+  opacity: 0.8;
+}
+
+.selected-indicator {
+  width: 24px;
+  height: 24px;
+  background: white;
+  color: #667eea;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.manual-entry-section {
+  margin-bottom: 1.5rem;
+  text-align: center;
+}
+
+.manual-entry-button {
+  background: none;
+  border: none;
+  color: #667eea;
+  font-size: 0.9rem;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.manual-entry-button:hover {
+  color: #764ba2;
+}
+
+.sso-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.form-group label {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: #333;
+}
+
+.form-group input {
+  padding: 0.75rem 1rem;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  font-size: 1rem;
+  transition: border-color 0.3s ease;
+}
+
+.form-group input:focus {
+  outline: none;
+  border-color: #667eea;
+}
+
+.form-group input:disabled {
+  background: #f5f5f5;
+  cursor: not-allowed;
+}
+
+.sso-submit-button {
+  width: 100%;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border: none;
+  padding: 1rem;
+  border-radius: 8px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.sso-submit-button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(102, 126, 234, 0.3);
+}
+
+.sso-submit-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.sso-footer {
+  text-align: center;
+  margin-bottom: 1rem;
+}
+
+.back-link {
+  background: none;
+  border: none;
+  color: #667eea;
+  font-size: 0.9rem;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.back-link:hover {
+  text-decoration: underline;
+}
+
+.sso-help {
+  text-align: center;
+  font-size: 0.85rem;
+  color: #999;
+}
+
+.sso-help a {
+  color: #667eea;
+  text-decoration: none;
+}
+
+.sso-help a:hover {
+  text-decoration: underline;
+}
+
+/* Dark mode support */
+@media (prefers-color-scheme: dark) {
+  .sso-configuration-card {
+    background: #1a1a2e;
+  }
+
+  .sso-header h1 {
+    color: #ffffff;
+  }
+
+  .sso-subtitle {
+    color: #a0a0a0;
+  }
+
+  .auth-error {
+    background: #4a1a1a;
+    border-color: #6a2a2a;
+    color: #ff9999;
+  }
+
+  .institution-selection h3 {
+    color: #e0e0e0;
+  }
+
+  .institution-option {
+    background: #2a2a4e;
+    border-color: #3a3a5e;
+  }
+
+  .institution-option:hover {
+    border-color: #a0a0ff;
+    background: rgba(160, 160, 255, 0.05);
+  }
+
+  .institution-option.selected {
+    border-color: #a0a0ff;
+    background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+  }
+
+  .form-group label {
+    color: #e0e0e0;
+  }
+
+  .form-group input {
+    background: #2a2a4e;
+    border-color: #3a3a5e;
+    color: #ffffff;
+  }
+
+  .form-group input:focus {
+    border-color: #a0a0ff;
+  }
+
+  .form-group input:disabled {
+    background: #1a1a2e;
+  }
+
+  .back-link {
+    color: #a0a0ff;
+  }
+
+  .sso-help {
+    color: #666;
+  }
+
+  .sso-help a {
+    color: #a0a0ff;
+  }
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+  .sso-configuration-container {
+    padding: 1rem;
+  }
+
+  .sso-configuration-card {
+    padding: 2rem;
+  }
+
+  .sso-header h1 {
+    font-size: 1.75rem;
+  }
+
+  .institution-list {
+    max-height: 250px;
+  }
+}

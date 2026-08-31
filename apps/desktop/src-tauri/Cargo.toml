@@ -1,0 +1,29 @@
+[package]
+name = "zylforge-desktop"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2.0.0-beta.19", features = [] }
+
+[dependencies]
+# `cloud-http` compiles the real network transport so the local offline-first AI
+# provider (Ollama at http://localhost:11434) is registered, probed, and
+# genuinely callable at runtime — the master directive's PRIMARY inference path.
+# It uses the locked reqwest/rustls graph and preserves certificate and hostname
+# verification. Absent Ollama or cloud credentials, providers report truthful
+# unavailable states rather than fabricating "AI Online".
+zylforge-kernel = { path = "../../../crates/kernel", features = ["cloud-http"] }
+tauri = { version = "2.0.0-beta.24", features = [] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+uuid = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_Security_Credentials", "Win32_Foundation"] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

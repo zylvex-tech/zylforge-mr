@@ -1,0 +1,39 @@
+{
+  "name": "zylforge-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "prepare:sidecar:dev": "node scripts/prepare-sidecar.mjs --debug",
+    "prepare:sidecar:release": "node scripts/prepare-sidecar.mjs --release",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "test": "vitest run --pool=threads --maxWorkers=1 --fileParallelism=false"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.0.0",
+    "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/plugin-shell": "^2.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-hook-form": "^7.50.0",
+    "react-router-dom": "^6.22.0",
+    "three": "^0.169.0",
+    "zustand": "^4.5.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0",
+    "@testing-library/react": "^16.3.2",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.169.0",
+    "@vitejs/plugin-react": "^4.2.0",
+    "jsdom": "^30.0.1",
+    "playwright": "^1.62.1",
+    "typescript": "^5.2.2",
+    "vite": "^5.0.0",
+    "vitest": "^4.1.10"
+  }
+}

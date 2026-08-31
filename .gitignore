@@ -1,0 +1,69 @@
+# Dependencies
+node_modules/
+target/
+
+# Build / generated output
+dist/
+build/
+.vite/
+*.log
+
+# Rust / Tauri generated artifacts
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+
+# OCCT vendor binaries / SDK artifacts
+vendor/occt-8.0.0/win64/
+vendor/occt-8.0.0/**/*.lib
+vendor/occt-8.0.0/**/*.dll
+vendor/occt-8.0.0/**/*.exe
+
+# Runtime verification binaries
+.runtime-verification/*.exe
+
+# Local certificates / verification environments
+.cert-wt2/
+.verified-install/
+
+# Temporary files
+.tmp-*
+*.tmp
+
+# Local AI / agent runtime state
+.mimosa/
+.evidence/
+
+# Local planning / audit working material
+.planning/
+
+# Agent-local files
+.agents/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Browser automation profiles (CONTAIN COOKIES / LOGIN DATA / SESSION TOKENS —
+# must never be committed)
+.chrome-audit-profile/
+.chrome-shot-profile/
+.chrome-command-profile/
+
+# Local AI / vision tooling temp state
+.dsh-vision-toolkit/tmp/
+scripts/probe_out/
+
+# Audit / debug artifacts
+theme-audit*.png
+small_theme-*.png
+theme-command-center.png
+dom-audit.html
+
+# Runtime sidecar / compiled executables (reproducible from source — not source-controlled)
+apps/desktop/src-tauri/binaries/*.exe
+usb-demo/*.exe

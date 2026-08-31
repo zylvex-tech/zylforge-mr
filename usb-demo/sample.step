@@ -1,0 +1,11 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ZylForge Phase 0a Test Part'),'2;1');
+FILE_NAME('sample.step','2026-08-14T12:00:00',('ZylForge'),(''),'',' ',' ');
+FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));
+ENDSEC;
+DATA;
+#1=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#2);
+#2=APPLICATION_CONTEXT('core data for automotive mechanical design processes');
+ENDSEC;
+END-ISO-10303-21;

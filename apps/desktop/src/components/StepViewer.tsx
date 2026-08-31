@@ -1,0 +1,1667 @@
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { parseShapeResult, type ShapeResult } from "./engineering/geometry-contract";
+import EngineeringViewport, { type ViewportHandle, type ViewportState } from "./engineering/EngineeringViewport";
+import RecentProjects from "./RecentProjects";
+import { onCommand } from "../domain/commandBus";
+import { buildNativeRecoverySnapshot, parseNativeRecoverySnapshots, type NativeRecoverySnapshot } from "../domain/nativeRecovery";
+import { buildProjectDocument, defaultProjectPath, parseProjectViewportState } from "../domain/projectDocument";
+import { parseProjectOpenResult, parseProjectOperationError, projectErrorMessage, projectSourceNeedsConfirmation } from "../domain/projectOpen";
+import { validateStepUpload } from "../domain/uploadValidation";
+import { liveControlState, parseAiCapabilities, textIntentSummary, voiceControlState } from "../domain/aiCapabilities";
+import { isSpeechRecognitionAvailable } from "../domain/ai/voice";
+import { publishLoadedShape } from "../domain/loadedShapeStore";
+import { pushNotification } from "../domain/notifications";
+import { MACHINE_PROFILES } from "../domain/machining";
+import { materialById } from "../domain/materials";
+import {
+  currentPlan,
+  exportableOperation,
+  initialOperationState,
+  isOperationBusy,
+  operationReducer,
+  operationStepFilename,
+  parseOperationPlan,
+  planAwaitingApproval,
+  type OperationAction,
+  type OperationPlan,
+  type OperationState,
+} from "../domain/geometryOperation";
+
+// ZylForge Engineering Workbench — real OCCT STEP loading, geometry operations,
+// persistence, and provider-backed intent resolution. Native response metadata
+// carries provenance so the UI never guesses whether output is model-derived.
+
+type IntentResult = {
+  name: string;
+  prompt_echo?: string;
+  requirements: { id: string; description: string; priority: string; origin?: string }[];
+  constraints: { type: string; expression: string; validated: boolean; origin?: string }[];
+  metadata: {
+    generator: string;
+    confidence: number | null;
+    phase: string;
+    is_template?: boolean;
+    derived_from_model?: boolean;
+    note?: string;
+  };
+};
+
+type LogEntry = { t: string; op: string; detail: string; ms?: number; level: "info" | "ok" | "warn" | "err" };
+
+type StepViewerProps = {
+  // When true (the desktop workbench route), auto-load the bundled sample solid
+  // on mount so the workbench opens showing real OCCT geometry with no file
+  // dialog. A live recovery snapshot always takes precedence over the sample.
+  autoLoadSample?: boolean;
+};
+
+function StepViewer({ autoLoadSample = false }: StepViewerProps) {
+  const [loadedShape, setLoadedShape] = useState<ShapeResult | null>(null);
+  const [recentRefreshToken, setRecentRefreshToken] = useState(0);
+  const [recentOpenPath, setRecentOpenPath] = useState<string | null>(null);
+  const [viewportState, setViewportState] = useState<ViewportState | undefined>(undefined);
+  const viewportRef = useRef<ViewportHandle>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const $ = <T extends HTMLElement>(sel: string): T => {
+      const el = document.querySelector<T>(sel);
+      if (!el) throw new Error(`missing element: ${sel}`);
+      return el;
+    };
+
+    const pathInput = $<HTMLInputElement>("#step-path");
+    const loadBtn = $<HTMLButtonElement>("#load-btn");
+    const sampleBtn = $<HTMLButtonElement>("#sample-btn");
+    const projectPathInput = $<HTMLInputElement>("#project-path");
+    const saveProjectBtn = $<HTMLButtonElement>("#save-project-btn");
+    const openProjectBtn = $<HTMLButtonElement>("#open-project-btn");
+    const parseBtn = $<HTMLButtonElement>("#parse-btn");
+    const uploadBtn = $<HTMLButtonElement>("#upload-btn");
+    const fileInput = $<HTMLInputElement>("#file-input");
+    const voiceBtn = $<HTMLButtonElement>("#voice-btn");
+    const liveBtn = $<HTMLButtonElement>("#live-btn");
+    // Real kernel geometry-creation flow (Group 3 §14–§19): request → deterministic
+    // plan → user approval → kernel execute → real viewport → STEP export.
+    const createPrompt = $<HTMLInputElement>("#create-prompt");
+    const planOpBtn = $<HTMLButtonElement>("#plan-op-btn");
+    const opPlan = $<HTMLDivElement>("#op-plan");
+    const opSummary = $<HTMLParagraphElement>("#op-summary");
+    const opProvenance = $<HTMLParagraphElement>("#op-provenance");
+    const approveOpBtn = $<HTMLButtonElement>("#approve-op-btn");
+    const discardOpBtn = $<HTMLButtonElement>("#discard-op-btn");
+    const opExport = $<HTMLDivElement>("#op-export");
+    const exportPathInput = $<HTMLInputElement>("#export-path");
+    const exportOpBtn = $<HTMLButtonElement>("#export-op-btn");
+    const opStatus = $<HTMLParagraphElement>("#op-status");
+    const modalityNote = $<HTMLParagraphElement>("#modality-note");
+    const dropZone = $<HTMLDivElement>("#drop-zone");
+    const geometryBadges = $<HTMLDivElement>("#geometry-badges");
+    const intentBadges = $<HTMLDivElement>("#intent-badges");
+    const geometryOutput = $<HTMLPreElement>("#geometry-output");
+    const intentOutput = $<HTMLPreElement>("#intent-output");
+    const opTiming = $<HTMLSpanElement>("#op-timing");
+    const lastOp = $<HTMLSpanElement>("#last-op");
+    const kernelVersion = $<HTMLSpanElement>("#kernel-version");
+    const kernelBadge = $<HTMLSpanElement>("#kernel-badge");
+    const kernelBadgeLabel = kernelBadge.querySelector<HTMLElement>("[data-kernel-label]")!;
+    const memUsage = $<HTMLSpanElement>("#mem-usage");
+
+    // The header badge must reflect the *real* kernel state, never a hard-coded
+    // "connected": browser preview has no kernel, and in the desktop app it
+    // stays neutral ("Checking kernel…", the JSX default) until get_kernel_status
+    // actually answers. Only these two transitions are driven from JS.
+    function setKernelBadge(connected: boolean, text: string): void {
+      kernelBadge.className = `connection-badge ${connected ? "connected" : "not-connected"}`;
+      kernelBadgeLabel.textContent = text;
+    }
+    const logList = $<HTMLUListElement>("#log-list");
+    const confidenceFill = $<HTMLDivElement>("#confidence-fill");
+    const confidenceValue = $<HTMLSpanElement>("#confidence-value");
+    const confidenceNote = $<HTMLParagraphElement>("#confidence-note");
+    const meter = $<HTMLDivElement>(".meter");
+    const copyBtn = $<HTMLButtonElement>("#copy-report-btn");
+    const recoveryBanner = $<HTMLDivElement>("#recovery-banner");
+    const recoverBtn = $<HTMLButtonElement>("#recover-btn");
+    const dismissRecoveryBtn = $<HTMLButtonElement>("#dismiss-recovery-btn");
+    const corruptRecoveryBanner = $<HTMLDivElement>("#corrupt-recovery-banner");
+    const discardCorruptRecoveryBtn = $<HTMLButtonElement>("#discard-corrupt-recovery-btn");
+    const changedProjectBanner = $<HTMLDivElement>("#changed-project-banner");
+    const changedProjectFile = $<HTMLElement>("#changed-project-file");
+    const loadChangedProjectBtn = $<HTMLButtonElement>("#load-changed-project-btn");
+    const dismissChangedProjectBtn = $<HTMLButtonElement>("#dismiss-changed-project-btn");
+
+    const isTauri = "__TAURI_INTERNALS__" in window;
+    if (!isTauri) {
+      const banner = $("#preview-banner");
+      banner.hidden = false;
+      loadBtn.disabled = true;
+      sampleBtn.disabled = true;
+      sampleBtn.title = "The bundled sample can only be loaded from the ZylForge desktop app.";
+      saveProjectBtn.disabled = true;
+      openProjectBtn.disabled = true;
+      saveProjectBtn.title = "Project files can only be saved from the ZylForge desktop app.";
+      parseBtn.disabled = true;
+      uploadBtn.disabled = true;
+      uploadBtn.title = "Files can only be opened from the ZylForge desktop app.";
+      planOpBtn.disabled = true;
+      planOpBtn.title = "Kernel geometry creation requires the ZylForge desktop app.";
+      createPrompt.disabled = true;
+      voiceBtn.disabled = true;
+      voiceBtn.title = "Voice input requires the ZylForge desktop app.";
+      liveBtn.disabled = true;
+      liveBtn.title = "Live sessions require the ZylForge desktop app.";
+      modalityNote.textContent = "Voice, live, and file upload require the ZylForge desktop app.";
+      dropZone.setAttribute("aria-disabled", "true");
+      kernelVersion.textContent = "Kernel: preview mode (browser)";
+      setKernelBadge(false, "Preview mode — kernel offline");
+    } else {
+      openProjectBtn.disabled = false;
+    }
+
+    let lastShape: ShapeResult | null = null;
+    let lastSourcePath: string | null = null;
+    let currentProjectId: string | undefined;
+    let currentProjectName: string | undefined;
+    let currentProjectCreatedAt: string | undefined;
+    let lastIntent: IntentResult | null = null;
+    let pendingChangedSource: string | null = null;
+    let pendingChangedProjectPath: string | null = null;
+    let pendingChangedViewportState: ViewportState | undefined;
+    let pendingChangedProjectId: string | undefined;
+    let pendingChangedProjectName: string | undefined;
+    let pendingChangedProjectCreatedAt: string | undefined;
+    let pendingRecovery: NativeRecoverySnapshot | null = null;
+
+    function log(op: string, detail: string, level: LogEntry["level"] = "info", ms?: number): void {
+      const li = document.createElement("li");
+      li.className = level;
+      const t = new Date().toLocaleTimeString("en-GB", { hour12: false });
+      const parts =
+        `<span class="log-time">${t}</span><span class="log-op">${op}</span>${escapeHtml(detail)}${
+          ms !== undefined ? ` (${ms.toFixed(0)} ms)` : ""
+        }`;
+      li.innerHTML = parts;
+      logList.prepend(li);
+      while (logList.children.length > 200) logList.removeChild(logList.lastChild!);
+    }
+
+    function escapeHtml(s: string): string {
+      return s
+        .replace(/&/g, "&" + "amp;")
+        .replace(/</g, "&" + "lt;")
+        .replace(/>/g, "&" + "gt;");
+    }
+
+    function fmt(n: number, digits = 2): string {
+      return n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    }
+
+    function highlightJson(json: string): string {
+      const esc = escapeHtml(json);
+      return esc.replace(
+        /("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(?:\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g,
+        (m) => {
+          let cls = "j-num";
+          if (m.startsWith('"')) cls = m.endsWith(":") ? "j-key" : "j-str";
+          else if (m === "true" || m === "false") cls = "j-bool";
+          else if (m === "null") cls = "j-null";
+          return `<span class="${cls}">${m}</span>`;
+        },
+      );
+    }
+
+    function setBadge(container: HTMLDivElement, text: string, kind: "ok" | "err" | "warn"): void {
+      const el = document.createElement("span");
+      el.className = `badge ${kind}`;
+      el.textContent = text;
+      container.append(el);
+    }
+
+    async function loadStep(path: string, createRecovery = true, preserveProjectState = false): Promise<boolean> {
+      const t0 = performance.now();
+      if (!preserveProjectState) {
+        currentProjectId = undefined;
+        currentProjectName = undefined;
+        currentProjectCreatedAt = undefined;
+        setViewportState(undefined);
+      }
+      geometryBadges.replaceChildren();
+      setBadge(geometryBadges, "Parsing…", "warn");
+      saveProjectBtn.disabled = true;
+      opTiming.textContent = "";
+      try {
+        const raw = await invoke<string>("load_step_file", { path });
+        const shape = parseShapeResult(raw);
+        lastShape = shape;
+        lastSourcePath = path;
+        setLoadedShape(shape);
+        publishLoadedShape(shape);
+        projectPathInput.value = defaultProjectPath(path);
+        saveProjectBtn.disabled = false;
+        currentProjectId ??= crypto.randomUUID();
+        currentProjectName ??= shape.source_file.replace(/\.(step|stp)$/i, "");
+        currentProjectCreatedAt ??= new Date().toISOString();
+        if (createRecovery) {
+          const recoveryDocument = buildNativeRecoverySnapshot({
+            projectId: currentProjectId,
+            projectName: currentProjectName,
+            sourcePath: path,
+            sourceFile: shape.source_file,
+            savedAt: new Date().toISOString(),
+            volumeMm3: shape.volume_mm3,
+            areaMm2: shape.area_mm2,
+            faceCount: shape.face_count,
+            edgeCount: shape.edge_count,
+            isWatertight: shape.is_watertight,
+          });
+          try {
+            await invoke("write_recovery_snapshot", { document: recoveryDocument });
+          } catch (recoveryError) {
+            log("recovery", `model loaded, but durable recovery could not be written: ${String(recoveryError)}`, "err");
+          }
+        }
+        recoveryBanner.hidden = true;
+        const ms = performance.now() - t0;
+        renderShape(shape, ms);
+        log("load_step", `${shape.source_file} — V=${fmt(shape.volume_mm3)} mm³, watertight=${shape.is_watertight}`, "ok", ms);
+        opTiming.textContent = `Loaded in ${ms.toFixed(0)} ms`;
+        lastOp.textContent = `Last operation: STEP load · ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`;
+        return true;
+      } catch (e) {
+        const ms = performance.now() - t0;
+        const msg = projectErrorMessage(parseProjectOperationError(e));
+        geometryBadges.replaceChildren();
+        setBadge(geometryBadges, "Load failed — see Geometry tab", "err");
+        geometryOutput.innerHTML = `<span class="j-null">${escapeHtml(msg)}</span>`;
+        log("load_step", msg, "err", ms);
+        opTiming.textContent = `Failed after ${ms.toFixed(0)} ms`;
+        lastShape = null;
+        lastSourcePath = null;
+        currentProjectId = undefined;
+        currentProjectName = undefined;
+        currentProjectCreatedAt = undefined;
+        setViewportState(undefined);
+        setLoadedShape(null);
+        saveProjectBtn.disabled = true;
+        renderDfmEmpty();
+        return false;
+      }
+    }
+
+    // Load the compile-time-bundled sample solid through the real kernel. It is
+    // a genuine STEP file parsed by the same isolated process as any user file;
+    // it is NOT a saved project, so Save stays disabled and no recovery snapshot
+    // is written (the sample lives at an internal temp path, not a user file).
+    async function loadSample(): Promise<boolean> {
+      const t0 = performance.now();
+      currentProjectId = undefined;
+      currentProjectName = undefined;
+      currentProjectCreatedAt = undefined;
+      setViewportState(undefined);
+      geometryBadges.replaceChildren();
+      setBadge(geometryBadges, "Loading bundled sample…", "warn");
+      saveProjectBtn.disabled = true;
+      opTiming.textContent = "";
+      try {
+        const raw = await invoke<string>("load_sample_model");
+        const shape = parseShapeResult(raw);
+        lastShape = shape;
+        lastSourcePath = null;
+        setLoadedShape(shape);
+        publishLoadedShape(shape);
+        pathInput.value = `bundled sample · ${shape.source_file}`;
+        const ms = performance.now() - t0;
+        renderShape(shape, ms);
+        setBadge(geometryBadges, "Bundled sample — real OCCT geometry, not a saved project", "warn");
+        log("load_sample", `${shape.source_file} — V=${fmt(shape.volume_mm3)} mm³, watertight=${shape.is_watertight}`, "ok", ms);
+        opTiming.textContent = `Loaded in ${ms.toFixed(0)} ms`;
+        lastOp.textContent = `Last operation: sample load · ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`;
+        return true;
+      } catch (e) {
+        const ms = performance.now() - t0;
+        const msg = String(e);
+        geometryBadges.replaceChildren();
+        setBadge(geometryBadges, "Sample load failed — see Geometry tab", "err");
+        geometryOutput.innerHTML = `<span class="j-null">${escapeHtml(msg)}</span>`;
+        log("load_sample", msg, "err", ms);
+        opTiming.textContent = `Failed after ${ms.toFixed(0)} ms`;
+        lastShape = null;
+        lastSourcePath = null;
+        setLoadedShape(null);
+        saveProjectBtn.disabled = true;
+        renderDfmEmpty();
+        return false;
+      }
+    }
+
+    // Real file upload: read the picked file's bytes in the WebView and parse
+    // them through the same OCCT kernel as any STEP file (backend
+    // `load_step_bytes`). Like the sample, an upload is not a saved project —
+    // we hold only bytes at an internal temp path, not the user's source path,
+    // so Save stays disabled and no recovery snapshot is written.
+    async function loadUpload(file: File): Promise<boolean> {
+      const check = validateStepUpload({ name: file.name, size: file.size });
+      if (!check.ok) {
+        geometryBadges.replaceChildren();
+        setBadge(geometryBadges, "Upload rejected", "err");
+        geometryOutput.innerHTML = `<span class="j-null">${escapeHtml(check.reason)}</span>`;
+        log("upload", check.reason, "warn");
+        return false;
+      }
+      const t0 = performance.now();
+      currentProjectId = undefined;
+      currentProjectName = undefined;
+      currentProjectCreatedAt = undefined;
+      setViewportState(undefined);
+      geometryBadges.replaceChildren();
+      setBadge(geometryBadges, `Uploading ${file.name}…`, "warn");
+      saveProjectBtn.disabled = true;
+      opTiming.textContent = "";
+      try {
+        const buffer = await file.arrayBuffer();
+        const contents = Array.from(new Uint8Array(buffer));
+        const raw = await invoke<string>("load_step_bytes", { fileName: file.name, contents });
+        const shape = parseShapeResult(raw);
+        lastShape = shape;
+        lastSourcePath = null;
+        setLoadedShape(shape);
+        publishLoadedShape(shape);
+        pathInput.value = `uploaded · ${shape.source_file}`;
+        const ms = performance.now() - t0;
+        renderShape(shape, ms);
+        setBadge(geometryBadges, "Uploaded file — real OCCT geometry, not a saved project", "warn");
+        log("upload", `${shape.source_file} — V=${fmt(shape.volume_mm3)} mm³, watertight=${shape.is_watertight}`, "ok", ms);
+        opTiming.textContent = `Loaded in ${ms.toFixed(0)} ms`;
+        lastOp.textContent = `Last operation: file upload · ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`;
+        return true;
+      } catch (e) {
+        const ms = performance.now() - t0;
+        const msg = String(e);
+        geometryBadges.replaceChildren();
+        setBadge(geometryBadges, "Upload failed — see Geometry tab", "err");
+        geometryOutput.innerHTML = `<span class="j-null">${escapeHtml(msg)}</span>`;
+        log("upload", msg, "err", ms);
+        opTiming.textContent = `Failed after ${ms.toFixed(0)} ms`;
+        lastShape = null;
+        lastSourcePath = null;
+        setLoadedShape(null);
+        saveProjectBtn.disabled = true;
+        renderDfmEmpty();
+        return false;
+      }
+    }
+
+    async function saveProject(): Promise<void> {
+      if (!isTauri) {
+        log("save_project", "desktop runtime required; browser preview cannot write project files", "warn");
+        return;
+      }
+      if (!lastShape || !lastSourcePath) {
+        log("save_project", "load and verify a STEP model before saving a project", "warn");
+        return;
+      }
+
+      const projectPath = projectPathInput.value.trim();
+      if (!projectPath) {
+        log("save_project", "a project path is required", "warn");
+        return;
+      }
+
+      const document = buildProjectDocument({
+        sourcePath: lastSourcePath,
+        sourceFile: lastShape.source_file,
+        savedAt: new Date().toISOString(),
+        volumeMm3: lastShape.volume_mm3,
+        areaMm2: lastShape.area_mm2,
+        faceCount: lastShape.face_count,
+        edgeCount: lastShape.edge_count,
+        isWatertight: lastShape.is_watertight,
+        projectId: currentProjectId,
+        projectName: currentProjectName,
+        createdAt: currentProjectCreatedAt,
+        viewportState,
+      });
+
+      const oldText = saveProjectBtn.textContent;
+      saveProjectBtn.disabled = true;
+      saveProjectBtn.textContent = "Saving...";
+      const t0 = performance.now();
+      try {
+        await invoke("save_project_file", { path: projectPath, document });
+        const persisted = JSON.parse(document) as Record<string, unknown>;
+        currentProjectId = typeof persisted.project_id === "string" ? persisted.project_id : currentProjectId;
+        currentProjectName = typeof persisted.project_name === "string" ? persisted.project_name : currentProjectName;
+        currentProjectCreatedAt = typeof persisted.created_at === "string" ? persisted.created_at : currentProjectCreatedAt;
+        if (currentProjectId) await invoke("clear_recovery_snapshot", { projectId: currentProjectId });
+        const ms = performance.now() - t0;
+        log("save_project", `saved ${projectPath}`, "ok", ms);
+        opTiming.textContent = `Project saved in ${ms.toFixed(0)} ms`;
+        lastOp.textContent = `Last operation: project save · ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`;
+        setRecentRefreshToken((value) => value + 1);
+      } catch (e) {
+        const ms = performance.now() - t0;
+        const msg = String(e);
+        log("save_project", msg, "err", ms);
+        opTiming.textContent = "Project not saved — see Logs";
+        activateTab("logs");
+      } finally {
+        saveProjectBtn.disabled = false;
+        saveProjectBtn.textContent = oldText;
+      }
+    }
+
+    async function openProject(): Promise<void> {
+      if (!isTauri) {
+        log("open_project", "desktop runtime required; browser preview cannot read project files", "warn");
+        return;
+      }
+      const projectPath = projectPathInput.value.trim();
+      if (!projectPath) {
+        log("open_project", "enter a .zylforge.json project path", "warn");
+        return;
+      }
+      openProjectBtn.disabled = true;
+      try {
+        const raw = await invoke<string>("open_project_file", { path: projectPath });
+        const result = parseProjectOpenResult(raw);
+        projectPathInput.value = result.projectPath;
+        const doc = result.projectDocument;
+        const restoredViewportState = parseProjectViewportState({ viewport: doc?.viewport, selection: doc?.selection });
+        const restoredProjectId = typeof doc?.project_id === "string" ? doc.project_id : undefined;
+        const restoredProjectName = typeof doc?.project_name === "string" ? doc.project_name : undefined;
+        const restoredProjectCreatedAt = typeof doc?.created_at === "string" ? doc.created_at : undefined;
+        setRecentRefreshToken((value) => value + 1);
+        if (projectSourceNeedsConfirmation(result)) {
+          pendingChangedSource = result.sourcePath;
+          pendingChangedProjectPath = result.projectPath;
+          pendingChangedViewportState = restoredViewportState;
+          pendingChangedProjectId = restoredProjectId;
+          pendingChangedProjectName = restoredProjectName;
+          pendingChangedProjectCreatedAt = restoredProjectCreatedAt;
+          changedProjectFile.textContent = result.sourceFile ?? result.sourcePath;
+          changedProjectBanner.querySelector<HTMLElement>("[data-project-warning]")!.textContent = result.sourceStatus === "changed"
+            ? "changed since this project was saved"
+            : "was saved by an older ZylForge build without an integrity fingerprint";
+          changedProjectBanner.hidden = false;
+          log("open_project", result.sourceStatus === "changed"
+            ? "source STEP changed since the project was saved; confirmation required"
+            : "project has no source fingerprint; confirmation required before reload", "warn");
+          return;
+        }
+        currentProjectId = restoredProjectId;
+        currentProjectName = restoredProjectName;
+        currentProjectCreatedAt = restoredProjectCreatedAt;
+        setViewportState(restoredViewportState);
+        const loaded = await loadStep(result.sourcePath, false, true);
+        if (loaded) {
+          projectPathInput.value = result.projectPath;
+          log("open_project", `verified ${result.sourceFile ?? result.sourcePath}`, "ok");
+        }
+      } catch (e) {
+        log("open_project", projectErrorMessage(parseProjectOperationError(e)), "err");
+        activateTab("logs");
+      } finally {
+        openProjectBtn.disabled = !isTauri;
+      }
+    }
+
+    function onLoadChangedProjectClick() {
+      const source = pendingChangedSource;
+      const project = pendingChangedProjectPath;
+      const restoredViewportState = pendingChangedViewportState;
+      const restoredProjectId = pendingChangedProjectId;
+      const restoredProjectName = pendingChangedProjectName;
+      const restoredProjectCreatedAt = pendingChangedProjectCreatedAt;
+      pendingChangedSource = null;
+      pendingChangedProjectPath = null;
+      pendingChangedViewportState = undefined;
+      pendingChangedProjectId = undefined;
+      pendingChangedProjectName = undefined;
+      pendingChangedProjectCreatedAt = undefined;
+      changedProjectBanner.hidden = true;
+      if (source) {
+        currentProjectId = restoredProjectId;
+        currentProjectName = restoredProjectName;
+        currentProjectCreatedAt = restoredProjectCreatedAt;
+        setViewportState(restoredViewportState);
+        void loadStep(source, false, true).then((loaded) => {
+          if (loaded && project) projectPathInput.value = project;
+        });
+      }
+    }
+    function onDismissChangedProjectClick() {
+      pendingChangedSource = null;
+      pendingChangedProjectPath = null;
+      pendingChangedViewportState = undefined;
+      pendingChangedProjectId = undefined;
+      pendingChangedProjectName = undefined;
+      pendingChangedProjectCreatedAt = undefined;
+      changedProjectBanner.hidden = true;
+      log("open_project", "changed source left unopened", "info");
+    }
+
+    function renderShape(shape: ShapeResult, ms: number): void {
+      geometryBadges.replaceChildren();
+      if (shape.topology.closed_shell && shape.topology.edge_incidence_checked) {
+        setBadge(geometryBadges, "Closed shell — every boundary edge has two incident faces", "ok");
+      } else {
+        setBadge(geometryBadges, "Open or non-manifold shell — engineering validation failed", "err");
+      }
+      setBadge(geometryBadges, `Orientation consistency: ${shape.topology.orientation_consistency.replaceAll("_", " ")}`, "warn");
+
+      const [xmin, ymin, zmin, xmax, ymax, zmax] = shape.bounding_box_mm;
+      const dx = xmax - xmin;
+      const dy = ymax - ymin;
+      const dz = zmax - zmin;
+
+      $("#m-volume").textContent = fmt(shape.volume_mm3);
+      $("#m-area").textContent = fmt(shape.area_mm2);
+      $("#m-size").textContent = `${fmt(dx, 1)} × ${fmt(dy, 1)} × ${fmt(dz, 1)}`;
+      $("#m-topology").textContent = `${shape.face_count} / ${shape.edge_count}`;
+
+      const topologyLines: string[] = [];
+      if (shape.edges.length > 0) {
+        const lengths = shape.edges.map((e) => e.length_mm.toFixed(2)).join(", ");
+        topologyLines.push(`Edges: ${shape.edges.length} · lengths (mm): ${lengths}`);
+      }
+      if (shape.faces.length > 0) {
+        const boundaryCounts = shape.faces.map((f) => f.edge_ids.length).join(", ");
+      topologyLines.push(`Faces: ${shape.faces.length} · boundary edges: ${boundaryCounts}`);
+      }
+      topologyLines.push(
+        `Shell: ${shape.topology.closed_shell ? "closed" : "open/non-manifold"} · `
+        + `boundary anomalies: ${shape.topology.boundary_edge_count} · `
+        +
+        `non-manifold edges: ${shape.topology.non_manifold_edge_count}`,
+      );
+      $("#topology-detail").textContent =
+        topologyLines.length > 0 ? topologyLines.join("   ") : "Topology: none exposed";
+
+      const [cx, cy, cz] = shape.center_mm;
+      $("#geometry-detail").textContent =
+        `Center (${fmt(cx)}, ${fmt(cy)}, ${fmt(cz)}) mm · BBox [${fmt(xmin)}, ${fmt(ymin)}, ${fmt(zmin)}] → [${fmt(xmax)}, ${fmt(ymax)}, ${fmt(zmax)}] mm · ${shape.source_file}`;
+
+      const pretty = JSON.stringify(
+        {
+          source_file: shape.source_file,
+          volume_mm3: shape.volume_mm3,
+          area_mm2: shape.area_mm2,
+          center_mm: shape.center_mm,
+          size_mm: [dx, dy, dz],
+          bounding_box_mm: shape.bounding_box_mm,
+          is_watertight: shape.is_watertight,
+          face_count: shape.face_count,
+          edge_count: shape.edge_count,
+          faces: shape.faces,
+          edges: shape.edges,
+          parser: "zylforge-step-parser (isolated process)",
+          time_ms: Math.round(ms),
+        },
+        null,
+        2,
+      );
+      geometryOutput.innerHTML = highlightJson(pretty);
+      renderDfm(shape);
+    }
+
+    // ── DFM preview (Manufacturing tab) ──────────────────────────────────
+    // Real, computed checks over the kernel-measured ShapeResult: minimum
+    // feature dimension vs the default 6 mm tool, stock bounds vs machine
+    // envelope presets, a thin-wall estimate from the shortest edge, and a
+    // volume/cost estimate with the default material (6061-T6). Every value is
+    // clearly labelled as a DFM estimate — engineering validation, not this
+    // preview, is authoritative.
+    const DEFAULT_TOOL_DIAMETER_MM = 6;
+    const DEFAULT_MATERIAL_ID = "6061-t6";
+    const COST_TIER_PER_KG: Record<string, number> = { low: 3, medium: 10, high: 30, premium: 60 };
+
+    function renderDfm(shape: ShapeResult): void {
+      const container = document.getElementById("dfm-checks");
+      const summary = document.getElementById("dfm-summary");
+      const note = document.getElementById("dfm-note");
+      if (!container || !summary || !note) return;
+
+      const [xmin, ymin, zmin, xmax, ymax, zmax] = shape.bounding_box_mm;
+      const dx = xmax - xmin;
+      const dy = ymax - ymin;
+      const dz = zmax - zmin;
+
+      const minEdgeLength =
+        shape.edges.length > 0
+          ? Math.min(...shape.edges.map((edge) => edge.length_mm))
+          : Number.POSITIVE_INFINITY;
+
+      const checks: { icon: string; label: string; value: string; cls: string }[] = [];
+
+      // 1. Minimum feature dimension vs default tool diameter.
+      const belowTool = minEdgeLength < DEFAULT_TOOL_DIAMETER_MM;
+      checks.push({
+        icon: belowTool ? "⚠" : "✓",
+        label: `Minimum feature dimension vs ${DEFAULT_TOOL_DIAMETER_MM} mm default tool`,
+        value:
+          shape.edges.length === 0
+            ? "no edge topology reported"
+            : `${minEdgeLength.toFixed(2)} mm shortest edge — ${belowTool ? "finer than the default tool; small tools or EDM required" : "above the default tool diameter"}`,
+        cls: belowTool ? "dfm-check-warn" : "dfm-check-pass",
+      });
+
+      // 2. Stock bounds vs machine envelope presets (benchtop mill first, then VMC).
+      const benchtop = MACHINE_PROFILES.find((m) => m.id === "benchtop-mill");
+      const vmc = MACHINE_PROFILES.find((m) => m.id === "vmc");
+      const [ex, ey, ez] = benchtop?.workEnvelopeMm ?? [0, 0, 0];
+      const fitsBenchtop = dx <= ex && dy <= ey && dz <= ez;
+      const fitsVmc = vmc ? dx <= vmc.workEnvelopeMm[0] && dy <= vmc.workEnvelopeMm[1] && dz <= vmc.workEnvelopeMm[2] : true;
+      checks.push({
+        icon: fitsBenchtop ? "✓" : fitsVmc ? "⚠" : "✕",
+        label: `Stock ${fmt(dx, 1)} × ${fmt(dy, 1)} × ${fmt(dz, 1)} mm vs machine envelope`,
+        value: fitsBenchtop
+          ? `fits the ${benchtop?.name ?? "Benchtop Mill"} envelope (${ex} × ${ey} × ${ez} mm)`
+          : fitsVmc
+            ? `exceeds the Benchtop Mill envelope — fits a ${vmc?.name ?? "VMC"} (${vmc?.workEnvelopeMm[0]} × ${vmc?.workEnvelopeMm[1]} × ${vmc?.workEnvelopeMm[2]} mm)`
+            : `exceeds every configured machine envelope — check fixture strategy`,
+        cls: fitsBenchtop ? "dfm-check-pass" : fitsVmc ? "dfm-check-warn" : "dfm-check-fail",
+      });
+
+      // 3. Thin-wall estimate from the shortest edge length.
+      const thinWallLimit = 1.5;
+      const thinWall = minEdgeLength < thinWallLimit;
+      checks.push({
+        icon: thinWall ? "⚠" : "✓",
+        label: "Thin-wall estimate",
+        value:
+          shape.edges.length === 0
+            ? "no edge topology reported"
+            : `shortest edge ${minEdgeLength.toFixed(2)} mm — ${thinWall ? "below the 1.5 mm thin-wall heuristic; vibration risk in milling" : "above the 1.5 mm thin-wall heuristic"}`,
+        cls: thinWall ? "dfm-check-warn" : "dfm-check-pass",
+      });
+
+      // 4. Volume / cost estimate with the default material (6061-T6).
+      const material = materialById(DEFAULT_MATERIAL_ID);
+      const volumeCm3 = shape.volume_mm3 / 1000;
+      const massKg = material ? volumeCm3 * material.density_g_cm3 : null;
+      const costPerKg = material ? COST_TIER_PER_KG[material.cost_tier] ?? 10 : null;
+      const costEstimate = massKg !== null && costPerKg !== null ? massKg * costPerKg : null;
+      const costValue =
+        material && massKg !== null && costEstimate !== null
+          ? `V=${fmt(shape.volume_mm3)} mm³ · m≈${massKg.toFixed(3)} kg · raw material ≈ $${costEstimate.toFixed(2)} at $${costPerKg}/kg (${material.cost_tier} tier)`
+          : `volume ${fmt(shape.volume_mm3)} mm³ — material catalog unavailable`;
+      checks.push({
+        icon: "✓",
+        label: `Volume / cost estimate (default material: ${material?.name ?? DEFAULT_MATERIAL_ID})`,
+        value: costValue,
+        cls: "dfm-check-pass",
+      });
+
+      summary.innerHTML = [
+        `<div class="dfm-stat"><span class="dfm-stat-label">Bounds (mm)</span><span class="dfm-stat-value">${fmt(dx, 1)} × ${fmt(dy, 1)} × ${fmt(dz, 1)}</span></div>`,
+        `<div class="dfm-stat"><span class="dfm-stat-label">Volume</span><span class="dfm-stat-value">${fmt(shape.volume_mm3)} mm³</span></div>`,
+        `<div class="dfm-stat"><span class="dfm-stat-label">Shortest edge</span><span class="dfm-stat-value">${shape.edges.length > 0 ? `${minEdgeLength.toFixed(2)} mm` : "—"}</span></div>`,
+        `<div class="dfm-stat"><span class="dfm-stat-label">Default tool</span><span class="dfm-stat-value">${DEFAULT_TOOL_DIAMETER_MM} mm</span></div>`,
+      ].join("");
+
+      container.replaceChildren();
+      for (const check of checks) {
+        const el = document.createElement("div");
+        el.className = `dfm-check ${check.cls}`;
+        el.innerHTML =
+          `<span class="dfm-check-icon">${check.icon}</span>` +
+          `<div class="dfm-check-body"><span class="dfm-check-label">${escapeHtml(check.label)}</span>` +
+          `<span class="dfm-check-value">${escapeHtml(check.value)}</span></div>`;
+        container.append(el);
+      }
+
+      note.textContent =
+        "DFM estimates — computed locally from kernel-measured geometry. Engineering validation is authoritative, not this preview.";
+    }
+
+    function renderDfmEmpty(): void {
+      const container = document.getElementById("dfm-checks");
+      const summary = document.getElementById("dfm-summary");
+      const note = document.getElementById("dfm-note");
+      if (!container || !summary || !note) return;
+      summary.replaceChildren();
+      container.replaceChildren();
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.innerHTML = "<strong>No model loaded</strong><span>Load a STEP file to run real DFM checks on kernel-measured geometry.</span>";
+      container.append(empty);
+      note.textContent = "";
+    }
+
+    async function parseIntent(prompt: string): Promise<void> {
+      const t0 = performance.now();
+      intentBadges.replaceChildren();
+      setBadge(intentBadges, "Parsing…", "warn");
+      try {
+        const raw = await invoke<string>("nl_to_intent", { prompt });
+        const intent = JSON.parse(raw) as IntentResult;
+        lastIntent = intent;
+        const ms = performance.now() - t0;
+        renderIntent(intent, ms);
+        const providerLabel = intent.metadata?.is_template
+          ? "offline template"
+          : intent.metadata?.derived_from_model
+            ? `model${intent.metadata.generator ? ` (${intent.metadata.generator})` : ""}`
+            : "provider response";
+        log("nl_to_intent", `${providerLabel} — "${prompt.slice(0, 60)}"`, intent.metadata?.is_template ? "warn" : "ok", ms);
+        opTiming.textContent = `Parsed in ${ms.toFixed(0)} ms`;
+        lastOp.textContent = `Last operation: intent parse · ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`;
+      } catch (e) {
+        const ms = performance.now() - t0;
+        const msg = String(e);
+        intentBadges.replaceChildren();
+        setBadge(intentBadges, "Parse failed — see Intent tab", "err");
+        intentOutput.innerHTML = `<span class="j-null">${escapeHtml(msg)}</span>`;
+        log("nl_to_intent", msg, "err", ms);
+      }
+    }
+
+    function renderIntent(intent: IntentResult, ms: number): void {
+      intentBadges.replaceChildren();
+      for (const c of intent.constraints) {
+        if (c.type === "manufacturing") {
+          setBadge(intentBadges, `Manufacturing constraint — ${c.validated ? "validated" : "not validated"}`, c.validated ? "ok" : "warn");
+        } else if (c.type === "material") {
+          setBadge(intentBadges, `Material constraint — ${c.validated ? "validated" : "not validated"}`, c.validated ? "ok" : "warn");
+        } else {
+          setBadge(intentBadges, `${c.type}: ${c.expression}`, "warn");
+        }
+      }
+      const isTemplate = intent.metadata?.is_template === true;
+      const isModelDerived = intent.metadata?.derived_from_model === true;
+      setBadge(
+        intentBadges,
+        isTemplate ? "Offline template — not a language model" : isModelDerived ? "Model-derived intent — kernel validation still required" : "Provider response — provenance unavailable",
+        isTemplate ? "warn" : isModelDerived ? "ok" : "warn",
+      );
+
+      const conf = intent.metadata?.confidence;
+      if (typeof conf === "number" && Number.isFinite(conf)) {
+        const pct = Math.round(conf * 100);
+        confidenceFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+        confidenceValue.textContent = `${pct}%`;
+        meter.setAttribute("aria-valuenow", String(pct));
+        meter.setAttribute("aria-valuetext", `${pct} percent (provider-reported value)`);
+        confidenceNote.textContent = isTemplate
+          ? "The offline template does not provide calibrated confidence."
+          : "Confidence is shown only when the provider reports it; it is not a kernel validation result.";
+      } else {
+        confidenceFill.style.width = "0%";
+        confidenceValue.textContent = "—";
+        meter.setAttribute("aria-valuenow", "0");
+        confidenceNote.textContent = "No confidence signal in output.";
+      }
+
+      const pretty = JSON.stringify(
+        {
+          ...intent,
+          note: isTemplate
+            ? "Deterministic offline template; not derived from a language model. Kernel validation remains authoritative."
+            : isModelDerived
+              ? "Model-derived proposal. Kernel validation remains authoritative."
+              : "Provider response with no explicit provenance flag. Kernel validation remains authoritative.",
+          time_ms: Math.round(ms),
+        },
+        null,
+        2,
+      );
+      intentOutput.innerHTML = highlightJson(pretty);
+    }
+
+    // ── Real kernel geometry creation (Group 3 §14–§19) ──────────────────
+    // AI PROPOSES (the request text) → KERNEL DETERMINES (a deterministic,
+    // parameterized plan) → USER APPROVES (an explicit click on a plan they can
+    // see) → KERNEL EXECUTES (real OCCT) → real viewport/selection/inspector →
+    // STEP export to a real file. No geometry is ever built without an approval
+    // taken from a shown plan (the reducer enforces this), and every number
+    // shown is measured by the kernel, not by this component.
+    let opState: OperationState = initialOperationState;
+
+    function dispatchOp(action: OperationAction): void {
+      opState = operationReducer(opState, action);
+      renderOpState();
+    }
+
+    function renderOpState(): void {
+      const busy = isOperationBusy(opState);
+      const plan = currentPlan(opState);
+      const awaiting = planAwaitingApproval(opState);
+      const exportable = exportableOperation(opState);
+
+      planOpBtn.disabled = busy || !isTauri;
+      planOpBtn.textContent = opState.status === "planning" ? "Planning…" : "Plan operation";
+      createPrompt.disabled = busy || !isTauri;
+
+      // The plan/approval area appears whenever a concrete plan exists (planned
+      // → building → built → buildFailed). Its text comes straight from the
+      // kernel plan; this component never authors a summary or provenance.
+      opPlan.hidden = plan === null;
+      if (plan) {
+        opSummary.textContent = plan.summary;
+        opProvenance.textContent = plan.provenance;
+      }
+      // Approve is live only while a shown plan is awaiting approval.
+      approveOpBtn.disabled = awaiting === null;
+      approveOpBtn.textContent = opState.status === "building" ? "Building…" : "Approve & build";
+      // Discard clears a plan or failure when nothing is in flight.
+      discardOpBtn.disabled = busy || opState.status === "idle" || opState.status === "planning";
+
+      // Export writes a real STEP file; offer it once a concrete plan exists.
+      opExport.hidden = exportable === null;
+      exportOpBtn.disabled = busy || exportable === null;
+      if (exportable && !exportPathInput.value.trim()) {
+        exportPathInput.value = operationStepFilename(exportable.operation);
+      }
+    }
+
+    async function planOperation(): Promise<void> {
+      if (!isTauri || isOperationBusy(opState)) return;
+      const prompt = createPrompt.value.trim();
+      if (!prompt) {
+        opStatus.textContent =
+          'Describe the geometry to create, e.g. "create a 100 x 50 x 20 mm box".';
+        return;
+      }
+      dispatchOp({ type: "planRequested" });
+      opStatus.textContent = "Planning deterministically in the kernel…";
+      const t0 = performance.now();
+      try {
+        const raw = await invoke<string>("plan_geometry_operation", { prompt });
+        const plan = parseOperationPlan(raw);
+        dispatchOp({ type: "planSucceeded", plan });
+        const ms = performance.now() - t0;
+        opStatus.textContent =
+          "Plan ready — review the operation and its provenance, then approve to build.";
+        log("plan_geometry", plan.summary, "ok", ms);
+        opTiming.textContent = `Planned in ${ms.toFixed(0)} ms`;
+        lastOp.textContent = `Last operation: geometry plan · ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`;
+      } catch (e) {
+        const ms = performance.now() - t0;
+        const msg = String(e);
+        dispatchOp({ type: "planFailed", error: msg });
+        opStatus.textContent = `No plan produced: ${msg}`;
+        log("plan_geometry", msg, "warn", ms);
+      }
+    }
+
+    function approveOperation(): void {
+      // THE approval gate. The reducer advances planned→building only, and the
+      // operation released to the kernel is exactly the approved plan's
+      // operation — nothing is re-derived here.
+      const plan = planAwaitingApproval(opState);
+      if (plan === null) return;
+      dispatchOp({ type: "approved" });
+      void buildApproved(plan);
+    }
+
+    async function buildApproved(plan: OperationPlan): Promise<void> {
+      const t0 = performance.now();
+      opStatus.textContent = "Building real geometry in the kernel…";
+      geometryBadges.replaceChildren();
+      setBadge(geometryBadges, "Building…", "warn");
+      try {
+        const raw = await invoke<string>("execute_geometry_operation", {
+          approved: {
+            plan_id: plan.plan_id,
+            request: plan.request,
+            operation: plan.operation,
+            approval_token: plan.approval_token,
+          },
+        });
+        const shape = parseShapeResult(raw);
+        lastShape = shape;
+        lastSourcePath = null; // created geometry, not a saved-project source file
+        setLoadedShape(shape);
+        publishLoadedShape(shape);
+        pathInput.value = `kernel-created · ${shape.source_file}`;
+        saveProjectBtn.disabled = true; // no source .step exists until it is exported
+        const ms = performance.now() - t0;
+        renderShape(shape, ms);
+        setBadge(geometryBadges, "Created by kernel — real OCCT geometry, not a saved project", "warn");
+        dispatchOp({ type: "buildSucceeded" });
+        opStatus.textContent = `Built — V=${fmt(shape.volume_mm3)} mm³, ${shape.face_count} faces / ${shape.edge_count} edges (measured by OCCT). Export a STEP file below.`;
+        log("execute_geometry", `${shape.source_file} — V=${fmt(shape.volume_mm3)} mm³, ${shape.face_count} faces`, "ok", ms);
+        opTiming.textContent = `Built in ${ms.toFixed(0)} ms`;
+        lastOp.textContent = `Last operation: geometry build · ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`;
+      } catch (e) {
+        const ms = performance.now() - t0;
+        const msg = String(e);
+        dispatchOp({ type: "buildFailed", error: msg });
+        geometryBadges.replaceChildren();
+        setBadge(geometryBadges, "Build failed — see Logs", "err");
+        opStatus.textContent = `Build failed: ${msg}`;
+        log("execute_geometry", msg, "err", ms);
+        activateTab("logs");
+        renderDfmEmpty();
+      }
+    }
+
+    async function exportOperation(): Promise<void> {
+      const plan = exportableOperation(opState);
+      if (!plan || isOperationBusy(opState)) return;
+      const path = exportPathInput.value.trim();
+      if (!path) {
+        opStatus.textContent = "Enter a destination path ending in .step or .stp to export.";
+        return;
+      }
+      const old = exportOpBtn.textContent;
+      exportOpBtn.disabled = true;
+      exportOpBtn.textContent = "Exporting…";
+      const t0 = performance.now();
+      try {
+        // The backend writes a real file to disk and returns a byte/path
+        // confirmation — no browser Blob download that a WebView could drop.
+        const confirmation = await invoke<string>("export_geometry_operation", {
+          approved: {
+            plan_id: plan.plan_id,
+            request: plan.request,
+            operation: plan.operation,
+            approval_token: plan.approval_token,
+          },
+          path,
+        });
+        const ms = performance.now() - t0;
+        opStatus.textContent = confirmation;
+        log("export_geometry", confirmation, "ok", ms);
+        opTiming.textContent = `Exported in ${ms.toFixed(0)} ms`;
+        lastOp.textContent = `Last operation: STEP export · ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`;
+      } catch (e) {
+        const ms = performance.now() - t0;
+        const msg = String(e);
+        opStatus.textContent = `Export failed: ${msg}`;
+        log("export_geometry", msg, "err", ms);
+        activateTab("logs");
+      } finally {
+        exportOpBtn.textContent = old;
+        exportOpBtn.disabled = isOperationBusy(opState) || exportableOperation(opState) === null;
+      }
+    }
+
+    function discardOperation(): void {
+      dispatchOp({ type: "reset" });
+      opStatus.textContent = "";
+      // The request text is left in place so the user can tweak and re-plan.
+    }
+
+    function onPlanOpClick() {
+      void planOperation();
+    }
+    function onApproveOpClick() {
+      approveOperation();
+    }
+    function onDiscardOpClick() {
+      discardOperation();
+    }
+    function onExportOpClick() {
+      void exportOperation();
+    }
+    function onCreateKeydown(e: KeyboardEvent) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        void planOperation();
+      }
+    }
+    function onExportKeydown(e: KeyboardEvent) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        void exportOperation();
+      }
+    }
+
+    renderOpState();
+    renderDfmEmpty();
+
+    // Tabs
+    const tabButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".tab"));
+
+    function activateTab(name: string): void {
+      for (const btn of tabButtons) {
+        const active = btn.dataset.tab === name;
+        btn.setAttribute("aria-selected", String(active));
+        btn.tabIndex = active ? 0 : -1;
+        const panel = document.getElementById(`tab-${btn.dataset.tab}`);
+        if (panel) panel.hidden = !active;
+      }
+    }
+
+    function onLoadClick() {
+      const p = pathInput.value.trim();
+      if (p) void loadStep(p);
+    }
+    function onLoadSampleClick() {
+      void loadSample();
+    }
+    function onUploadClick() {
+      fileInput.click();
+    }
+    function onFileChange() {
+      const file = fileInput.files?.[0];
+      // Reset so re-picking the same file fires "change" again.
+      fileInput.value = "";
+      if (file) void loadUpload(file);
+    }
+    // Voice/live are gated on real capability (see applyCapabilities). These
+    // handlers only run when a control is genuinely enabled; when a modality is
+    // unavailable the button is disabled and cannot be clicked, so there is no
+    // fake action behind either control.
+    function onVoiceClick() {
+      log("voice", "voice capture is not available in this build (no speech-to-text provider)", "warn");
+    }
+    function onLiveClick() {
+      log("live", "realtime voice sessions are not available in this build (no streaming provider)", "warn");
+    }
+    function onPathKeydown(e: KeyboardEvent) {
+      if (e.key === "Enter") {
+        const p = pathInput.value.trim();
+        if (p) void loadStep(p);
+      }
+    }
+    function onParseClick() {
+      void parseIntent($<HTMLTextAreaElement>("#nl-prompt").value);
+    }
+    function onSaveProjectClick() {
+      void saveProject();
+    }
+    function onOpenProjectClick() {
+      void openProject();
+    }
+    function onRecoverClick() {
+      const snapshot = pendingRecovery;
+      if (!snapshot) return;
+      currentProjectId = snapshot.projectId;
+      currentProjectName = snapshot.projectName;
+      currentProjectCreatedAt = snapshot.savedAt;
+      void loadStep(snapshot.sourcePath, false, true).then((loaded) => {
+        if (loaded) {
+          recoveryBanner.hidden = true;
+          log("recovery", `recovered unsaved work from ${new Date(snapshot.savedAt).toLocaleTimeString()}`, "warn");
+        }
+      });
+    }
+    function onDismissRecoveryClick() {
+      const snapshot = pendingRecovery;
+      if (!snapshot) return;
+      void invoke("discard_recovery_snapshot", { projectId: snapshot.projectId })
+        .then(() => { pendingRecovery = null; recoveryBanner.hidden = true; log("recovery", "recovery snapshot discarded", "info"); })
+        .catch((error) => log("recovery", `discard failed: ${String(error)}`, "err"));
+    }
+    function onDiscardCorruptRecoveryClick() {
+      void invoke("discard_corrupt_recovery_snapshots")
+        .then(() => { corruptRecoveryBanner.hidden = true; log("recovery", "corrupt recovery data discarded", "info"); })
+        .catch((error) => log("recovery", `could not discard corrupt recovery data: ${String(error)}`, "err"));
+    }
+    async function onCopyClick() {
+      const lines: string[] = ["ZylForge Engineering OS — report", "=".repeat(40), ""];
+      if (lastShape) {
+        const s = lastShape;
+        const [xmin, ymin, zmin, xmax, ymax, zmax] = s.bounding_box_mm;
+        lines.push(
+          "Geometry (OCCT 8.0.0, isolated-process parse)",
+          `  File:       ${s.source_file}`,
+          `  Volume:     ${fmt(s.volume_mm3)} mm³`,
+          `  Area:       ${fmt(s.area_mm2)} mm²`,
+          `  Size:       ${fmt(xmax - xmin, 1)} × ${fmt(ymax - ymin, 1)} × ${fmt(zmax - zmin, 1)} mm`,
+          `  Watertight: ${s.is_watertight}`,
+          `  Topology:   ${s.face_count} faces, ${s.edge_count} edges`,
+          "",
+        );
+      }
+      if (lastIntent) {
+        const provenance = lastIntent.metadata?.is_template
+          ? "offline template"
+          : lastIntent.metadata?.derived_from_model
+            ? `model${lastIntent.metadata.generator ? ` (${lastIntent.metadata.generator})` : ""}`
+            : "provider response";
+        lines.push(
+          `AI intent (${provenance}; kernel validation remains authoritative)`,
+          `  Name:   ${lastIntent.name}`,
+          ...lastIntent.constraints.map((c) => `  [${c.type}] ${c.expression} (validated: ${c.validated})`),
+          "",
+        );
+      }
+      lines.push("Generated offline by ZylForge Engineering OS (Phase 1).");
+      try {
+        await navigator.clipboard.writeText(lines.join("\n"));
+        const old = copyBtn.textContent;
+        copyBtn.textContent = "Copied";
+        setTimeout(() => (copyBtn.textContent = old), 1600);
+        log("clipboard", "report copied", "ok");
+      } catch (e) {
+        log("clipboard", `copy failed: ${String(e)}`, "err");
+      }
+    }
+
+    for (const btn of tabButtons) {
+      btn.addEventListener("click", () => activateTab(btn.dataset.tab!));
+      btn.addEventListener("keydown", (e) => {
+        let idx = tabButtons.indexOf(btn);
+        if (e.key === "ArrowRight") idx = (idx + 1) % tabButtons.length;
+        else if (e.key === "ArrowLeft") idx = (idx - 1 + tabButtons.length) % tabButtons.length;
+        else if (e.key === "Home") idx = 0;
+        else if (e.key === "End") idx = tabButtons.length - 1;
+        else return;
+        e.preventDefault();
+        tabButtons[idx].focus();
+        activateTab(tabButtons[idx].dataset.tab!);
+      });
+    }
+
+    loadBtn.addEventListener("click", onLoadClick);
+    sampleBtn.addEventListener("click", onLoadSampleClick);
+    uploadBtn.addEventListener("click", onUploadClick);
+    fileInput.addEventListener("change", onFileChange);
+    voiceBtn.addEventListener("click", onVoiceClick);
+    liveBtn.addEventListener("click", onLiveClick);
+    planOpBtn.addEventListener("click", onPlanOpClick);
+    approveOpBtn.addEventListener("click", onApproveOpClick);
+    discardOpBtn.addEventListener("click", onDiscardOpClick);
+    exportOpBtn.addEventListener("click", onExportOpClick);
+    createPrompt.addEventListener("keydown", onCreateKeydown);
+    exportPathInput.addEventListener("keydown", onExportKeydown);
+    pathInput.addEventListener("keydown", onPathKeydown);
+    parseBtn.addEventListener("click", onParseClick);
+    saveProjectBtn.addEventListener("click", onSaveProjectClick);
+    openProjectBtn.addEventListener("click", onOpenProjectClick);
+    copyBtn.addEventListener("click", onCopyClick);
+    recoverBtn.addEventListener("click", onRecoverClick);
+    dismissRecoveryBtn.addEventListener("click", onDismissRecoveryClick);
+    discardCorruptRecoveryBtn.addEventListener("click", onDiscardCorruptRecoveryClick);
+    loadChangedProjectBtn.addEventListener("click", onLoadChangedProjectClick);
+    dismissChangedProjectBtn.addEventListener("click", onDismissChangedProjectClick);
+
+    let unlistenDrag: (() => void) | null = null;
+    if (isTauri) {
+      void getCurrentWebview()
+        .onDragDropEvent((event) => {
+          if (event.payload.type === "over" || event.payload.type === "enter") {
+            dropZone.classList.add("dragging");
+          } else if (event.payload.type === "leave" || event.payload.type === "drop") {
+            dropZone.classList.remove("dragging");
+          }
+          if (event.payload.type === "drop") {
+            const project = event.payload.paths.find((p) => /\.zylforge\.json$/i.test(p));
+            const step = event.payload.paths.find((p) => /\.(step|stp)$/i.test(p));
+            if (project) {
+              projectPathInput.value = project;
+              void openProject();
+            } else if (step) {
+              pathInput.value = step;
+              void loadStep(step);
+            } else {
+              log("drop", "no .zylforge.json, .step, or .stp file in drop", "warn");
+            }
+          }
+        })
+        .then((unlisten) => {
+          unlistenDrag = unlisten;
+          log("dragdrop", "native drag-and-drop listener registered", "info");
+        });
+    }
+
+    // Gate voice/live on REAL runtime capability. `ai_capabilities` reports the
+    // live provider registry plus honest speech-to-text / realtime flags; voice
+    // additionally needs a working microphone API. Controls are enabled only
+    // when genuinely usable, and disabled ones carry the truthful reason.
+    async function applyCapabilities(): Promise<void> {
+      try {
+        const raw = await invoke<string>("ai_capabilities");
+        const caps = parseAiCapabilities(raw);
+        const micSupported =
+          typeof navigator !== "undefined" &&
+          !!navigator.mediaDevices &&
+          typeof navigator.mediaDevices.getUserMedia === "function";
+        // StepViewer has no provider-STT wiring, so its Voice stays honestly
+        // disabled until the common voice service is wired here (Phase 2).
+        const voice = voiceControlState(caps, {
+          mediaRecorder: micSupported,
+          webSpeech: isSpeechRecognitionAvailable(),
+          providerStt: false,
+        });
+        const live = liveControlState(caps);
+        voiceBtn.disabled = !voice.enabled;
+        voiceBtn.title = voice.reason;
+        liveBtn.disabled = !live.enabled;
+        liveBtn.title = live.reason;
+        modalityNote.textContent =
+          `Text intent: ${textIntentSummary(caps)} · ` +
+          `Voice: ${voice.enabled ? "ready" : "unavailable"} · ` +
+          `Live: ${live.enabled ? "ready" : "unavailable"}`;
+        log("ai_capabilities", `voice=${voice.enabled} live=${live.enabled} — ${textIntentSummary(caps)}`, "info");
+      } catch (e) {
+        voiceBtn.disabled = true;
+        liveBtn.disabled = true;
+        modalityNote.textContent = "Could not read AI input capabilities from the kernel.";
+        log("ai_capabilities", `failed: ${String(e)}`, "err");
+      }
+    }
+
+    if (isTauri) {
+      void invoke<string>("get_kernel_status")
+        .then((status) => {
+          kernelVersion.textContent = `Kernel: ${status}`;
+          setKernelBadge(true, "Kernel connected");
+          log("init", `kernel ready — ${status}`, "ok");
+        })
+        .catch((e) => {
+          kernelVersion.textContent = "Kernel: init failed";
+          setKernelBadge(false, "Kernel unavailable");
+          log("init", `kernel status failed: ${String(e)}`, "err");
+        });
+      void applyCapabilities();
+    }
+
+    // Desktop workbench boot: show real geometry immediately by loading the
+    // bundled sample — unless a recovery snapshot is offering the user's own
+    // last model, which always wins.
+    if (isTauri) {
+      void invoke<string>("list_recovery_snapshots")
+        .then((raw) => {
+          const recovery = parseNativeRecoverySnapshots(raw);
+          pendingRecovery = recovery.snapshots[0] ?? null;
+          if (recovery.corruptCount > 0) {
+            corruptRecoveryBanner.hidden = false;
+            corruptRecoveryBanner.querySelector<HTMLElement>("[data-corrupt-count]")!.textContent = String(recovery.corruptCount);
+          }
+          if (pendingRecovery) {
+            pathInput.value = pendingRecovery.sourcePath;
+            projectPathInput.value = defaultProjectPath(pendingRecovery.sourcePath);
+            recoveryBanner.hidden = false;
+            recoveryBanner.querySelector<HTMLElement>("[data-recovery-file]")!.textContent = pendingRecovery.sourceFile;
+          } else if (autoLoadSample) {
+            log("init", "auto-loading bundled sample solid for the workbench", "info");
+            void loadSample();
+          }
+        })
+        .catch((error) => {
+          log("recovery", `native recovery enumeration failed: ${String(error)}`, "err");
+          if (autoLoadSample) void loadSample();
+        });
+    }
+
+    const memTimer = setInterval(() => {
+      const mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+      if (mem && typeof mem.usedJSHeapSize === "number") {
+        memUsage.textContent = `JS heap: ${(mem.usedJSHeapSize / (1024 * 1024)).toFixed(1)} MB`;
+      }
+    }, 2000);
+
+    return () => {
+      clearInterval(memTimer);
+      if (unlistenDrag) unlistenDrag();
+      loadBtn.removeEventListener("click", onLoadClick);
+      sampleBtn.removeEventListener("click", onLoadSampleClick);
+      uploadBtn.removeEventListener("click", onUploadClick);
+      fileInput.removeEventListener("change", onFileChange);
+      voiceBtn.removeEventListener("click", onVoiceClick);
+      liveBtn.removeEventListener("click", onLiveClick);
+      planOpBtn.removeEventListener("click", onPlanOpClick);
+      approveOpBtn.removeEventListener("click", onApproveOpClick);
+      discardOpBtn.removeEventListener("click", onDiscardOpClick);
+      exportOpBtn.removeEventListener("click", onExportOpClick);
+      createPrompt.removeEventListener("keydown", onCreateKeydown);
+      exportPathInput.removeEventListener("keydown", onExportKeydown);
+      pathInput.removeEventListener("keydown", onPathKeydown);
+      parseBtn.removeEventListener("click", onParseClick);
+      saveProjectBtn.removeEventListener("click", onSaveProjectClick);
+      openProjectBtn.removeEventListener("click", onOpenProjectClick);
+      copyBtn.removeEventListener("click", onCopyClick);
+      recoverBtn.removeEventListener("click", onRecoverClick);
+      dismissRecoveryBtn.removeEventListener("click", onDismissRecoveryClick);
+      discardCorruptRecoveryBtn.removeEventListener("click", onDiscardCorruptRecoveryClick);
+      loadChangedProjectBtn.removeEventListener("click", onLoadChangedProjectClick);
+      dismissChangedProjectBtn.removeEventListener("click", onDismissChangedProjectClick);
+    };
+  }, [autoLoadSample]);
+
+  useEffect(() => {
+    if (!recentOpenPath) return;
+    const projectPathInput = document.querySelector<HTMLInputElement>("#project-path");
+    const openProjectBtn = document.querySelector<HTMLButtonElement>("#open-project-btn");
+    if (projectPathInput && openProjectBtn) {
+      projectPathInput.value = recentOpenPath;
+      openProjectBtn.click();
+    }
+    setRecentOpenPath(null);
+  }, [recentOpenPath]);
+
+  useEffect(() => {
+    const action = new URLSearchParams(location.search).get("zf_action");
+    const targets: Record<string, string> = {
+      "open-project": "#project-path",
+      "save-project": "#save-project-btn",
+      "import-step": "#upload-btn",
+      "export-step": "#export-path",
+    };
+    // AI Engineer deep-link: zf_action=plan&prompt=… drops a goal into the
+    // create-geometry flow and plans it (when the kernel is available).
+    if (action === "plan") {
+      const prompt = new URLSearchParams(location.search).get("prompt") ?? "";
+      window.requestAnimationFrame(() => {
+        const createPrompt = document.querySelector<HTMLInputElement>("#create-prompt");
+        if (!createPrompt) return;
+        createPrompt.value = prompt;
+        createPrompt.focus();
+        const planBtn = document.querySelector<HTMLButtonElement>("#plan-op-btn");
+        if (planBtn && !planBtn.disabled && prompt.trim()) planBtn.click();
+      });
+      navigate(location.pathname, { replace: true });
+      return;
+    }
+    // Recent-project deep links stash the target path so the workbench opens
+    // the exact project instead of only focusing the path field.
+    if (action === "open-project") {
+      let pendingPath: string | null = null;
+      try {
+        pendingPath = localStorage.getItem("zylforge-pending-project-path");
+        localStorage.removeItem("zylforge-pending-project-path");
+      } catch {
+        pendingPath = null;
+      }
+      if (pendingPath) {
+        window.requestAnimationFrame(() => {
+          const projectPathInput = document.querySelector<HTMLInputElement>("#project-path");
+          const openProjectBtn = document.querySelector<HTMLButtonElement>("#open-project-btn");
+          if (projectPathInput && openProjectBtn) {
+            projectPathInput.value = pendingPath;
+            openProjectBtn.click();
+          }
+        });
+        navigate(location.pathname, { replace: true });
+        return;
+      }
+    }
+    const selector = action ? targets[action] : undefined;
+    if (!selector) return;
+    window.requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
+    navigate(location.pathname, { replace: true });
+  }, [location.pathname, location.search, navigate]);
+
+  // Workbench command handlers — the command bus the menus, palette, and
+  // shortcuts dispatch into. Every handler queries the live DOM (or the
+  // viewport handle) at dispatch time, so it works regardless of mount order.
+  useEffect(() => {
+    const offs = [
+      onCommand("viewport:reset-camera", () => viewportRef.current?.resetCamera()),
+      onCommand("viewport:zoom-fit", () => viewportRef.current?.zoomFit()),
+      onCommand("viewport:toggle-grid", () => {
+        const visible = viewportRef.current?.toggleGrid() ?? true;
+        pushNotification("info", `Grid ${visible ? "shown" : "hidden"}`, "Viewport grid toggled.");
+      }),
+      onCommand("viewport:inspect-selection", () => {
+        const inspection = viewportRef.current?.inspectSelection();
+        if (inspection) {
+          pushNotification("info", `Inspecting ${inspection.kind} ${inspection.id}`, inspection.detail);
+        } else {
+          pushNotification("info", "Nothing selected", "Click a face or edge in the viewport to inspect it.");
+        }
+      }),
+      onCommand("selection:select-all", () => viewportRef.current?.selectAllFaces()),
+      onCommand("selection:clear", () => viewportRef.current?.clearSelection()),
+      onCommand("edit:undo", () => {
+        const active = document.activeElement;
+        if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+          document.execCommand("undo");
+        }
+      }),
+      onCommand("edit:redo", () => {
+        const active = document.activeElement;
+        if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+          document.execCommand("redo");
+        }
+      }),
+      onCommand("geometry:plan", () => {
+        const createPrompt = document.querySelector<HTMLInputElement>("#create-prompt");
+        createPrompt?.focus();
+      }),
+      onCommand("geometry:approve", () => {
+        document.querySelector<HTMLButtonElement>("#approve-op-btn")?.click();
+      }),
+      onCommand("geometry:discard", () => {
+        document.querySelector<HTMLButtonElement>("#discard-op-btn")?.click();
+      }),
+      onCommand("project:save", () => {
+        document.querySelector<HTMLButtonElement>("#save-project-btn")?.focus();
+      }),
+      onCommand("project:import-step", () => {
+        document.querySelector<HTMLButtonElement>("#upload-btn")?.focus();
+      }),
+      onCommand("project:export-step", () => {
+        document.querySelector<HTMLInputElement>("#export-path")?.focus();
+      }),
+    ];
+    return () => offs.forEach((off) => off());
+  }, []);
+
+  return (
+    <div className="workbench-screen">
+      <div className="workbench-head">
+        <div>
+          <h1>Engineering Workbench</h1>
+          <p className="screen-domain">CAD · Geometry · AI Intent</p>
+        </div>
+        <span id="kernel-badge" className="connection-badge">
+          <span className="dot" />
+          <span data-kernel-label>Checking kernel…</span>
+        </span>
+      </div>
+
+      <div id="preview-banner" className="preview-banner" hidden>
+        Preview mode &mdash; Tauri kernel commands unavailable. Run <code>npm run tauri dev</code> for the real app.
+      </div>
+
+      <div id="recovery-banner" className="recovery-banner" hidden role="status" aria-live="polite">
+        <span>Local recovery snapshot found for <strong data-recovery-file>your last model</strong>. The file will be reloaded through OCCT.</span>
+        <button id="recover-btn" className="btn primary">Reload model</button>
+        <button id="dismiss-recovery-btn" className="btn ghost">Dismiss</button>
+      </div>
+
+      <div id="corrupt-recovery-banner" className="recovery-banner changed-project-banner" hidden role="alert">
+        <span>ZylForge found <strong data-corrupt-count>0</strong> corrupt recovery snapshot(s). They were not restored.</span>
+        <button id="discard-corrupt-recovery-btn" className="btn ghost">Discard corrupt data</button>
+      </div>
+
+      <div id="changed-project-banner" className="recovery-banner changed-project-banner" hidden role="alert" aria-live="assertive">
+        <span>The source file for <strong id="changed-project-file">this project</strong> <span data-project-warning>could not be verified</span>. Reload it through OCCT?</span>
+        <button id="load-changed-project-btn" className="btn primary">Reload changed source</button>
+        <button id="dismiss-changed-project-btn" className="btn ghost">Keep unopened</button>
+      </div>
+
+      <main className="workspace">
+        <section className="panel geometry-panel" aria-labelledby="geometry-title">
+          <h2 id="geometry-title">
+            Geometry
+            <span className="panel-tag">OCCT 8.0.0 &middot; millimetres</span>
+          </h2>
+
+          {/* The workbench leads with the live model: badges (status) → 3D
+              viewport → measured properties. The file-load controls sit below,
+              since the workbench opens on a real sample and loading another
+              file is the secondary action. */}
+          <div id="geometry-badges" className="badges" aria-live="polite"></div>
+
+          <EngineeringViewport ref={viewportRef} shape={loadedShape} initialState={viewportState} onStateChange={setViewportState} />
+
+          <div className="metrics" aria-label="Measured properties">
+            <div className="metric">
+              <span className="metric-label">Volume</span>
+              <span id="m-volume" className="metric-value mono">&mdash;</span>
+              <span className="metric-unit">mm&sup3;</span>
+            </div>
+            <div className="metric">
+              <span className="metric-label">Surface area</span>
+              <span id="m-area" className="metric-value mono">&mdash;</span>
+              <span className="metric-unit">mm&sup2;</span>
+            </div>
+            <div className="metric metric-wide">
+              <span className="metric-label">Size (x &times; y &times; z)</span>
+              <span id="m-size" className="metric-value mono sm">&mdash;</span>
+              <span className="metric-unit">mm</span>
+            </div>
+            <div className="metric">
+              <span className="metric-label">Topology</span>
+              <span id="m-topology" className="metric-value mono sm">&mdash;</span>
+              <span className="metric-unit">faces / edges</span>
+            </div>
+          </div>
+
+          <p id="geometry-detail" className="detail-line mono">&nbsp;</p>
+          <p id="topology-detail" className="detail-line mono">&nbsp;</p>
+
+          <div className="load-divider" role="separator" aria-label="Load a different model">Load a model</div>
+
+          <div id="drop-zone" className="drop-zone" role="button" tabIndex={0}
+               aria-label="Drop a ZylForge project or STEP file here, or use the path fields below">
+            <p className="drop-main">Drop a <code>.zylforge.json</code>, <code>.step</code>, or <code>.stp</code> file here</p>
+            <p className="drop-sub">Projects verify their source fingerprint; STEP files are parsed in an isolated process</p>
+          </div>
+
+          <div className="path-row">
+            <label className="sr-only" htmlFor="step-path">STEP file path</label>
+            <input type="text" id="step-path" spellCheck={false} placeholder="C:/parts/client-part.step" />
+            <button id="load-btn" className="btn primary">Load STEP</button>
+            <button id="upload-btn" className="btn" title="Choose a STEP file to open (parsed by the real OCCT kernel)">Open file…</button>
+            <button id="sample-btn" className="btn" title="Load the bundled sample solid (real OCCT geometry)">Load sample</button>
+            <input type="file" id="file-input" accept=".step,.stp" hidden aria-hidden="true" />
+          </div>
+
+          <div className="path-row project-path-row">
+            <label className="sr-only" htmlFor="project-path">ZylForge project file path</label>
+            <input type="text" id="project-path" spellCheck={false}
+                   placeholder="C:/projects/bracket.zylforge.json" />
+            <button id="open-project-btn" className="btn" disabled>Open Project</button>
+            <button id="save-project-btn" className="btn" disabled>Save Project</button>
+          </div>
+          <p className="project-save-note">Saves a local <code>.zylforge.json</code> reference. Updating an existing project preserves its prior document as <code>.bak</code>.</p>
+          <RecentProjects
+            enabled={"__TAURI_INTERNALS__" in window}
+            refreshToken={recentRefreshToken}
+            onOpen={setRecentOpenPath}
+          />
+        </section>
+
+        <section className="panel ai-panel" aria-labelledby="ai-title">
+          <h2 id="ai-title">AI &amp; Geometry</h2>
+
+          {/* REAL, kernel-backed geometry creation. The plan is computed
+              deterministically by the kernel planner, shown here for approval,
+              and only then executed — geometryOperation.ts enforces the gate
+              (build is reachable only via Approve from a shown `planned` state).
+              This is distinct from the provider-aware intent parser below. */}
+          <div className="create-geometry">
+            <div className="subhead">
+              <h3>Create geometry</h3>
+              <span className="panel-tag">real · deterministic · approval-gated</span>
+            </div>
+            <label className="field-label" htmlFor="create-prompt">Request a primitive by dimensions</label>
+            <div className="path-row">
+              <input type="text" id="create-prompt" spellCheck={false}
+                     placeholder="create a 100 x 50 x 20 mm box" />
+              <button id="plan-op-btn" className="btn primary">Plan operation</button>
+            </div>
+
+            <div id="op-plan" className="op-plan" hidden>
+              <p id="op-summary" className="op-summary"></p>
+              <p id="op-provenance" className="note"></p>
+              <div className="button-row">
+                <button id="approve-op-btn" className="btn primary" disabled>Approve &amp; build</button>
+                <button id="discard-op-btn" className="btn" disabled>Discard</button>
+              </div>
+
+              <div id="op-export" className="path-row op-export" hidden>
+                <label className="field-label sr-only" htmlFor="export-path">STEP export path</label>
+                <input type="text" id="export-path" spellCheck={false}
+                       placeholder="C:/exports/box_100x50x20mm.step" />
+                <button id="export-op-btn" className="btn" disabled>Export STEP</button>
+              </div>
+            </div>
+            <p id="op-status" className="note" aria-live="polite"></p>
+          </div>
+
+          <div className="load-divider">Natural-language intent</div>
+
+          <div className="subhead">
+            <h3>Intent parser</h3>
+            <span className="panel-tag warn">provider-aware &mdash; kernel remains authoritative</span>
+          </div>
+          <label className="field-label" htmlFor="nl-prompt">Describe the part in plain language</label>
+          <textarea id="nl-prompt" rows={3}
+                    placeholder="Example: bracket for a 5 kg motor mount, aluminium, 3 mm walls"></textarea>
+          <div className="button-row">
+            <button id="parse-btn" className="btn primary">Parse intent</button>
+            <button id="voice-btn" className="btn" disabled
+                    title="Checking voice availability…">🎙 Voice</button>
+            <button id="live-btn" className="btn" disabled
+                    title="Checking live availability…">● Live</button>
+            <button id="refine-btn" className="btn" disabled
+                    title="Iterative refinement requires the real local model (Phase 2)">Refine intent</button>
+          </div>
+          <p id="modality-note" className="note" aria-live="polite">Checking AI input capabilities…</p>
+
+          <div className="confidence-block">
+            <div className="confidence-head">
+              <span className="field-label">Confidence</span>
+              <span id="confidence-value" className="mono">&mdash;</span>
+            </div>
+            <div className="meter" role="meter" aria-label="Intent confidence" aria-valuemin={0}
+                 aria-valuemax={100} aria-valuenow={0} aria-valuetext="No result yet">
+              <div id="confidence-fill" className="meter-fill" style={{ width: "0%" }}></div>
+            </div>
+            <p id="confidence-note" className="note">No result yet.</p>
+          </div>
+
+          <div id="intent-badges" className="badges" aria-live="polite"></div>
+        </section>
+      </main>
+
+      <section className="panel output-panel" aria-labelledby="output-title">
+        <div className="output-head">
+          <h2 id="output-title">Output</h2>
+          <div className="output-actions">
+            <span id="op-timing" className="mono dim" aria-live="polite"></span>
+            <button id="copy-report-btn" className="btn ghost">Copy report</button>
+          </div>
+        </div>
+        <nav className="tabs" role="tablist" aria-label="Output views">
+          <button className="tab" role="tab" id="tab-btn-geometry" data-tab="geometry"
+                  aria-selected="true" aria-controls="tab-geometry">Geometry</button>
+          <button className="tab" role="tab" id="tab-btn-intent" data-tab="intent"
+                  aria-selected="false" aria-controls="tab-intent" tabIndex={-1}>Intent</button>
+          <button className="tab" role="tab" id="tab-btn-manufacturing" data-tab="manufacturing"
+                  aria-selected="false" aria-controls="tab-manufacturing" tabIndex={-1}>Manufacturing</button>
+          <button className="tab" role="tab" id="tab-btn-logs" data-tab="logs"
+                  aria-selected="false" aria-controls="tab-logs" tabIndex={-1}>Logs</button>
+        </nav>
+        <div className="tab-content">
+          <div className="tab-panel" role="tabpanel" id="tab-geometry" aria-labelledby="tab-btn-geometry">
+            <pre id="geometry-output" className="json-view mono"><span className="dim">Ready. Load a STEP file to see kernel measurements.</span></pre>
+          </div>
+          <div className="tab-panel" role="tabpanel" id="tab-intent" aria-labelledby="tab-btn-intent" hidden>
+            <pre id="intent-output" className="json-view mono"><span className="dim">Parsed intent will appear here.</span></pre>
+          </div>
+          <div className="tab-panel" role="tabpanel" id="tab-manufacturing" aria-labelledby="tab-btn-manufacturing" hidden>
+            <div className="dfm-panel">
+              <div id="dfm-summary" className="dfm-summary"></div>
+              <div id="dfm-checks" className="dfm-checks"></div>
+              <p id="dfm-note" className="dfm-note"></p>
+            </div>
+          </div>
+          <div className="tab-panel" role="tabpanel" id="tab-logs" aria-labelledby="tab-btn-logs" hidden>
+            <ul id="log-list" className="log-list" aria-live="polite"></ul>
+          </div>
+        </div>
+      </section>
+
+      <footer className="workbench-status">
+        <span id="kernel-version" className="mono">Kernel: &mdash;</span>
+        <span id="last-op" className="mono">Last operation: none</span>
+        <span id="mem-usage" className="mono">JS heap: &mdash;</span>
+      </footer>
+    </div>
+  );
+}
+
+export default StepViewer;

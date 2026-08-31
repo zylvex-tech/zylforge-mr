@@ -1,0 +1,187 @@
+.experience-adapted-button-container {
+  position: relative;
+  display: inline-block;
+}
+
+.experience-button {
+  padding: 0.75rem 1.5rem;
+  border: none;
+  border-radius: 8px;
+  font-size: 1rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  position: relative;
+}
+
+.experience-button.guided {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  padding: 1rem 2rem;
+  font-size: 1.1rem;
+}
+
+.experience-button.guided:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(102, 126, 234, 0.3);
+}
+
+.experience-button.professional {
+  background: #667eea;
+  color: white;
+  border: 2px solid #667eea;
+}
+
+.experience-button.professional:hover {
+  background: #764ba2;
+  border-color: #764ba2;
+}
+
+.experience-button.expert {
+  background: transparent;
+  color: #667eea;
+  border: 1px solid #667eea;
+  padding: 0.5rem 1rem;
+  font-size: 0.9rem;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.experience-button.expert:hover {
+  background: rgba(102, 126, 234, 0.1);
+}
+
+.experience-button.advanced-hidden {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.experience-button.advanced-hidden:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+.advanced-feature-badge {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  background: #ff6b6b;
+  color: white;
+  padding: 0.25rem 0.5rem;
+  border-radius: 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  box-shadow: 0 2px 8px rgba(255, 107, 107, 0.3);
+  animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+.badge-icon {
+  font-size: 0.8rem;
+}
+
+.badge-text {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+}
+
+.guidance-tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: #1a1a2e;
+  color: white;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transition: all 0.3s ease;
+  z-index: 1000;
+}
+
+.experience-button:hover + .guidance-tooltip {
+  opacity: 1;
+  visibility: visible;
+}
+
+.tooltip-content {
+  position: relative;
+}
+
+.tooltip-content::before {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 6px solid transparent;
+  border-top-color: #1a1a2e;
+}
+
+/* Dark mode support */
+@media (prefers-color-scheme: dark) {
+  .experience-button.guided {
+    background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+  }
+
+  .experience-button.professional {
+    background: #764ba2;
+    border-color: #764ba2;
+  }
+
+  .experience-button.professional:hover {
+    background: #667eea;
+    border-color: #667eea;
+  }
+
+  .experience-button.expert {
+    color: #a0a0ff;
+    border-color: #a0a0ff;
+  }
+
+  .experience-button.expert:hover {
+    background: rgba(160, 160, 255, 0.1);
+  }
+
+  .guidance-tooltip {
+    background: #ffffff;
+    color: #1a1a2e;
+  }
+
+  .tooltip-content::before {
+    border-top-color: #ffffff;
+  }
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+  .experience-button.guided {
+    padding: 0.875rem 1.75rem;
+    font-size: 1rem;
+  }
+
+  .experience-button.expert {
+    padding: 0.4rem 0.875rem;
+    font-size: 0.85rem;
+  }
+
+  .advanced-feature-badge {
+    top: -6px;
+    right: -6px;
+    padding: 0.2rem 0.4rem;
+    font-size: 0.7rem;
+  }
+}

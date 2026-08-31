@@ -1,0 +1,150 @@
+.guest-navigation {
+  background: white;
+  border-bottom: 1px solid #e0e0e0;
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+}
+
+.guest-nav-container {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 1rem 2rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.guest-nav-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  cursor: pointer;
+}
+
+.brand-logo {
+  width: 1.7rem;
+  height: 1.7rem;
+  padding: 0.28rem;
+  color: #1a1a2e;
+  background: linear-gradient(135deg, #667eea, #4f46e5);
+  border-radius: 6px;
+  box-sizing: border-box;
+}
+
+.brand-name {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #1a1a2e;
+}
+
+.guest-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+}
+
+.guest-nav-link {
+  background: none;
+  border: none;
+  color: #666;
+  font-size: 0.95rem;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 0.5rem 1rem;
+  border-radius: 6px;
+  transition: all 0.3s ease;
+}
+
+.guest-nav-link:hover {
+  background: #f8f9fa;
+  color: #667eea;
+}
+
+.guest-nav-button {
+  background: #667eea;
+  color: white;
+  border: none;
+  padding: 0.625rem 1.5rem;
+  border-radius: 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.guest-nav-button:hover {
+  background: #764ba2;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+}
+
+.guest-nav-button.primary {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.guest-nav-button.primary:hover {
+  background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+}
+
+/* Dark mode support */
+@media (prefers-color-scheme: dark) {
+  .guest-navigation {
+    background: #1a1a2e;
+    border-bottom-color: #3a3a5e;
+  }
+
+  .brand-name {
+    color: #ffffff;
+  }
+
+  .guest-nav-link {
+    color: #a0a0a0;
+  }
+
+  .guest-nav-link:hover {
+    background: #2a2a4e;
+    color: #a0a0ff;
+  }
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+  .guest-nav-container {
+    padding: 1rem;
+  }
+
+  .guest-nav-links {
+    gap: 0.75rem;
+  }
+
+  .guest-nav-link {
+    padding: 0.5rem 0.75rem;
+    font-size: 0.85rem;
+  }
+
+  .guest-nav-button {
+    padding: 0.5rem 1rem;
+    font-size: 0.85rem;
+  }
+
+  .brand-name {
+    font-size: 1.1rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .guest-nav-links {
+    gap: 0.5rem;
+  }
+
+  .guest-nav-link {
+    padding: 0.5rem;
+    font-size: 0.8rem;
+  }
+
+  .guest-nav-button {
+    padding: 0.5rem 0.75rem;
+    font-size: 0.8rem;
+  }
+}

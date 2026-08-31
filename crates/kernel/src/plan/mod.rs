@@ -1,0 +1,1457 @@
+//! Deterministic geometry-operation planning (the KERNEL-DETERMINES step).
+//!
+//! Pipeline position (master directive §14–§15):
+//!   user request → AI intent (PROPOSES) → **plan (KERNEL DETERMINES)** →
+//!   user APPROVES → kernel execute → real geometry.
+//!
+//! The AI proposes *what* the user wants in natural language. This module turns
+//! a recognized request into a concrete, parameterized, executable operation and
+//! resolves its exact numeric dimensions **deterministically from the
+//! authoritative request text** — never by trusting a language model to have
+//! done arithmetic. That is what makes "create a 100×50×20 box" verifiable: the
+//! numbers 100/50/20 are parsed here and handed to OCCT unchanged.
+//!
+//! HONESTY CONTRACT:
+//!   * This planner recognizes ONLY operations the kernel can actually execute.
+//!     Today that is a single primitive: an axis-aligned box. A request for a
+//!     sphere, a bracket, or anything under-specified returns a typed
+//!     [`KernelError::Planning`] — it NEVER silently substitutes a default box.
+//!   * No geometry is built and no state is mutated here. Planning is a pure,
+//!     side-effect-free proposal; execution happens only after approval.
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::approval::{self, ApprovalAuthority, ApprovalToken};
+use crate::geometry::{self, isolated_parser, ShapeHandle};
+use crate::{KernelError, KernelResult};
+
+/// A concrete, executable kernel operation with fully resolved parameters.
+/// Serializable so it can be proposed to the UI, approved by the user, and sent
+/// back verbatim for execution — the approved operation is what runs, nothing
+/// re-derived.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum PlannedOperation {
+    /// Axis-aligned box spanning the origin to (dx, dy, dz) millimetres.
+    CreateBox { dx_mm: f64, dy_mm: f64, dz_mm: f64 },
+    /// Cylinder of radius r_mm, height h_mm, spanning origin to (0, 0, h_mm).
+    CreateCylinder { r_mm: f64, h_mm: f64 },
+    /// Translate the active body by (dx, dy, dz) millimetres.
+    TranslateActive { dx_mm: f64, dy_mm: f64, dz_mm: f64 },
+}
+
+impl PlannedOperation {
+    /// Canonical, versioned bytes used for approval binding. This deliberately
+    /// avoids JSON formatting/field-order ambiguity and preserves every f64 bit.
+    pub fn canonical_bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(32);
+        bytes.extend_from_slice(b"zylforge.geometry.v1\0");
+        match self {
+            PlannedOperation::CreateBox {
+                dx_mm,
+                dy_mm,
+                dz_mm,
+            } => {
+                bytes.push(1);
+                bytes.extend_from_slice(&dx_mm.to_bits().to_be_bytes());
+                bytes.extend_from_slice(&dy_mm.to_bits().to_be_bytes());
+                bytes.extend_from_slice(&dz_mm.to_bits().to_be_bytes());
+            }
+            PlannedOperation::CreateCylinder { r_mm, h_mm } => {
+                bytes.push(2);
+                bytes.extend_from_slice(&r_mm.to_bits().to_be_bytes());
+                bytes.extend_from_slice(&h_mm.to_bits().to_be_bytes());
+            }
+            PlannedOperation::TranslateActive { dx_mm, dy_mm, dz_mm } => {
+                bytes.push(3);
+                bytes.extend_from_slice(&dx_mm.to_bits().to_be_bytes());
+                bytes.extend_from_slice(&dy_mm.to_bits().to_be_bytes());
+                bytes.extend_from_slice(&dz_mm.to_bits().to_be_bytes());
+            }
+        }
+        bytes
+    }
+
+    pub(crate) fn geometry_params_hash(&self) -> String {
+        approval::sha256_hex(&self.canonical_bytes())
+    }
+
+    /// A stable, human-readable one-line summary for the approval UI. Presents
+    /// only what the kernel will actually do — no claims about validity,
+    /// manufacturability, or fitness for purpose (those are post-execution,
+    /// deterministic-verification concerns).
+    pub fn summary(&self) -> String {
+        match self {
+            PlannedOperation::CreateBox {
+                dx_mm,
+                dy_mm,
+                dz_mm,
+            } => format!(
+                "Create an axis-aligned box, {}×{}×{} mm (origin-anchored). \
+                 Expected volume {} mm³ — the kernel will measure the real value on execution.",
+                trim(*dx_mm),
+                trim(*dy_mm),
+                trim(*dz_mm),
+                trim(dx_mm * dy_mm * dz_mm),
+            ),
+            PlannedOperation::CreateCylinder { r_mm, h_mm } => format!(
+                "Create a cylinder, radius {} mm × height {} mm, on the Z axis. \
+                 Expected volume {} mm³ — the kernel will measure the real value on execution.",
+                trim(*r_mm),
+                trim(*h_mm),
+                trim(std::f64::consts::PI * r_mm * r_mm * h_mm),
+            ),
+            PlannedOperation::TranslateActive { dx_mm, dy_mm, dz_mm } => format!(
+                "Translate the active body by ({}, {}, {}) mm — a rigid move of the \
+                 current shape; the kernel will measure the real result on execution.",
+                trim(*dx_mm),
+                trim(*dy_mm),
+                trim(*dz_mm),
+            ),
+        }
+    }
+}
+
+/// A planned operation plus provenance for the approval surface. `provenance`
+/// states exactly how the parameters were obtained so the user can see that the
+/// dimensions were parsed deterministically from their own words, not invented.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OperationPlan {
+    pub plan_id: String,
+    pub operation: PlannedOperation,
+    pub summary: String,
+    pub provenance: String,
+    /// The normalized request text the planner matched against (echoed back so
+    /// the UI can show what was interpreted).
+    pub request: String,
+    pub source_intent_hash: String,
+    pub geometry_params_hash: String,
+    #[serde(default)]
+    pub approval_token: Option<ApprovalToken>,
+}
+
+/// Exact renderer-returned payload accepted by execute/export. Missing tokens
+/// deserialize as `None` so the kernel can return `UnauthorizedExecution`
+/// explicitly instead of relying on a generic IPC argument error.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovedOperation {
+    pub plan_id: String,
+    pub request: String,
+    pub operation: PlannedOperation,
+    #[serde(default)]
+    pub approval_token: Option<ApprovalToken>,
+}
+
+impl From<&OperationPlan> for ApprovedOperation {
+    fn from(plan: &OperationPlan) -> Self {
+        Self {
+            plan_id: plan.plan_id.clone(),
+            request: plan.request.clone(),
+            operation: plan.operation.clone(),
+            approval_token: plan.approval_token.clone(),
+        }
+    }
+}
+
+/// One persisted body in the stateful geometry document. `step_bytes` is the
+/// serialized STEP (AP242) B-Rep that can be re-ingested by a FRESH isolated
+/// worker for the next operation — the parent never holds a live `Solid`, only
+/// this plain data.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DocumentBody {
+    pub id: String,
+    pub label: String,
+    pub step_bytes: Vec<u8>,
+    pub shape: isolated_parser::ShapeData,
+}
+
+/// The stateful engineering document: a registry of named bodies plus the active
+/// one. This is what makes "translate the active body" meaningful across turns —
+/// the active body's STEP bytes persist here between chat turns, so a later
+/// operation can re-ingest them in a fresh worker.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GeometryDocument {
+    pub bodies: Vec<DocumentBody>,
+    pub active_body_id: Option<String>,
+}
+
+impl GeometryDocument {
+    pub fn active_body(&self) -> Option<&DocumentBody> {
+        self.active_body_id
+            .as_ref()
+            .and_then(|id| self.bodies.iter().find(|b| &b.id == id))
+    }
+
+    /// Register a body as active, replacing any prior body with the same id.
+    pub fn set_active(&mut self, body: DocumentBody) {
+        let id = body.id.clone();
+        self.bodies.retain(|b| b.id != id);
+        self.bodies.push(body);
+        self.active_body_id = Some(id);
+    }
+
+    pub fn next_body_id(&self) -> String {
+        format!("body_{}", self.bodies.len() + 1)
+    }
+}
+
+/// Deterministically plan a kernel operation from a natural-language request.
+///
+/// Returns a typed [`KernelError::Planning`] when the request names no supported
+/// operation, or names one (a box) but does not carry three positive dimensions.
+/// It NEVER guesses dimensions or falls back to a default shape.
+pub fn plan_from_request(request: &str) -> KernelResult<OperationPlan> {
+    let trimmed = request.trim();
+    if trimmed.is_empty() {
+        return Err(KernelError::Planning(
+            "PLAN_EMPTY_REQUEST: the request is empty; describe the geometry to create".into(),
+        ));
+    }
+
+    let lower = trimmed.to_lowercase();
+
+    // Translation has priority: "translate/move/shift [the active body] by (x, y, z)".
+    let mentions_translate = [
+        "translate",
+        "translate active",
+        "move the active body",
+        "move active",
+        "shift the active body",
+        "shift active",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw));
+
+    if mentions_translate {
+        return plan_translate(trimmed, &lower);
+    }
+
+    let mentions_cylinder = ["cylinder", "cylindrical", "cyl"].iter().any(|_kw| {
+        lower
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|w| w == "cylinder" || w == "cylindrical" || w == "cyl")
+    });
+    if mentions_cylinder {
+        return plan_cylinder(trimmed, &lower);
+    }
+
+    let mentions_box = [
+        "box",
+        "cube",
+        "cuboid",
+        "block",
+        "rectangular prism",
+        "rect prism",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw));
+
+    if !mentions_box {
+        return Err(KernelError::Planning(format!(
+            "PLAN_UNSUPPORTED_OPERATION: no kernel-executable operation was recognized in {request:?}. \
+             This build can create an axis-aligned box, a cylinder, or translate the active body \
+             (e.g. \"create a 100x50x20 mm box\" or \"translate the active body by 0, 0, 100 mm\"); \
+             other primitives and features are not yet implemented."
+        )));
+    }
+
+    let dims = extract_dimensions_mm(trimmed).ok_or_else(|| {
+        KernelError::Planning(format!(
+            "PLAN_DIMENSIONS_NOT_FOUND: recognized a box request but could not read three positive \
+             dimensions from {request:?}. Specify them like \"100 x 50 x 20 mm\"."
+        ))
+    })?;
+
+    // A cube shorthand ("50mm cube") supplies one dimension for all three.
+    let [dx, dy, dz] = dims;
+
+    let operation = PlannedOperation::CreateBox {
+        dx_mm: dx,
+        dy_mm: dy,
+        dz_mm: dz,
+    };
+    geometry::occt_ffi::validate_box_dimensions(dx, dy, dz)
+        .map_err(|error| KernelError::Planning(error.to_string()))?;
+    let source_intent_hash = source_intent_hash(trimmed);
+    let geometry_params_hash = operation.geometry_params_hash();
+    Ok(OperationPlan {
+        // Pure planning remains deterministic and does not issue authority
+        // tokens. The desktop command authorizes this plan with its native key.
+        plan_id: Uuid::new_v4().to_string(),
+        summary: operation.summary(),
+        provenance: "Dimensions parsed deterministically from the request text by the kernel \
+                     planner (not derived by a language model)."
+            .into(),
+        request: trimmed.to_string(),
+        source_intent_hash,
+        geometry_params_hash,
+        approval_token: None,
+        operation,
+    })
+}
+
+/// Plan a cylinder: radius and height from the request text. Accepts
+/// "cylinder radius 50 height 200", "cylinder r=50 h=200", "cylinder 50x200",
+/// and other natural phrasings the shared tokenizer can read. Two positive,
+/// finite dimensions are required.
+fn plan_cylinder(request: &str, lower: &str) -> KernelResult<OperationPlan> {
+    let dims = extract_cylinder_dims(lower).ok_or_else(|| {
+        KernelError::Planning(format!(
+            "PLAN_DIMENSIONS_NOT_FOUND: recognized a cylinder request but could not read radius \
+             and height from {request:?}. Specify them like \"radius 50 mm, height 200 mm\"."
+        ))
+    })?;
+    let (r_mm, h_mm) = dims;
+    let operation = PlannedOperation::CreateCylinder { r_mm, h_mm };
+    geometry::occt_ffi::validate_cylinder_dimensions(r_mm, h_mm)
+        .map_err(|error| KernelError::Planning(error.to_string()))?;
+    let source_intent_hash = source_intent_hash(request.trim());
+    let geometry_params_hash = operation.geometry_params_hash();
+    Ok(OperationPlan {
+        plan_id: Uuid::new_v4().to_string(),
+        summary: operation.summary(),
+        provenance: "Cylinder radius and height parsed deterministically from the request text by \
+                     the kernel planner (not derived by a language model)."
+            .into(),
+        request: request.trim().to_string(),
+        source_intent_hash,
+        geometry_params_hash,
+        approval_token: None,
+        operation,
+    })
+}
+
+/// Plan a translation of the active body: three signed components (defaulting
+/// missing ones to 0). The executed body is the document's current active body
+/// at execution time — the plan binds the vector, not the body (the body is
+/// identified by "active", which is exactly what the user approved).
+fn plan_translate(request: &str, lower: &str) -> KernelResult<OperationPlan> {
+    let dims = extract_translate_dims(lower).ok_or_else(|| {
+        KernelError::Planning(format!(
+            "PLAN_TRANSLATE_VECTOR_NOT_FOUND: recognized a translate request but could not read a \
+             translation vector from {request:?}. Specify it like \"translate the active body by \
+             0, 0, 100 mm\" or \"move up 100 mm\"."
+        ))
+    })?;
+    let [dx_mm, dy_mm, dz_mm] = dims;
+    let operation = PlannedOperation::TranslateActive {
+        dx_mm,
+        dy_mm,
+        dz_mm,
+    };
+    geometry::occt_ffi::validate_translation(dx_mm, dy_mm, dz_mm)
+        .map_err(|error| KernelError::Planning(error.to_string()))?;
+    let source_intent_hash = source_intent_hash(request.trim());
+    let geometry_params_hash = operation.geometry_params_hash();
+    Ok(OperationPlan {
+        plan_id: Uuid::new_v4().to_string(),
+        summary: operation.summary(),
+        provenance: "Translation vector parsed deterministically from the request text by the \
+                     kernel planner (not derived by a language model)."
+            .into(),
+        request: request.trim().to_string(),
+        source_intent_hash,
+        geometry_params_hash,
+        approval_token: None,
+        operation,
+    })
+}
+
+/// Plan and authorize a geometry operation at the native trust boundary.
+///
+/// `plan_from_request` remains the side-effect-free parser used when callers
+/// only need to inspect a proposal. Any caller that intends to execute or
+/// export must use this function (or an equivalent native approval flow) so a
+/// signed token is issued and verified before the plan crosses an IPC boundary.
+pub fn plan_geometry_operation(
+    request: &str,
+    authority: &ApprovalAuthority,
+) -> KernelResult<OperationPlan> {
+    let mut plan = plan_from_request(request)?;
+    authorize_plan(&mut plan, authority)?;
+    Ok(plan)
+}
+
+fn source_intent_hash(request: &str) -> String {
+    let mut bytes = b"zylforge.source-intent.v1\0".to_vec();
+    bytes.extend_from_slice(request.trim().as_bytes());
+    approval::sha256_hex(&bytes)
+}
+
+/// Replace the plan's placeholder token with a token issued by the native
+/// authority. The renderer never chooses claims or the signing key.
+pub fn authorize_plan(plan: &mut OperationPlan, authority: &ApprovalAuthority) -> KernelResult<()> {
+    let token = authority.issue(
+        plan.plan_id.clone(),
+        plan.source_intent_hash.clone(),
+        plan.geometry_params_hash.clone(),
+    )?;
+    authority.verify_for(
+        &token,
+        &plan.plan_id,
+        &plan.source_intent_hash,
+        &plan.geometry_params_hash,
+    )?;
+    plan.approval_token = Some(token);
+    Ok(())
+}
+
+pub(crate) fn verify_approval(
+    plan_id: &str,
+    request: &str,
+    operation: &PlannedOperation,
+    token: Option<&ApprovalToken>,
+    authority: &ApprovalAuthority,
+) -> KernelResult<()> {
+    let token = token
+        .ok_or_else(|| KernelError::UnauthorizedExecution("approval token is required".into()))?;
+    let expected_source = source_intent_hash(request.trim());
+    let expected_geometry = operation.geometry_params_hash();
+    authority.verify_for(token, plan_id, &expected_source, &expected_geometry)
+}
+
+fn verify_approved_payload(
+    approved: &ApprovedOperation,
+    authority: &ApprovalAuthority,
+) -> KernelResult<()> {
+    verify_approval(
+        &approved.plan_id,
+        &approved.request,
+        &approved.operation,
+        approved.approval_token.as_ref(),
+        authority,
+    )
+}
+
+/// Execute an APPROVED operation, producing real, measured geometry. This is the
+/// only function here that builds anything; callers must gate it behind explicit
+/// user approval of the corresponding [`OperationPlan`].
+pub fn execute(
+    approved: &ApprovedOperation,
+    authority: &ApprovalAuthority,
+) -> KernelResult<ShapeHandle> {
+    verify_approved_payload(approved, authority)?;
+    execute_verified(&approved.operation)
+}
+
+/// Verify that `approved` is authentically authorized by `authority` WITHOUT
+/// executing anything. Public so commands can fail closed before any
+/// target-path or geometry behavior is observable.
+pub fn verify_approved(
+    approved: &ApprovedOperation,
+    authority: &ApprovalAuthority,
+) -> KernelResult<()> {
+    verify_approved_payload(approved, authority)
+}
+
+/// Execute an APPROVED operation in the isolated geometry worker, returning the
+/// raw plain-data shape. Token-gated exactly like [`execute`]; the Tauri command
+/// layer serializes this plain data directly instead of round-tripping through
+/// a [`ShapeHandle`].
+///
+/// NOTE: `TranslateActive` cannot be executed here — it requires the document's
+/// active body (STEP bytes). Use [`execute_with_document`] for that operation.
+pub fn execute_isolated(
+    approved: &ApprovedOperation,
+    authority: &ApprovalAuthority,
+) -> KernelResult<isolated_parser::ShapeData> {
+    verify_approved_payload(approved, authority)?;
+    match &approved.operation {
+        PlannedOperation::CreateBox {
+            dx_mm,
+            dy_mm,
+            dz_mm,
+        } => geometry::create_box_isolated(*dx_mm, *dy_mm, *dz_mm),
+        PlannedOperation::CreateCylinder { r_mm, h_mm } => {
+            geometry::create_cylinder_isolated(*r_mm, *h_mm)
+        }
+        PlannedOperation::TranslateActive { .. } => Err(KernelError::Planning(
+            "TranslateActive requires the stateful document's active body; use \
+             execute_with_document instead of execute_isolated"
+                .into(),
+        )),
+    }
+}
+
+/// Execute an APPROVED operation against the stateful document. This is the
+/// Phase 2A entry point: it verifies the token, executes in the isolated worker,
+/// and updates the document's body registry so the result persists across turns.
+///
+/// * `CreateBox` / `CreateCylinder` — create the primitive, register it as the
+///   active body (serializing STEP bytes for future operations).
+/// * `TranslateActive` — read the active body's STEP bytes, translate in a fresh
+///   worker, and replace the active body with the result.
+///
+/// Returns the new active body's plain-data shape for the renderer.
+pub fn execute_with_document(
+    approved: &ApprovedOperation,
+    authority: &ApprovalAuthority,
+    doc: &mut GeometryDocument,
+) -> KernelResult<isolated_parser::ShapeData> {
+    verify_approved_payload(approved, authority)?;
+    match &approved.operation {
+        PlannedOperation::CreateBox {
+            dx_mm,
+            dy_mm,
+            dz_mm,
+        } => {
+            let shape = geometry::create_box_isolated(*dx_mm, *dy_mm, *dz_mm)?;
+            let step_bytes = geometry::create_box_step_bytes(*dx_mm, *dy_mm, *dz_mm)?;
+            let label = format!(
+                "Box {}×{}×{} mm",
+                trim(*dx_mm),
+                trim(*dy_mm),
+                trim(*dz_mm)
+            );
+            doc.set_active(DocumentBody {
+                id: doc.next_body_id(),
+                label,
+                step_bytes,
+                shape: shape.clone(),
+            });
+            Ok(shape)
+        }
+        PlannedOperation::CreateCylinder { r_mm, h_mm } => {
+            let shape = geometry::create_cylinder_isolated(*r_mm, *h_mm)?;
+            let step_bytes = geometry::create_cylinder_step_bytes(*r_mm, *h_mm)?;
+            let label = format!(
+                "Cylinder r={} mm × h={} mm",
+                trim(*r_mm),
+                trim(*h_mm)
+            );
+            doc.set_active(DocumentBody {
+                id: doc.next_body_id(),
+                label,
+                step_bytes,
+                shape: shape.clone(),
+            });
+            Ok(shape)
+        }
+        PlannedOperation::TranslateActive { dx_mm, dy_mm, dz_mm } => {
+            let active = doc.active_body().ok_or_else(|| {
+                KernelError::Planning(
+                    "No active body to translate. Create a box or cylinder first.".into(),
+                )
+            })?;
+            let (handle, step_bytes) =
+                geometry::transform_step(&active.step_bytes, *dx_mm, *dy_mm, *dz_mm)?;
+            let shape = handle_to_shape_data(&handle);
+            let id = active.id.clone();
+            let label = format!(
+                "{} translated by ({}, {}, {}) mm",
+                active.label,
+                trim(*dx_mm),
+                trim(*dy_mm),
+                trim(*dz_mm)
+            );
+            doc.set_active(DocumentBody {
+                id,
+                label,
+                step_bytes,
+                shape: shape.clone(),
+            });
+            Ok(shape)
+        }
+    }
+}
+
+fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
+    match *operation {
+        PlannedOperation::CreateBox {
+            dx_mm,
+            dy_mm,
+            dz_mm,
+        } => geometry::create_box(dx_mm, dy_mm, dz_mm),
+        PlannedOperation::CreateCylinder { r_mm, h_mm } => {
+            geometry::create_cylinder(r_mm, h_mm)
+        }
+        PlannedOperation::TranslateActive { .. } => Err(KernelError::Planning(
+            "TranslateActive requires the stateful document's active body; use \
+             execute_with_document instead of execute"
+                .into(),
+        )),
+    }
+}
+
+/// Convert a measured [`ShapeHandle`] back into plain [`isolated_parser::ShapeData`]
+/// (the inverse of `ShapeHandle::from_shape_data`). Used by the document flow
+/// where `geometry::transform_step` returns a handle but the caller needs the
+/// plain-data form for the document registry and renderer.
+fn handle_to_shape_data(handle: &ShapeHandle) -> isolated_parser::ShapeData {
+    isolated_parser::ShapeData {
+        volume_mm3: handle.volume_mm3,
+        area_mm2: handle.area_mm2,
+        center_mm: handle.center_mm,
+        bounding_box_mm: handle.bounding_box_mm,
+        is_watertight: handle.is_watertight,
+        face_count: handle.face_count,
+        edge_count: handle.edge_count,
+        faces: handle.faces.clone(),
+        edges: handle.edges.clone(),
+        mesh: handle.mesh.clone(),
+        topology: Some(handle.topology.clone()),
+        source_file: handle.source_file.clone(),
+    }
+}
+
+/// Serialize an approved box operation to STEP bytes for export (§19).
+pub fn export_step_bytes(
+    approved: &ApprovedOperation,
+    authority: &ApprovalAuthority,
+) -> KernelResult<Vec<u8>> {
+    verify_approved_payload(approved, authority)?;
+    export_step_bytes_verified(&approved.operation)
+}
+
+/// Serialize an approved box operation to a STEP file at `out_path` via the
+/// isolated worker, which writes the file atomically and refuses overwrite.
+/// Returns the number of bytes written. Token-gated exactly like
+/// [`export_step_bytes`].
+pub fn export_step_bytes_to_path(
+    approved: &ApprovedOperation,
+    authority: &ApprovalAuthority,
+    out_path: &std::path::Path,
+) -> KernelResult<usize> {
+    verify_approved_payload(approved, authority)?;
+    match &approved.operation {
+        PlannedOperation::CreateBox {
+            dx_mm,
+            dy_mm,
+            dz_mm,
+        } => geometry::export_box_isolated(*dx_mm, *dy_mm, *dz_mm, out_path),
+        PlannedOperation::CreateCylinder { r_mm, h_mm } => {
+            geometry::export_cylinder_isolated(*r_mm, *h_mm, out_path)
+        }
+        PlannedOperation::TranslateActive { .. } => Err(KernelError::Planning(
+            "TranslateActive export requires the document's active body; export the active body \
+             through the document-aware export path instead"
+                .into(),
+        )),
+    }
+}
+
+fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<u8>> {
+    match *operation {
+        PlannedOperation::CreateBox {
+            dx_mm,
+            dy_mm,
+            dz_mm,
+        } => geometry::create_box_step_bytes(dx_mm, dy_mm, dz_mm),
+        PlannedOperation::CreateCylinder { r_mm, h_mm } => {
+            geometry::create_cylinder_step_bytes(r_mm, h_mm)
+        }
+        PlannedOperation::TranslateActive { .. } => Err(KernelError::Planning(
+            "TranslateActive export requires the document's active body".into(),
+        )),
+    }
+}
+
+/// Export the ACTIVE body of the stateful document to STEP bytes. This is the
+/// document-aware counterpart of [`export_step_bytes`] for operations whose
+/// result exists only in the document (e.g. a translated body). Token-gated.
+pub fn export_document_active_step_bytes(
+    approved: &ApprovedOperation,
+    authority: &ApprovalAuthority,
+    doc: &GeometryDocument,
+) -> KernelResult<Vec<u8>> {
+    verify_approved_payload(approved, authority)?;
+    let active = doc.active_body().ok_or_else(|| {
+        KernelError::Planning("No active body to export. Create a body first.".into())
+    })?;
+    Ok(active.step_bytes.clone())
+}
+
+/// Format a float without a trailing `.0` for whole numbers, for clean summaries.
+fn trim(v: f64) -> String {
+    if v.fract() == 0.0 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
+}
+
+/// Deterministically extract three box dimensions in millimetres from free text.
+///
+/// Handles:
+///   * `100x50x20`, `100 x 50 x 20`, `100×50×20`, `100*50*20`, `100 by 50 by 20`
+///   * per-number units: `100mm x 50mm x 20mm`, `10cm x 5cm x 2cm`, `4in x 2in x 1in`
+///   * a trailing shared unit: `100 x 50 x 20 mm`
+///   * cube shorthand: `50 mm cube` / `50mm cube` → 50×50×50
+///
+/// Returns `None` when three positive, finite dimensions cannot be read. Numbers
+/// not connected by dimension separators (e.g. the "2" in "2 boxes") are ignored
+/// by requiring the three values to form a single `n (sep n){2}` chain.
+fn extract_dimensions_mm(text: &str) -> Option<[f64; 3]> {
+    let tokens = tokenize(text);
+
+    // Primary: the first maximal chain of numbers joined by separators that has
+    // at least three entries. Take the first three.
+    let mut i = 0;
+    while i < tokens.len() {
+        if let Token::Number { value, unit } = tokens[i] {
+            // Collect a chain: Number (Sep Number)*
+            let mut chain: Vec<(f64, Option<UnitMm>)> = vec![(value, unit)];
+            let mut j = i + 1;
+            while j + 1 < tokens.len()
+                && tokens[j] == Token::Separator
+                && matches!(tokens[j + 1], Token::Number { .. })
+            {
+                if let Token::Number { value, unit } = tokens[j + 1] {
+                    chain.push((value, unit));
+                }
+                j += 2;
+            }
+            if chain.len() >= 3 {
+                // A shared trailing unit (e.g. "100 x 50 x 20 mm") applies to
+                // any dimension that had no explicit unit of its own.
+                let trailing = chain.iter().rev().find_map(|(_, u)| *u);
+                let dims: Vec<f64> = chain
+                    .iter()
+                    .take(3)
+                    .map(|(v, u)| v * u.or(trailing).map_or(1.0, |unit| unit.factor_mm()))
+                    .collect();
+                if dims.iter().all(|d| d.is_finite() && *d > 0.0) {
+                    return Some([dims[0], dims[1], dims[2]]);
+                }
+                return None;
+            }
+            i = j.max(i + 1);
+        } else {
+            i += 1;
+        }
+    }
+
+    // Cube shorthand: a single number (with optional unit) plus the word "cube".
+    if text.to_lowercase().contains("cube") {
+        if let Some(Token::Number { value, unit }) =
+            tokens.iter().find(|t| matches!(t, Token::Number { .. }))
+        {
+            let mm = value * unit.map_or(1.0, |u| u.factor_mm());
+            if mm.is_finite() && *value > 0.0 {
+                return Some([mm, mm, mm]);
+            }
+        }
+    }
+
+    None
+}
+
+/// Extract cylinder dimensions (radius, height) from request text.
+///
+/// Recognizes labeled forms (`radius 50 height 200`, `r=50 h=200`, `50mm radius
+/// 200mm height`), a two-number chain (`cylinder 50 x 200`), and a single number
+/// with both words present (`radius 50 height 200` falls back to the first two
+/// numbers in the text). Returns `None` unless two positive, finite values are
+/// found.
+fn extract_cylinder_dims(lower: &str) -> Option<(f64, f64)> {
+    let tokens = tokenize(lower);
+    let numbers: Vec<(f64, Option<UnitMm>)> = tokens
+        .iter()
+        .filter_map(|t| match t {
+            Token::Number { value, unit } => Some((*value, *unit)),
+            _ => None,
+        })
+        .collect();
+    if numbers.len() < 2 {
+        return None;
+    }
+    let (r0, u0) = numbers[0];
+    let (h0, u1) = numbers[1];
+    let shared = numbers.iter().rev().find_map(|(_, u)| *u);
+    let to_mm = |v: f64, u: Option<UnitMm>| v * u.or(shared).map_or(1.0, |u| u.factor_mm());
+    let r = to_mm(r0, u0);
+    let h = to_mm(h0, u1);
+    if r.is_finite() && h.is_finite() && r > 0.0 && h > 0.0 {
+        Some((r, h))
+    } else {
+        None
+    }
+}
+
+/// Extract a translation vector (dx, dy, dz) from request text.
+///
+/// Reads the first three numbers found, treating missing components as 0.0.
+/// Supports "translate the active body by 0, 0, 100 mm", "move up 100 mm" (→
+/// (0, 0, 100)), "translate x 10 y 20 z 30", etc. Signs are preserved.
+fn extract_translate_dims(lower: &str) -> Option<[f64; 3]> {
+    // Axis-word mapping: "up/down" → Z, "right/left" → X, "forward/back" → Y.
+    let mut vals: [f64; 3] = [0.0, 0.0, 0.0];
+    let mut found_any = false;
+
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+
+    // Walk word pairs: direction word immediately followed by a signed number.
+    for (idx, word) in words.iter().enumerate() {
+        let axis = match *word {
+            "up" | "down" => Some(2),
+            "right" | "left" => Some(0),
+            "forward" | "backward" | "back" => Some(1),
+            _ => None,
+        };
+        if let Some(axis) = axis {
+            if let Some(next) = words.get(idx + 1) {
+                if let Ok(mut v) = next.parse::<f64>() {
+                    if matches!(*word, "down" | "left" | "backward" | "back") {
+                        v = -v;
+                    }
+                    vals[axis] = v;
+                    found_any = true;
+                }
+            }
+        }
+    }
+
+    if !found_any {
+        // Fall back to the first three signed numbers in the text.
+        let chars: Vec<char> = lower.chars().collect();
+        let mut i = 0;
+        let mut n = 0;
+        while i < chars.len() && n < 3 {
+            let mut sign = 1.0;
+            let mut j = i;
+            if chars[j] == '-' {
+                sign = -1.0;
+                j += 1;
+            }
+            if chars[j].is_ascii_digit()
+                || (chars[j] == '.' && j + 1 < chars.len() && chars[j + 1].is_ascii_digit())
+            {
+                let start = j;
+                while j < chars.len() && (chars[j].is_ascii_digit() || chars[j] == '.') {
+                    j += 1;
+                }
+                let num: f64 = lower[start..j].parse().unwrap_or(f64::NAN);
+                if num.is_finite() {
+                    vals[n] = sign * num;
+                    n += 1;
+                    found_any = true;
+                }
+                i = j;
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    if !found_any {
+        None
+    } else {
+        Some(vals)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum UnitMm {
+    Mm,
+    Cm,
+    M,
+    In,
+}
+
+impl UnitMm {
+    fn factor_mm(self) -> f64 {
+        match self {
+            UnitMm::Mm => 1.0,
+            UnitMm::Cm => 10.0,
+            UnitMm::M => 1000.0,
+            UnitMm::In => 25.4,
+        }
+    }
+
+    /// Parse a unit word. Returns `None` for unrecognized words so a stray word
+    /// is never silently treated as a unit.
+    fn parse(word: &str) -> Option<Self> {
+        match word {
+            "mm" | "millimeter" | "millimeters" | "millimetre" | "millimetres" => Some(UnitMm::Mm),
+            "cm" | "centimeter" | "centimeters" | "centimetre" | "centimetres" => Some(UnitMm::Cm),
+            "m" | "meter" | "meters" | "metre" | "metres" => Some(UnitMm::M),
+            "in" | "inch" | "inches" => Some(UnitMm::In),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Token {
+    Number { value: f64, unit: Option<UnitMm> },
+    Separator,
+}
+
+/// Tokenize into a stream of `Number` (with optional attached unit) and
+/// `Separator` tokens. The letter `x` is a dimension separator ONLY when it sits
+/// between two numeric contexts (so "box" is never split); `×`, `*`, and the
+/// word "by" are always separators.
+fn tokenize(text: &str) -> Vec<Token> {
+    // Normalize unicode multiply signs to ascii 'x' and standalone "by" to 'x'.
+    let normalized = text
+        .to_lowercase()
+        .replace(['×', '✕', '⨯'], "x")
+        .replace('*', "x");
+    let chars: Vec<char> = normalized.chars().collect();
+    let n = chars.len();
+    let mut tokens: Vec<Token> = Vec::new();
+    let mut i = 0;
+
+    // Track whether the previous emitted token was a number, to disambiguate 'x'.
+    let mut prev_was_number = false;
+
+    while i < n {
+        let c = chars[i];
+        if c.is_ascii_digit() || (c == '.' && i + 1 < n && chars[i + 1].is_ascii_digit()) {
+            // Parse a number.
+            let start = i;
+            while i < n && (chars[i].is_ascii_digit() || chars[i] == '.') {
+                i += 1;
+            }
+            let num: f64 = normalized[byte_index(&chars, start)..byte_index(&chars, i)]
+                .parse()
+                .unwrap_or(f64::NAN);
+            // Optional attached unit: skip spaces, read a letter run, keep it
+            // only if it is a known unit (otherwise leave it for later).
+            let mut k = i;
+            while k < n && chars[k] == ' ' {
+                k += 1;
+            }
+            let letter_start = k;
+            while k < n && chars[k].is_ascii_alphabetic() {
+                k += 1;
+            }
+            let word: String = chars[letter_start..k].iter().collect();
+            let unit = UnitMm::parse(&word);
+            if unit.is_some() {
+                i = k; // consume the unit word
+            }
+            tokens.push(Token::Number { value: num, unit });
+            prev_was_number = true;
+        } else if c == 'x' {
+            // Separator iff previous token was a number and a digit follows
+            // (skipping spaces). Otherwise it is an ordinary word char ("box").
+            let mut k = i + 1;
+            while k < n && chars[k] == ' ' {
+                k += 1;
+            }
+            let next_is_digit = k < n && chars[k].is_ascii_digit();
+            if prev_was_number && next_is_digit {
+                tokens.push(Token::Separator);
+                prev_was_number = false;
+                i += 1;
+            } else {
+                // Part of a word; skip the whole alphabetic run so an embedded
+                // 'x' (e.g. "box") never becomes a separator.
+                while i < n && chars[i].is_ascii_alphabetic() {
+                    i += 1;
+                }
+                prev_was_number = false;
+            }
+        } else if c.is_ascii_alphabetic() {
+            // A word. If it is exactly "by" (surrounded by spaces) it is a
+            // separator; otherwise it just ends any pending number context.
+            let start = i;
+            while i < n && chars[i].is_ascii_alphabetic() {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            if word == "by" && prev_was_number {
+                let mut k = i;
+                while k < n && chars[k] == ' ' {
+                    k += 1;
+                }
+                if k < n && chars[k].is_ascii_digit() {
+                    tokens.push(Token::Separator);
+                }
+            }
+            prev_was_number = false;
+        } else {
+            i += 1;
+        }
+    }
+
+    tokens
+}
+
+/// Byte offset in `normalized` for the char index `idx` (chars are ascii here
+/// after normalization of digits/units, but compute safely).
+fn byte_index(chars: &[char], idx: usize) -> usize {
+    chars[..idx].iter().map(|c| c.len_utf8()).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEST_SECRET: &[u8; 32] = b"0123456789abcdef0123456789abcdef";
+
+    fn dims(op: &PlannedOperation) -> [f64; 3] {
+        match *op {
+            PlannedOperation::CreateBox {
+                dx_mm,
+                dy_mm,
+                dz_mm,
+            } => [dx_mm, dy_mm, dz_mm],
+            PlannedOperation::CreateCylinder { r_mm, h_mm } => [r_mm, h_mm, 0.0],
+            PlannedOperation::TranslateActive { dx_mm, dy_mm, dz_mm } => {
+                [dx_mm, dy_mm, dz_mm]
+            }
+        }
+    }
+
+    #[test]
+    fn plans_a_100x50x20_box_from_natural_language() {
+        let plan = plan_from_request("Create a 100x50x20 box").unwrap();
+        assert_eq!(dims(&plan.operation), [100.0, 50.0, 20.0]);
+        assert!(plan.summary.contains("100×50×20"));
+        assert!(plan.provenance.to_lowercase().contains("deterministic"));
+    }
+
+    #[test]
+    fn parses_spaces_units_and_unicode_separators() {
+        assert_eq!(
+            dims(
+                &plan_from_request("make a box 100 mm x 50 mm x 20 mm")
+                    .unwrap()
+                    .operation
+            ),
+            [100.0, 50.0, 20.0]
+        );
+        assert_eq!(
+            dims(&plan_from_request("box 100 × 50 × 20").unwrap().operation),
+            [100.0, 50.0, 20.0]
+        );
+        assert_eq!(
+            dims(
+                &plan_from_request("rectangular block 100 by 50 by 20")
+                    .unwrap()
+                    .operation
+            ),
+            [100.0, 50.0, 20.0]
+        );
+    }
+
+    #[test]
+    fn converts_units_to_millimetres() {
+        // 10cm x 5cm x 2cm = 100 x 50 x 20 mm.
+        assert_eq!(
+            dims(&plan_from_request("box 10cm x 5cm x 2cm").unwrap().operation),
+            [100.0, 50.0, 20.0]
+        );
+        // Trailing shared unit applies to all three.
+        assert_eq!(
+            dims(&plan_from_request("box 10 x 5 x 2 cm").unwrap().operation),
+            [100.0, 50.0, 20.0]
+        );
+        // Inches.
+        let d = dims(&plan_from_request("box 1in x 1in x 1in").unwrap().operation);
+        assert!((d[0] - 25.4).abs() < 1e-9 && (d[1] - 25.4).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cube_shorthand_expands_to_three_equal_sides() {
+        assert_eq!(
+            dims(&plan_from_request("create a 50mm cube").unwrap().operation),
+            [50.0, 50.0, 50.0]
+        );
+    }
+
+    #[test]
+    fn ignores_unrelated_leading_numbers() {
+        // "2 boxes of 10x20x30" — the chain is 10x20x30, not 2x10x20.
+        assert_eq!(
+            dims(&plan_from_request("2 boxes of 10x20x30").unwrap().operation),
+            [10.0, 20.0, 30.0]
+        );
+    }
+
+    #[test]
+    fn rejects_unsupported_operations_without_defaulting() {
+        let err = plan_from_request("create a sphere of radius 20").unwrap_err();
+        assert!(matches!(err, KernelError::Planning(_)));
+        assert!(err.to_string().contains("PLAN_UNSUPPORTED_OPERATION"));
+    }
+
+    #[test]
+    fn rejects_box_request_with_no_dimensions() {
+        let err = plan_from_request("make me a box").unwrap_err();
+        assert!(err.to_string().contains("PLAN_DIMENSIONS_NOT_FOUND"));
+    }
+
+    #[test]
+    fn rejects_empty_request() {
+        assert!(plan_from_request("   ")
+            .unwrap_err()
+            .to_string()
+            .contains("PLAN_EMPTY_REQUEST"));
+    }
+
+    #[test]
+    fn rejects_nonpositive_dimensions() {
+        // Zero is not a valid extent.
+        assert!(plan_from_request("box 0 x 50 x 20").is_err());
+    }
+
+    #[test]
+    fn rejects_dimensions_below_the_native_safety_policy_before_approval() {
+        let error = plan_from_request("box 0.005 x 10 x 10 mm")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("BOX_DIMENSION_BELOW_MINIMUM"),
+            "planner must reject sub-minimum dimensions before approval, got: {error}"
+        );
+    }
+
+    #[test]
+    fn rejects_dimensions_above_the_native_safety_policy_before_approval() {
+        let error = plan_from_request("box 10001 x 10 x 10 mm")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("BOX_DIMENSION_EXCEEDS_MAXIMUM"),
+            "planner must reject oversized dimensions before approval, got: {error}"
+        );
+    }
+
+    #[test]
+    fn accepts_the_inclusive_planner_dimension_boundaries() {
+        let minimum_plan = plan_from_request("box 0.01 x 10 x 10 mm")
+            .expect("the inclusive minimum dimension should be plannable");
+        assert_eq!(dims(&minimum_plan.operation), [0.01, 10.0, 10.0]);
+
+        let maximum_plan = plan_from_request("box 10000 x 10 x 10 mm")
+            .expect("the inclusive maximum dimension should be plannable");
+        assert_eq!(dims(&maximum_plan.operation), [10_000.0, 10.0, 10.0]);
+    }
+
+    #[test]
+    fn the_word_box_is_never_split_on_its_x() {
+        // Regression: the 'x' in "box" must not be read as a separator.
+        let err = plan_from_request("box").unwrap_err();
+        assert!(err.to_string().contains("PLAN_DIMENSIONS_NOT_FOUND"));
+    }
+
+    #[test]
+    fn execute_builds_real_measured_geometry() {
+        let mut plan = plan_from_request("100x50x20 box").unwrap();
+        let authority = ApprovalAuthority::generate();
+        authorize_plan(&mut plan, &authority).unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let shape = execute(&approved, &authority).unwrap();
+        // Volume is MEASURED by OCCT, proving the plan reached the real kernel.
+        assert!((shape.volume_mm3 - 100_000.0).abs() < 0.1);
+        assert_eq!(shape.face_count, 6);
+    }
+
+    #[test]
+    fn export_produces_real_step_bytes() {
+        let mut plan = plan_from_request("100x50x20 box").unwrap();
+        let authority = ApprovalAuthority::generate();
+        authorize_plan(&mut plan, &authority).unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let bytes = export_step_bytes(&approved, &authority).unwrap();
+        assert!(String::from_utf8_lossy(&bytes[..bytes.len().min(64)]).contains("ISO-10303"));
+    }
+
+    #[test]
+    fn execute_rejects_missing_or_mismatched_approval_before_geometry() {
+        let mut plan = plan_from_request("100x50x20 box").unwrap();
+        let authority = ApprovalAuthority::generate();
+        let mut approved = ApprovedOperation::from(&plan);
+        assert!(matches!(
+            execute(&approved, &authority),
+            Err(KernelError::UnauthorizedExecution(_))
+        ));
+
+        authorize_plan(&mut plan, &authority).unwrap();
+        approved = ApprovedOperation::from(&plan);
+        approved.operation = PlannedOperation::CreateBox {
+            dx_mm: 200.0,
+            dy_mm: 50.0,
+            dz_mm: 20.0,
+        };
+        assert!(matches!(
+            execute(&approved, &authority),
+            Err(KernelError::UnauthorizedExecution(_))
+        ));
+    }
+
+    #[test]
+    fn authorized_planner_returns_a_verified_token() {
+        let authority = ApprovalAuthority::generate();
+        let plan = plan_geometry_operation("box 100x50x20", &authority).unwrap();
+        let token = plan
+            .approval_token
+            .as_ref()
+            .expect("authorized planning must return a token");
+
+        authority
+            .verify_for(
+                token,
+                &plan.plan_id,
+                &plan.source_intent_hash,
+                &plan.geometry_params_hash,
+            )
+            .unwrap();
+        execute(&ApprovedOperation::from(&plan), &authority).unwrap();
+    }
+
+    #[test]
+    fn export_rejects_missing_approval_without_producing_bytes() {
+        let plan = plan_from_request("100x50x20 box").unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let authority = ApprovalAuthority::generate();
+        assert!(matches!(
+            export_step_bytes(&approved, &authority),
+            Err(KernelError::UnauthorizedExecution(_))
+        ));
+    }
+
+    #[test]
+    fn execute_and_export_reject_tampered_or_foreign_tokens() {
+        let authority = ApprovalAuthority::generate();
+        let other_authority = ApprovalAuthority::generate();
+        let plan = plan_geometry_operation("box 100x50x20", &authority).unwrap();
+        let mut approved = ApprovedOperation::from(&plan);
+
+        assert!(matches!(
+            execute(&approved, &other_authority),
+            Err(KernelError::UnauthorizedExecution(_))
+        ));
+        assert!(matches!(
+            export_step_bytes(&approved, &other_authority),
+            Err(KernelError::UnauthorizedExecution(_))
+        ));
+
+        let token = approved
+            .approval_token
+            .as_mut()
+            .expect("authorized plan must carry a token");
+        let replacement = if token.signature.starts_with('0') {
+            "1"
+        } else {
+            "0"
+        };
+        token.signature.replace_range(0..1, replacement);
+        assert!(matches!(
+            execute(&approved, &authority),
+            Err(KernelError::UnauthorizedExecution(_))
+        ));
+        assert!(matches!(
+            export_step_bytes(&approved, &authority),
+            Err(KernelError::UnauthorizedExecution(_))
+        ));
+    }
+
+    #[test]
+    fn execute_and_export_reject_expired_tokens() {
+        let authority = ApprovalAuthority::from_key(*TEST_SECRET);
+        let plan = plan_from_request("box 100x50x20").unwrap();
+        let expired = ApprovalToken::issue_at(
+            TEST_SECRET,
+            plan.plan_id.clone(),
+            plan.source_intent_hash.clone(),
+            plan.geometry_params_hash.clone(),
+            1,
+            1,
+        )
+        .unwrap();
+        let mut approved = ApprovedOperation::from(&plan);
+        approved.approval_token = Some(expired);
+
+        assert!(matches!(
+            execute(&approved, &authority),
+            Err(KernelError::UnauthorizedExecution(_))
+        ));
+        assert!(matches!(
+            export_step_bytes(&approved, &authority),
+            Err(KernelError::UnauthorizedExecution(_))
+        ));
+    }
+
+    #[test]
+    fn planning_is_side_effect_free_and_roundtrips_through_json() {
+        // A plan can be proposed, serialized to the UI, approved, and sent back
+        // verbatim — the approved operation is exactly what executes.
+        let plan = plan_from_request("box 100x50x20").unwrap();
+        let json = serde_json::to_string(&plan.operation).unwrap();
+        let restored: PlannedOperation = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored, plan.operation);
+    }
+
+    // -- Phase 2A: cylinder + translate + stateful document -------------------
+
+    #[test]
+    fn plans_a_cylinder_from_radius_and_height() {
+        let plan = plan_from_request("Create a cylinder with radius 50 mm and height 200 mm")
+            .unwrap();
+        assert!(matches!(
+            plan.operation,
+            PlannedOperation::CreateCylinder { r_mm: 50.0, h_mm: 200.0 }
+        ));
+        assert!(plan.summary.contains("radius 50 mm"));
+        assert!(plan.summary.contains("height 200 mm"));
+        assert!(plan.provenance.to_lowercase().contains("deterministic"));
+    }
+
+    #[test]
+    fn cylinder_rejects_missing_or_bad_dimensions() {
+        assert!(matches!(
+            plan_from_request("make a cylinder"),
+            Err(KernelError::Planning(_))
+        ));
+        assert!(matches!(
+            plan_from_request("cylinder radius 50"),
+            Err(KernelError::Planning(_))
+        ));
+    }
+
+    #[test]
+    fn plans_translate_active_body() {
+        let plan = plan_from_request("Translate the active body by 0, 0, 100 mm").unwrap();
+        assert!(matches!(
+            plan.operation,
+            PlannedOperation::TranslateActive {
+                dx_mm: 0.0,
+                dy_mm: 0.0,
+                dz_mm: 100.0
+            }
+        ));
+        assert!(plan.summary.contains("Translate the active body"));
+    }
+
+    #[test]
+    fn translate_accepts_directional_words() {
+        let plan = plan_from_request("move the active body up 100 mm").unwrap();
+        assert!(matches!(
+            plan.operation,
+            PlannedOperation::TranslateActive {
+                dx_mm: 0.0,
+                dy_mm: 0.0,
+                dz_mm: 100.0
+            }
+        ));
+        let plan = plan_from_request("translate the active body left 25 mm").unwrap();
+        assert!(matches!(
+            plan.operation,
+            PlannedOperation::TranslateActive {
+                dx_mm: -25.0,
+                dy_mm: 0.0,
+                dz_mm: 0.0
+            }
+        ));
+    }
+
+    #[test]
+    fn translate_rejects_request_with_no_vector() {
+        assert!(matches!(
+            plan_from_request("translate the active body"),
+            Err(KernelError::Planning(_))
+        ));
+    }
+
+    #[test]
+    fn execute_with_document_persists_create_and_translate() {
+        let authority = ApprovalAuthority::generate();
+
+        // Turn 1: create a box — registers it as the active body.
+        let plan = plan_geometry_operation("create a 100x50x20 box", &authority).unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let mut doc = GeometryDocument::default();
+        let shape = execute_with_document(&approved, &authority, &mut doc).unwrap();
+        assert!((shape.volume_mm3 - 100_000.0).abs() < 1.0);
+        assert!(doc.active_body().is_some());
+        let first_id = doc.active_body_id.clone().unwrap();
+        let first_label = doc.active_body().unwrap().label.clone();
+
+        // Turn 2: translate the active body — the box must persist and move.
+        let plan2 = plan_geometry_operation(
+            "translate the active body by 0, 0, 100 mm",
+            &authority,
+        )
+        .unwrap();
+        let approved2 = ApprovedOperation::from(&plan2);
+        let shape2 = execute_with_document(&approved2, &authority, &mut doc).unwrap();
+        // Volume unchanged by a rigid transform; center moved up by 100 mm.
+        assert!((shape2.volume_mm3 - 100_000.0).abs() < 1.0);
+        let center = shape2.center_mm;
+        // A 100×50×20 box's center is (50, 25, 10); +100 Z → (50, 25, 110).
+        assert!((center[2] - 110.0).abs() < 1.0, "center z = {}", center[2]);
+        // The active body keeps its identity and gains the translate label.
+        assert_eq!(doc.active_body_id.as_deref(), Some(first_id.as_str()));
+        assert!(doc.active_body().unwrap().label.contains("translated"));
+
+        // The translated STEP bytes are real and re-ingestible.
+        let bytes = &doc.active_body().unwrap().step_bytes;
+        assert!(bytes.len() > 100);
+        assert!(bytes.windows(4).any(|w| w == b"ISO-"));
+        assert!(first_label.contains("Box"));
+    }
+
+    #[test]
+    fn execute_with_document_cylinder_and_then_translate() {
+        let authority = ApprovalAuthority::generate();
+
+        let plan = plan_geometry_operation(
+            "Create a cylinder with radius 50 mm and height 200 mm",
+            &authority,
+        )
+        .unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let mut doc = GeometryDocument::default();
+        let shape = execute_with_document(&approved, &authority, &mut doc).unwrap();
+        // V = π r² h = π * 2500 * 200 ≈ 1,570,796 mm³.
+        let expected = std::f64::consts::PI * 50.0 * 50.0 * 200.0;
+        assert!((shape.volume_mm3 - expected).abs() < expected * 0.001);
+
+        let plan2 =
+            plan_geometry_operation("translate the active body up 50 mm", &authority).unwrap();
+        let approved2 = ApprovedOperation::from(&plan2);
+        let shape2 = execute_with_document(&approved2, &authority, &mut doc).unwrap();
+        assert!((shape2.volume_mm3 - expected).abs() < expected * 0.001);
+        assert!((shape2.center_mm[2] - 150.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn translate_with_no_active_body_is_a_typed_planning_error() {
+        let authority = ApprovalAuthority::generate();
+        let plan = plan_geometry_operation(
+            "translate the active body by 0, 0, 100 mm",
+            &authority,
+        )
+        .unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let mut doc = GeometryDocument::default();
+        assert!(matches!(
+            execute_with_document(&approved, &authority, &mut doc),
+            Err(KernelError::Planning(_))
+        ));
+    }
+
+    #[test]
+    fn document_active_body_is_replaced_by_a_new_create() {
+        let authority = ApprovalAuthority::generate();
+        let mut doc = GeometryDocument::default();
+
+        let plan = plan_geometry_operation("box 100x50x20", &authority).unwrap();
+        execute_with_document(
+            &ApprovedOperation::from(&plan),
+            &authority,
+            &mut doc,
+        )
+        .unwrap();
+        let first = doc.active_body_id.clone().unwrap();
+
+        let plan2 = plan_geometry_operation("cylinder radius 50 height 100", &authority).unwrap();
+        execute_with_document(
+            &ApprovedOperation::from(&plan2),
+            &authority,
+            &mut doc,
+        )
+        .unwrap();
+        assert_ne!(doc.active_body_id.as_deref(), Some(first.as_str()));
+        assert!(doc.active_body().unwrap().label.contains("Cylinder"));
+    }
+}

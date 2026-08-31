@@ -1,0 +1,326 @@
+# ZylForge Production Status
+
+The capability-by-capability production matrix is maintained in
+[`docs/audit/PRODUCTION_COMPLETION_MATRIX.md`](audit/PRODUCTION_COMPLETION_MATRIX.md).
+
+## Release Packaging Blocker RESOLVED (2026-08-26)
+
+The `helper_unknown_error: setup refresh had errors` blocker that prevented any
+current-source Tauri packaging is **resolved**. Root cause was environmental:
+the execution sandbox denied child-process creation with piped stdio (EPERM),
+which the Tauri CLI's native binary requires to run its `beforeBuildCommand`
+helpers during setup. Running the packaging command with the wider execution
+mode that permits child-process pipes completed the full pipeline.
+
+Produced and verified:
+
+- Installer: `target/release/bundle/nsis/ZylForge Desktop_0.1.0_x64-setup.exe`
+  (17.71 MB, SHA256 `99CE4A32CA4C8C0E519B37343F0A75D61F2B7EFE87222BBAE4B4952FB94AF889`).
+- Clean silent install unpacked `zylforge-desktop.exe` plus the installed
+  sibling `zylforge-step-parser.exe`, whose SHA256
+  (`323DD93EEE0EE53280BCC6B54DE7B48BABBB5C1C5BD728BB554ACB8A724D9685`) exactly
+  matches the staged release parser, satisfying production sibling-only sidecar
+  discovery.
+- Installed app launched successfully (window "ZylForge Engineering OS | Phase
+  1", process responding) and terminated cleanly.
+
+Reproducible via `scripts/build-nsis.ps1` (optionally `-Verify`). This closes
+the packaging gate for the current source tree; broader installed GUI workflow
+verification remains outstanding.
+
+## Execution Environment Diagnosis (2026-08-22)
+
+Ordinary `node`, `npm.cmd run build`, Cargo tests, repository inspection, and
+static checks execute successfully. Tauri packaging fails before the child
+process starts through the default helper, `cmd.exe`, and direct
+`node .../@tauri-apps/cli/tauri.js` invocation with the same
+`helper_unknown_error: setup refresh had errors`. This is classified as an
+execution-layer environment blocker, not a Tauri build failure.
+
+## Release Environment Recheck (2026-08-22)
+
+No local native dialog implementation is available: project manifests and
+Cargo.lock contain no `tauri-plugin-dialog`, `rfd`, or Windows picker service;
+the current Windows dependency is file-system-only. Current-source NSIS
+packaging was retried through the default helper and `cmd.exe`, and both were
+blocked before process launch by `helper_unknown_error: setup refresh had errors`.
+
+## Release Verification Gate (2026-08-22)
+
+The requested current-source NSIS rebuild could not start: the command
+environment returned `helper_unknown_error: setup refresh had errors` before
+invoking Tauri. Existing release artifacts were inspected and hashed only as
+files; they are not treated as current-source runtime evidence. No clean
+installation or installed GUI verification was performed.
+
+## Persistence Closure Verification (2026-08-22)
+
+The bounded persistence increment adds a source-level project lifecycle state
+machine and a typed project file-dialog boundary. The unavailable adapter
+returns the explicit `NATIVE_DIALOGS_UNAVAILABLE` error; it does not invent a
+path or claim native picker support.
+
+Status remains `PERSISTENCE STATUS: PARTIAL`. Native Windows dialogs, the
+production Save As UI/IPC journey, and installed Save As verification remain
+blocked and are not claimed as LIVE. The production frontend build passed and
+the offline Cargo workspace passed (25 desktop tests, 84 kernel tests, parser
+and doc tests). Focused Vitest execution was blocked before runner startup by
+the environment error `helper_unknown_error: setup refresh had errors`.
+
+## Help Routing Increment (2026-08-22)
+
+The Learning Center routing defect is fixed at source level. Registered
+learning topics now have dedicated substantive content, and unknown
+`/help/learning/:topic` paths render the explicit navigation diagnostic instead
+of silently falling back to Getting Started. Production build passed. Focused
+Help Vitest execution remains environment-blocked before runner startup.
+
+Visible Help article links without substantive content now resolve to an
+explicit unavailable-documentation page with useful next steps. They no longer
+depend on the global wildcard diagnostic or risk appearing to succeed through
+an unrelated route.
+
+## Local Settings Increment (2026-08-22)
+
+The source-level Settings slice is implemented at `/app/settings`. It validates
+and persists only non-sensitive local preferences (theme through the existing
+theme context, reduced motion, engineering units, and startup route) under the
+`zf-local-settings` browser-storage key. Renderer settings do not own credentials,
+hosted identity, authorization, or provider secrets. The production frontend
+build passed; installed restart persistence and native credential/keychain
+configuration remain `NOT VERIFIED`/`PLANNED`, and focused Vitest startup remains
+blocked by the execution-helper environment error.
+
+## Settings → AI Provider Boundary Increment (2026-08-22)
+
+The existing native AI architecture was extended rather than duplicated. The
+kernel already contains typed configuration resolution, Ollama probing and
+inference, OpenAI-compatible and Anthropic adapters, provider selection, and a
+stable error taxonomy. Settings now has a typed provider configuration/status
+read model and reads the native `ai_capabilities` result, showing states such as
+`READY`, `NOT_CONFIGURED`, `UNREACHABLE`, and `DISABLED` with user-facing reasons.
+
+No raw credential is returned to the renderer, no `getApiKey` command was added,
+and no cloud connectivity is fabricated. The current desktop build's HTTP
+transport intentionally supports local plaintext Ollama only; HTTPS cloud
+transport and OS credential/keychain storage remain incomplete. Kernel AI tests
+passed (84 total kernel tests), and the production frontend build passed. The
+focused Vitest runner remains blocked before startup by
+`helper_unknown_error: setup refresh had errors`.
+
+Status remains: Settings `PARTIAL`; provider configuration `PARTIAL`; Ollama
+source path `PARTIAL` (runtime may honestly report `UNREACHABLE`); credential
+storage `BLOCKED/PLANNED`; Copilot conversation `PARTIAL` and not connected to
+this new Settings read model.
+
+## Native Credential Boundary + Provider Test Increment (2026-08-22)
+
+The desktop native layer now owns a typed credential service backed by Windows
+Credential Manager on Windows. Credentials are namespaced as
+`zylforge/<provider>/<profile>`; the renderer receives only provider/profile
+metadata and `NOT_CONFIGURED`, `CONFIGURED`, `UNAVAILABLE`, or `ERROR` status.
+No raw secret, authorization header, secret-bearing URL, or credential value is
+returned by IPC or included in diagnostics. Non-Windows builds report the
+credential backend as unavailable rather than falling back to plaintext.
+
+Settings now exposes native credential status, transient set/remove controls,
+and a native Ollama connection-test action. The test uses the existing kernel
+Ollama provider and bounded HTTP probing; it reports `READY`, `NOT_CONFIGURED`,
+`UNREACHABLE`, or an explicit transport/configuration result. OpenAI-compatible
+and Anthropic-compatible tests remain transport-unavailable while the current
+build lacks HTTPS/TLS support.
+
+Native desktop tests passed (28 tests), kernel AI tests passed (84 tests), and
+the production frontend build passed. Vitest remains `TEST EXECUTION BLOCKED`
+before startup by `helper_unknown_error: setup refresh had errors`. No live
+Ollama service was detected in the current environment, so Ollama runtime state
+is `NOT VERIFIED` rather than being called READY.
+
+## Native HTTPS/TLS Transport Increment (2026-08-22)
+
+The existing reqwest transport now enables its already locked `rustls` feature,
+including platform certificate verification, and disables automatic redirects
+for authenticated provider requests. No invalid-certificate or hostname
+verification bypass was added. The existing OpenAI-compatible and Anthropic
+adapters therefore have a compiled HTTPS-capable transport path; Ollama remains
+on the same provider transport and continues to support local HTTP.
+
+The TLS-enabled kernel feature compiled and passed all 84 kernel tests. Desktop
+native tests passed (28), and the production frontend build passed. This is
+source/compile verified, not live cloud verified: no authorized cloud
+credential or endpoint was available, no live Ollama service was detected, and
+installed runtime verification was not performed. Vitest remains blocked before
+startup by `helper_unknown_error: setup refresh had errors`.
+
+Status: TLS transport `PARTIAL`; OpenAI-compatible `PARTIAL`; Anthropic
+`PARTIAL`; Ollama `PARTIAL/NOT VERIFIED`; credential service `PARTIAL`;
+Settings `PARTIAL`; Copilot `PARTIAL`.
+
+## Native Credential-Backed Cloud Connection Tests (2026-08-22)
+
+The existing `test_ai_provider_connection` command now supports the existing
+OpenAI-compatible and Anthropic adapters in addition to Ollama. For cloud
+providers it retrieves the credential only inside the native process, builds
+the provider-specific authenticated request through the existing adapter and
+rustls transport, and returns only a sanitized status/model/reason result.
+Missing credentials return `NOT_CONFIGURED`; authentication maps to
+`AUTH_REQUIRED`; transport/timeout maps to `UNREACHABLE`; provider bodies,
+headers, URLs containing secrets, and credential values are not returned.
+
+The provider error mapper was tightened to omit response-body snippets from
+diagnostics. Native desktop tests passed (28), kernel AI tests passed (84 with
+`cloud-http`), and the production frontend build passed. Deterministic local
+HTTPS provider integration tests and live authorized cloud tests remain
+unimplemented/not verified. Vitest remains blocked before startup by
+`helper_unknown_error: setup refresh had errors`.
+
+## Installed Settings / Credential / Provider Verification Gate (2026-08-22)
+
+The required current-source NSIS rebuild was attempted from
+`apps/desktop` with `npm.cmd run tauri build -- --bundles nsis`. The command
+was rejected before child-process launch with
+`helper_unknown_error: setup refresh had errors`. Because the current source
+could not produce a new installer, the previously generated installer was not
+substituted and no clean installation, installed Settings workflow, credential
+lifecycle, or installed provider test was performed.
+
+This gate is `BLOCKED` at packaging/execution setup. Existing source/native
+evidence remains separate from packaged-runtime evidence; production statuses
+are unchanged.
+
+The available dependency cache contains reqwest/rustls but no deterministic
+HTTPS test-server/certificate generator. Safe transport-level integration
+checks now exercise the real rustls client against bounded unreachable HTTPS
+endpoints and verify no secret-bearing diagnostics; successful authenticated
+HTTPS and certificate-matrix integration remains `BLOCKED` pending a local
+test-server dependency or equivalent approved fixture.
+
+## Engineering Viewport Selection Increment (2026-08-22)
+
+The prior picker was projection-based: projected triangle containment and
+screen-space segment proximity selected candidates, then average projected
+depth was used for ordering. It was not depth-aware ray picking. The bounded
+increment adds normalized screen-ray construction, world-space ray/triangle
+intersection, and ray-to-edge-segment tolerance with nearest-hit ordering.
+Candidates still pass through the Rust `select_entity` authority boundary.
+Production build passed. Focused Vitest startup remains environment-blocked;
+installed GUI selection remains not verified.
+
+## Engineering Selection Gate (2026-08-22)
+
+Full offline Cargo workspace verification passed: 25 desktop/native tests,
+84 kernel tests, parser tests, and doc tests. Production frontend build passed
+after the ray-picker change. The focused frontend selection/math Vitest command
+did not start because the environment returned
+`helper_unknown_error: setup refresh had errors`. No installed application or
+GUI selection evidence was produced.
+
+**As of:** 2026-08-21
+
+This document is an executable-status record, not a roadmap claim.
+
+## Verified real workflows
+
+- Rust workspace tests: 100 passing (84 kernel, 16 desktop/native).
+- STEP import through isolated parser and OCCT geometry engine.
+- Real mesh payload, topology selection, measurements, watertight checks, and
+  geometry validation.
+- Project save/open with schema checks, source fingerprint verification, atomic
+  overwrite replacement, and a sibling `.bak` backup of the prior document.
+- Project open/save failures now cross the native boundary as structured
+  machine-readable error codes and are mapped to actionable frontend messages;
+  this does not yet provide native dialogs or complete lifecycle recovery.
+- Native recent-project metadata is durable, bounded, corruption-tolerant,
+  atomically replaced on Windows with a sibling backup, and updated after
+  successful project save/open. The workbench lists recent projects, opens a
+  selected entry through the validated project-open path, and supports
+  metadata-only removal and clear-history actions with explicit empty/error
+  states.
+- Project documents now use schema 2 with project identity, creation/modification
+  timestamps, viewport, selection, measurement, validation and history metadata;
+  the native service accepts schema 1 and 2, rejects incomplete/future schemas,
+  and reports the actual opened schema version.
+- Deterministic natural-language geometry planning with explicit approval,
+  kernel execution, and STEP export.
+- Native AI provider registry with honest offline template, OpenAI-compatible,
+  Anthropic, and local Ollama adapters. Provider selection and failover are
+  tested; credentials stay in the native process.
+- AI workbench now displays provider provenance and never presents the offline
+  template as a language model.
+- The application shell now includes a persistent right-side AI engineering
+  context surface. It reports the current route and native provider state, and
+  keeps conversation/tool/voice controls disabled until those services exist.
+- File-menu Open Project, Save, Import, and Export entries now route to the
+  corresponding live workbench controls and are labelled contextual rather
+  than planned. They reuse the same validated file workflows as the workbench.
+- The persistent AI sidebar now has a keyboard-accessible prompt composer. In
+  browser preview or before conversation execution is connected, prompts stay
+  local and the UI reports that they were not sent instead of fabricating a
+  model response.
+- Frontend verification is green: 33 Vitest files and 168 tests pass with a
+  single worker and file parallelism disabled. Unrestricted file parallelism
+  reproducibly starved jsdom workers and caused different 5-second timeouts;
+  every affected test passed independently, so the stable command now encodes
+  the proven Windows execution mode without weakening assertions or timeouts.
+- STEP ingestion now rejects multi-solid files explicitly instead of silently
+  dropping additional bodies. Closed-shell status uses exact face-to-edge
+  incidence evidence; orientation consistency remains explicitly unevaluated.
+- The isolated parser protocol is versioned. STEP input is capped at 512 MiB,
+  parser stdout at 256 MiB, and retained stderr at 64 KiB. Parent-side pipe
+  draining remains concurrent so a verbose child cannot deadlock the process.
+- Development can select a parser with `ZYLFORGE_STEP_PARSER`; production
+  discovery ignores that override and accepts only the installed sibling
+  executable.
+- Tauri now prepares a target-triple-named parser sidecar for debug/release and
+  declares it through `bundle.externalBin`. The staged release binary exactly
+  matches the compiled release parser and successfully parsed the box fixture
+  through protocol v1 with real mesh, topology, and measurement output.
+- The WebView now has a non-null restrictive CSP, the Tauri `devtools` feature
+  is removed, and the main-window capability is reduced from `core:default` to
+  the event permission plus an explicit internal-devtools denial. This
+  configuration passes `cargo check -p zylforge-desktop`.
+
+## Explicit limitations
+
+- The current checked-in HTTP transport has no TLS backend. Local Ollama over
+  HTTP can be real when available; HTTPS cloud providers remain unavailable in
+  this build until a TLS-enabled transport is added and tested.
+- Speech-to-text, microphone conversation, and realtime voice are correctly
+  disabled because no native STT/realtime service is implemented.
+- The AI sidebar is a context/control surface, not a functioning conversation
+  service yet. Chat, tool execution, skill invocation, and workflow execution
+  remain unavailable and are disabled in the UI.
+- Education, institutional authorization, MCP integrations, collaboration,
+  and XR are routed product surfaces but are not production backends.
+- Authentication UI is present, but there is no trusted identity/session
+  service. It must not be described as enterprise authentication.
+- Project persistence is still partial: overwrite replacement and `.bak`
+  preservation are native and tested, open returns the validated full document,
+  structured errors cross the IPC boundary, recent-project UI is wired, and
+  unsaved loaded-model state now has a bounded schema-1 native recovery snapshot
+  with native SHA-256 source identity, atomic replacement, enumeration, restore,
+  discard, corruption detection and cleanup after authoritative save. There is
+  still no Save As/native-dialog flow. Recovery currently restores the model and
+  identity/summary state and validated camera/selection state where present. Schema
+  2 now also has strict structured contracts for measurement definitions, validation
+  evidence, project activity history, and approved operations; stale or missing
+  entity references are marked explicitly. The UI workflows for creating those
+  records and complete installed-runtime restoration remain unverified.
+- Native dialog integration is currently ENVIRONMENT BLOCKED. The official
+  Tauri dialog packages were selected, but Cargo could not reach crates.io and
+  the required network escalation failed because the approval service returned
+  HTTP 503. The unverified dependency/configuration was removed; no renderer
+  filesystem workaround was introduced.
+- A Tauri NSIS bundle was not produced in this run because the command approval
+  service failed before launching Tauri. Therefore installer contents,
+  installed sidecar placement, clean-machine startup, and packaged drag/drop
+  remain unverified.
+
+## Release decision
+
+**Not production ready.** The engineering core is a credible verified vertical
+slice and the source-side release boundary is materially stronger. Release
+readiness is still blocked on producing and testing the installer artifact,
+then completing filesystem hardening, project durability, identity, cloud
+transport, AI tools and attachments, voice, education/institutional services,
+integrations, XR, and a real public website deployment.

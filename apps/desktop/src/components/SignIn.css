@@ -1,0 +1,393 @@
+.sign-in-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  padding: 2rem;
+}
+
+.sign-in-card {
+  background: white;
+  border-radius: 16px;
+  padding: 3rem;
+  max-width: 450px;
+  width: 100%;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+
+.sign-in-header {
+  text-align: center;
+  margin-bottom: 2rem;
+}
+
+.sign-in-header h1 {
+  font-size: 2rem;
+  font-weight: 700;
+  color: #1a1a2e;
+  margin-bottom: 0.5rem;
+}
+
+.sign-in-subtitle {
+  font-size: 1rem;
+  color: #666;
+}
+
+.auth-error {
+  background: #fee;
+  border: 1px solid #fcc;
+  color: #c33;
+  padding: 0.75rem;
+  border-radius: 8px;
+  margin-bottom: 1.5rem;
+  font-size: 0.9rem;
+}
+
+.sign-in-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  margin-bottom: 2rem;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.form-group label {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: #333;
+}
+
+.form-group input {
+  padding: 0.75rem 1rem;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  font-size: 1rem;
+  transition: border-color 0.3s ease;
+}
+
+.form-group input:focus {
+  outline: none;
+  border-color: #667eea;
+}
+
+.form-group input:disabled {
+  background: #f5f5f5;
+  cursor: not-allowed;
+}
+
+.form-options {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.remember-me {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  color: #666;
+  cursor: pointer;
+}
+
+.remember-me input {
+  cursor: pointer;
+}
+
+.forgot-password-link {
+  background: none;
+  border: none;
+  color: #667eea;
+  font-size: 0.9rem;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.forgot-password-link:hover {
+  text-decoration: underline;
+}
+
+.sign-in-button {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border: none;
+  padding: 1rem;
+  border-radius: 8px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+/* Local-first honesty: escape links + "hosted not configured" notice */
+.auth-back-link {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  color: #a5b4fc;
+  font-size: 0.9rem;
+  cursor: pointer;
+  padding: 0 0 0.75rem 0;
+}
+.auth-back-link:hover {
+  color: #c7d2fe;
+  text-decoration: underline;
+}
+
+.auth-notice {
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(129, 140, 248, 0.4);
+  color: #c7d2fe;
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  margin-bottom: 1rem;
+}
+
+.local-mode-button {
+  width: 100%;
+  margin-top: 0.75rem;
+  background: linear-gradient(135deg, #0891b2 0%, #0e7490 100%);
+}
+
+
+.sign-in-button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(102, 126, 234, 0.3);
+}
+
+.sign-in-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.social-sign-in {
+  margin-bottom: 2rem;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  margin-bottom: 1.5rem;
+}
+
+.divider::before,
+.divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #e0e0e0;
+}
+
+.divider span {
+  padding: 0 1rem;
+  color: #999;
+  font-size: 0.85rem;
+}
+
+.social-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+}
+
+.social-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1rem 0.5rem;
+  background: white;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.social-button:hover {
+  border-color: #667eea;
+  background: rgba(102, 126, 234, 0.05);
+}
+
+.social-icon {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #667eea;
+}
+
+.social-button span:last-child {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: #333;
+}
+
+.social-button.google .social-icon {
+  color: #4285f4;
+}
+
+.social-button.github .social-icon {
+  color: #333;
+}
+
+.social-button.microsoft .social-icon {
+  color: #00a4ef;
+}
+
+.sso-section {
+  margin-bottom: 2rem;
+}
+
+.sso-button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: #f8f9fa;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  font-size: 1rem;
+  font-weight: 500;
+  color: #333;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.sso-button:hover {
+  border-color: #667eea;
+  background: rgba(102, 126, 234, 0.05);
+}
+
+.sso-icon {
+  font-size: 1.25rem;
+}
+
+.sign-in-footer {
+  text-align: center;
+  font-size: 0.9rem;
+  color: #666;
+}
+
+.sign-up-link {
+  background: none;
+  border: none;
+  color: #667eea;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.sign-up-link:hover {
+  text-decoration: underline;
+}
+
+/* Dark mode support */
+@media (prefers-color-scheme: dark) {
+  .sign-in-card {
+    background: #1a1a2e;
+  }
+
+  .sign-in-header h1 {
+    color: #ffffff;
+  }
+
+  .sign-in-subtitle {
+    color: #a0a0a0;
+  }
+
+  .auth-error {
+    background: #4a1a1a;
+    border-color: #6a2a2a;
+    color: #ff9999;
+  }
+
+  .form-group label {
+    color: #e0e0e0;
+  }
+
+  .form-group input {
+    background: #2a2a4e;
+    border-color: #3a3a5e;
+    color: #ffffff;
+  }
+
+  .form-group input:focus {
+    border-color: #a0a0ff;
+  }
+
+  .form-group input:disabled {
+    background: #1a1a2e;
+  }
+
+  .remember-me {
+    color: #a0a0a0;
+  }
+
+  .forgot-password-link {
+    color: #a0a0ff;
+  }
+
+  .social-button {
+    background: #2a2a4e;
+    border-color: #3a3a5e;
+  }
+
+  .social-button:hover {
+    border-color: #a0a0ff;
+    background: rgba(160, 160, 255, 0.05);
+  }
+
+  .social-button span:last-child {
+    color: #e0e0e0;
+  }
+
+  .sso-button {
+    background: #2a2a4e;
+    border-color: #3a3a5e;
+    color: #e0e0e0;
+  }
+
+  .sso-button:hover {
+    border-color: #a0a0ff;
+    background: rgba(160, 160, 255, 0.05);
+  }
+
+  .sign-in-footer {
+    color: #a0a0a0;
+  }
+
+  .sign-up-link {
+    color: #a0a0ff;
+  }
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+  .sign-in-container {
+    padding: 1rem;
+  }
+
+  .sign-in-card {
+    padding: 2rem;
+  }
+
+  .sign-in-header h1 {
+    font-size: 1.75rem;
+  }
+
+  .social-buttons {
+    grid-template-columns: 1fr;
+  }
+
+  .social-button {
+    flex-direction: row;
+    justify-content: center;
+  }
+}

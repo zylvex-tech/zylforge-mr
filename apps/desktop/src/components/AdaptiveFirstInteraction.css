@@ -1,0 +1,347 @@
+/* Adaptive First Interaction — semantic-token styling. Theme-independent:
+ * every colour is read from the active ThemeProvider token set, so the flow
+ * renders correctly under Core, Arctic, Blueprint, Graphite, Aurora, and Light
+ * without assigning a theme from role/context. */
+
+.afi {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px;
+  background: var(--zf-surface-app);
+}
+
+.afi-panel {
+  width: min(760px, 100%);
+  background: var(--zf-surface-panel);
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--zf-shadow-overlay);
+  padding: 32px;
+}
+
+.afi-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-bottom: 1px solid var(--zf-border-default);
+  padding-bottom: 16px;
+  margin-bottom: 24px;
+}
+
+.afi-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  color: var(--zf-text-primary);
+}
+
+.afi-brand-mark {
+  width: 10px;
+  height: 10px;
+  background: var(--zf-accent);
+  border-radius: 2px;
+}
+
+.afi-progress {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--zf-text-muted);
+}
+
+.afi-stepper {
+  display: flex;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.afi-stepper .afi-step {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--zf-border-strong);
+  color: var(--zf-text-muted);
+}
+
+.afi-stepper .afi-step.done {
+  background: var(--zf-accent);
+  border-color: var(--zf-accent);
+  color: var(--zf-accent-contrast);
+}
+
+.afi-stepper .afi-step.current {
+  border-color: var(--zf-accent);
+  color: var(--zf-accent);
+}
+
+.afi-heading {
+  font-size: 24px;
+  font-weight: 700;
+  margin: 0 0 6px;
+  color: var(--zf-text-primary);
+  outline: none;
+}
+
+.afi-subtitle {
+  font-size: 14px;
+  color: var(--zf-text-muted);
+  margin: 0 0 24px;
+}
+
+.afi-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.afi-option {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  text-align: left;
+  padding: 16px;
+  background: var(--zf-surface-panel-raised);
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--radius);
+  color: inherit;
+  cursor: pointer;
+  font-family: var(--sans);
+  transition: border-color 140ms ease-out, background-color 140ms ease-out;
+}
+
+.afi-option:hover {
+  border-color: var(--zf-border-strong);
+  background: var(--zf-hover);
+}
+
+.afi-option.selected {
+  border-color: var(--zf-accent);
+  background: var(--zf-selection);
+}
+
+.afi-option:focus-visible {
+  outline: 2px solid var(--zf-focus-ring);
+  outline-offset: 2px;
+}
+
+.afi-option-icon {
+  font-size: 24px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.afi-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.afi-option-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--zf-text-primary);
+}
+
+.afi-option-desc {
+  font-size: 12.5px;
+  color: var(--zf-text-muted);
+}
+
+.afi-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.afi-button {
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.afi-button-primary {
+  color: var(--zf-accent-contrast);
+  background: var(--zf-accent);
+  border-color: var(--zf-accent);
+}
+
+.afi-button-primary:hover {
+  background: var(--zf-accent-hover);
+  border-color: var(--zf-accent-hover);
+}
+
+.afi-button-ghost {
+  color: var(--zf-text-secondary);
+  background: transparent;
+  border-color: var(--zf-border-default);
+}
+
+.afi-button-ghost:hover {
+  color: var(--zf-text-primary);
+  border-color: var(--zf-border-strong);
+}
+
+.afi-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.afi-result-icon {
+  font-size: 44px;
+  line-height: 1;
+  margin-top: 4px;
+}
+
+.afi-result-headline {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--zf-text-primary);
+  margin: 4px 0 0;
+}
+
+.afi-result-subline {
+  font-size: 14px;
+  color: var(--zf-text-muted);
+  margin: 0 0 8px;
+  max-width: 520px;
+}
+
+.afi-summary {
+  width: 100%;
+  max-width: 460px;
+  margin: 8px 0;
+}
+
+.afi-summary dl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+
+.afi-summary-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--zf-surface-panel-raised);
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--radius);
+}
+
+.afi-summary-row dt {
+  font-size: 12px;
+  color: var(--zf-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.afi-summary-row dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--zf-text-primary);
+  font-weight: 600;
+}
+
+.afi-theme-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 4px;
+  padding: 14px;
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--radius);
+  width: 100%;
+  max-width: 460px;
+  background: var(--zf-surface-panel-sunken);
+}
+
+.afi-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--zf-text-primary);
+}
+
+.afi-theme-note {
+  font-size: 12px;
+  color: var(--zf-text-muted);
+}
+
+.afi-theme-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.afi-theme-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--zf-accent);
+  border: 1px solid var(--zf-border-strong);
+}
+
+.afi-theme-control select {
+  max-width: 200px;
+  padding: 7px 26px 7px 10px;
+  color: var(--zf-text-primary);
+  background: var(--zf-surface-panel-raised);
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--radius);
+  font-family: var(--sans);
+  font-size: 12px;
+}
+
+.afi-theme-control select:focus-visible {
+  outline: 2px solid var(--zf-focus-ring);
+  outline-offset: 2px;
+}
+
+.afi-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.afi-guest-note {
+  font-size: 12px;
+  color: var(--zf-text-muted);
+  margin: 12px 0 0;
+  max-width: 520px;
+}
+
+@media (max-width: 640px) {
+  .afi-panel {
+    padding: 20px;
+  }
+  .afi-options {
+    grid-template-columns: 1fr;
+  }
+  .afi-header {
+    flex-wrap: wrap;
+  }
+}

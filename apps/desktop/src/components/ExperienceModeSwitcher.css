@@ -1,0 +1,133 @@
+.experience-mode-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: #f8f9fa;
+  border-radius: 12px;
+  border: 1px solid #e0e0e0;
+}
+
+.mode-switcher-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.9rem;
+  color: #666;
+  font-weight: 500;
+}
+
+.current-mode {
+  color: #667eea;
+  font-weight: 600;
+}
+
+.mode-switcher-options {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.mode-option {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 0.5rem;
+  background: white;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.mode-option:hover {
+  border-color: #667eea;
+  background: rgba(102, 126, 234, 0.05);
+}
+
+.mode-option.active {
+  border-color: #667eea;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+}
+
+.mode-option.active .mode-icon,
+.mode-option.active .mode-label {
+  color: white;
+}
+
+.mode-icon {
+  font-size: 1.5rem;
+  color: #667eea;
+  transition: color 0.3s ease;
+}
+
+.mode-label {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: #333;
+  transition: color 0.3s ease;
+}
+
+/* Dark mode support */
+@media (prefers-color-scheme: dark) {
+  .experience-mode-switcher {
+    background: #2a2a4e;
+    border-color: #3a3a5e;
+  }
+
+  .mode-switcher-label {
+    color: #a0a0a0;
+  }
+
+  .current-mode {
+    color: #a0a0ff;
+  }
+
+  .mode-option {
+    background: #1a1a2e;
+    border-color: #3a3a5e;
+  }
+
+  .mode-option:hover {
+    border-color: #a0a0ff;
+    background: rgba(160, 160, 255, 0.05);
+  }
+
+  .mode-option.active {
+    border-color: #a0a0ff;
+    background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+  }
+
+  .mode-icon {
+    color: #a0a0ff;
+  }
+
+  .mode-label {
+    color: #e0e0e0;
+  }
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+  .experience-mode-switcher {
+    padding: 0.75rem;
+  }
+
+  .mode-switcher-label {
+    font-size: 0.85rem;
+  }
+
+  .mode-option {
+    padding: 0.5rem 0.375rem;
+  }
+
+  .mode-icon {
+    font-size: 1.25rem;
+  }
+
+  .mode-label {
+    font-size: 0.75rem;
+  }
+}

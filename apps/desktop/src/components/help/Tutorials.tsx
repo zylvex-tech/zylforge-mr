@@ -1,0 +1,48 @@
+import { Link } from "react-router-dom";
+
+function Tutorials() {
+  return (
+    <div className="help-page">
+      <div className="help-header">
+        <h1>Tutorials</h1>
+        <p className="help-subtitle">Learn ZylForge step by step</p>
+      </div>
+      <div className="help-content">
+        <section className="help-section">
+          <h2>Getting Started</h2>
+          <ul className="help-list">
+            <li><Link to="/help/tutorials/first-project">First Project</Link></li>
+            <li><Link to="/help/tutorials/importing-cad">Importing CAD</Link></li>
+            <li><Link to="/help/tutorials/workspace">Understanding the Workspace</Link></li>
+            <li><Link to="/help/tutorials/inspecting-geometry">Inspecting Geometry</Link></li>
+            <li><Link to="/help/tutorials/validation">Validation</Link></li>
+            <li><Link to="/help/tutorials/ai-assistant">AI Engineering Assistant</Link></li>
+            <li><Link to="/help/tutorials/exporting">Exporting</Link></li>
+            <li><Link to="/help/tutorials/workflow">Engineering Workflow</Link></li>
+          </ul>
+        </section>
+        <section className="help-section">
+          <h2>Advanced</h2>
+          <ul className="help-list">
+            <li><Link to="/help/tutorials/parametric">Parametric Engineering</Link></li>
+            <li><Link to="/help/tutorials/geometry-validation">Geometry Validation</Link></li>
+            <li><Link to="/help/tutorials/ai-workflows">AI Workflows</Link></li>
+            <li><Link to="/help/tutorials/automation">Automation</Link></li>
+            <li><Link to="/help/tutorials/plugins">Plugins</Link></li>
+            <li><Link to="/help/tutorials/advanced-engineering">Advanced Engineering</Link></li>
+          </ul>
+        </section>
+        <section className="help-section">
+          <h2>Education</h2>
+          <ul className="help-list">
+            <li><Link to="/help/tutorials/student-start">Student Getting Started</Link></li>
+            <li><Link to="/help/tutorials/instructor-start">Instructor Getting Started</Link></li>
+            <li><Link to="/help/tutorials/admin-start">Institution Administrator Getting Started</Link></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+export default Tutorials;
