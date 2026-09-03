@@ -237,8 +237,11 @@ function EngineeringCommandCenter() {
           </InspectorRegion>
         )}
         {features.constraints && (
-          <InspectorRegion title="Constraints" status="planned">
-            The constraint editor is planned. No constraint engine is connected.
+          <InspectorRegion title="Constraints" status="live">
+            The typed constraint evaluator and real engineering fact feed are connected to the
+            kernel. Author typed constraints and evaluate them against the loaded geometry in the{" "}
+            <Link to="/app/engineering/evaluation">Constraint Evaluation</Link> workspace.
+            Verdicts are SATISFIED / VIOLATED / UNKNOWN; UNKNOWN is never reported as a pass.
           </InspectorRegion>
         )}
         {features.validation && (

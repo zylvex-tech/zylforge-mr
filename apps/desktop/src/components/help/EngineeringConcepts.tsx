@@ -27,6 +27,7 @@ function EngineeringConcepts() {
         <section className="help-section">
           <h2>Constraints and engineering facts</h2>
           <ul className="help-list">
+            <li><Link to="/help/concepts/evaluation-workspace">Constraint Evaluation Workspace</Link></li>
             <li><Link to="/help/concepts/engineering-constraints">Engineering Constraints</Link></li>
             <li><Link to="/help/concepts/constraint-evaluation">Typed Constraint Evaluation</Link></li>
             <li><Link to="/help/concepts/engineering-facts">Engineering Facts</Link></li>

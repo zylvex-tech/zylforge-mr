@@ -13,6 +13,7 @@ function Tutorials() {
           <ul className="help-list">
             <li><Link to="/help/tutorials/first-project">First Project</Link></li>
             <li><Link to="/help/tutorials/importing-cad">Importing CAD</Link></li>
+            <li><Link to="/help/tutorials/evaluating-constraints">Evaluating a Constraint</Link></li>
             <li><Link to="/help/tutorials/workspace">Understanding the Workspace</Link></li>
             <li><Link to="/help/tutorials/inspecting-geometry">Inspecting Geometry</Link></li>
             <li><Link to="/help/tutorials/validation">Validation</Link></li>

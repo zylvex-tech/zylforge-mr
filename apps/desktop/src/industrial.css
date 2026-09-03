@@ -2443,3 +2443,129 @@ a.domain-card:hover {
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* ── Constraint Evaluation workspace (Phase 4) ───────────────────────────── */
+.eval-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  max-width: 1080px;
+}
+@media (min-width: 1080px) {
+  .eval-layout { grid-template-columns: 3fr 2fr; }
+  .eval-layout .section-block:nth-child(3) { grid-column: 1 / -1; }
+}
+.eval-author-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  margin-bottom: 12px;
+}
+.eval-author-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--ind-text-2);
+}
+.eval-author-row select,
+.eval-author-row input {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--ind-line-strong);
+  border-radius: var(--ind-radius);
+  background: var(--ind-surface-inset);
+  color: var(--ind-text-1);
+  font-size: 12px;
+  font-family: var(--ind-tnum);
+}
+.eval-label { display: block; font-size: 11px; color: var(--ind-text-3); margin-bottom: 4px; }
+.eval-add-btn,
+.eval-run-btn {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--ind-accent-dim);
+  border-radius: var(--ind-radius);
+  background: transparent;
+  color: var(--ind-accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.eval-add-btn:hover,
+.eval-run-btn:hover { background: var(--ind-surface-3); }
+.eval-run-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.eval-empty { font-size: 12px; color: var(--ind-text-3); }
+.eval-constraint-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.eval-constraint-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--ind-line);
+  border-radius: var(--ind-radius);
+  background: var(--ind-surface-inset);
+}
+.eval-constraint-item code { font-family: var(--ind-mono); font-size: 12px; color: var(--ind-text-1); }
+.eval-kind {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ind-text-3);
+  border: 1px solid var(--ind-line);
+  padding: 1px 6px;
+  border-radius: 9px;
+}
+.eval-remove-btn {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: var(--ind-err);
+  font-size: 11px;
+  cursor: pointer;
+}
+.eval-run-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.eval-workbench-link { font-size: 11.5px; color: var(--ind-accent); text-decoration: none; }
+.eval-workbench-link:hover { text-decoration: underline; }
+.eval-note { font-size: 11px; color: var(--ind-text-3); }
+.eval-error { font-size: 12px; color: var(--ind-err); margin-top: 10px; }
+.eval-overall {
+  padding: 10px 12px;
+  border-radius: var(--ind-radius);
+  border: 1px solid var(--ind-line-strong);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ind-text-1);
+  margin-bottom: 10px;
+}
+.eval-status-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ind-text-3); font-weight: 600; margin-right: 6px; }
+.eval-overall p { font-weight: 400; font-size: 12px; margin: 4px 0 0; }
+.eval-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.eval-row { border: 1px solid var(--ind-line); border-radius: var(--ind-radius); padding: 10px 12px; background: var(--ind-surface-inset); }
+.eval-row-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.eval-expression { font-family: var(--ind-mono); font-size: 11.5px; color: var(--ind-text-2); }
+.eval-status { font-size: 10px; font-weight: 700; letter-spacing: 0.05em; padding: 2px 8px; border-radius: 9px; }
+.status-satisfied { color: var(--ind-ok); border: 1px solid var(--ind-ok); }
+.status-violated { color: var(--ind-err); border: 1px solid var(--ind-err); }
+.status-unknown { color: var(--ind-warn); border: 1px solid var(--ind-warn); }
+.eval-meaning { font-size: 12px; color: var(--ind-text-2); margin: 0 0 4px; }
+.eval-reason { font-size: 11px; color: var(--ind-text-3); margin: 0 0 4px; }
+.eval-evidence { list-style: none; margin: 0; padding: 0; }
+.eval-evidence li { font-family: var(--ind-mono); font-size: 10.5px; color: var(--ind-text-3); margin-top: 3px; }
+.section-block-warn { border-color: var(--ind-warn); }
+.section-block-error { border-color: var(--ind-err); }
+
+/* Measured-geometry readout (provenance-bound MeasurementResult display) */
+.measurement-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.measurement-item { border: 1px solid var(--ind-line); border-radius: var(--ind-radius); padding: 8px 10px; background: var(--ind-surface-inset); }
+.measurement-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.measurement-kind { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ind-text-2); }
+.measurement-value { font-family: var(--ind-mono); font-size: 13px; color: var(--ind-text-1); }
+.measurement-unit { font-family: var(--ind-sans); font-size: 10.5px; color: var(--ind-text-3); }
+.measurement-meta { font-size: 10px; color: var(--ind-text-3); margin-top: 2px; }
+
+/* Verdict legend */
+.eval-legend { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.eval-legend li { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ind-text-2); line-height: 1.45; }
+.eval-legend .eval-status { white-space: nowrap; }

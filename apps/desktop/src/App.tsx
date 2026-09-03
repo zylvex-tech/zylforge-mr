@@ -45,6 +45,7 @@ import {
 
 // Engineering Command Center (the professional/expert engineering destination)
 import EngineeringCommandCenter from "./components/engineering/EngineeringCommandCenter";
+import ConstraintEvaluationScreen from "./components/engineering/ConstraintEvaluationScreen";
 import MaterialsScreen from "./components/engineering/MaterialsScreen";
 import MachinesScreen from "./components/engineering/MachinesScreen";
 import StandardsScreen from "./components/engineering/StandardsScreen";
@@ -181,6 +182,7 @@ function App() {
                           The workbench remains a direct deep-link to the live OCCT view. */}
                       <Route path="engineering" element={<EngineeringCommandCenter />} />
                       <Route path="engineering/workbench" element={<StepViewer autoLoadSample />} />
+                      <Route path="engineering/evaluation" element={<ConstraintEvaluationScreen />} />
                       <Route path="engineering/cad" element={<EngineeringCommandCenter />} />
                       <Route path="engineering/geometry" element={<EngineeringCommandCenter />} />
                       <Route path="engineering/validation" element={<EngineeringCommandCenter />} />
