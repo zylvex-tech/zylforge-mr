@@ -2569,3 +2569,20 @@ a.domain-card:hover {
 .eval-legend { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .eval-legend li { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ind-text-2); line-height: 1.45; }
 .eval-legend .eval-status { white-space: nowrap; }
+
+/* Engineering Decision & Release workspace (Phase 5) */
+.decision-role-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.decision-role-current { font-size: 12px; color: var(--ind-text-2); }
+.decision-role-current strong { color: var(--ind-accent); }
+.decision-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.decision-item { border: 1px solid var(--ind-line); border-radius: var(--ind-radius); padding: 10px 12px; background: var(--ind-surface-inset); }
+.decision-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.decision-subject { font-family: var(--ind-mono); font-size: 12px; color: var(--ind-text-1); }
+.decision-meta { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: var(--ind-text-3); margin-bottom: 8px; }
+.decision-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.decision-record-box { margin-top: 14px; border-top: 1px solid var(--ind-line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.decision-subject-input { height: 30px; padding: 0 9px; border: 1px solid var(--ind-line-strong); border-radius: var(--ind-radius); background: var(--ind-surface-inset); color: var(--ind-text-1); font-size: 12px; max-width: 420px; }
+.decision-recorded { font-size: 12px; color: var(--ind-ok); }
+.decision-verify { font-size: 12px; margin-top: 10px; }
+.decision-verify-ok { color: var(--ind-ok); }
+.decision-verify-fail { color: var(--ind-err); }

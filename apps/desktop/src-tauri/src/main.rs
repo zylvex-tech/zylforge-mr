@@ -10,6 +10,10 @@ use zylforge_kernel::ai::provider::AiProvider;
 use zylforge_kernel::{
     ai::{provider::ProviderStatus, AiRuntime},
     approval::ApprovalAuthority,
+    constraint::EvaluationSet,
+    decision::{
+        DecisionAction, DecisionAuthority, DecisionLog, DecisionSnapshot,
+    },
     geometry::{isolated_parser::ShapeData, EdgeData, FaceData, GeometryEngine, ShapeHandle},
     institution::{
         authorize as institution_authorize_action, ActionRequest as InstitutionActionRequest,
@@ -30,6 +34,10 @@ struct AppState {
     /// earlier, not a fresh empty scene.
     geometry_document: Mutex<zylforge_kernel::plan::GeometryDocument>,
     approval_authority: ApprovalAuthority,
+    /// Phase 5: the native engineering-decision authority context (current
+    /// human role). The role is NEVER taken from a decision payload — only from
+    /// this context, established through the authority lifecycle command.
+    decision_authority: Mutex<DecisionAuthority>,
 }
 
 #[tauri::command]
@@ -2361,6 +2369,303 @@ fn institution_audit_verify(app: AppHandle) -> Result<bool, String> {
 }
 
 // ---------------------------------------------------------------------------
+// Engineering Decision & Release Authority (Phase 5)
+//
+// The kernel is the authority: role comes from the native DecisionAuthority
+// context (never the submitted record), transitions are state-machine checked,
+// every transition is appended to the tamper-evident audit chain, and verify is
+// HISTORICAL INTEGRITY ONLY (never a claim of current semantic validity).
+// ---------------------------------------------------------------------------
+
+const DECISION_STORE_SCHEMA: u64 = 1;
+const MAX_DECISION_STORE_BYTES: usize = 4 * 1024 * 1024;
+
+/// The empty engineering-decisions document.
+fn empty_decision_store() -> String {
+    serde_json::json!({
+        "schema_version": DECISION_STORE_SCHEMA,
+        "decisions": [],
+        "audit": { "records": [] },
+    })
+    .to_string()
+}
+
+/// Validate an engineering-decisions document (schema version + shape).
+fn validate_decision_store(document: &str) -> Result<serde_json::Value, String> {
+    if document.len() > MAX_DECISION_STORE_BYTES {
+        return Err(format!(
+            "decision store exceeds the {} MiB limit",
+            MAX_DECISION_STORE_BYTES / (1024 * 1024)
+        ));
+    }
+    let parsed: serde_json::Value = serde_json::from_str(document)
+        .map_err(|_| "decision store is not valid JSON".to_string())?;
+    if !parsed.is_object() {
+        return Err("decision store must be a JSON object".to_string());
+    }
+    if parsed
+        .get("schema_version")
+        .and_then(serde_json::Value::as_u64)
+        != Some(DECISION_STORE_SCHEMA)
+    {
+        return Err("unsupported decision store schema version".to_string());
+    }
+    if !parsed
+        .get("decisions")
+        .map(serde_json::Value::is_array)
+        .unwrap_or(false)
+        || !parsed
+            .get("audit")
+            .and_then(|audit| audit.get("records"))
+            .map(serde_json::Value::is_array)
+            .unwrap_or(false)
+    {
+        return Err("decision store decisions/audit.records must be arrays".to_string());
+    }
+    Ok(parsed)
+}
+
+fn decision_store_path(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|path| path.join("engineering-decisions.json"))
+        .map_err(|e| format!("could not resolve application data directory: {e}"))
+}
+
+fn save_decision_store_path(path: &Path, document: &str) -> Result<(), String> {
+    let parsed = validate_decision_store(document)?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "decision store has no parent directory".to_string())?;
+    fs::create_dir_all(parent)
+        .map_err(|e| format!("could not create decision store directory: {e}"))?;
+    let bytes = serde_json::to_vec_pretty(&parsed)
+        .map_err(|e| format!("could not serialize decision store: {e}"))?;
+    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
+    let result = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&temp)
+            .map_err(|e| format!("could not create decision store temporary file: {e}"))?;
+        file.write_all(&bytes)
+            .map_err(|e| format!("could not write decision store: {e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("could not flush decision store: {e}"))?;
+        drop(file);
+        let backup = PathBuf::from(format!("{}.bak", path.display()));
+        if path.exists() {
+            replace_file_with_backup(path, &temp, &backup)
+        } else {
+            fs::rename(&temp, path).map_err(|e| format!("could not finalize decision store: {e}"))
+        }
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+/// Load the decision store document; returns the empty document when absent or
+/// corrupt (corrupt state is never surfaced as if it were real).
+fn load_decision_store_path(path: &Path) -> Result<String, String> {
+    if !path.exists() {
+        return Ok(empty_decision_store());
+    }
+    let contents =
+        fs::read_to_string(path).map_err(|e| format!("could not read decision store: {e}"))?;
+    match validate_decision_store(&contents) {
+        Ok(_) => Ok(contents),
+        Err(_) => Ok(empty_decision_store()),
+    }
+}
+
+fn deserialize_decision_log(document: &str) -> Result<DecisionLog, String> {
+    serde_json::from_str::<DecisionLog>(document)
+        .map_err(|e| format!("decision store is not a valid decision log: {e}"))
+}
+
+/// Resolve a SystemRole from a lowercase command string.
+fn parse_decision_role(role: &str) -> Result<SystemRole, String> {
+    match role.trim().to_ascii_lowercase().as_str() {
+        "operator" => Ok(SystemRole::Operator),
+        "engineer" => Ok(SystemRole::Engineer),
+        "administrator" => Ok(SystemRole::Administrator),
+        other => Err(format!("DECISION_BAD_ROLE: unknown workshop role '{other}'")),
+    }
+}
+
+/// The request payload for recording a new decision.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DecisionRecordRequest {
+    subject: String,
+    constraints: Vec<String>,
+    /// The frozen EvaluationSet (rendered from `constraint_evaluate`/`measure_constraints`).
+    evaluation: EvaluationSet,
+    is_ai_proposed: Option<bool>,
+    evaluator: Option<String>,
+}
+
+/// Establish the current human role on the native decision authority context.
+///
+/// This is the ONLY place the authority's role is set (e.g. after the operator
+/// authenticates a workshop role). Decision payloads can never change it — a
+/// manufactured `role = Administrator` claim in a payload is ignored because
+/// transitions read the role from this context (P5-ENG-09).
+#[tauri::command]
+fn decision_role_set(state: State<'_, AppState>, role: String) -> Result<String, String> {
+    let parsed = parse_decision_role(&role)?;
+    let mut authority = state
+        .decision_authority
+        .lock()
+        .map_err(|e| format!("decision authority lock failed: {e}"))?;
+    authority.set_human_role(Some(parsed));
+    Ok(serde_json::to_string(&serde_json::json!({ "role": parsed.label() }))
+        .map_err(|e| e.to_string())?)
+}
+
+/// Clear the current human role (ends the authority context; no decisions can
+/// be recorded/transitioned until a role is re-established).
+#[tauri::command]
+fn decision_role_clear(state: State<'_, AppState>) -> Result<String, String> {
+    let mut authority = state
+        .decision_authority
+        .lock()
+        .map_err(|e| format!("decision authority lock failed: {e}"))?;
+    authority.set_human_role(None);
+    Ok(r#"{"role":null}"#.to_string())
+}
+
+/// Report the current authority-context role (read-only; the UI uses this to
+/// render honest state and disable restricted actions — but the kernel is the
+/// enforcement boundary, not the UI).
+#[tauri::command]
+fn decision_role_status(state: State<'_, AppState>) -> Result<String, String> {
+    let authority = state
+        .decision_authority
+        .lock()
+        .map_err(|e| format!("decision authority lock failed: {e}"))?;
+    let role = authority
+        .human_role()
+        .map(|r| r.label().to_string())
+        .unwrap_or_else(|| "none".to_string());
+    Ok(serde_json::to_string(&serde_json::json!({ "role": role }))
+        .map_err(|e| e.to_string())?)
+}
+
+/// Record a NEW engineering decision (DRAFT) from a frozen evaluation snapshot.
+///
+/// The role comes from the native authority context, never the payload. The
+/// snapshot is frozen + hash-bound by the kernel. Returns the recorded
+/// EngineeringDecision as JSON.
+#[tauri::command]
+fn decision_record(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: serde_json::Value,
+) -> Result<String, String> {
+    let parsed: DecisionRecordRequest =
+        serde_json::from_value(request).map_err(|e| format!("DECISION_BAD_REQUEST: {e}"))?;
+    if parsed.subject.trim().is_empty() {
+        return Err("DECISION_BAD_SUBJECT: a decision needs a non-empty subject".to_string());
+    }
+    let authority = state
+        .decision_authority
+        .lock()
+        .map_err(|e| format!("decision authority lock failed: {e}"))?;
+    let snapshot = DecisionSnapshot::new(
+        &parsed.subject,
+        parsed.constraints,
+        parsed.evaluation,
+        parsed
+            .evaluator
+            .unwrap_or_else(|| "zylforge-kernel constraint evaluator v1".to_string())
+            .as_str(),
+        parsed.is_ai_proposed.unwrap_or(false),
+        (unix_time_ms() / 1000) as u64,
+    );
+
+    let path = decision_store_path(&app)?;
+    let document = load_decision_store_path(&path)?;
+    let mut log = deserialize_decision_log(&document)?;
+    let (decision, _audit) = log
+        .record_draft(snapshot, &authority, (unix_time_ms() / 1000) as u64)
+        .map_err(|e| format!("DECISION_RECORD_DENIED: {e}"))?;
+    let serialized =
+        serde_json::to_string(&log).map_err(|e| format!("could not serialize decision log: {e}"))?;
+    save_decision_store_path(&path, &serialized)?;
+    serde_json::to_string(&decision).map_err(|e| e.to_string())
+}
+
+/// Apply a state transition (submit/approve/reject/release/supersede).
+///
+/// Role comes from the native authority context. The updated decision is
+/// persisted with a new audit-chain entry. Returns the updated decision JSON or
+/// a typed denial.
+#[tauri::command]
+fn decision_transition(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    decision_id: String,
+    action: String,
+    superseded_by: Option<String>,
+) -> Result<String, String> {
+    let action = DecisionAction::from_str(&action)
+        .ok_or_else(|| format!("DECISION_BAD_ACTION: unknown action '{action}'"))?;
+    let authority = state
+        .decision_authority
+        .lock()
+        .map_err(|e| format!("decision authority lock failed: {e}"))?;
+    let path = decision_store_path(&app)?;
+    let document = load_decision_store_path(&path)?;
+    let mut log = deserialize_decision_log(&document)?;
+    let now = (unix_time_ms() / 1000) as u64;
+    match log.transition(&decision_id, action, &authority, now, superseded_by) {
+        Ok((updated, _audit)) => {
+            let serialized = serde_json::to_string(&log)
+                .map_err(|e| format!("could not serialize decision log: {e}"))?;
+            save_decision_store_path(&path, &serialized)?;
+            serde_json::to_string(&updated).map_err(|e| e.to_string())
+        }
+        Err(outcome) => serde_json::to_string(&outcome).map_err(|e| e.to_string()),
+    }
+}
+
+/// List all recorded decisions (current state, read-only).
+#[tauri::command]
+fn decision_list(app: AppHandle) -> Result<String, String> {
+    let path = decision_store_path(&app)?;
+    let document = load_decision_store_path(&path)?;
+    let log = deserialize_decision_log(&document)?;
+    serde_json::to_string(&log.list()).map_err(|e| e.to_string())
+}
+
+/// Historical integrity verification of the whole decision log.
+///
+/// Recomputes the audit chain + each decision's frozen snapshot hash and checks
+/// state/log consistency. This proves records have not been altered since
+/// authorization/release. It NEVER re-evaluates and NEVER claims the
+/// conclusion is still valid against changed project state (P5-ENG-08).
+#[tauri::command]
+fn decision_verify(app: AppHandle) -> Result<String, String> {
+    let path = decision_store_path(&app)?;
+    let document = load_decision_store_path(&path)?;
+    let log = deserialize_decision_log(&document)?;
+    match log.verify_integrity() {
+        Ok(()) => Ok(serde_json::json!({ "verified": true, "decisions": log.list().len() })
+            .to_string()),
+        Err(reason) => Ok(serde_json::json!({
+            "verified": false,
+            "reason": reason,
+            "decisions": log.list().len(),
+        })
+        .to_string()),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Provenance-bound measurements (P1). Values are the kernel's own measured
 // facts (volume/area/bbox/edge length) plus deterministic vector math on real
 // coordinates (point distance, straight-edge angle). Every result carries its
@@ -2456,6 +2761,7 @@ fn main() {
                 loaded_shape: Mutex::new(None),
                 geometry_document: Mutex::new(zylforge_kernel::plan::GeometryDocument::default()),
                 approval_authority: ApprovalAuthority::generate(),
+                decision_authority: Mutex::new(DecisionAuthority::default()),
             });
 
             Ok(())
@@ -2505,6 +2811,13 @@ fn main() {
             institution_store_load,
             institution_audit_record,
             institution_audit_verify,
+            decision_role_set,
+            decision_role_clear,
+            decision_role_status,
+            decision_record,
+            decision_transition,
+            decision_list,
+            decision_verify,
             measure_loaded_solid,
             measure_point_distance,
             measure_edge_angle
@@ -2537,6 +2850,7 @@ mod tests {
     };
     use zylforge_kernel::ai::AiRuntime;
     use zylforge_kernel::approval::ApprovalAuthority;
+    use zylforge_kernel::decision::DecisionAuthority;
     use zylforge_kernel::gate::{GateConstraint, GateDecision, GateProposal, GateRequirement};
     use zylforge_kernel::geometry::GeometryEngine;
     use zylforge_kernel::plan::ApprovedOperation;
@@ -2548,6 +2862,7 @@ mod tests {
             loaded_shape: Mutex::new(None),
             geometry_document: Mutex::new(zylforge_kernel::plan::GeometryDocument::default()),
             approval_authority: ApprovalAuthority::generate(),
+            decision_authority: Mutex::new(DecisionAuthority::default()),
         }
     }
 

@@ -24,6 +24,7 @@ import {
   parseMeasurementResults,
   type MeasurementResult,
 } from "../../domain/measurementResults";
+import { recordDecision, type EngineeringDecision } from "../../domain/decisionService";
 import { errorMessage, isTauriRuntime, invokeCommand } from "../../domain/ai/runtime";
 
 // Constraint Evaluation — the Phase 4 engineer-facing evaluation workflow.
@@ -72,6 +73,10 @@ function ConstraintEvaluationScreen() {
   const [measurements, setMeasurements] = useState<MeasurementResult[] | null>(null);
   const [measurementsError, setMeasurementsError] = useState<string | null>(null);
   const [measurementsBusy, setMeasurementsBusy] = useState(false);
+  const [decisionSubject, setDecisionSubject] = useState<string>("");
+  const [recorded, setRecorded] = useState<EngineeringDecision | null>(null);
+  const [recordError, setRecordError] = useState<string | null>(null);
+  const [recordBusy, setRecordBusy] = useState(false);
 
   useEffect(() => {
     setPreview(!isTauriRuntime());
@@ -144,6 +149,33 @@ function ConstraintEvaluationScreen() {
 
   const overall = result ? STATUS_META[result.overall] : null;
   const geometryOnly = material === "";
+
+  const recordAsDecision = async () => {
+    setRecordError(null);
+    setRecorded(null);
+    if (!result) {
+      setRecordError("Run an evaluation before recording it as a decision.");
+      return;
+    }
+    if (decisionSubject.trim() === "") {
+      setRecordError("Give the decision a subject (the goal/proposal it records).");
+      return;
+    }
+    setRecordBusy(true);
+    try {
+      const decision = await recordDecision(
+        decisionSubject.trim(),
+        constraints.map((c) => c.expression),
+        result,
+        false,
+      );
+      setRecorded(decision);
+    } catch (e) {
+      setRecordError(errorMessage(e));
+    } finally {
+      setRecordBusy(false);
+    }
+  };
 
   return (
     <div className="screen">
@@ -346,6 +378,37 @@ function ConstraintEvaluationScreen() {
                 })}
               </ul>
             )}
+            <div className="decision-record-box">
+              <h3 className="cc-region-title">Record this evaluation as a decision</h3>
+              <p className="eval-note">
+                Recording freezes this evaluation as a DRAFT engineering decision (kernel
+                hash-bound). Approve and release it from the Decision workspace.
+              </p>
+              <input
+                type="text"
+                className="decision-subject-input"
+                value={decisionSubject}
+                onChange={(e) => setDecisionSubject(e.target.value)}
+                placeholder="Decision subject (e.g. box-100x50x20 mass limit)"
+                aria-label="Decision subject"
+                disabled={preview}
+              />
+              <button
+                type="button"
+                className="eval-add-btn"
+                disabled={preview || recordBusy || !result}
+                onClick={recordAsDecision}
+              >
+                {recordBusy ? "Recording…" : "Record decision (DRAFT)"}
+              </button>
+              {recorded && (
+                <p className="decision-recorded">
+                  Recorded decision <code>{recorded.id.slice(0, 8)}…</code> as{" "}
+                  <strong>{recorded.state}</strong>.
+                </p>
+              )}
+              {recordError && <p className="eval-error" role="alert">{recordError}</p>}
+            </div>
           </div>
         </section>
 

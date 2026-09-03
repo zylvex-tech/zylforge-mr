@@ -4,6 +4,7 @@
 pub mod ai;
 pub mod approval;
 pub mod constraint;
+pub mod decision;
 pub mod eim;
 pub mod error;
 pub mod gate;
@@ -14,6 +15,7 @@ pub mod plan;
 pub mod sync;
 
 pub use error::{KernelError, KernelResult};
+pub use decision::log::DecisionLog;
 
 /// Initialize kernel with logging
 pub fn init() -> KernelResult<()> {

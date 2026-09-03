@@ -39,6 +39,14 @@ fn hash_hex(input: &[u8]) -> String {
     format!("{:x}", Sha256::digest(input))
 }
 
+/// Public payload-hash helper: the exact SHA-256 over action payload bytes that
+/// [`AuditChain::append`] commits into `payload_hash`. Exposed so a caller can
+/// confirm a specific payload was logged (the audit record stores only hashes,
+/// never the raw payload).
+pub fn payload_hash_of(payload: &[u8]) -> String {
+    hash_hex(payload)
+}
+
 /// The single canonical entry-hash formula. Fields are joined with the ASCII
 /// unit separator (0x1F) so ordinary text in a field cannot forge the boundary
 /// between fields. Used by BOTH append and verify.

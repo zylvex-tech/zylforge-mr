@@ -240,8 +240,11 @@ function EngineeringCommandCenter() {
           <InspectorRegion title="Constraints" status="live">
             The typed constraint evaluator and real engineering fact feed are connected to the
             kernel. Author typed constraints and evaluate them against the loaded geometry in the{" "}
-            <Link to="/app/engineering/evaluation">Constraint Evaluation</Link> workspace.
-            Verdicts are SATISFIED / VIOLATED / UNKNOWN; UNKNOWN is never reported as a pass.
+            <Link to="/app/engineering/evaluation">Constraint Evaluation</Link> workspace, and
+            record, approve, and release durable decisions in the{" "}
+            <Link to="/app/engineering/decisions">Decision workspace</Link>. Verdicts are
+            SATISFIED / VIOLATED / UNKNOWN; UNKNOWN is never reported as a pass, and only the
+            kernel decision authority can release.
           </InspectorRegion>
         )}
         {features.validation && (
