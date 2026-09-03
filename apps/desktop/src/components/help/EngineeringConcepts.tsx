@@ -39,6 +39,17 @@ function EngineeringConcepts() {
             <li><Link to="/help/manuals/measurement">Measurement (manual)</Link></li>
           </ul>
         </section>
+        <section className="help-section">
+          <h2>Engineering decisions &amp; release</h2>
+          <ul className="help-list">
+            <li><Link to="/help/concepts/engineering-decisions">Engineering Decisions &amp; Release</Link></li>
+            <li><Link to="/help/concepts/decision-states">Decision States</Link></li>
+            <li><Link to="/help/concepts/approval-release-authority">Approval &amp; Release Authority</Link></li>
+            <li><Link to="/help/concepts/decision-verification">Decision Verification</Link></li>
+            <li><Link to="/help/concepts/ai-cannot-release">AI Cannot Release</Link></li>
+            <li><Link to="/help/tutorials/recording-a-decision">Record a Decision (tutorial)</Link></li>
+          </ul>
+        </section>
       </div>
     </div>
   );
