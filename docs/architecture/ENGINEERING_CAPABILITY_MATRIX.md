@@ -31,15 +31,18 @@ This section supersedes older entries below where they conflict. The original au
 | Local project save | REAL | Atomic bounded `.zylforge.json` write with SHA-256 source fingerprint | Existing files are not overwritten |
 | Local project open | REAL | Schema/source validation and `verified` / `changed` / `unverified` status | Changed and legacy-unverified sources require confirmation |
 | Local recovery | REAL | Versioned local metadata snapshot; geometry always reloads through OCCT | Metadata only; mesh is never stored in browser storage |
-| AI | MOCK / EXPLICIT | Routed UI calls the Phase 0a template runtime and labels the output as non-model-derived | No real provider or inference boundary |
+| AI runtime | REAL | Multi-provider registry (`ai_register_provider`, `ai_capabilities`), native credential store (`credential_set`/`credential_status`/`credential_delete`), real `test_ai_provider_connection`, streaming `ai_chat_stream_start`, and a compile-in system-prompt contract (`SYSTEM_PROMPT_VERSION`) | Output is a suggestion until kernel-verified (TrustLevel `AI_SUGGESTION`) |
+| Typed constraint evaluation | REAL | EIM `Constraint` → deterministic `constraint::ConstraintEvaluator` → `SATISFIED`/`VIOLATED`/`UNKNOWN` + evidence; gate consumes it via `evaluate_constrained`, planner via `plan_geometry_operation_constrained`, app via `constraint_evaluate` | A missing fact → `UNKNOWN` (never coerced); fact/bound units are normalized to a canonical unit per quantity and an incompatible unit → `UNKNOWN` (fail-closed, no false `SATISFIED`) |
+| Real engineering fact feed | REAL | `gate::facts_from_shape(shape, material)` + `gate::facts_from_material(name)` derive `Volume`/`Length`/`Width`/`Height`/`Diameter` from the OCCT shape, `Density`/`YieldStrength` from the embedded material catalog, and `Mass` (canonical grams) = density × volume; surfaced via `measure_constraints` + `constraintService` | Load/Feature/Cost have no fact source → `UNKNOWN`; Diameter requires a circular (cylinder) footprint |
 | Sync | FUTURE | No hosted sync boundary exists | Offline-local only |
 | Offline mode | REAL | Kernel, STEP parser, project reference, viewport, and recovery operate locally | Clean-checkout OCCT acquisition/packaging is not yet automated |
 
-### Verification evidence (2026-08-19)
+### Verification evidence (2026-08-31 post-recovery, supersedes the 2026-08-19 counts)
 
-- Rust workspace: 30 tests passed, including desktop project lifecycle tests and a release smoke test covering real STEP import, mesh serialization, topology selection, unloaded/invalid selection errors, and missing-file failure.
-- Frontend: 12 Vitest files / 75 tests passed after adding malformed geometry IPC rejection, topology/index validation, and unverified-project confirmation coverage.
-- Production frontend build: TypeScript and Vite build passed.
+- **Rust workspace: 262 tests passed / 0 failed** (`cargo test --workspace`, 2026-08-31) — up from the 2026-08-19 count of 30. This includes the **`constraint` evaluator module (18 tests)**, the gate's `evaluate_constrained` (3) + **fact-derivation bridges (7)**, the planner's `plan_geometry_operation_constrained`/`plan_facts` (4), plus the prior desktop project-lifecycle and release smoke tests.
+- **Frontend: 59 Vitest files / 400 tests passed** (2026-08-31) — up from 12 files / 75 tests.
+- **Production frontend build: TypeScript + Vite build passed** (exit 0).
+- **`cargo check --workspace`: pass (exit 0)**.
 - Open release risks: WebView2 clean-machine evidence, installer bundling for `zylforge-step-parser.exe` and VC++ runtime, and a reproducible strategy for the currently untracked OCCT vendor payload.
 
 ---

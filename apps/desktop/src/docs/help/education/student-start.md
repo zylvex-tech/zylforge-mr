@@ -27,5 +27,6 @@ renderings.
 
 ## Next steps
 
-- [Student workspace](/help/education/student-workspace)
-- [Tutorials](/help/tutorials/student-start)
+- [Learning Center](/help/learning) — learning paths and statuses.
+- [First project](/help/tutorials/first-project) — the step-by-step build
+  tutorial.

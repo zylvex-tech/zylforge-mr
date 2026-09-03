@@ -31,5 +31,6 @@ Each tool call is rendered as an **approval card** with its exact arguments.
 
 ## Next steps
 
-- [Validation](/help/ai-guide/validation) — how results are verified.
+- [Validation basics](/help/concepts/validation-basics) — how the kernel checks
+  geometry and results deterministically.
 - [Using the assistant](/help/tutorials/ai-assistant) — the step-by-step flow.

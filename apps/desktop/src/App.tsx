@@ -29,7 +29,7 @@ import Troubleshooting from "./components/help/Troubleshooting";
 import Diagnostics from "./components/help/Diagnostics";
 import ReportProblem from "./components/help/ReportProblem";
 import About from "./components/help/About";
-import HelpUnavailablePage from "./components/help/HelpUnavailablePage";
+import HelpArticlePage from "./components/help/HelpArticlePage";
 import NotFoundPage from "./components/NotFoundPage";
 import SettingsScreen from "./components/screens/SettingsScreen";
 
@@ -150,20 +150,23 @@ function App() {
                       <Route path="diagnostics" element={<Diagnostics />} />
                       <Route path="report" element={<ReportProblem />} />
                       <Route path="about" element={<About />} />
-                      {/* Visible article links without substantive content resolve to an
-                          explicit unavailable state rather than the global wildcard. */}
-                      <Route path="tutorials/:topic" element={<HelpUnavailablePage />} />
-                      <Route path="user-guide/:topic" element={<HelpUnavailablePage />} />
-                      <Route path="manuals/:topic" element={<HelpUnavailablePage />} />
-                      <Route path="documentation/:topic" element={<HelpUnavailablePage />} />
-                      <Route path="api/:topic" element={<HelpUnavailablePage />} />
-                      <Route path="commands/:topic" element={<HelpUnavailablePage />} />
-                      <Route path="ai-guide/:topic" element={<HelpUnavailablePage />} />
-                      <Route path="concepts/:topic" element={<HelpUnavailablePage />} />
-                      <Route path="constraints/:topic" element={<HelpUnavailablePage />} />
-                      <Route path="education/:topic" element={<HelpUnavailablePage />} />
-                      <Route path="troubleshooting/:topic" element={<HelpUnavailablePage />} />
-                      <Route path="report/:topic" element={<HelpUnavailablePage />} />
+                      {/* Help topic routes resolve to real docs/help/{category}
+                          articles when they exist (HelpArticlePage →
+                          MarkdownHelpPanel); topics that are still planned
+                          resolve to the explicit HelpUnavailablePage instead of
+                          a silent empty screen. */}
+                      <Route path="tutorials/:topic" element={<HelpArticlePage category="tutorials" />} />
+                      <Route path="user-guide/:topic" element={<HelpArticlePage category="user-guide" />} />
+                      <Route path="manuals/:topic" element={<HelpArticlePage category="manuals" />} />
+                      <Route path="documentation/:topic" element={<HelpArticlePage category="documentation" />} />
+                      <Route path="api/:topic" element={<HelpArticlePage category="api" />} />
+                      <Route path="commands/:topic" element={<HelpArticlePage category="commands" />} />
+                      <Route path="ai-guide/:topic" element={<HelpArticlePage category="ai-guide" />} />
+                      <Route path="concepts/:topic" element={<HelpArticlePage category="concepts" />} />
+                      <Route path="constraints/:topic" element={<HelpArticlePage category="constraints" />} />
+                      <Route path="education/:topic" element={<HelpArticlePage category="education" />} />
+                      <Route path="troubleshooting/:topic" element={<HelpArticlePage category="troubleshooting" />} />
+                      <Route path="report/:topic" element={<HelpArticlePage category="report" />} />
                     </Route>
 
                     {/* Application shell + full information architecture */}

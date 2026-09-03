@@ -3,6 +3,7 @@
 
 pub mod ai;
 pub mod approval;
+pub mod constraint;
 pub mod eim;
 pub mod error;
 pub mod gate;

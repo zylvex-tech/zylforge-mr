@@ -1827,6 +1827,67 @@ fn gate_evaluate(request: serde_json::Value) -> Result<String, String> {
     serde_json::to_string(&result).map_err(|e| e.to_string())
 }
 
+/// Request for the typed constraint evaluator: an array of constraints (the EIM
+/// `Constraint` wire shape) plus an array of engineering facts (`EngineeringFact`
+/// wire shape).
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConstraintEvaluateRequest {
+    constraints: Vec<zylforge_kernel::eim::Constraint>,
+    facts: Vec<zylforge_kernel::constraint::EngineeringFact>,
+}
+
+/// Evaluate typed engineering constraints deterministically against a set of
+/// engineering facts, returning `SATISFIED | VIOLATED | UNKNOWN` for each
+/// constraint plus an overall status and evidence. This is the Phase 2 typed
+/// evaluator exposed at the IPC boundary; `gate_evaluate` remains the legacy
+/// heuristic Socratic gate.
+#[tauri::command]
+fn constraint_evaluate(request: serde_json::Value) -> Result<String, String> {
+    let request: ConstraintEvaluateRequest =
+        serde_json::from_value(request).map_err(|e| format!("CONSTRAINT_BAD_REQUEST: {e}"))?;
+    let set =
+        zylforge_kernel::constraint::ConstraintEvaluator::evaluate(&request.constraints, &request.facts);
+    serde_json::to_string(&set).map_err(|e| e.to_string())
+}
+
+/// Request for the Phase 3 real fact feed: typed constraints plus an optional
+/// material name. The command derives engineering facts from the currently
+/// loaded OCCT shape (volume + bounding box) and the embedded material catalog,
+/// then evaluates the constraints against those facts.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MeasureConstraintsRequest {
+    constraints: Vec<zylforge_kernel::eim::Constraint>,
+    #[serde(default)]
+    material: Option<String>,
+}
+
+/// Evaluate typed constraints against engineering facts DERIVED from the real
+/// loaded geometry and the embedded material catalog (Phase 3 fact feed).
+///
+/// Unlike `constraint_evaluate` (which trusts caller-supplied facts), this
+/// derives `Volume`/`Length`/`Width`/`Height`/`Diameter` from the loaded OCCT
+/// shape and `Density`/`YieldStrength`/`Mass` from the material catalog, then
+/// returns `SATISFIED`/`VIOLATED`/`UNKNOWN` per constraint. Errors when no shape
+/// is loaded (there are no real geometry facts to evaluate against).
+#[tauri::command]
+fn measure_constraints(
+    state: State<'_, AppState>,
+    request: serde_json::Value,
+) -> Result<String, String> {
+    let request: MeasureConstraintsRequest =
+        serde_json::from_value(request).map_err(|e| format!("CONSTRAINT_BAD_REQUEST: {e}"))?;
+    let loaded = state.loaded_shape.lock().map_err(|e| e.to_string())?;
+    let shape = loaded
+        .as_ref()
+        .ok_or_else(|| "no STEP shape is loaded; load a shape or execute an operation first".to_string())?;
+    // Derive facts from the real geometry + material catalog (no invented facts).
+    let facts = zylforge_kernel::gate::facts_from_shape(shape, request.material.as_deref());
+    let set = zylforge_kernel::constraint::ConstraintEvaluator::evaluate(&request.constraints, &facts);
+    serde_json::to_string(&set).map_err(|e| e.to_string())
+}
+
 /// Validate a window-control action without touching a window (pure, testable).
 fn validate_window_action(action: &str) -> Result<(), String> {
     match action {
@@ -2432,6 +2493,8 @@ fn main() {
             ai_chat_stream_start,
             ai_transcribe_audio,
             gate_evaluate,
+            constraint_evaluate,
+            measure_constraints,
             window_control,
             workspace_store_save,
             workspace_store_load,

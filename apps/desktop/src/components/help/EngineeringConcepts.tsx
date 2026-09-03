@@ -22,8 +22,20 @@ function EngineeringConcepts() {
           <ul className="help-list">
             <li><Link to="/help/concepts/validation-basics">Validation Basics</Link></li>
             <li><Link to="/help/concepts/watertightness">Watertightness</Link></li>
-            <li><Link to="/help/constraints/constraints">Engineering Constraints</Link></li>
-            <li><Link to="/help/concepts/manufacturing">Manufacturing Constraints</Link></li>
+          </ul>
+        </section>
+        <section className="help-section">
+          <h2>Constraints and engineering facts</h2>
+          <ul className="help-list">
+            <li><Link to="/help/concepts/engineering-constraints">Engineering Constraints</Link></li>
+            <li><Link to="/help/concepts/constraint-evaluation">Typed Constraint Evaluation</Link></li>
+            <li><Link to="/help/concepts/engineering-facts">Engineering Facts</Link></li>
+            <li><Link to="/help/concepts/geometry-derived-facts">Geometry-Derived Facts</Link></li>
+            <li><Link to="/help/concepts/material-facts">Material Facts</Link></li>
+            <li><Link to="/help/concepts/derived-mass">Derived Mass</Link></li>
+            <li><Link to="/help/concepts/canonical-units">Canonical Units and Unit Normalisation</Link></li>
+            <li><Link to="/help/manuals/engineering-constraints">Constrained Engineering Flow (manual)</Link></li>
+            <li><Link to="/help/manuals/measurement">Measurement (manual)</Link></li>
           </ul>
         </section>
       </div>

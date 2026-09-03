@@ -20,6 +20,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::constraint::{
+    ConstraintEvaluator, ConstraintQuantity, ConstraintStatus, EngineeringFact, EvaluationSet,
+};
+use crate::geometry::ShapeHandle;
+
 /// A named engineering proposal with requirements and constraints.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -207,6 +212,106 @@ fn find_material(text: &str) -> Option<&'static MaterialFacts> {
     MATERIALS
         .iter()
         .find(|material| material.aliases.iter().any(|alias| lower.contains(alias)))
+}
+
+/// Derive `EngineeringFact`s for a material's known properties from the embedded
+/// catalog. Returns `Density` and `YieldStrength` facts when `name` resolves to a
+/// known material; empty if it does not (the caller decides whether to report
+/// `UNKNOWN`).
+pub fn facts_from_material(name: &str) -> Vec<EngineeringFact> {
+    let Some(material) = find_material(name) else {
+        return Vec::new();
+    };
+    vec![
+        EngineeringFact::new(
+            ConstraintQuantity::Density,
+            material.density_kg_m3,
+            "kg/m3",
+            &format!("material:{}", material.name),
+        ),
+        EngineeringFact::new(
+            ConstraintQuantity::YieldStrength,
+            material.yield_mpa,
+            "MPa",
+            &format!("material:{}", material.name),
+        ),
+    ]
+}
+
+/// A box's axis-aligned bounding-box dimensions `[xmin,ymin,zmin,xmax,ymax,zmax]`
+/// mapped to `Length`(dx), `Width`(dy), `Height`(dz).
+fn bbox_dimensions(bbox: &[f64; 6]) -> (f64, f64, f64) {
+    (bbox[3] - bbox[0], bbox[4] - bbox[1], bbox[5] - bbox[2])
+}
+
+/// Derive a `Diameter` when the bounding-box footprint is circular (a cylinder
+/// standing on its circular base: dx ≈ dy). Returns `None` for a rectangular
+/// footprint (a box), so a diameter constraint on a box correctly reports
+/// `UNKNOWN` rather than a fabricated diameter.
+fn circular_diameter(bbox: &[f64; 6]) -> Option<f64> {
+    let (dx, dy, _dz) = bbox_dimensions(bbox);
+    let extent = dx.max(dy);
+    if extent > 0.0 && (dx - dy).abs() <= 0.01 * extent {
+        Some(extent)
+    } else {
+        None
+    }
+}
+
+/// Derive engineering facts from a real OCCT shape (`ShapeHandle`) plus an
+/// optional material name. This is the Phase 3 fact feed: it converts values the
+/// kernel already measured (volume, bounding box) and the embedded material
+/// catalog into the [`EngineeringFact`]s the deterministic constraint evaluator
+/// consumes. No new measurement is performed and no material source is invented.
+///
+/// Produces, when present:
+/// * `Volume` (mm³) from `shape.volume_mm3`
+/// * `Length`/`Width`/`Height` (mm) from the axis-aligned bounding box
+/// * `Diameter` (mm) only for a circular (cylinder) footprint
+/// * `Density` (kg/m³) and `YieldStrength` (MPa) from the material catalog
+/// * `Mass` (g) derived as `Density × Volume` (kg/m³ × mm³, then × 1e-6 → g) —
+///   grams is the evaluator's canonical Mass unit, matching the `mass < 500g`
+///   constraint grammar.
+pub fn facts_from_shape(shape: &ShapeHandle, material: Option<&str>) -> Vec<EngineeringFact> {
+    let mut facts = Vec::new();
+
+    facts.push(EngineeringFact::new(
+        ConstraintQuantity::Volume,
+        shape.volume_mm3,
+        "mm3",
+        "occt:volume_mm3",
+    ));
+
+    let (dx, dy, dz) = bbox_dimensions(&shape.bounding_box_mm);
+    facts.push(EngineeringFact::new(ConstraintQuantity::Length, dx, "mm", "occt:bbox.dx"));
+    facts.push(EngineeringFact::new(ConstraintQuantity::Width, dy, "mm", "occt:bbox.dy"));
+    facts.push(EngineeringFact::new(ConstraintQuantity::Height, dz, "mm", "occt:bbox.dz"));
+
+    if let Some(diameter) = circular_diameter(&shape.bounding_box_mm) {
+        facts.push(EngineeringFact::new(
+            ConstraintQuantity::Diameter,
+            diameter,
+            "mm",
+            "occt:bbox.circular_extent",
+        ));
+    }
+
+    if let Some(name) = material {
+        facts.extend(facts_from_material(name));
+        // Derived mass in canonical grams: density (kg/m³) × volume (mm³) → g.
+        // 1 kg/m³ × 1 mm³ = 1e-9 kg = 1e-6 g, so the factor is 1e-6.
+        if let Some(mat) = find_material(name) {
+            let mass_g = mat.density_kg_m3 * shape.volume_mm3 * 1e-6;
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Mass,
+                mass_g,
+                "g",
+                &format!("derived:material.{}", mat.name),
+            ));
+        }
+    }
+
+    facts
 }
 
 /// Evaluate the engineering gate for `goal` and `proposal`. Pure and
@@ -461,6 +566,52 @@ fn reject(reason: impl Into<String>, evidence: Vec<String>) -> GateResult {
         missing_parameters: Vec::new(),
         evidence,
         reason: reason.into(),
+    }
+}
+
+/// The result of the deterministic Socratic gate augmented by the typed
+/// constraint evaluator. This is returned by [`evaluate_constrained`] and
+/// carries BOTH the legacy heuristic gate verdict and the typed
+/// `SATISFIED`/`VIOLATED`/`UNKNOWN` evaluation of the proposal's constraints.
+///
+/// It is deliberately additive: the base [`GateResult`] is produced exactly as
+/// by [`evaluate`]; the typed evaluation is folded in alongside it rather than
+/// replacing the gate's own decision-making.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConstrainedGateResult {
+    pub gate: GateResult,
+    pub constraints: EvaluationSet,
+    pub overall_status: ConstraintStatus,
+}
+
+/// Evaluate a proposal with the deterministic Socratic gate AND the typed
+/// constraint evaluator. The typed evaluator parses each of the proposal's
+/// string-expression constraints and evaluates them against the supplied
+/// engineering facts, so the decision is supported by deterministic,
+/// evidence-bearing typed statuses — not only text heuristics.
+pub fn evaluate_constrained(
+    goal: &str,
+    proposal: &GateProposal,
+    facts: &[EngineeringFact],
+) -> ConstrainedGateResult {
+    let gate = evaluate(goal, proposal);
+    let triples: Vec<(String, String, String)> = proposal
+        .constraints
+        .iter()
+        .map(|c| {
+            (
+                String::new(),
+                c.constraint_type.clone(),
+                c.expression.clone(),
+            )
+        })
+        .collect();
+    let constraints = ConstraintEvaluator::evaluate_triples(&triples, facts);
+    let overall_status = constraints.overall;
+    ConstrainedGateResult {
+        gate,
+        constraints,
+        overall_status,
     }
 }
 
@@ -800,5 +951,192 @@ mod tests {
         assert_eq!(extract_numbers("100x50x20mm"), vec![100.0, 50.0, 20.0]);
         assert_eq!(extract_numbers("F >= -50N"), vec![-50.0]);
         assert_eq!(extract_numbers("no numbers here"), Vec::<f64>::new());
+    }
+
+    // --- evaluate_constrained (typed evaluator folded into the gate) --------
+
+    #[test]
+    fn evaluate_constrained_returns_gate_and_typed_set() {
+        let p = proposal(
+            vec![req("length", Some(100.0), Some("mm"))],
+            vec![con("manufacturing", "mass < 500g")],
+        );
+        let facts = vec![crate::constraint::EngineeringFact::new(
+            crate::constraint::ConstraintQuantity::Mass,
+            400.0,
+            "g",
+            "measure",
+        )];
+        let r = evaluate_constrained("make a part", &p, &facts);
+        // The heuristic gate still returns a decision.
+        assert_eq!(r.gate.decision, GateDecision::RequiresClarification);
+        // The typed evaluator ran alongside and reports Satisfied.
+        assert_eq!(r.overall_status, ConstraintStatus::Satisfied);
+        assert!(!r.constraints.evaluations.is_empty());
+    }
+
+    #[test]
+    fn evaluate_constrained_detects_a_violated_constraint() {
+        let p = proposal(
+            vec![],
+            vec![con("manufacturing", "mass < 500g")],
+        );
+        let facts = vec![crate::constraint::EngineeringFact::new(
+            crate::constraint::ConstraintQuantity::Mass,
+            700.0,
+            "g",
+            "measure",
+        )];
+        let r = evaluate_constrained("part", &p, &facts);
+        assert_eq!(r.overall_status, ConstraintStatus::Violated);
+        assert!(
+            r.constraints
+                .evaluations
+                .iter()
+                .any(|e| e.status == ConstraintStatus::Violated)
+        );
+    }
+
+    #[test]
+    fn evaluate_constrained_missing_fact_is_unknown_not_satisfied() {
+        let p = proposal(
+            vec![],
+            vec![con("manufacturing", "mass < 500g")],
+        );
+        // No mass fact → UNKNOWN, never coerced to Satisfied.
+        let r = evaluate_constrained("part", &p, &[]);
+        assert_eq!(r.overall_status, ConstraintStatus::Unknown);
+        assert!(
+            r.constraints
+                .evaluations
+                .iter()
+                .any(|e| e.status == ConstraintStatus::Unknown)
+        );
+    }
+
+    // --- Phase 3: facts_from_material / facts_from_shape -------------------
+
+    use crate::geometry::{MeshData, ShapeHandle};
+
+    fn shape(volume_mm3: f64, bbox: [f64; 6]) -> ShapeHandle {
+        ShapeHandle {
+            volume_mm3,
+            area_mm2: 0.0,
+            center_mm: [0.0, 0.0, 0.0],
+            bounding_box_mm: bbox,
+            is_valid: true,
+            is_watertight: true,
+            face_count: 0,
+            edge_count: 0,
+            faces: Vec::new(),
+            edges: Vec::new(),
+            mesh: MeshData {
+                schema_version: 1,
+                vertices: Vec::new(),
+                normals: Vec::new(),
+                indices: Vec::new(),
+                face_ids: Vec::new(),
+                edges: Vec::new(),
+                bounds_mm: bbox,
+            },
+            topology: Default::default(),
+            source_file: "primitive:box".to_string(),
+        }
+    }
+
+    #[test]
+    fn facts_from_material_returns_density_and_yield_for_known_material() {
+        let facts = facts_from_material("6061-t6");
+        assert!(facts.iter().any(|f| f.quantity == ConstraintQuantity::Density
+            && (f.value - 2700.0).abs() < 1e-9
+            && f.unit == "kg/m3"));
+        assert!(facts.iter().any(|f| f.quantity == ConstraintQuantity::YieldStrength
+            && (f.value - 276.0).abs() < 1e-9
+            && f.unit == "MPa"));
+    }
+
+    #[test]
+    fn facts_from_material_unknown_is_empty() {
+        assert!(facts_from_material("does-not-exist").is_empty());
+    }
+
+    #[test]
+    fn facts_from_shape_derives_volume_and_dimensions() {
+        let s = shape(6000.0, [0.0, 0.0, 0.0, 10.0, 20.0, 30.0]);
+        let facts = facts_from_shape(&s, None);
+        let vol = facts.iter().find(|f| f.quantity == ConstraintQuantity::Volume).unwrap();
+        assert!((vol.value - 6000.0).abs() < 1e-9);
+        assert_eq!(vol.unit, "mm3");
+        let len = facts.iter().find(|f| f.quantity == ConstraintQuantity::Length).unwrap();
+        assert!((len.value - 10.0).abs() < 1e-9);
+        let wid = facts.iter().find(|f| f.quantity == ConstraintQuantity::Width).unwrap();
+        assert!((wid.value - 20.0).abs() < 1e-9);
+        let hgt = facts.iter().find(|f| f.quantity == ConstraintQuantity::Height).unwrap();
+        assert!((hgt.value - 30.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn facts_from_shape_rectangular_footprint_has_no_diameter() {
+        // 10×20×30 box: dx≠dy → no diameter (a box is not a cylinder).
+        let s = shape(6000.0, [0.0, 0.0, 0.0, 10.0, 20.0, 30.0]);
+        let facts = facts_from_shape(&s, None);
+        assert!(!facts.iter().any(|f| f.quantity == ConstraintQuantity::Diameter));
+    }
+
+    #[test]
+    fn facts_from_shape_circular_footprint_has_diameter() {
+        // 50×50×100 cylinder-like footprint (dx=dy) → diameter 50.
+        let s = shape(196_349.0, [0.0, 0.0, 0.0, 50.0, 50.0, 100.0]);
+        let facts = facts_from_shape(&s, None);
+        let dia = facts.iter().find(|f| f.quantity == ConstraintQuantity::Diameter).unwrap();
+        assert!((dia.value - 50.0).abs() < 1e-9);
+        assert_eq!(dia.unit, "mm");
+    }
+
+    #[test]
+    fn facts_from_shape_derives_mass_from_material_and_volume() {
+        // 6061-T6 density 2700 kg/m³ × volume 6000 mm³.
+        // 1 kg/m³ × 1 mm³ = 1e-9 kg = 1e-6 g ⇒ 2700 × 6000 × 1e-6 = 16.2 g.
+        let s = shape(6000.0, [0.0, 0.0, 0.0, 10.0, 20.0, 30.0]);
+        let facts = facts_from_shape(&s, Some("6061-t6"));
+        let mass = facts.iter().find(|f| f.quantity == ConstraintQuantity::Mass).unwrap();
+        // Canonical unit for Mass is grams (matches the `mass < 500g` grammar).
+        assert!((mass.value - 16.2).abs() < 1e-9, "mass={}", mass.value);
+        assert_eq!(mass.unit, "g");
+        assert!(mass.source.contains("derived:material."));
+    }
+
+    #[test]
+    fn facts_from_shape_empty_material_omits_material_facts_and_mass() {
+        let s = shape(6000.0, [0.0, 0.0, 0.0, 10.0, 20.0, 30.0]);
+        let facts = facts_from_shape(&s, Some("not-a-material"));
+        assert!(!facts.iter().any(|f| f.quantity == ConstraintQuantity::Mass));
+        assert!(!facts.iter().any(|f| f.quantity == ConstraintQuantity::Density));
+    }
+
+    // --- Phase 3 release-correction regression: derived mass vs tight bound ---
+
+    #[test]
+    fn derived_mass_is_violated_not_false_satisfied_against_tight_bound() {
+        // End-to-end reproduction of the original unit defect: the fact feed
+        // derives Mass for a 6061-T6 part with volume 6000 mm³ = 16.2 g. A tight
+        // `mass < 5g` constraint must be VIOLATED (16.2 g is not < 5 g). Before
+        // the correction the kg fact (0.0162) was compared raw against 5 and
+        // yielded a false SATISFIED.
+        let s = shape(6000.0, [0.0, 0.0, 0.0, 10.0, 20.0, 30.0]);
+        let facts = facts_from_shape(&s, Some("6061-t6"));
+        let p = proposal(vec![], vec![con("manufacturing", "mass < 5g")]);
+        let r = evaluate_constrained("part", &p, &facts);
+        assert_eq!(r.overall_status, ConstraintStatus::Violated);
+    }
+
+    #[test]
+    fn derived_mass_is_satisfied_against_permissive_bound() {
+        // 16.2 g part against `mass < 500g` → SATISFIED (canonical units agree).
+        let s = shape(6000.0, [0.0, 0.0, 0.0, 10.0, 20.0, 30.0]);
+        let facts = facts_from_shape(&s, Some("6061-t6"));
+        let p = proposal(vec![], vec![con("manufacturing", "mass < 500g")]);
+        let r = evaluate_constrained("part", &p, &facts);
+        assert_eq!(r.overall_status, ConstraintStatus::Satisfied);
     }
 }

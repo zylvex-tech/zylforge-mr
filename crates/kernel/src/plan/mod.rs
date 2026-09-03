@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::approval::{self, ApprovalAuthority, ApprovalToken};
+use crate::constraint::{ConstraintEvaluator, ConstraintQuantity, EvaluationSet, EngineeringFact};
 use crate::geometry::{self, isolated_parser, ShapeHandle};
 use crate::{KernelError, KernelResult};
 
@@ -372,6 +373,95 @@ pub fn plan_geometry_operation(
     let mut plan = plan_from_request(request)?;
     authorize_plan(&mut plan, authority)?;
     Ok(plan)
+}
+
+/// Derive the projected engineering facts for a planned operation, from the
+/// deterministic, already-parsed dimensions (the same arithmetic the summary
+/// uses). These `EngineeringFact`s let a caller evaluate user-supplied typed
+/// constraints against a plan's predicted geometry — e.g. a `volume <= X` or
+/// `length <= Y` constraint — deterministically and without executing OCCT.
+///
+/// The volume is the analytic *expected* value (box `dx·dy·dz`, cylinder
+/// `π r² h`); it is an input to constraint evaluation, never a claim about the
+/// measured value the kernel will produce on execution.
+pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
+    let mut facts = Vec::new();
+    match &plan.operation {
+        PlannedOperation::CreateBox {
+            dx_mm,
+            dy_mm,
+            dz_mm,
+        } => {
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Length,
+                *dx_mm,
+                "mm",
+                "plan:box.dx",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Width,
+                *dy_mm,
+                "mm",
+                "plan:box.dy",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Height,
+                *dz_mm,
+                "mm",
+                "plan:box.dz",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Volume,
+                dx_mm * dy_mm * dz_mm,
+                "mm3",
+                "plan:box.volume",
+            ));
+        }
+        PlannedOperation::CreateCylinder { r_mm, h_mm } => {
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Diameter,
+                2.0 * r_mm,
+                "mm",
+                "plan:cylinder.diameter",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Height,
+                *h_mm,
+                "mm",
+                "plan:cylinder.height",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Volume,
+                std::f64::consts::PI * r_mm * r_mm * h_mm,
+                "mm3",
+                "plan:cylinder.volume",
+            ));
+        }
+        PlannedOperation::TranslateActive { .. } => {
+            // A rigid move does not change volume; no volume/dimension fact is
+            // derived for it (the caller can measure the moved body directly).
+        }
+    }
+    facts
+}
+
+/// Resolve a planned operation AND evaluate the caller's typed constraints
+/// against the plan's deterministic projected facts. This is the additive
+/// "plan_geometry_operation respects typed evaluation" entrypoint: the plan is
+/// produced exactly as before, and the returned [`EvaluationSet`] tells the
+/// caller (and the UI) whether the planned geometry would satisfy each stated
+/// constraint — `SATISFIED`, `VIOLATED`, or `UNKNOWN` (missing fact).
+pub fn plan_geometry_operation_constrained(
+    request: &str,
+    authority: &ApprovalAuthority,
+    constraints: &[crate::eim::Constraint],
+    facts: &[EngineeringFact],
+) -> KernelResult<(OperationPlan, EvaluationSet)> {
+    let plan = plan_geometry_operation(request, authority)?;
+    let mut all_facts = plan_facts(&plan);
+    all_facts.extend_from_slice(facts);
+    let set = ConstraintEvaluator::evaluate(constraints, &all_facts);
+    Ok((plan, set))
 }
 
 fn source_intent_hash(request: &str) -> String {
@@ -1453,5 +1543,72 @@ mod tests {
         .unwrap();
         assert_ne!(doc.active_body_id.as_deref(), Some(first.as_str()));
         assert!(doc.active_body().unwrap().label.contains("Cylinder"));
+    }
+
+    // --- Phase 2: plan_facts / plan_geometry_operation_constrained ---------
+
+    #[test]
+    fn plan_facts_derives_projected_volume_and_dimensions() {
+        let authority = ApprovalAuthority::generate();
+        let plan = plan_geometry_operation("box 10x20x30", &authority).unwrap();
+        let facts = plan_facts(&plan);
+        let vol = facts
+            .iter()
+            .find(|f| f.quantity == ConstraintQuantity::Volume)
+            .unwrap();
+        assert!((vol.value - 6000.0).abs() < 1e-9);
+        assert_eq!(vol.unit, "mm3");
+        assert!(facts.iter().any(|f| f.quantity == ConstraintQuantity::Length));
+    }
+
+    #[test]
+    fn plan_constrained_satisfies_a_volume_cap() {
+        use crate::eim::{Constraint, ConstraintType};
+        let authority = ApprovalAuthority::generate();
+        let constraints = vec![Constraint {
+            id: "c1".into(),
+            constraint_type: ConstraintType::Dimensional,
+            expression: "volume <= 100000 mm3".into(),
+            validated: false,
+        }];
+        // 10x20x30 = 6000 mm3 <= 100000 → Satisfied.
+        let (_plan, set) =
+            plan_geometry_operation_constrained("box 10x20x30", &authority, &constraints, &[])
+                .unwrap();
+        assert_eq!(set.overall, crate::constraint::ConstraintStatus::Satisfied);
+    }
+
+    #[test]
+    fn plan_constrained_detects_a_violated_volume_cap() {
+        use crate::eim::{Constraint, ConstraintType};
+        let authority = ApprovalAuthority::generate();
+        let constraints = vec![Constraint {
+            id: "c1".into(),
+            constraint_type: ConstraintType::Dimensional,
+            expression: "volume <= 10000 mm3".into(),
+            validated: false,
+        }];
+        // 100x50x20 = 100000 mm3 > 10000 → Violated.
+        let (_plan, set) =
+            plan_geometry_operation_constrained("box 100x50x20", &authority, &constraints, &[])
+                .unwrap();
+        assert_eq!(set.overall, crate::constraint::ConstraintStatus::Violated);
+    }
+
+    #[test]
+    fn plan_constrained_unresolvable_constraint_is_unknown() {
+        use crate::eim::{Constraint, ConstraintType};
+        let authority = ApprovalAuthority::generate();
+        let constraints = vec![Constraint {
+            id: "c1".into(),
+            constraint_type: ConstraintType::Material,
+            expression: "yield >= 200 MPa".into(),
+            validated: false,
+        }];
+        // A box plan has no material/yield fact → UNKNOWN, never Satisfied.
+        let (_plan, set) =
+            plan_geometry_operation_constrained("box 10x20x30", &authority, &constraints, &[])
+                .unwrap();
+        assert_eq!(set.overall, crate::constraint::ConstraintStatus::Unknown);
     }
 }

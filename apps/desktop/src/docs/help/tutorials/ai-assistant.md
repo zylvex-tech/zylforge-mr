@@ -33,5 +33,6 @@ isolated worker.
 
 ## Next steps
 
-- See [AI validation](/help/ai-guide/validation) for how results are checked.
+- See [validation basics](/help/concepts/validation-basics) for how kernel
+  results are checked deterministically.
 - Read [AI guide](/help/ai-guide/introduction) for the full model.

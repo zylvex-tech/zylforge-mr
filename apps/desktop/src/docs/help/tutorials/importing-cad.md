@@ -31,5 +31,5 @@ crashed model never takes down the application.
 ## Next steps
 
 - Inspect faces and edges after import.
-- Use [geometry validation](/help/tutorials/validation) to interpret topology
-  evidence.
+- Use [validation basics](/help/concepts/validation-basics) to interpret
+  topology evidence.
