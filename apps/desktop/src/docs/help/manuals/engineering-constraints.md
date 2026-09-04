@@ -25,16 +25,16 @@ Gate / plan decision
   500 g".
 - **Typed constraints** — machine-checkable expressions such as `mass < 500g`
   and `yield >= 200 MPa` (see [Engineering constraints](/help/concepts/engineering-constraints)).
-- **A real shape** — the geometry that will be measured (volume, bounding box,
-  footprint).
+- **A real shape** — the geometry that will be measured (volume, surface area,
+  bounding box, footprint).
 - **A material** — resolved against the embedded catalog for density and yield.
 
 ## What happens
 
 1. The proposal's constraints are parsed into typed bounds.
-2. The real fact feed derives facts: volume and dimensions from the OCCT shape,
-   density and yield strength from the material catalog, and mass from
-   density × volume (in canonical grams).
+2. The real fact feed derives facts: volume, surface area, and dimensions from
+   the OCCT shape, density and yield strength from the material catalog, and
+   mass from density × volume (in canonical grams).
 3. The typed evaluator normalises units and compares every constraint against
    its matching fact.
 4. Each constraint yields `SATISFIED`, `VIOLATED`, or `UNKNOWN` with evidence.
@@ -69,12 +69,13 @@ The system **cannot**:
 
 ## Deferred / unimplemented areas
 
-- A dedicated visible UI panel that surfaces the evaluation set is not yet in
-  the product; today the capability is reachable through the kernel services and
-  frontend bridge (`measureConstraints`).
-- Surface-area, distance, and angle measurements are not yet typed constraint
-  quantities.
+- Surface-area constraints are typed and evaluable; distance and angle
+  measurements remain inspection-only (entity-scoped quantities are a deferred
+  candidate).
 - Load, feature, and cost constraints have no real fact source yet.
+- The engineer-facing evaluation set is surfaced by the Constraint Evaluation
+  workspace and Decision workspace (see [Constraint Evaluation workspace](/help/concepts/evaluation-workspace)); the kernel services and frontend bridge
+  (`measureConstraints`) remain the deterministic authority behind them.
 
 ## Related
 

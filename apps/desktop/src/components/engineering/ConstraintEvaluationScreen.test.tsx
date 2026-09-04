@@ -86,4 +86,17 @@ describe("ConstraintEvaluationScreen", () => {
     render(<ConstraintEvaluationScreen />);
     expect(screen.getByText(/Run an evaluation to see the deterministic verdict/)).toBeTruthy();
   });
+
+  it("offers surface_area as an authorable quantity with its mm2 canonical unit", () => {
+    render(<ConstraintEvaluationScreen />);
+    // The quantity selector mirrors the kernel grammar: Surface area → mm2.
+    expect(screen.getByRole("option", { name: "Surface area (mm2)" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox", { name: "Constraint quantity" }), {
+      target: { value: "surface_area" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add constraint" }));
+    // The composed expression is the kernel grammar the evaluator re-parses.
+    expect(screen.getByText("surface_area < 500 mm2")).toBeTruthy();
+    expect(screen.getByText("dimensional")).toBeTruthy();
+  });
 });

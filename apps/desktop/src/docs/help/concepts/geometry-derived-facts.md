@@ -13,6 +13,7 @@ geometry:
 | Fact | Source | Meaning |
 |---|---|---|
 | `Volume` | `occt:volume_mm3` | The enclosed volume of the solid in mm³ |
+| `SurfaceArea` | `occt:area_mm2` | The total surface area of the solid in mm² |
 | `Length` | `occt:bbox.dx` | Axis-aligned bounding-box extent in X (mm) |
 | `Width` | `occt:bbox.dy` | Axis-aligned bounding-box extent in Y (mm) |
 | `Height` | `occt:bbox.dz` | Axis-aligned bounding-box extent in Z (mm) |
@@ -33,6 +34,7 @@ Every geometry fact records its source so you can trace the number to the actual
 measurement:
 
 - Volume comes from the shape's measured volume.
+- Surface area comes from the shape's measured surface area.
 - Length / Width / Height come from the axis-aligned bounding box.
 - Diameter comes from the circular-extent measurement of the footprint.
 
@@ -54,8 +56,9 @@ constraint honestly reports that it could not be established.
 
 - Geometry facts describe the **measured geometry**, not the engineering intent.
   They change when the shape changes.
-- Surface-area, distance, and angle measurements exist in the measurement
-  subsystem but are not yet typed constraint quantities.
+- Distance and angle measurements exist in the measurement subsystem for
+  geometry inspection, but they are entity-scoped and are **not yet typed
+  constraint quantities**.
 - Facts are only as good as the loaded model: a malformed or rejected STEP file
   produces no usable shape, and therefore no geometry facts.
 
@@ -69,6 +72,7 @@ constraint honestly reports that it could not be established.
 
 MEDIA PLACEHOLDER — SCREENSHOT:
 A future engineering workbench with a part selected and a measurement readout
-showing volume and bounding-box dimensions feeding the constraint evaluation.
+showing volume, surface area, and bounding-box dimensions feeding the
+constraint evaluation.
 
 MEDIA: NOT REQUIRED for the fact table — text/reference content.

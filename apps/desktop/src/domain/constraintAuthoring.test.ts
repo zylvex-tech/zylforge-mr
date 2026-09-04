@@ -18,14 +18,30 @@ describe("constraintAuthoring", () => {
       "width",
       "height",
       "diameter",
+      "surface_area",
       "mass",
       "density",
       "yield",
     ]);
     expect(quantityOption("mass").canonicalUnit).toBe("g");
     expect(quantityOption("volume").canonicalUnit).toBe("mm3");
+    expect(quantityOption("surface_area").canonicalUnit).toBe("mm2");
     expect(quantityOption("yield").canonicalUnit).toBe("MPa");
     expect(quantityOption("density").canonicalUnit).toBe("kg/m3");
+  });
+
+  it("composes a surface-area expression in the kernel grammar", () => {
+    expect(
+      expressionForDraft({ quantity: "surface_area", operator: "<=", value: "1000" }),
+    ).toBe("surface_area <= 1000 mm2");
+    const typed = buildTypedConstraint(
+      { quantity: "surface_area", operator: "<=", value: "1000" },
+      "c-sa",
+    );
+    expect(typed).not.toBeNull();
+    expect(typed?.constraint_type).toBe("dimensional");
+    expect(typed?.expression).toBe("surface_area <= 1000 mm2");
+    expect(typed?.unit).toBe("mm2");
   });
 
   it("offers the kernel comparison operators and catalog material aliases", () => {

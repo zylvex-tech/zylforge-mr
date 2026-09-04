@@ -10,7 +10,7 @@ feed — geometry measurement and the material catalog — never from an LLM's g
 ```text
 Real geometry (OCCT shape)
         ↓  measured
-Geometry values (volume, bounding box, footprint)
+Geometry values (volume, surface area, bounding box, footprint)
         ↓  + material catalog
 Engineering facts (typed: quantity + value + unit + source)
         ↓  canonical-unit normalisation
@@ -25,8 +25,8 @@ Engineering gate / plan decision
 
 Each fact carries:
 
-- **quantity** — `Volume`, `Length`, `Width`, `Height`, `Diameter`, `Mass`,
-  `Density`, or `YieldStrength`.
+- **quantity** — `Volume`, `SurfaceArea`, `Length`, `Width`, `Height`,
+  `Diameter`, `Mass`, `Density`, or `YieldStrength`.
 - **value** — the numeric magnitude in the fact's unit.
 - **unit** — the unit the value is expressed in.
 - **source** — where the value came from, e.g. `occt:volume_mm3`,
@@ -36,7 +36,7 @@ Each fact carries:
 
 | Source | Kind | Example |
 |---|---|---|
-| OCCT geometry measurement | measured | `Volume` from `shape.volume_mm3` |
+| OCCT geometry measurement | measured | `Volume` from `shape.volume_mm3`; `SurfaceArea` from `shape.area_mm2` |
 | OCCT bounding box | measured | `Length` / `Width` / `Height` from the axis-aligned bounding box |
 | OCCT footprint geometry | measured | `Diameter` only when the footprint is circular (a cylinder base) |
 | Material catalog | looked up | `Density` and `YieldStrength` for a known material |

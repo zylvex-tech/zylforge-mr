@@ -14,6 +14,7 @@ constraint bound therefore carries a unit, and every evaluable quantity has a
 | Quantity | Canonical unit |
 |---|---|
 | Volume | mm³ |
+| Surface area | mm² |
 | Length / Width / Height / Diameter | mm |
 | Mass | g |
 | Density | kg/m³ |
@@ -31,6 +32,7 @@ canonical_value = value × conversion_factor(unit)
 | Quantity | Compatible units (→ factor) |
 |---|---|
 | Volume | mm³ (×1), cm³ (×1e3), m³ (×1e9), L (×1e6), mL (×1e3) |
+| Surface area | mm² (×1), cm² (×1e2), m² (×1e6) |
 | Length / Width / Height / Diameter | mm (×1), cm (×10), m (×1e3), in (×25.4), ft (×304.8) |
 | Mass | g (×1), kg (×1e3), mg (×1e-3), t (×1e6) |
 | Density | kg/m³ (×1), g/cm³ (×1e3) |

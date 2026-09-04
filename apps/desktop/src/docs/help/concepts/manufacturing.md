@@ -41,7 +41,7 @@ of ≈ 16.2 g:
 ## Current scope and limits
 
 The typed manufacturing path today covers the measurable quantities the real
-fact feed can supply (volume, dimensions, mass, density, yield). Process-level
+fact feed can supply (volume, surface area, dimensions, mass, density, yield). Process-level
 limits that depend on a machine or a tool (spindle limits, fixture envelopes,
 finish capabilities) are not yet expressed as typed facts, so constraints of
 that kind have no fact source and evaluate to `UNKNOWN`.

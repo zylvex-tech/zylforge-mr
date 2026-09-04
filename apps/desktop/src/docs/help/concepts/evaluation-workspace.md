@@ -31,8 +31,9 @@ deterministic, evidence-backed answer.
 
 - After loading a model in the Engineering Workbench (the evaluation runs
   against the **loaded** OCCT shape).
-- When you need to check a dimensional, mass, or material limit against real
-  geometry (for example `mass < 500 g` or `volume <= 100000 mm3`).
+- When you need to check a dimensional, surface-area, mass, or material limit
+  against real geometry (for example `mass < 500 g`, `volume <= 100000 mm3`, or
+  `surface_area <= 1000 mm2`).
 - When you want to see the evidence and provenance behind a verdict, not just a
   pass/fail.
 
@@ -83,8 +84,8 @@ engine concluded from the available evidence:
 - Material facts come from the embedded kernel catalog; a material outside it is
   treated as absent.
 - Only the quantities the fact feed can produce are evaluable (volume,
-  length/width/height/diameter, mass, density, yield strength). Load, feature,
-  and cost constraints remain UNKNOWN in the current release.
+  surface area, length/width/height/diameter, mass, density, yield strength).
+  Load, feature, and cost constraints remain UNKNOWN in the current release.
 
 ## Errors and failure states
 
@@ -121,9 +122,10 @@ engine concluded from the available evidence:
   catalog, or a derived value).
 
 MEDIA PLACEHOLDER — SCREENSHOT:
-The Constraint Evaluation workspace showing a part with three authored
-constraints (`mass < 500 g`, `volume <= 100000 mm3`, `yield >= 200 MPa`) after
-Run evaluation: one SATISFIED, one VIOLATED, one UNKNOWN row, each with its
-reason and evidence, and the measured-geometry readout beside it.
+The Constraint Evaluation workspace showing a part with four authored
+constraints (`mass < 500 g`, `volume <= 100000 mm3`, `surface_area <= 1000 mm2`,
+`yield >= 200 MPa`) after Run evaluation: one SATISFIED, one VIOLATED, one
+UNKNOWN row, each with its reason and evidence, and the measured-geometry
+readout (including the surface-area measurement) beside it.
 
 MEDIA: NOT REQUIRED for the error table — text/reference content.

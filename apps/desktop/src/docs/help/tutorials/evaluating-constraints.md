@@ -48,9 +48,9 @@ constraints evaluate to UNKNOWN.
 
 Press **Run evaluation**. The kernel:
 
-1. Derives real facts from the loaded shape (volume, bounding-box dimensions,
-   circular diameter) and the catalog (density, yield strength) and the
-   derivation `mass = density × volume`.
+1. Derives real facts from the loaded shape (volume, surface area,
+   bounding-box dimensions, circular diameter) and the catalog (density, yield
+   strength) and the derivation `mass = density × volume`.
 2. Normalises every fact and bound to the canonical unit.
 3. Compares each constraint deterministically.
 4. Returns `SATISFIED`, `VIOLATED`, or `UNKNOWN` per constraint, with evidence.
@@ -73,6 +73,12 @@ A 6061-T6 part with volume 6000 mm³ has derived mass ≈ 16.2 g. Authoring
 `mass < 500 g` and running gives SATISFIED; authoring `mass < 5 g` gives
 VIOLATED (16.2 g is not < 5 g); authoring `yield >= 200 MPa` without selecting a
 material gives UNKNOWN because no material fact exists.
+
+The same part can be bounded by its measured surface area: author
+`surface_area <= 2500 mm2` and the kernel compares the loaded solid's measured
+mm² value against the bound (normalising cm²/m² input if you use them) and
+returns SATISFIED or VIOLATED deterministically; with no shape loaded it is
+UNKNOWN.
 
 ## Troubleshooting
 

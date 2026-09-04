@@ -32,6 +32,7 @@ pub enum ConstraintQuantity {
     Width,
     Height,
     Diameter,
+    SurfaceArea,
     Mass,
     Density,
     YieldStrength,
@@ -146,6 +147,8 @@ fn quantity_keyword(s: &str) -> Option<ConstraintQuantity> {
         ("density", ConstraintQuantity::Density),
         ("volume", ConstraintQuantity::Volume),
         ("diameter", ConstraintQuantity::Diameter),
+        ("surface_area", ConstraintQuantity::SurfaceArea),
+        ("surface", ConstraintQuantity::SurfaceArea),
         ("length", ConstraintQuantity::Length),
         ("width", ConstraintQuantity::Width),
         ("height", ConstraintQuantity::Height),
@@ -291,6 +294,7 @@ impl ConstraintQuantity {
             | ConstraintQuantity::Width
             | ConstraintQuantity::Height
             | ConstraintQuantity::Diameter => Some("mm"),
+            ConstraintQuantity::SurfaceArea => Some("mm2"),
             ConstraintQuantity::Mass => Some("g"),
             ConstraintQuantity::Density => Some("kg/m3"),
             ConstraintQuantity::YieldStrength => Some("MPa"),
@@ -325,6 +329,12 @@ impl ConstraintQuantity {
                 "m" => 1e3,
                 "in" => 25.4,
                 "ft" => 304.8,
+                _ => return None,
+            },
+            ConstraintQuantity::SurfaceArea => match u.as_str() {
+                "" | "mm2" | "mm^2" => 1.0,
+                "cm2" | "cm^2" => 100.0,
+                "m2" | "m^2" => 1e6,
                 _ => return None,
             },
             ConstraintQuantity::Mass => match u.as_str() {
@@ -779,6 +789,87 @@ mod tests {
         assert!(ConstraintBound::from_expression("mass less than five").is_none());
         assert!(ConstraintBound::from_expression("mass <").is_none());
         assert!(ConstraintBound::from_expression("< 500g").is_none()); // no quantity
+    }
+
+    // ---- Phase 6: SurfaceArea quantity ----
+
+    #[test]
+    fn surface_area_parses_with_canonical_unit() {
+        let b = ConstraintBound::from_expression("surface_area <= 1000 mm2").unwrap();
+        assert_eq!(b.quantity, ConstraintQuantity::SurfaceArea);
+        assert_eq!(b.operator, ComparisonOperator::Le);
+        assert!((b.value - 1000.0).abs() < 1e-9);
+        assert_eq!(b.unit, "mm2");
+        // "surface" alias also resolves.
+        let alias = ConstraintBound::from_expression("surface < 500 mm2").unwrap();
+        assert_eq!(alias.quantity, ConstraintQuantity::SurfaceArea);
+    }
+
+    #[test]
+    fn surface_area_normalizes_to_mm2() {
+        let q = ConstraintQuantity::SurfaceArea;
+        assert_eq!(q.canonical_unit(), Some("mm2"));
+        assert_eq!(q.normalize_to_canonical(1.0, "mm2"), Some(1.0));
+        assert_eq!(q.normalize_to_canonical(1.0, "cm2"), Some(100.0));
+        assert_eq!(q.normalize_to_canonical(1.0, "m2"), Some(1e6));
+        // Incompatible units fail closed.
+        assert_eq!(q.normalize_to_canonical(1.0, "mm"), None);
+        assert_eq!(q.normalize_to_canonical(1.0, "N"), None);
+    }
+
+    #[test]
+    fn surface_area_satisfied_and_violated() {
+        // 600 mm² fact vs `surface_area <= 1000 mm2` → SATISFIED.
+        let ok = ConstraintEvaluator::evaluate_constraint(
+            &constraint("c1", ConstraintType::Dimensional, "surface_area <= 1000 mm2"),
+            &[EngineeringFact::new(ConstraintQuantity::SurfaceArea, 600.0, "mm2", "occt:area_mm2")],
+        );
+        assert_eq!(ok.status, ConstraintStatus::Satisfied);
+
+        // 2000 mm² fact vs `surface_area <= 1000 mm2` → VIOLATED.
+        let bad = ConstraintEvaluator::evaluate_constraint(
+            &constraint("c2", ConstraintType::Dimensional, "surface_area <= 1000 mm2"),
+            &[EngineeringFact::new(ConstraintQuantity::SurfaceArea, 2000.0, "mm2", "occt:area_mm2")],
+        );
+        assert_eq!(bad.status, ConstraintStatus::Violated);
+    }
+
+    #[test]
+    fn surface_area_cross_unit_comparison_normalizes() {
+        // Fact in cm² (0.06 m² = 600 cm² = 60000 mm²) vs bound 1000 mm² → VIOLATED.
+        let ev = ConstraintEvaluator::evaluate_constraint(
+            &constraint("c1", ConstraintType::Dimensional, "surface_area <= 1000 mm2"),
+            &[EngineeringFact::new(ConstraintQuantity::SurfaceArea, 600.0, "cm2", "occt")],
+        );
+        // 600 cm² = 60000 mm²; 60000 <= 1000 is false → VIOLATED.
+        assert_eq!(ev.status, ConstraintStatus::Violated);
+    }
+
+    #[test]
+    fn surface_area_missing_fact_and_incompatible_unit_are_unknown() {
+        // Missing fact → UNKNOWN (never coerced).
+        let missing = ConstraintEvaluator::evaluate_constraint(
+            &constraint("c1", ConstraintType::Dimensional, "surface_area <= 1000 mm2"),
+            &[],
+        );
+        assert_eq!(missing.status, ConstraintStatus::Unknown);
+
+        // Fact in an incompatible unit → UNKNOWN (fail-closed).
+        let incompatible = ConstraintEvaluator::evaluate_constraint(
+            &constraint("c2", ConstraintType::Dimensional, "surface_area <= 1000 mm2"),
+            &[EngineeringFact::new(ConstraintQuantity::SurfaceArea, 5.0, "N", "bogus")],
+        );
+        assert_eq!(incompatible.status, ConstraintStatus::Unknown);
+    }
+
+    #[test]
+    fn surface_area_evaluation_is_deterministic() {
+        let c = constraint("c1", ConstraintType::Dimensional, "surface_area <= 1000 mm2");
+        let facts = [EngineeringFact::new(ConstraintQuantity::SurfaceArea, 600.0, "mm2", "occt")];
+        let a = ConstraintEvaluator::evaluate_constraint(&c, &facts);
+        let b = ConstraintEvaluator::evaluate_constraint(&c, &facts);
+        assert_eq!(a.status, b.status);
+        assert_eq!(a.status, ConstraintStatus::Satisfied);
     }
 
     #[test]

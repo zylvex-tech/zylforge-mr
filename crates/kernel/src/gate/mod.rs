@@ -266,6 +266,7 @@ fn circular_diameter(bbox: &[f64; 6]) -> Option<f64> {
 ///
 /// Produces, when present:
 /// * `Volume` (mm³) from `shape.volume_mm3`
+/// * `SurfaceArea` (mm²) from `shape.area_mm2`
 /// * `Length`/`Width`/`Height` (mm) from the axis-aligned bounding box
 /// * `Diameter` (mm) only for a circular (cylinder) footprint
 /// * `Density` (kg/m³) and `YieldStrength` (MPa) from the material catalog
@@ -280,6 +281,13 @@ pub fn facts_from_shape(shape: &ShapeHandle, material: Option<&str>) -> Vec<Engi
         shape.volume_mm3,
         "mm3",
         "occt:volume_mm3",
+    ));
+
+    facts.push(EngineeringFact::new(
+        ConstraintQuantity::SurfaceArea,
+        shape.area_mm2,
+        "mm2",
+        "occt:area_mm2",
     ));
 
     let (dx, dy, dz) = bbox_dimensions(&shape.bounding_box_mm);
@@ -1073,6 +1081,22 @@ mod tests {
         assert!((wid.value - 20.0).abs() < 1e-9);
         let hgt = facts.iter().find(|f| f.quantity == ConstraintQuantity::Height).unwrap();
         assert!((hgt.value - 30.0).abs() < 1e-9);
+        // SurfaceArea fact is always present (from shape.area_mm2).
+        let area = facts.iter().find(|f| f.quantity == ConstraintQuantity::SurfaceArea).unwrap();
+        assert_eq!(area.unit, "mm2");
+        assert_eq!(area.source, "occt:area_mm2");
+    }
+
+    #[test]
+    fn facts_from_shape_carries_the_measured_surface_area_value() {
+        // The kernel's ShapeHandle carries a real measured area_mm2; the fact
+        // feed must pass that value through untouched (no re-derivation).
+        let s = shape(6000.0, [0.0, 0.0, 0.0, 10.0, 20.0, 30.0]);
+        let mut with_area = s.clone();
+        with_area.area_mm2 = 1400.0; // 10×20×30 box surface area = 2(200+300+600)=2200, but we test pass-through
+        let facts = facts_from_shape(&with_area, None);
+        let area = facts.iter().find(|f| f.quantity == ConstraintQuantity::SurfaceArea).unwrap();
+        assert!((area.value - 1400.0).abs() < 1e-9, "area={}", area.value);
     }
 
     #[test]

@@ -20,6 +20,7 @@ export type AuthorableQuantity =
   | "width" // mm
   | "height" // mm
   | "diameter" // mm
+  | "surface_area" // mm2
   | "mass" // g
   | "density" // kg/m3
   | "yield"; // MPa
@@ -48,6 +49,7 @@ export const QUANTITY_OPTIONS: readonly QuantityOption[] = [
   { keyword: "width", label: "Width", canonicalUnit: "mm", eimType: "dimensional" },
   { keyword: "height", label: "Height", canonicalUnit: "mm", eimType: "dimensional" },
   { keyword: "diameter", label: "Diameter", canonicalUnit: "mm", eimType: "dimensional" },
+  { keyword: "surface_area", label: "Surface area", canonicalUnit: "mm2", eimType: "dimensional" },
   { keyword: "mass", label: "Mass", canonicalUnit: "g", eimType: "manufacturing" },
   { keyword: "density", label: "Density", canonicalUnit: "kg/m3", eimType: "material" },
   { keyword: "yield", label: "Yield strength", canonicalUnit: "MPa", eimType: "material" },

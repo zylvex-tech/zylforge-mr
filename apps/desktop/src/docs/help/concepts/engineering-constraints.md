@@ -10,8 +10,8 @@ decides, deterministically, whether the available engineering facts satisfy it.
 A constraint is not a free-text note. ZylForge stores it as a typed expression
 with three parts:
 
-1. **A quantity** — what is being bounded (`volume`, `mass`, `length`,
-   `width`, `height`, `diameter`, `density`, `yield`).
+1. **A quantity** — what is being bounded (`volume`, `surface_area`, `mass`,
+   `length`, `width`, `height`, `diameter`, `density`, `yield`).
 2. **An operator** — how the fact is compared to the bound (`<`, `<=`, `>`,
    `>=`, `=`).
 3. **A numeric bound with a unit** — the limit itself, e.g. `500g` or `100000 mm3`.
@@ -21,6 +21,7 @@ Example expressions the kernel understands:
 ```text
 mass < 500g
 volume <= 100000 mm3
+surface_area <= 1000 mm2
 length <= 100 mm
 yield >= 200 MPa
 density <= 2700 kg/m3
@@ -59,6 +60,7 @@ only after being normalised to that canonical unit:
 | Quantity | Canonical unit |
 |---|---|
 | Volume | mm³ |
+| Surface area | mm² |
 | Length / Width / Height / Diameter | mm |
 | Mass | g |
 | Density | kg/m³ |
@@ -73,8 +75,8 @@ resolves to `UNKNOWN` unless a future phase adds a fact source and units.
 1. **A proposal carries constraints.** The engineering gate or planner receives
    a proposal whose requirements include typed constraint expressions.
 2. **Facts are gathered.** The real fact feed derives facts from the OCCT
-   geometry and the material catalog (volume, bounding-box dimensions, circular
-   diameter, density, yield strength, and derived mass).
+   geometry and the material catalog (volume, surface area, bounding-box
+   dimensions, circular diameter, density, yield strength, and derived mass).
 3. **The evaluator runs.** Each constraint is parsed into a typed bound, matched
    to a fact, normalised to canonical units, and compared.
 4. **The gate/plan uses the verdict.** A `VIOLATED` constraint blocks or flags
@@ -90,6 +92,16 @@ resolves to `UNKNOWN` unless a future phase adds a fact source and units.
 | `mass < 5g` | `VIOLATED` | 16.2 g is not < 5 g |
 | `yield >= 200 MPa` (if fact 276 MPa) | `SATISFIED` | 276 ≥ 200 |
 | `load < 100` | `UNKNOWN` | No load fact source / no unit system |
+
+**A loaded solid measured at 2400 mm² surface area (`occt:area_mm2`):**
+
+| Constraint | Result | Why |
+|---|---|---|
+| `surface_area <= 1000 mm2` | `VIOLATED` | 2400 mm² is not ≤ 1000 mm² |
+| `surface_area <= 2500 mm2` | `SATISFIED` | 2400 ≤ 2500 |
+| `surface_area <= 0.0025 m2` | `SATISFIED` | 0.0025 m² normalises to 2500 mm² |
+| `surface_area <= 10 cm2` | `VIOLATED` | 10 cm² normalises to 1000 mm² |
+| `surface_area <= 2500 cm2` | `SATISFIED` | 2500 cm² normalises to 250000 mm² |
 
 ## Errors and failure behaviour
 

@@ -26,6 +26,7 @@ are normalised to it **before** comparison:
 | Quantity | Canonical unit | Compatible input units |
 |---|---|---|
 | Volume | mm³ | mm³, cm³, m³, L, mL |
+| Surface area | mm² | mm², cm², m² |
 | Length / Width / Height / Diameter | mm | mm, cm, m, in, ft |
 | Mass | g | g, kg, mg, t |
 | Density | kg/m³ | kg/m³, g/cm³ |
@@ -68,6 +69,21 @@ The same fact expressed as `0.0162 kg` against `mass < 5g`:
 
 An incompatible unit — a mass fact carrying `N` — normalises to `None`, and the
 constraint is **`UNKNOWN`**, never `SATISFIED`.
+
+### Surface-area worked example
+
+A loaded part is measured with surface area `2400 mm²` (fact source
+`occt:area_mm2`) and a constraint is authored as `surface_area <= 2500 mm2`:
+
+- Bound: quantity `SurfaceArea`, operator `<=`, value `2500`, unit `mm²`.
+- Fact unit `mm²` is already canonical → `2400`.
+- Bound unit `mm²` is canonical → `2500`.
+- `2400 <= 2500` holds → **`SATISFIED`**.
+
+Authoring the same limit in a different unit, `surface_area <= 0.0025 m2`,
+normalises the bound to `0.0025 × 1e6 = 2500` mm² before the same comparison →
+**`SATISFIED`**. Authoring `surface_area <= 0.002 m2` normalises to
+`2000` mm² → `2400 <= 2000` is false → **`VIOLATED`**.
 
 ## Evaluation sets
 

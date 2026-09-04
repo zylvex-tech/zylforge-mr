@@ -24,6 +24,7 @@ The fact feed converts a subset of measurements into typed engineering facts:
 | Measured value | Engineering fact | Source |
 |---|---|---|
 | Volume | `Volume` (mm³) | `occt:volume_mm3` |
+| Surface area | `SurfaceArea` (mm²) | `occt:area_mm2` |
 | Bounding box X extent | `Length` (mm) | `occt:bbox.dx` |
 | Bounding box Y extent | `Width` (mm) | `occt:bbox.dy` |
 | Bounding box Z extent | `Height` (mm) | `occt:bbox.dz` |
@@ -32,20 +33,28 @@ The fact feed converts a subset of measurements into typed engineering facts:
 Material properties are not measured — they are looked up from the catalog — and
 mass is derived (see [Derived mass](/help/concepts/derived-mass)).
 
-## Surface area, distance, angle
+## Surface area as a typed quantity
 
-The measurement subsystem also reports surface area, and it supports
-distance/angle-style measurement contracts for geometry inspection. However,
-these are **not yet typed constraint quantities**: the typed evaluator has no
-`SurfaceArea`, `Distance`, or `Angle` quantity today. They can be inspected as
-measurements, but a constraint on them is outside the current evaluator scope.
+The measured surface area of a loaded solid becomes the typed engineering fact
+`SurfaceArea` (canonical unit mm², source `occt:area_mm2`), so it can be bounded
+by a constraint and evaluated deterministically like any other measured
+quantity:
+
+```text
+surface_area <= 1000 mm2
+```
+
+The evaluator accepts mm², cm², and m² and normalises every bound and fact to
+mm² before comparing (see [Canonical units](/help/concepts/canonical-units)).
+`Distance` and `Angle` measurements exist for geometry inspection, but they are
+entity-scoped and are **not yet typed constraint quantities**.
 
 ## Units
 
 ZylForge is millimetre-canonical for geometry. Measurement facts carry explicit
-units (`mm`, `mm³`) and the evaluator normalises to the canonical unit before
-comparison. If an imported part appears 25.4× too large, the source file was
-likely authored in inches.
+units (`mm`, `mm²`, `mm³`) and the evaluator normalises to the canonical unit
+before comparison. If an imported part appears 25.4× too large, the source file
+was likely authored in inches.
 
 ## Provenance and validation status
 
@@ -74,6 +83,7 @@ silently treated as valid.
 
 MEDIA PLACEHOLDER — SCREENSHOT:
 A future measurement readout in the engineering workbench listing volume,
-bounding-box dimensions, and validation evidence for the loaded part.
+surface area, bounding-box dimensions, and validation evidence for the loaded
+part.
 
 MEDIA: NOT REQUIRED for the conversion table — text/reference content.

@@ -18,6 +18,7 @@ export type ConstraintQuantity =
   | "Width"
   | "Height"
   | "Diameter"
+  | "SurfaceArea"
   | "Mass"
   | "Density"
   | "YieldStrength"

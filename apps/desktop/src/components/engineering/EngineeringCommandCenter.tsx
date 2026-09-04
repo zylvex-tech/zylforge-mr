@@ -231,9 +231,12 @@ function EngineeringCommandCenter() {
           </InspectorRegion>
         )}
         {features.measurements && (
-          <InspectorRegion title="Measurements" status="coming-online">
-            Distance, length, and angle measurement are not yet exposed. Total surface area and
-            bounding box are measured.
+          <InspectorRegion title="Measurements" status="live">
+            Provenance-bound measurements (volume, surface area, bounding box, edge length, and
+            point-to-point distance / edge angle) are computed by the kernel and shown in the{" "}
+            <Link to="/app/engineering/viewport">viewport measurement panel</Link>. Measured
+            geometry can also be evaluated as typed constraints in the{" "}
+            <Link to="/app/engineering/evaluation">Constraint Evaluation</Link> workspace.
           </InspectorRegion>
         )}
         {features.constraints && (
