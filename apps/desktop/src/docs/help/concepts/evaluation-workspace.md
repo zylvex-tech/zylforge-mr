@@ -87,6 +87,24 @@ engine concluded from the available evidence:
   surface area, length/width/height/diameter, mass, density, yield strength).
   Load, feature, and cost constraints remain UNKNOWN in the current release.
 
+## Persisting an authored constraint set (Phase 7)
+
+The project document supports carrying an **authored constraint set** under the
+Phase 7 persistence contract: each constraint is stored in its canonical typed
+form — quantity, operator, bound, canonical unit, and the kernel-grammar
+expression (for example `surface_area <= 1000 mm2`) — together with the material
+selection and the source-geometry fingerprint it was evaluated against.
+
+Re-running a persisted set **replays the kernel-grammar expressions**: the
+renderer ships exactly what the kernel parses, and the kernel is the sole
+authority. A tampered or stale expression therefore yields UNKNOWN or VIOLATED
+honestly — never a fabricated pass. UNKNOWN can never be persisted or released
+as a pass.
+
+The contract and round-trip are exercised by the project-document layer; a
+dedicated in-workspace save/reopen affordance for constraint sets is not yet
+wired into the UI.
+
 ## Errors and failure states
 
 | Condition | What you see |

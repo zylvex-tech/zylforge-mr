@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   availableActions,
+  decisionAdvisoryStatus,
   decisionStateLabel,
   parseDecision,
   parseDecisionList,
@@ -77,6 +78,22 @@ describe("decisionService", () => {
   it("labels states in the kernel vocabulary", () => {
     expect(decisionStateLabel("DRAFT")).toBe("DRAFT");
     expect(decisionStateLabel("RELEASED")).toBe("RELEASED");
+  });
+
+  it("computes the advisory source-revision status without mutating the decision", () => {
+    const withFp = parseDecision(
+      JSON.stringify({ ...JSON.parse(decisionJson), geometry_fingerprint: "fp-1" }),
+    );
+    expect(withFp.geometry_fingerprint).toBe("fp-1");
+    // Matching current fingerprint → CURRENT.
+    expect(decisionAdvisoryStatus(withFp, "fp-1")).toBe("CURRENT");
+    // Changed current fingerprint → STALE (advisory only; decision untouched).
+    expect(decisionAdvisoryStatus(withFp, "fp-2")).toBe("STALE");
+    expect(withFp.geometry_fingerprint).toBe("fp-1");
+    // Unscoped either side → UNKNOWN.
+    const legacy = parseDecision(decisionJson);
+    expect(decisionAdvisoryStatus(legacy, "fp-1")).toBe("UNKNOWN");
+    expect(decisionAdvisoryStatus(withFp, null)).toBe("UNKNOWN");
   });
 
   it("recordDecision forwards the frozen snapshot request", async () => {

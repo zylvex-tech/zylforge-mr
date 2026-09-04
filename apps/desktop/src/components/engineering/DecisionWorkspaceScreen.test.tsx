@@ -65,6 +65,11 @@ const invokeState = vi.hoisted(() => {
     invoke: vi.fn((cmd: string, _args?: Record<string, unknown>) => {
       if (cmd === "decision_role_status") return Promise.resolve(JSON.stringify({ role: "Engineer" }));
       if (cmd === "decision_role_set") return Promise.resolve(JSON.stringify({ role: "Engineer" }));
+      if (cmd === "decision_session_status") {
+        return Promise.resolve(
+          JSON.stringify({ project_id: "project-1", geometry_fingerprint: "fp-current" }),
+        );
+      }
       if (cmd === "decision_list") return Promise.resolve(JSON.stringify(decisions));
       if (cmd === "decision_verify") {
         return Promise.resolve(JSON.stringify({ verified: true, decisions: decisions.length }));
@@ -118,5 +123,15 @@ describe("DecisionWorkspaceScreen", () => {
     await screen.findByText("released part");
     fireEvent.click(screen.getByRole("button", { name: "Verify decision log" }));
     expect(await screen.findByText(/2 recorded decision\(s\) are intact/)).toBeTruthy();
+  });
+
+  it("shows the source-revision advisory separately from integrity", async () => {
+    render(<DecisionWorkspaceScreen />);
+    await screen.findByText("released part");
+    // Decisions in this fixture carry no fingerprint → advisory is UNKNOWN, and
+    // it is worded as an advisory, never as a verification result.
+    expect(screen.getAllByText("source revision not scoped").length).toBeGreaterThan(0);
+    expect(screen.getByText(/advisory comparison/i)).toBeTruthy();
+    expect(screen.getByText(/never stands in for the integrity check/i)).toBeTruthy();
   });
 });

@@ -22,8 +22,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    apply_transition, verify_decision, DecisionAction, DecisionAuthority, DecisionSnapshot,
-    EngineeringDecision, TransitionOutcome,
+    apply_transition, verify_decision, DecisionAction, DecisionAuthority, DecisionProjectContext,
+    DecisionSnapshot, EngineeringDecision, TransitionOutcome,
 };
 use crate::institution::audit::{AuditChain, AuditRecord};
 
@@ -68,7 +68,36 @@ impl DecisionLog {
         authority: &DecisionAuthority,
         now: u64,
     ) -> Result<(EngineeringDecision, AuditRecord), String> {
-        let decision = EngineeringDecision::draft(snapshot, authority, now)?;
+        self.record_draft_impl(snapshot, authority, now, None)
+    }
+
+    /// Record a NEW decision (DRAFT) with Phase 7 project/revision envelope
+    /// context. The context is provenance metadata attached to the envelope
+    /// (never the frozen snapshot); it adds no transition power and does not
+    /// change the audit payload (`decision:<id>:<state>`).
+    pub fn record_draft_with_context(
+        &mut self,
+        snapshot: DecisionSnapshot,
+        authority: &DecisionAuthority,
+        now: u64,
+        context: Option<&DecisionProjectContext>,
+    ) -> Result<(EngineeringDecision, AuditRecord), String> {
+        self.record_draft_impl(snapshot, authority, now, context)
+    }
+
+    fn record_draft_impl(
+        &mut self,
+        snapshot: DecisionSnapshot,
+        authority: &DecisionAuthority,
+        now: u64,
+        context: Option<&DecisionProjectContext>,
+    ) -> Result<(EngineeringDecision, AuditRecord), String> {
+        let decision = match context {
+            Some(context) => {
+                EngineeringDecision::draft(snapshot, authority, now)?.with_project_context(context)
+            }
+            None => EngineeringDecision::draft(snapshot, authority, now)?,
+        };
         // Log the creation as an audit entry: payload commits subject + state.
         let payload = format!("decision:{}:{}", decision.id, decision.state.label());
         let audit = self
@@ -263,6 +292,63 @@ mod tests {
         assert_eq!(log.list().len(), 1);
         assert_eq!(audit.action, "decision:record");
         assert!(log.verify_integrity().is_ok());
+    }
+
+    #[test]
+    fn record_draft_with_project_context_carries_envelope_metadata_and_verifies() {
+        let mut log = DecisionLog::new();
+        let authority = DecisionAuthority::new(SystemRole::Engineer);
+        let context = super::DecisionProjectContext {
+            project_id: Some("project-1".to_string()),
+            geometry_fingerprint: Some("abc123".to_string()),
+        };
+        let (decision, _) = log
+            .record_draft_with_context(snapshot("part A", 100), &authority, 100, Some(&context))
+            .unwrap();
+        assert_eq!(decision.project_id.as_deref(), Some("project-1"));
+        assert_eq!(decision.geometry_fingerprint.as_deref(), Some("abc123"));
+        assert!(decision.has_project_context());
+        // Envelope context never touches the frozen snapshot hash.
+        assert!(decision.snapshot_intact());
+        assert!(log.verify_integrity().is_ok());
+    }
+
+    #[test]
+    fn project_context_survives_transitions_on_the_envelope() {
+        let mut log = DecisionLog::new();
+        let authority = DecisionAuthority::new(SystemRole::Engineer);
+        let context = super::DecisionProjectContext {
+            project_id: Some("project-1".to_string()),
+            geometry_fingerprint: Some("abc123".to_string()),
+        };
+        let (draft, _) = log
+            .record_draft_with_context(snapshot("part A", 100), &authority, 100, Some(&context))
+            .unwrap();
+        let (submitted, _) = log
+            .transition(&draft.id, DecisionAction::Submit, &authority, 200, None)
+            .unwrap();
+        let (approved, _) = log
+            .transition(&submitted.id, DecisionAction::Approve, &authority, 300, None)
+            .unwrap();
+        assert_eq!(approved.project_id.as_deref(), Some("project-1"));
+        assert_eq!(approved.geometry_fingerprint.as_deref(), Some("abc123"));
+        assert!(log.verify_integrity().is_ok());
+    }
+
+    #[test]
+    fn legacy_record_without_context_fields_parses_and_verifies() {
+        // A Phase-5-era document has no project_id/geometry_fingerprint keys.
+        // serde(default) must accept it and verify unchanged.
+        let mut log = DecisionLog::new();
+        let authority = DecisionAuthority::new(SystemRole::Engineer);
+        let (decision, _) = log.record_draft(snapshot("legacy part", 100), &authority, 100).unwrap();
+        assert!(decision.project_id.is_none());
+        assert!(decision.geometry_fingerprint.is_none());
+        // Serialize and deserialize (as the store does); fields stay None.
+        let json = serde_json::to_string(&log).unwrap();
+        let restored: DecisionLog = serde_json::from_str(&json).unwrap();
+        assert!(restored.verify_integrity().is_ok());
+        assert!(restored.list()[0].project_id.is_none());
     }
 
     #[test]

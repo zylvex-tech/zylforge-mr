@@ -1,5 +1,6 @@
 import type { RecoverySnapshot } from "./localRecovery";
 import type { ViewportState } from "../components/engineering/EngineeringViewport";
+import type { PersistedConstraintSet } from "./authoredConstraintSet";
 
 type ProjectViewportInput = { viewport?: unknown; selection?: unknown };
 
@@ -49,7 +50,115 @@ export type PersistedWorkbenchState = {
   validation?: ValidationRecord[];
   history?: ProjectHistoryEntry[];
   approvedOperations?: ApprovedOperationRecord[];
+  constraintSets?: PersistedConstraintSet[];
 };
+
+/**
+ * Build the real kernel-backed measurement records for a loaded shape, ready to
+ * persist in the project document. Values come straight from the kernel's
+ * measured ShapeResult (volume/area/bbox are kernel-measured; per-edge lengths
+ * come from kernel topology). The authoritative source fingerprint is NOT known
+ * in the renderer — the desktop save layer stamps `kernelEvidence.sourceFingerprint`
+ * natively before writing (fingerprint authority stays native; see main.rs).
+ */
+export function buildMeasurementRecords(
+  shape: {
+    source_file: string;
+    volume_mm3: number;
+    area_mm2: number;
+    bounding_box_mm: [number, number, number, number, number, number];
+    face_count: number;
+    edge_count: number;
+    edges?: Array<{ id: string | number; length_mm: number }>;
+  },
+): MeasurementRecord[] {
+  const base = (
+    id: string,
+    type: string,
+    value: number,
+    unit: string,
+    references: string[],
+  ): MeasurementRecord => ({
+    id: `${id}-${crypto.randomUUID()}`,
+    type,
+    references,
+    value,
+    unit,
+    kernelEvidence: { sourceFingerprint: "", entityIds: references },
+    validity: "VALID",
+  });
+  const records: MeasurementRecord[] = [];
+  const bbox = shape.bounding_box_mm;
+  const dx = bbox[3] - bbox[0];
+  const dy = bbox[4] - bbox[1];
+  const dz = bbox[5] - bbox[2];
+  records.push(base("m-vol", "volume", shape.volume_mm3, "mm3", []));
+  records.push(base("m-area", "surface_area", shape.area_mm2, "mm2", []));
+  records.push(base("m-bbox-dx", "bounding_dimensions", dx, "mm", []));
+  records.push(base("m-bbox-dy", "bounding_dimensions", dy, "mm", []));
+  records.push(base("m-bbox-dz", "bounding_dimensions", dz, "mm", []));
+  for (const edge of shape.edges ?? []) {
+    records.push(
+      base("m-edge", "edge_length", edge.length_mm, "mm", [String(edge.id)]),
+    );
+  }
+  return records;
+}
+
+/**
+ * Build the real watertightness/validity validation record for a loaded shape.
+ * `result` is written as VALID only when the kernel reported a watertight
+ * closed shell; a non-watertight shape is recorded as FAILED (an actual
+ * validation failure — never conflated with staleness).
+ */
+export function buildValidationRecords(
+  shape: { is_watertight: boolean; face_count: number; edge_count: number },
+): ValidationRecord[] {
+  return [
+    {
+      id: `v-wt-${crypto.randomUUID()}`,
+      rule: "watertightness",
+      entityIds: [],
+      result: shape.is_watertight ? "VALID" : "FAILED",
+      severity: shape.is_watertight ? "INFO" : "ERROR",
+      evidence: {
+        closed_shell: shape.is_watertight,
+        face_count: shape.face_count,
+        edge_count: shape.edge_count,
+      },
+      evaluatedAt: new Date().toISOString(),
+      applicationVersion: "0.1.0",
+      sourceFingerprint: "",
+    },
+  ];
+}
+
+/**
+ * Restore persisted engineering records against the CURRENT session state
+ * (source fingerprint + reloaded entity ids) using the designed
+ * VALID/STALE/UNRESOLVED semantics. Returns per-record restored states plus an
+ * overall advisory summary string for honest UI copy.
+ */
+export function restoreProjectRecords(
+  persisted: PersistedWorkbenchState | undefined,
+  currentFingerprint: string,
+  availableEntityIds: ReadonlySet<string>,
+): { measurements: MeasurementRecord[]; validation: ValidationRecord[]; staleCount: number; unresolvedCount: number } {
+  if (!persisted) return { measurements: [], validation: [], staleCount: 0, unresolvedCount: 0 };
+  const measurements = (persisted.measurements ?? []).map((record) =>
+    restoreMeasurement(record, currentFingerprint, availableEntityIds),
+  );
+  const validation = (persisted.validation ?? []).map((record) =>
+    restoreValidation(record, currentFingerprint, availableEntityIds),
+  );
+  const staleCount =
+    measurements.filter((m) => m.validity === "STALE").length +
+    validation.filter((v) => v.result === "STALE").length;
+  const unresolvedCount =
+    measurements.filter((m) => m.validity === "UNRESOLVED").length +
+    validation.filter((v) => v.result === "UNRESOLVED").length;
+  return { measurements, validation, staleCount, unresolvedCount };
+}
 
 export function defaultProjectPath(sourcePath: string): string {
   return sourcePath.replace(/\.(step|stp)$/i, "") + ".zylforge.json";
@@ -95,7 +204,7 @@ export function restoreValidation(record: ValidationRecord, currentFingerprint: 
   };
 }
 
-export function parsePersistedWorkbenchState(input: { measurements?: unknown; validation?: unknown; history?: unknown; approvedOperations?: unknown }): PersistedWorkbenchState {
+export function parsePersistedWorkbenchState(input: { measurements?: unknown; validation?: unknown; history?: unknown; approvedOperations?: unknown; constraintSets?: unknown }): PersistedWorkbenchState {
   const measurements = Array.isArray(input.measurements) ? input.measurements.filter((item): item is MeasurementRecord => {
     if (!item || typeof item !== "object") return false;
     const value = item as Record<string, unknown>;
@@ -126,7 +235,25 @@ export function parsePersistedWorkbenchState(input: { measurements?: unknown; va
     const value = item as Record<string, unknown>;
     return typeof value.id === "string" && typeof value.operation === "string" && !!value.parameters && typeof value.parameters === "object" && typeof value.approved === "boolean";
   }) : [];
-  return { measurements, validation, history, approvedOperations };
+  // Authored constraint sets are parsed defensively: a set whose shape does not
+  // match the persistence contract is dropped (never partially trusted).
+  const constraintSets = Array.isArray(input.constraintSets) ? input.constraintSets.filter((set): set is PersistedConstraintSet => {
+    if (!set || typeof set !== "object") return false;
+    const value = set as Record<string, unknown>;
+    if (typeof value.id !== "string" || typeof value.name !== "string"
+      || typeof value.source_fingerprint !== "string"
+      || typeof value.created_at_unix_ms !== "number"
+      || !Array.isArray(value.constraints)) return false;
+    return value.constraints.every((c) => {
+      if (!c || typeof c !== "object") return false;
+      const item = c as Record<string, unknown>;
+      return typeof item.id === "string" && typeof item.quantity === "string"
+        && typeof item.operator === "string" && typeof item.value === "string"
+        && typeof item.unit === "string" && typeof item.constraint_type === "string"
+        && typeof item.expression === "string" && typeof item.validated === "boolean";
+    });
+  }) : [];
+  return { measurements, validation, history, approvedOperations, constraintSets };
 }
 
 export function buildProjectDocument(snapshot: Omit<RecoverySnapshot, "schemaVersion"> & { viewportState?: ViewportState } & PersistedWorkbenchState): string {
@@ -159,6 +286,7 @@ export function buildProjectDocument(snapshot: Omit<RecoverySnapshot, "schemaVer
     validation: snapshot.validation ?? [],
     history: snapshot.history ?? [{ id: crypto.randomUUID(), operation: "model-imported", summary: `Imported ${snapshot.sourceFile}`, at: snapshot.savedAt, projectId: snapshot.projectId }],
     approved_operations: snapshot.approvedOperations ?? [],
+    constraint_sets: snapshot.constraintSets ?? [],
     persistence: {
       mode: "local-project-reference",
       note: "Geometry is reloaded from source_path and verified by the local OCCT kernel.",

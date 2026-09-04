@@ -12,7 +12,7 @@ use zylforge_kernel::{
     approval::ApprovalAuthority,
     constraint::EvaluationSet,
     decision::{
-        DecisionAction, DecisionAuthority, DecisionLog, DecisionSnapshot,
+        DecisionAction, DecisionAuthority, DecisionLog, DecisionProjectContext, DecisionSnapshot,
     },
     geometry::{isolated_parser::ShapeData, EdgeData, FaceData, GeometryEngine, ShapeHandle},
     institution::{
@@ -24,6 +24,16 @@ use zylforge_kernel::{
     plan::ApprovedOperation,
 };
 mod credential;
+
+/// The Phase 7 session project context: which project the desktop session is
+/// currently bound to. Set when a project document is saved or opened. The
+/// authoritative source-geometry fingerprint is computed natively from the
+/// loaded shape's source file at decision-record time — never supplied by the
+/// renderer.
+#[derive(Debug, Clone)]
+struct SessionProjectContext {
+    project_id: String,
+}
 
 struct AppState {
     geometry: Mutex<GeometryEngine>,
@@ -38,6 +48,9 @@ struct AppState {
     /// human role). The role is NEVER taken from a decision payload — only from
     /// this context, established through the authority lifecycle command.
     decision_authority: Mutex<DecisionAuthority>,
+    /// Phase 7: the session project context (project id of the last saved /
+    /// opened project). None when no project document is active this session.
+    session_project: Mutex<Option<SessionProjectContext>>,
 }
 
 #[tauri::command]
@@ -798,10 +811,29 @@ fn open_project_path(path: &Path) -> Result<ProjectOpenResult, String> {
     })
 }
 
+/// Update the Phase 7 session project context from a project document's
+/// `project_id` (when present). A document without a project id leaves the
+/// session context unchanged.
+fn set_session_project_from_document(state: &AppState, document: &serde_json::Value) {
+    let project_id = document
+        .get("project_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .filter(|id| !id.is_empty());
+    let mut session = state.session_project.lock().expect("session project lock");
+    *session = project_id.map(|project_id| SessionProjectContext { project_id });
+}
+
 #[tauri::command]
-fn save_project_file(app: AppHandle, path: String, document: String) -> Result<(), String> {
+fn save_project_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    document: String,
+) -> Result<(), String> {
     save_project_path(Path::new(&path), &document).map_err(classify_project_error)?;
     if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&document) {
+        set_session_project_from_document(state.inner(), &parsed);
         if let Ok(recent_path) = recent_projects_path(&app) {
             let _ = record_recent_project(&recent_path, Path::new(&path), &parsed);
         }
@@ -817,18 +849,46 @@ fn save_project_path(project_path: &Path, document: &str) -> Result<(), String> 
         .and_then(serde_json::Value::as_str)
         .unwrap_or("");
     let source = validated_source_path(project_path, source_path)?;
+    let digest = sha256_file(&source)?;
     parsed["source_fingerprint"] = serde_json::json!({
         "algorithm": "sha256",
-        "digest": sha256_file(&source)?,
+        "digest": digest,
     });
+    // Phase 7: stamp the authoritative source digest onto every persisted
+    // measurement/validation record. The renderer never knows the fingerprint —
+    // the native save layer is the sole authority for source identity. Records
+    // written by older builds (empty fingerprint) are upgraded on the next save.
+    for record in parsed
+        .get_mut("measurements")
+        .and_then(serde_json::Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        if let Some(evidence) = record.get_mut("kernelEvidence") {
+            evidence["sourceFingerprint"] = serde_json::Value::String(digest.clone());
+        }
+    }
+    for record in parsed
+        .get_mut("validation")
+        .and_then(serde_json::Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        record["sourceFingerprint"] = serde_json::Value::String(digest.clone());
+    }
     let enriched = serde_json::to_string_pretty(&parsed)
         .map_err(|e| format!("could not serialize project document: {e}"))?;
     atomic_replace_project(project_path, &enriched)
 }
 
 #[tauri::command]
-fn open_project_file(app: AppHandle, path: String) -> Result<String, String> {
+fn open_project_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<String, String> {
     let result = open_project_path(Path::new(&path)).map_err(classify_project_error)?;
+    set_session_project_from_document(state.inner(), &result.project_document);
     if let Ok(recent_path) = recent_projects_path(&app) {
         let _ = record_recent_project(&recent_path, Path::new(&path), &result.project_document);
     }
@@ -2555,10 +2615,71 @@ fn decision_role_status(state: State<'_, AppState>) -> Result<String, String> {
         .map_err(|e| e.to_string())?)
 }
 
+/// Compute the CURRENT source-geometry fingerprint for the session: sha256 of
+/// the loaded shape's source STEP file when that file exists. Returns `None`
+/// when no shape is loaded or the source is not a real file (e.g. a primitive).
+fn current_session_fingerprint(state: &AppState) -> Result<Option<String>, String> {
+    let loaded = state.loaded_shape.lock().map_err(|e| e.to_string())?;
+    match loaded.as_ref() {
+        Some(shape) => {
+            let source_path = Path::new(&shape.source_file);
+            if source_path.is_file() {
+                Ok(Some(sha256_file(source_path)?))
+            } else {
+                Ok(None)
+            }
+        }
+        None => Ok(None),
+    }
+}
+
+/// Report the Phase 7 session context (read-only): the active project id and
+/// the CURRENT natively computed source fingerprint. Used by the Decision
+/// workspace to show an ADVISORY CURRENT/STALE comparison only — it never
+/// mutates decisions and never changes what `decision_verify` means
+/// (cryptographic/historical integrity).
+#[tauri::command]
+fn decision_session_status(state: State<'_, AppState>) -> Result<String, String> {
+    let session = state.session_project.lock().map_err(|e| e.to_string())?;
+    let project_id = session.as_ref().map(|s| s.project_id.clone());
+    let geometry_fingerprint = current_session_fingerprint(state.inner())?;
+
+    serde_json::to_string(&serde_json::json!({
+        "project_id": project_id,
+        "geometry_fingerprint": geometry_fingerprint,
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// Resolve the Phase 7 decision envelope context from the AUTHORITATIVE session
+/// state: the active project id (set by project save/open) plus the natively
+/// computed SHA-256 of the currently loaded shape's source STEP file. The
+/// renderer never supplies either value.
+///
+/// When no shape is loaded (or the loaded shape is a primitive whose source is
+/// not a real file), the geometry fingerprint is `None` — the decision then
+/// carries only the project id (or no context at all when no project is open).
+/// A fingerprint is only attached when it can be computed from a real file.
+fn decision_context_from_session(state: &AppState) -> Result<Option<DecisionProjectContext>, String> {
+    let session = state.session_project.lock().map_err(|e| e.to_string())?;
+    let project_id = session.as_ref().map(|s| s.project_id.clone());
+    let geometry_fingerprint = current_session_fingerprint(state)?;
+
+    Ok(match (project_id, geometry_fingerprint) {
+        (None, None) => None,
+        (project_id, geometry_fingerprint) => Some(DecisionProjectContext {
+            project_id,
+            geometry_fingerprint,
+        }),
+    })
+}
+
 /// Record a NEW engineering decision (DRAFT) from a frozen evaluation snapshot.
 ///
 /// The role comes from the native authority context, never the payload. The
-/// snapshot is frozen + hash-bound by the kernel. Returns the recorded
+/// snapshot is frozen + hash-bound by the kernel. The Phase 7 envelope context
+/// (project id + source-geometry fingerprint) is resolved from the authoritative
+/// session state — never from the request. Returns the recorded
 /// EngineeringDecision as JSON.
 #[tauri::command]
 fn decision_record(
@@ -2590,8 +2711,9 @@ fn decision_record(
     let path = decision_store_path(&app)?;
     let document = load_decision_store_path(&path)?;
     let mut log = deserialize_decision_log(&document)?;
+    let context = decision_context_from_session(state.inner())?;
     let (decision, _audit) = log
-        .record_draft(snapshot, &authority, (unix_time_ms() / 1000) as u64)
+        .record_draft_with_context(snapshot, &authority, (unix_time_ms() / 1000) as u64, context.as_ref())
         .map_err(|e| format!("DECISION_RECORD_DENIED: {e}"))?;
     let serialized =
         serde_json::to_string(&log).map_err(|e| format!("could not serialize decision log: {e}"))?;
@@ -2762,6 +2884,7 @@ fn main() {
                 geometry_document: Mutex::new(zylforge_kernel::plan::GeometryDocument::default()),
                 approval_authority: ApprovalAuthority::generate(),
                 decision_authority: Mutex::new(DecisionAuthority::default()),
+                session_project: Mutex::new(None),
             });
 
             Ok(())
@@ -2814,6 +2937,7 @@ fn main() {
             decision_role_set,
             decision_role_clear,
             decision_role_status,
+            decision_session_status,
             decision_record,
             decision_transition,
             decision_list,
@@ -2830,14 +2954,15 @@ fn main() {
 mod tests {
     use super::{
         ai_capability_report, atomic_create_project, classify_project_error,
-        export_geometry_operation_inner, load_workspace_store_path, materialize_sample,
-        open_project_path, parse_approved_operation, read_recent_projects, read_recovery_entries,
-        record_recent_project, sanitize_upload_name, save_project_path, save_workspace_store_path,
-        empty_institution_store, institution_authorize_decision, load_education_store_path,
-        load_institution_store_path, save_education_store_path, save_institution_store_path,
-        select_shape_entity, serialize_shape, serialize_shape_data, solid_measurements, stage_upload,
-        validate_recovery_snapshot, validate_window_action, validated_existing_step_path,
-        write_recent_projects, write_recovery_snapshot_path, AppState, RecentProjectEntry,
+        decision_context_from_session, export_geometry_operation_inner, load_workspace_store_path,
+        materialize_sample, open_project_path, parse_approved_operation, read_recent_projects,
+        read_recovery_entries, record_recent_project, sanitize_upload_name, save_project_path,
+        save_workspace_store_path, empty_institution_store, institution_authorize_decision,
+        load_education_store_path, load_institution_store_path, save_education_store_path,
+        save_institution_store_path, select_shape_entity, serialize_shape, serialize_shape_data,
+        sha256_file, solid_measurements, stage_upload, validate_recovery_snapshot,
+        validate_window_action, validated_existing_step_path, write_recent_projects,
+        write_recovery_snapshot_path, AppState, RecentProjectEntry, SessionProjectContext,
         MAX_EDUCATION_STORE_BYTES, MAX_INSTITUTION_STORE_BYTES, MAX_RECOVERY_BYTES,
         MAX_UPLOAD_BYTES, MAX_WORKSPACE_STORE_BYTES, SAMPLE_STEP,
     };
@@ -2863,6 +2988,7 @@ mod tests {
             geometry_document: Mutex::new(zylforge_kernel::plan::GeometryDocument::default()),
             approval_authority: ApprovalAuthority::generate(),
             decision_authority: Mutex::new(DecisionAuthority::default()),
+            session_project: Mutex::new(None),
         }
     }
 
@@ -3141,6 +3267,46 @@ mod tests {
             open_project_path(&project).unwrap().source_status,
             "verified"
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn project_save_stamps_the_authoritative_fingerprint_on_engineering_records() {
+        let dir = test_dir("project-save-records");
+        let source = dir.join("bracket.step");
+        fs::write(&source, "STEP DATA").unwrap();
+        let project = dir.join("bracket.zylforge.json");
+        // Renderer-written records carry an EMPTY fingerprint — the native save
+        // layer is the sole authority and must stamp the real digest.
+        let document = format!(
+            r#"{{"schema_version":2,"project_id":"project-rec-1","project_name":"bracket",
+                "created_at":"2026-09-04T00:00:00.000Z","modified_at":"2026-09-04T00:00:00.000Z",
+                "source_path":{},"source_file":"bracket.step",
+                "measurements":[
+                  {{"id":"m-1","type":"edge_length","references":["7"],"value":20.0,"unit":"mm",
+                    "kernelEvidence":{{"sourceFingerprint":"","entityIds":["7"]}},"validity":"VALID"}}
+                ],
+                "validation":[
+                  {{"id":"v-1","rule":"watertightness","entityIds":[],"result":"VALID","severity":"INFO",
+                    "evidence":{{"closed_shell":true}},"evaluatedAt":"2026-09-04T00:00:00.000Z",
+                    "applicationVersion":"0.1.0","sourceFingerprint":""}}
+                ]}}"#,
+            serde_json::to_string(source.to_str().unwrap()).unwrap()
+        );
+
+        save_project_path(&project, &document).unwrap();
+        let persisted: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&project).unwrap()).unwrap();
+        let digest = persisted["source_fingerprint"]["digest"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(digest.len(), 64);
+        assert_eq!(
+            persisted["measurements"][0]["kernelEvidence"]["sourceFingerprint"],
+            digest
+        );
+        assert_eq!(persisted["validation"][0]["sourceFingerprint"], digest);
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3917,6 +4083,38 @@ mod tests {
 
         // Wire-safe for the inspector: every value is finite (no NaN/inf).
         assert!(serde_json::to_string(&measurements).is_ok());
+    }
+
+    #[test]
+    fn decision_context_from_session_uses_session_project_and_native_fingerprint() {
+        // No session project, no loaded shape → no context.
+        let state = test_app_state();
+        assert!(decision_context_from_session(&state).unwrap().is_none());
+
+        // Session project set (project id from the session context — as written
+        // by save/open project), no loaded shape → project id only.
+        {
+            let mut session = state.session_project.lock().unwrap();
+            *session = Some(SessionProjectContext {
+                project_id: "project-1".to_string(),
+            });
+        }
+        let context = decision_context_from_session(&state).unwrap().unwrap();
+        assert_eq!(context.project_id.as_deref(), Some("project-1"));
+        assert!(context.geometry_fingerprint.is_none());
+
+        // A real loaded shape adds the natively computed fingerprint — the value
+        // is sha256 of the actual source STEP file, never renderer-supplied.
+        let geometry = GeometryEngine::new().unwrap();
+        let shape = geometry.load_step(Path::new(BOX_FIXTURE)).unwrap();
+        {
+            let mut loaded = state.loaded_shape.lock().unwrap();
+            *loaded = Some(shape);
+        }
+        let expected = sha256_file(Path::new(BOX_FIXTURE)).unwrap();
+        let context = decision_context_from_session(&state).unwrap().unwrap();
+        assert_eq!(context.project_id.as_deref(), Some("project-1"));
+        assert_eq!(context.geometry_fingerprint.as_deref(), Some(expected.as_str()));
     }
 
     #[test]

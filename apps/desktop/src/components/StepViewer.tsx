@@ -7,7 +7,15 @@ import EngineeringViewport, { type ViewportHandle, type ViewportState } from "./
 import RecentProjects from "./RecentProjects";
 import { onCommand } from "../domain/commandBus";
 import { buildNativeRecoverySnapshot, parseNativeRecoverySnapshots, type NativeRecoverySnapshot } from "../domain/nativeRecovery";
-import { buildProjectDocument, defaultProjectPath, parseProjectViewportState } from "../domain/projectDocument";
+import {
+  buildMeasurementRecords,
+  buildProjectDocument,
+  buildValidationRecords,
+  defaultProjectPath,
+  parsePersistedWorkbenchState,
+  parseProjectViewportState,
+  restoreProjectRecords,
+} from "../domain/projectDocument";
 import { parseProjectOpenResult, parseProjectOperationError, projectErrorMessage, projectSourceNeedsConfirmation } from "../domain/projectOpen";
 import { validateStepUpload } from "../domain/uploadValidation";
 import { liveControlState, parseAiCapabilities, textIntentSummary, voiceControlState } from "../domain/aiCapabilities";
@@ -424,6 +432,11 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         projectName: currentProjectName,
         createdAt: currentProjectCreatedAt,
         viewportState,
+        // Phase 7: persist the real kernel-backed measurement + validation
+        // records so the project carries durable engineering truth. The native
+        // save layer stamps the authoritative source fingerprint onto them.
+        measurements: buildMeasurementRecords(lastShape),
+        validation: buildValidationRecords(lastShape),
       });
 
       const oldText = saveProjectBtn.textContent;
@@ -500,6 +513,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         if (loaded) {
           projectPathInput.value = result.projectPath;
           log("open_project", `verified ${result.sourceFile ?? result.sourcePath}`, "ok");
+          restoreEngineeringRecords(doc, result.currentFingerprint ?? null);
         }
       } catch (e) {
         log("open_project", projectErrorMessage(parseProjectOperationError(e)), "err");
@@ -507,6 +521,37 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       } finally {
         openProjectBtn.disabled = !isTauri;
       }
+    }
+
+    /**
+     * Phase 7: restore the persisted engineering records (measurements /
+     * validation) against the CURRENT source fingerprint + reloaded entity ids
+     * and log an honest VALID/STALE/UNRESOLVED summary. Restoration never
+     * fabricates values — it only marks status from fingerprint/id presence.
+     */
+    function restoreEngineeringRecords(doc: Record<string, unknown> | undefined, currentFingerprint: string | null): void {
+      if (!lastShape || !doc || !currentFingerprint) {
+        // No reloaded shape, legacy document, or unscoped source → nothing to
+        // restore; records (if any) are left unlabelled rather than guessed.
+        return;
+      }
+      const entityIds = new Set([
+        ...lastShape.faces.map((face) => String(face.id)),
+        ...lastShape.edges.map((edge) => String(edge.id)),
+      ]);
+      const restored = restoreProjectRecords(
+        parsePersistedWorkbenchState(doc),
+        currentFingerprint,
+        entityIds,
+      );
+      const total = restored.measurements.length + restored.validation.length;
+      if (total === 0) return;
+      const parts: string[] = [];
+      if (restored.staleCount > 0) parts.push(`${restored.staleCount} STALE (source changed)`);
+      if (restored.unresolvedCount > 0) parts.push(`${restored.unresolvedCount} UNRESOLVED (entity gone)`);
+      const validCount = total - restored.staleCount - restored.unresolvedCount;
+      if (validCount > 0) parts.push(`${validCount} VALID`);
+      log("open_project", `restored ${total} engineering record(s): ${parts.join(", ")}`, restored.staleCount > 0 ? "warn" : "ok");
     }
 
     function onLoadChangedProjectClick() {

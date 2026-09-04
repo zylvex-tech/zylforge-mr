@@ -43,7 +43,30 @@ export type EngineeringDecision = {
   actor_role: string;
   updated_at_unix_secs: number;
   superseded_by: string | null;
+  /** Phase 7: project id the decision belongs to (absent for legacy decisions). */
+  project_id?: string | null;
+  /** Phase 7: sha256 of the source STEP the evaluation used (absent when unscoped). */
+  geometry_fingerprint?: string | null;
 };
+
+/**
+ * Phase 7 advisory staleness of a decision relative to the CURRENT session
+ * source revision. This is PRESENTATION ONLY: it never mutates the decision and
+ * never changes what `decision_verify` means (cryptographic/historical
+ * integrity). `CURRENT` = the decision's recorded fingerprint equals the current
+ * session fingerprint; `STALE` = the recorded fingerprint differs (source
+ * changed since the decision); `UNKNOWN` = either side has no fingerprint.
+ */
+export type DecisionAdvisoryStatus = "CURRENT" | "STALE" | "UNKNOWN";
+
+export function decisionAdvisoryStatus(
+  decision: EngineeringDecision,
+  currentFingerprint: string | null,
+): DecisionAdvisoryStatus {
+  const recorded = decision.geometry_fingerprint ?? null;
+  if (recorded === null || currentFingerprint === null) return "UNKNOWN";
+  return recorded === currentFingerprint ? "CURRENT" : "STALE";
+}
 
 /** Mirrors decision::TransitionOutcome (kernel denial is typed, not thrown away). */
 export type TransitionOutcome =
@@ -92,6 +115,25 @@ export async function decisionRoleStatus(
 ): Promise<DecisionRoleStatus> {
   const raw = await invokeFn<string>("decision_role_status");
   return JSON.parse(raw) as DecisionRoleStatus;
+}
+
+/** Mirrors the Phase 7 session context returned by `decision_session_status`. */
+export type DecisionSessionStatus = {
+  project_id: string | null;
+  geometry_fingerprint: string | null;
+};
+
+/**
+ * Read the current Phase 7 session context (project id + natively computed
+ * source fingerprint). Used ONLY to derive the ADVISORY CURRENT/STALE badge for
+ * decisions — the badge never mutates a decision and never stands in for
+ * `decision_verify` (cryptographic/historical integrity).
+ */
+export async function decisionSessionStatus(
+  invokeFn: InvokeFn = invokeCommand,
+): Promise<DecisionSessionStatus> {
+  const raw = await invokeFn<string>("decision_session_status");
+  return JSON.parse(raw) as DecisionSessionStatus;
 }
 
 /** Clear the authority context role (no decisions can be recorded until re-set). */

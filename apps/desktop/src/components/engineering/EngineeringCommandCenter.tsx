@@ -152,8 +152,8 @@ function EngineeringCommandCenter() {
           <span className="cc-chip" title="Workspace and project identity are local; no project backend yet.">
             Workspace: {workspaceName}
           </span>
-          <span className="cc-chip cc-chip-warn" title="Save/sync backend is not implemented.">
-            Save/sync: local demo
+          <span className="cc-chip cc-chip-warn" title="Local project files (with source fingerprint + engineering records) are real; hosted/synced project storage is not implemented.">
+            Save/sync: local project file
           </span>
           <span className="cc-chip cc-chip-warn" title="Watertightness is live in the workbench; rule-based validation is not.">
             Validation: watertightness live

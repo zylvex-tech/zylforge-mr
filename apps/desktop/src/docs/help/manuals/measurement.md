@@ -33,6 +33,29 @@ The fact feed converts a subset of measurements into typed engineering facts:
 Material properties are not measured — they are looked up from the catalog — and
 mass is derived (see [Derived mass](/help/concepts/derived-mass)).
 
+## Durable engineering records in a project (Phase 7)
+
+When you save a project, the workbench persists the real, kernel-measured
+values (volume, surface area, bounding dimensions, and per-edge lengths) plus
+the watertightness validation record into the project document. The native save
+layer stamps each record with the authoritative **SHA-256 fingerprint of the
+source STEP file** — the renderer never supplies that fingerprint.
+
+On reopening a project, the records are restored and honestly labelled:
+
+- **VALID** — the record matches the current source revision and its referenced
+  entities are present.
+- **STALE** — the source STEP changed since the record was written; re-measure
+  before relying on it.
+- **UNRESOLVED** — a referenced entity id is no longer present in the reloaded
+  topology.
+- **INVALID** — only ever written when the kernel recorded an actual validation
+  failure (never derived from staleness).
+
+STALE, UNRESOLVED, and INVALID keep separate meanings: staleness is a source
+question, resolution is an entity question, and invalidity is a kernel-recorded
+failure.
+
 ## Surface area as a typed quantity
 
 The measured surface area of a loaded solid becomes the typed engineering fact

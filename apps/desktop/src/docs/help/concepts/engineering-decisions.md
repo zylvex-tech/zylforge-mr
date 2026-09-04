@@ -76,6 +76,30 @@ not a release.
 - Decisions bind to **one evaluation run** (its frozen snapshot), not to a live
   document that changes later.
 
+## Project and source-revision linkage (Phase 7)
+
+When a decision is recorded while a project is open, the kernel attaches the
+decision to its **project** (the `.zylforge.json` project id) and to the
+**source-geometry revision** it was evaluated against (the SHA-256 fingerprint
+of the loaded STEP file, computed natively — never supplied by the renderer).
+This linkage lives on the decision *envelope* (provenance metadata), never
+inside the frozen snapshot, so it never weakens the hash-bound evidence or
+`decision_verify`.
+
+The Decision workspace shows a **source-revision badge** next to each decision:
+
+- **matches current source revision** — the recorded fingerprint equals the
+  currently loaded source.
+- **source revision changed since this decision** — the loaded STEP differs from
+  the one evaluated; re-evaluate before relying on the conclusion.
+- **source revision not scoped** — the decision predates project scoping or no
+  source is loaded.
+
+The badge is an **advisory comparison only**. It never mutates the decision and
+never stands in for the integrity check: `decision_verify` remains
+cryptographic/historical verification, and a decision whose source changed
+later still verifies as long as its frozen snapshot is unaltered.
+
 ## Errors and failure states
 
 | Condition | Result |

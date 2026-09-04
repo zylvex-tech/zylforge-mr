@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   availableActions,
+  decisionAdvisoryStatus,
   decisionRoleStatus,
+  decisionSessionStatus,
   decisionStateLabel,
   listDecisions,
   setDecisionRole,
   transitionDecision,
   verifyDecisionLog,
   type DecisionActionName,
+  type DecisionAdvisoryStatus,
   type DecisionRoleStatus,
+  type DecisionSessionStatus,
   type EngineeringDecision,
 } from "../../domain/decisionService";
 import { SYSTEM_ROLES, roleLabel, type SystemRole } from "../../domain/institution/governance";
@@ -39,6 +43,7 @@ const ACTION_LABEL: Record<DecisionActionName, string> = {
 function DecisionWorkspaceScreen() {
   const [preview, setPreview] = useState(!isTauriRuntime());
   const [roleStatus, setRoleStatus] = useState<DecisionRoleStatus>({ role: "checking…" });
+  const [session, setSession] = useState<DecisionSessionStatus | null>(null);
   const [decisions, setDecisions] = useState<EngineeringDecision[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -48,8 +53,13 @@ function DecisionWorkspaceScreen() {
   const refresh = useCallback(async () => {
     if (!isTauriRuntime()) return;
     try {
-      const [role, list] = await Promise.all([decisionRoleStatus(), listDecisions()]);
+      const [role, sessionStatus, list] = await Promise.all([
+        decisionRoleStatus(),
+        decisionSessionStatus(),
+        listDecisions(),
+      ]);
       setRoleStatus(role);
+      setSession(sessionStatus);
       setDecisions(list);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -103,6 +113,20 @@ function DecisionWorkspaceScreen() {
   const overall = (d: EngineeringDecision) => d.snapshot.evaluation.overall;
   const statusCls = (state: EngineeringDecision["state"]) =>
     state === "RELEASED" ? "status-satisfied" : state === "REJECTED" || state === "SUPERSEDED" ? "status-violated" : "status-unknown";
+
+  /** Advisory badge text/class for a decision vs the current session source. */
+  const advisory = (d: EngineeringDecision): DecisionAdvisoryStatus =>
+    decisionAdvisoryStatus(d, session?.geometry_fingerprint ?? null);
+  const advisoryLabel: Record<DecisionAdvisoryStatus, string> = {
+    CURRENT: "matches current source revision",
+    STALE: "source revision changed since this decision",
+    UNKNOWN: "source revision not scoped",
+  };
+  const advisoryCls: Record<DecisionAdvisoryStatus, string> = {
+    CURRENT: "decision-advisory-current",
+    STALE: "decision-advisory-stale",
+    UNKNOWN: "decision-advisory-unknown",
+  };
 
   return (
     <div className="screen">
@@ -170,6 +194,12 @@ function DecisionWorkspaceScreen() {
             <h2 className="section-block-title">Recorded decisions</h2>
           </div>
           <div className="section-block-body">
+            <p className="screen-intro">
+              Each decision is a frozen, hash-bound record. The source-revision badge below is an
+              advisory comparison against the <strong>current</strong> loaded source — it never
+              mutates the decision and never stands in for the integrity check in the verification
+              block.
+            </p>
             {decisions.length === 0 ? (
               <p className="eval-empty">
                 No recorded decisions yet. Record an evaluation as a decision from the Constraint
@@ -192,6 +222,12 @@ function DecisionWorkspaceScreen() {
                         {d.snapshot.is_ai_proposed ? "AI-proposed" : "human-submitted"}
                       </span>
                       {d.superseded_by && <span>superseded by {d.superseded_by}</span>}
+                    </div>
+                    <div className="decision-meta">
+                      {d.project_id && <span>project {d.project_id}</span>}
+                      <span className={`decision-advisory ${advisoryCls[advisory(d)]}`}>
+                        {advisoryLabel[advisory(d)]}
+                      </span>
                     </div>
                     <div className="decision-actions">
                       {availableActions(d.state).map((action) => (

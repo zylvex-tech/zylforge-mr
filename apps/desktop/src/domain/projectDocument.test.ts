@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildProjectDocument, defaultProjectPath, parsePersistedWorkbenchState, parseProjectViewportState, restoreMeasurement, restoreValidation } from "./projectDocument";
+import { buildMeasurementRecords, buildProjectDocument, buildValidationRecords, defaultProjectPath, parsePersistedWorkbenchState, parseProjectViewportState, restoreMeasurement, restoreProjectRecords, restoreValidation } from "./projectDocument";
 
 describe("ZylForge project documents", () => {
   it("derives a dedicated project path beside the source model", () => {
@@ -135,5 +135,107 @@ describe("ZylForge project documents", () => {
     expect(parsed.measurements).toEqual([]);
     expect(parsed.validation).toEqual([]);
     expect(parsed.history).toEqual([]);
+  });
+
+  it("builds real kernel-backed measurement + validation records for persistence", () => {
+    const records = buildMeasurementRecords(
+      {
+        source_file: "bracket.step",
+        volume_mm3: 6000,
+        area_mm2: 2200,
+        bounding_box_mm: [0, 0, 0, 10, 20, 30],
+        face_count: 6,
+        edge_count: 12,
+        edges: [
+          { id: 7, length_mm: 20 },
+          { id: 8, length_mm: 30 },
+        ],
+      },
+    );
+    // Volume + area + 3 bounding dims + 2 per-edge lengths.
+    expect(records).toHaveLength(7);
+    expect(records[0]).toMatchObject({ type: "volume", value: 6000, unit: "mm3" });
+    expect(records[1]).toMatchObject({ type: "surface_area", value: 2200, unit: "mm2" });
+    expect(records.find((r) => r.type === "edge_length")?.references).toEqual(["7"]);
+    // Fingerprint is left empty in the renderer — the native save layer stamps it.
+    expect(records.every((r) => r.kernelEvidence.sourceFingerprint === "")).toBe(true);
+
+    const validation = buildValidationRecords({ is_watertight: true, face_count: 6, edge_count: 12 });
+    expect(validation).toHaveLength(1);
+    expect(validation[0]).toMatchObject({ rule: "watertightness", result: "VALID", severity: "INFO" });
+    const failed = buildValidationRecords({ is_watertight: false, face_count: 6, edge_count: 12 });
+    expect(failed[0].result).toBe("FAILED");
+    expect(failed[0].severity).toBe("ERROR");
+  });
+
+  it("restores persisted records with VALID/STALE/UNRESOLVED semantics and counts", () => {
+    const measurement = { id: "m-1", type: "edge-length", references: ["7"], value: 30, unit: "mm", kernelEvidence: { sourceFingerprint: "fp-old", entityIds: ["7"] }, validity: "VALID" as const };
+    const validation = { id: "v-1", rule: "watertightness", entityIds: [], result: "VALID" as const, severity: "INFO" as const, evidence: { closed_shell: true }, evaluatedAt: "2026-08-22T00:00:00.000Z", applicationVersion: "0.1.0", sourceFingerprint: "fp-old" };
+
+    // Same fingerprint + entity present → VALID, zero stale/unresolved.
+    const ok = restoreProjectRecords({ measurements: [measurement], validation: [validation] }, "fp-old", new Set(["7"]));
+    expect(ok.measurements[0].validity).toBe("VALID");
+    expect(ok.staleCount).toBe(0);
+    expect(ok.unresolvedCount).toBe(0);
+
+    // Changed fingerprint → STALE (counted), never VALID.
+    const stale = restoreProjectRecords({ measurements: [measurement], validation: [validation] }, "fp-new", new Set(["7"]));
+    expect(stale.measurements[0].validity).toBe("STALE");
+    expect(stale.validation[0].result).toBe("STALE");
+    expect(stale.staleCount).toBe(2);
+
+    // Same fingerprint but entity gone → UNRESOLVED.
+    const unresolved = restoreProjectRecords({ measurements: [measurement] }, "fp-old", new Set([]));
+    expect(unresolved.measurements[0].validity).toBe("UNRESOLVED");
+    expect(unresolved.unresolvedCount).toBe(1);
+
+    // No persisted records → empty, zero counts.
+    expect(restoreProjectRecords(undefined, "fp", new Set([])).measurements).toEqual([]);
+  });
+
+  it("round-trips authored constraint sets through the project document", () => {
+    const constraintSets = [
+      {
+        id: "cs-1",
+        name: "surface budget",
+        material: "6061-t6",
+        source_fingerprint: "fp-abc",
+        created_at_unix_ms: 100,
+        constraints: [
+          {
+            id: "typed-1",
+            quantity: "surface_area",
+            operator: "<=",
+            value: "1000",
+            unit: "mm2",
+            constraint_type: "dimensional",
+            expression: "surface_area <= 1000 mm2",
+            validated: true,
+          },
+        ],
+      },
+    ];
+    const doc = JSON.parse(
+      buildProjectDocument({
+        sourcePath: "C:/models/bracket.step",
+        sourceFile: "bracket.step",
+        savedAt: "2026-09-04T00:00:00.000Z",
+        volumeMm3: 6000,
+        areaMm2: 2200,
+        faceCount: 6,
+        edgeCount: 12,
+        isWatertight: true,
+        constraintSets: constraintSets as never,
+      }),
+    );
+    expect(doc.constraint_sets).toEqual(constraintSets);
+    // Defensive parse keeps a well-formed set and drops a malformed one.
+    const parsed = parsePersistedWorkbenchState({
+      constraintSets: [
+        constraintSets[0],
+        { id: "cs-bad" },
+      ],
+    });
+    expect(parsed.constraintSets).toEqual(constraintSets);
   });
 });

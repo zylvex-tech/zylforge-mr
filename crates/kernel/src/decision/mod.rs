@@ -213,11 +213,32 @@ impl<'a> From<&'a DecisionSnapshot> for DecisionSnapshotBody<'a> {
     }
 }
 
+/// Phase 7 project/revision linkage recorded on the decision ENVELOPE (never
+/// inside the hash-bound `DecisionSnapshot`). This is provenance metadata that
+/// ties a released decision to the project + source-geometry revision it was
+/// evaluated against. It is NOT authorization: the kernel never reads it to
+/// grant a transition, and `verify_integrity` does not depend on it.
+///
+/// Each field is independent — a decision may carry a project id without a
+/// fingerprint (no file-backed source) or a fingerprint without a project id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionProjectContext {
+    /// The `.zylforge.json` project id the decision belongs to.
+    pub project_id: Option<String>,
+    /// SHA-256 hex of the source STEP file the decision's evaluation used.
+    pub geometry_fingerprint: Option<String>,
+}
+
 /// A durable engineering decision (1 decision : 1 evaluation run).
 ///
 /// `actor_role` is written by the kernel from the [`DecisionAuthority`] context
 /// AFTER the transition is authorized — never echoed from a payload. It is an
 /// audit fact about a validated transition, not a live credential (R3a).
+///
+/// `project_id` / `geometry_fingerprint` are optional Phase 7 envelope fields
+/// (serde-default, omitted when `None`): legacy schema-v1 records without them
+/// parse unchanged, and adding them never touches the snapshot hash.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EngineeringDecision {
@@ -233,6 +254,13 @@ pub struct EngineeringDecision {
     pub updated_at_unix_secs: u64,
     /// If SUPERSEDED, the id of the decision that superseded this one.
     pub superseded_by: Option<String>,
+    /// Phase 7: the project id this decision belongs to (envelope metadata).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    /// Phase 7: sha256 of the source STEP the evaluation used (envelope
+    /// metadata; advisory staleness only — never a semantic re-check).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geometry_fingerprint: Option<String>,
 }
 
 impl EngineeringDecision {
@@ -260,7 +288,30 @@ impl EngineeringDecision {
             actor_role: role.label().to_string(),
             updated_at_unix_secs: now,
             superseded_by: None,
+            project_id: None,
+            geometry_fingerprint: None,
         })
+    }
+
+    /// Attach Phase 7 project/revision context to a DRAFT decision envelope.
+    /// This is provenance metadata written by the caller (desktop layer) from
+    /// its authoritative session context; it does NOT grant any authority and
+    /// is never part of the snapshot hash. Returns a NEW record (decisions are
+    /// immutable; envelope metadata is applied before the decision is recorded).
+    /// Independent fields are copied only when `Some`.
+    pub fn with_project_context(mut self, context: &DecisionProjectContext) -> Self {
+        if context.project_id.is_some() {
+            self.project_id = context.project_id.clone();
+        }
+        if context.geometry_fingerprint.is_some() {
+            self.geometry_fingerprint = context.geometry_fingerprint.clone();
+        }
+        self
+    }
+
+    /// True when the envelope carries Phase 7 project/revision linkage.
+    pub fn has_project_context(&self) -> bool {
+        self.project_id.is_some() && self.geometry_fingerprint.is_some()
     }
 
     /// Deterministic snapshot-integrity check: recompute the hash over the

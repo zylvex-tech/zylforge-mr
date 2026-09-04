@@ -2586,3 +2586,7 @@ a.domain-card:hover {
 .decision-verify { font-size: 12px; margin-top: 10px; }
 .decision-verify-ok { color: var(--ind-ok); }
 .decision-verify-fail { color: var(--ind-err); }
+.decision-advisory { font-weight: 600; }
+.decision-advisory-current { color: var(--ind-ok); }
+.decision-advisory-stale { color: var(--ind-warn); }
+.decision-advisory-unknown { color: var(--ind-text-3); font-weight: 400; }
