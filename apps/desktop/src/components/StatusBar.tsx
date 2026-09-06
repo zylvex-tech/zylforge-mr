@@ -1,11 +1,13 @@
 import { useExperience } from "../contexts/ExperienceContext";
 import { useAuthentication } from "../contexts/AuthenticationContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
+import { useAppVersion } from "../hooks/useAppVersion";
 
 function StatusBar() {
   const { experience } = useExperience();
   const { authentication } = useAuthentication();
   const { workspace } = useWorkspace();
+  const version = useAppVersion();
 
   const workspaceName =
     workspace.availableWorkspaces.find((w) => w.id === workspace.currentWorkspaceId)?.name ??
@@ -26,7 +28,7 @@ function StatusBar() {
         <span className="status-item">Local-first · no cloud dependency</span>
       </div>
       <div className="status-bar-right">
-        <span className="status-item">v0.1.0</span>
+        <span className="status-item">v{version}</span>
         <span className="status-item">Tauri 2.0</span>
       </div>
     </div>

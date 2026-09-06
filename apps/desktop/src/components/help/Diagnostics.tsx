@@ -1,4 +1,7 @@
+import { useAppVersion } from "../../hooks/useAppVersion";
+
 function Diagnostics() {
+  const version = useAppVersion();
   return (
     <div className="help-page">
       <div className="help-header">
@@ -12,7 +15,7 @@ function Diagnostics() {
             <tbody>
               <tr>
                 <td>ZylForge Version</td>
-                <td>v0.1.0</td>
+                <td>v{version}</td>
               </tr>
               <tr>
                 <td>Build</td>

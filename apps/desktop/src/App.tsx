@@ -47,6 +47,9 @@ import {
 import EngineeringCommandCenter from "./components/engineering/EngineeringCommandCenter";
 import ConstraintEvaluationScreen from "./components/engineering/ConstraintEvaluationScreen";
 import DecisionWorkspaceScreen from "./components/engineering/DecisionWorkspaceScreen";
+import ModellingScreen from "./components/engineering/ModellingScreen";
+import SubmissionReviewScreen from "./components/education/SubmissionReviewScreen";
+import ReleaseCertificateScreen from "./components/engineering/ReleaseCertificateScreen";
 import MaterialsScreen from "./components/engineering/MaterialsScreen";
 import MachinesScreen from "./components/engineering/MachinesScreen";
 import StandardsScreen from "./components/engineering/StandardsScreen";
@@ -185,6 +188,12 @@ function App() {
                       <Route path="engineering/workbench" element={<StepViewer autoLoadSample />} />
                       <Route path="engineering/evaluation" element={<ConstraintEvaluationScreen />} />
                       <Route path="engineering/decisions" element={<DecisionWorkspaceScreen />} />
+                      <Route path="engineering/modelling" element={<ModellingScreen />} />
+                      <Route path="engineering/release" element={<ReleaseCertificateScreen />} />
+                      <Route
+                        path="education/lecturer/submission-review"
+                        element={<SubmissionReviewScreen />}
+                      />
                       <Route path="engineering/cad" element={<EngineeringCommandCenter />} />
                       <Route path="engineering/geometry" element={<EngineeringCommandCenter />} />
                       <Route path="engineering/validation" element={<EngineeringCommandCenter />} />

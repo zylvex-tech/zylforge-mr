@@ -240,6 +240,15 @@ function EngineeringCommandCenter() {
           </InspectorRegion>
         )}
         {features.constraints && (
+          <InspectorRegion title="Modelling" status="live">
+            Sketch, extrude, boolean, fillet, and chamfer operations run on the real OCCT
+            kernel and are recorded with kernel-witnessed authorship in the{" "}
+            <Link to="/app/engineering/modelling">Modelling workspace</Link>. Exported parts
+            can be signed and shop-floor-verified in the{" "}
+            <Link to="/app/engineering/release">Release certificates</Link> workspace.
+          </InspectorRegion>
+        )}
+        {features.constraints && (
           <InspectorRegion title="Constraints" status="live">
             The typed constraint evaluator and real engineering fact feed are connected to the
             kernel. Author typed constraints and evaluate them against the loaded geometry in the{" "}

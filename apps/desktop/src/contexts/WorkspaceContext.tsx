@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import type { WorkspaceTypeId } from '../domain/firstInteraction';
+import { readNativeWorkspaceState, readWorkspaceMirror, saveWorkspaceState, writeWorkspaceMirror } from '../domain/workspacePersistence';
 
 export interface Workspace {
   id: string;
@@ -43,7 +44,6 @@ const DEFAULT_WORKSPACE: WorkspaceState = {
   workspaceRequirement: null,
 };
 
-const STORAGE_KEY = "zylforge-workspace";
 const DEFAULT_PERSONAL_WORKSPACE_NAME = "Personal Engineering";
 
 function newWorkspaceId(): string {
@@ -51,22 +51,13 @@ function newWorkspaceId(): string {
 }
 
 export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [workspace, setWorkspace] = useState<WorkspaceState>(DEFAULT_WORKSPACE);
-
-  // Load workspace state from localStorage on mount. If no workspace exists yet
-  // (first run), create the default personal workspace immediately — a guest is
-  // never stranded with zero workspaces.
-  useEffect(() => {
-    const savedWorkspace = localStorage.getItem(STORAGE_KEY);
-    if (savedWorkspace) {
-      try {
-        const parsed = JSON.parse(savedWorkspace);
-        setWorkspace((prev) => ({ ...prev, ...parsed }));
-        return;
-      } catch (e) {
-        console.error("Failed to parse saved workspace state:", e);
-      }
-    }
+  // First paint is synchronous from the localStorage mirror so the UI never shows
+  // an empty workspace while the native store is read. A guest is never stranded
+  // with zero workspaces: an absent mirror means first run, so the default
+  // personal workspace is created here rather than one render later.
+  const [workspace, setWorkspace] = useState<WorkspaceState>(() => {
+    const mirrored = readWorkspaceMirror();
+    if (mirrored) return { ...DEFAULT_WORKSPACE, ...(mirrored as Partial<WorkspaceState>) };
     const personal: Workspace = {
       id: newWorkspaceId(),
       name: DEFAULT_PERSONAL_WORKSPACE_NAME,
@@ -76,19 +67,35 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
       plan: "free",
       createdAt: new Date(),
     };
-    setWorkspace({
+    return {
       currentWorkspaceId: personal.id,
       availableWorkspaces: [personal],
       workspaceRoles: { [personal.id]: "owner" },
       defaultWorkspaceId: personal.id,
       workspaceRequirement: null,
+    };
+  });
+
+  // Native app-data is the store of record. Adopt it once it resolves; it wins over
+  // the mirror because the mirror lives in the WebView2 profile and can be wiped
+  // independently of the install.
+  useEffect(() => {
+    let alive = true;
+    void readNativeWorkspaceState().then((native) => {
+      if (alive && native) {
+        setWorkspace((prev) => ({ ...prev, ...(native as Partial<WorkspaceState>) }));
+      }
     });
+    return () => {
+      alive = false;
+    };
   }, []);
 
-  // Save workspace state to localStorage on change (real persistence, not a
-  // simulated delay).
+  // Persist on change: the mirror synchronously (so a reload is always covered),
+  // the native store asynchronously (so an institution's backup covers it too).
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
+    writeWorkspaceMirror(workspace);
+    void saveWorkspaceState(workspace);
   }, [workspace]);
 
   const setCurrentWorkspace = useCallback((workspaceId: string | null) => {

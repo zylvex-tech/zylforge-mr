@@ -1,4 +1,7 @@
+import { useAppVersion } from "../../hooks/useAppVersion";
+
 function WhatsNew() {
+  const version = useAppVersion();
   return (
     <div className="help-page">
       <div className="help-header">
@@ -9,7 +12,7 @@ function WhatsNew() {
         <section className="help-section">
           <h2>Current Version</h2>
           <div className="help-card">
-            <h3>ZylForge v0.1.0</h3>
+            <h3>ZylForge v{version}</h3>
             <p>Initial release with core engineering workspace, AI assistant integration, and education platform foundation.</p>
           </div>
         </section>

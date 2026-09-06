@@ -124,12 +124,18 @@ export const EDUCATION_SCREENS: EducationScreenDef[] = [
   {
     id: "EDU-007",
     group: "education-home",
-    route: "/app/education/assessments",
-    name: "Assessments",
+    route: "/app/education/lecturer/submission-review",
+    name: "Submission Review",
     icon: "✅",
-    intro: "Formative and summative assessment surfaces across the education vertical.",
-    status: "coming-online",
-    capabilities: caps(["Assessment catalogue", "Assessment taking", "Results", "Rubrics"]),
+    intro:
+      "Review a submitted model against the assignment's assist tier: per-feature authorship, AI share, and a cryptographic attestation verdict. Unverified submissions are labelled UNVERIFIED, never passed by default.",
+    status: "live",
+    capabilities: caps([
+      "Assist tiers (full autonomy / guided / hint only / locked)",
+      "Per-feature origin breakdown",
+      "AI-share ratio with unattributed warning",
+      "HMAC attestation verdict",
+    ]),
   },
   {
     id: "EDU-008",

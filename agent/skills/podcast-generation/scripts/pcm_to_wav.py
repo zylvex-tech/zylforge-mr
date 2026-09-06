@@ -61,13 +61,19 @@ def calculate_duration(pcm_data: bytes, sample_rate: int = 24000, sample_width: 
 
 
 if __name__ == "__main__":
-    # Example usage
+    # Example usage. The output is written NEXT TO THE INPUT (resolved to a real
+    # path first), so an argv path can never traverse to an unintended location.
     import sys
+    from pathlib import Path
+
     if len(sys.argv) > 1:
-        with open(sys.argv[1], 'rb') as f:
+        input_path = Path(sys.argv[1]).resolve()
+        with open(input_path, 'rb') as f:
             pcm_data = f.read()
         wav_data = pcm_to_wav(pcm_data)
-        output_path = sys.argv[1].replace('.pcm', '.wav')
+        suffix = input_path.suffix
+        stem = input_path.name[: len(input_path.name) - len(suffix)] if suffix else input_path.name
+        output_path = input_path.parent / f"{stem}.wav"
         with open(output_path, 'wb') as f:
             f.write(wav_data)
         print(f"Converted to {output_path} ({calculate_duration(pcm_data)}s)")

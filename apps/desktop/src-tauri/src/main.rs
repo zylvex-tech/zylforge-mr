@@ -51,6 +51,11 @@ struct AppState {
     /// Phase 7: the session project context (project id of the last saved /
     /// opened project). None when no project document is active this session.
     session_project: Mutex<Option<SessionProjectContext>>,
+    /// The student model of record: the persisted feature list each authored feature
+    /// appends to. Kept in the native layer so the renderer cannot rewrite
+    /// provenance — it can only request that a feature be authored, and the kernel
+    /// decides what origin gets stamped.
+    session_model: Mutex<zylforge_kernel::model::Model>,
 }
 
 #[tauri::command]
@@ -1075,6 +1080,404 @@ fn plan_geometry_operation(state: State<'_, AppState>, prompt: String) -> Result
     serde_json::to_string(&plan).map_err(|e| e.to_string())
 }
 
+/// Plan a MODELLING operation from typed parameters, returning a plan for the user
+/// to approve.
+///
+/// `plan_geometry_operation` parses natural language into a primitive. This is its
+/// counterpart for the operations whose parameters cannot be expressed as a
+/// sentence: an extrusion carries a profile, a blend carries an edge selection, a
+/// boolean names a tool feature.
+///
+/// The renderer PROPOSES the operation; the kernel binds it. The approval hashes and
+/// the HMAC token are computed here from the operation itself, so a renderer cannot
+/// supply a hash that fails to match what it is asking to approve. Parameters are
+/// validated before a plan is minted, so an impossible profile is refused at
+/// planning time rather than surviving approval and failing at execution.
+#[tauri::command]
+fn plan_modelling_operation(
+    state: State<'_, AppState>,
+    operation: Option<serde_json::Value>,
+) -> Result<String, String> {
+    let value = operation.ok_or_else(|| "a modelling operation is required".to_string())?;
+    let operation: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(value)
+        .map_err(|e| format!("MODELLING_OPERATION_INVALID: {e}"))?;
+
+    validate_modelling_operation(&operation)?;
+
+    let mut plan = zylforge_kernel::plan::OperationPlan::for_operation(
+        operation,
+        "modelling operation authored in the workspace",
+    );
+    zylforge_kernel::plan::authorize_plan(&mut plan, &state.approval_authority)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&plan).map_err(|e| e.to_string())
+}
+
+/// Reject a modelling operation whose parameters cannot produce geometry, before a
+/// plan is minted for it. The kernel validates again at the native boundary; this is
+/// the earlier, friendlier failure.
+fn validate_modelling_operation(
+    operation: &zylforge_kernel::plan::PlannedOperation,
+) -> Result<(), String> {
+    use zylforge_kernel::plan::PlannedOperation as Op;
+    match operation {
+        Op::ExtrudeProfile { profile, .. } => profile.validate().map_err(|e| e.to_string()),
+        Op::FilletActive { edges, .. } | Op::ChamferActive { edges, .. } => {
+            edges.validate().map_err(|e| e.to_string())
+        }
+        Op::BooleanActive { tool_feature, .. } => {
+            if tool_feature.trim().is_empty() {
+                return Err("BOOLEAN_TOOL_MISSING: a boolean must name the feature supplying its tool body".into());
+            }
+            Ok(())
+        }
+        Op::CreateBox { .. } | Op::CreateCylinder { .. } | Op::TranslateActive { .. } => Ok(()),
+    }
+}
+
+/// Evaluate a submitted model against an assignment's assist tier.
+///
+/// Read-only and key-free: any reviewer can compute this. It answers "what does the
+/// authorship record in this document say", which is a different question from "is
+/// that record trustworthy" — that one needs `submission_verify`.
+#[tauri::command]
+fn submission_evaluate(model: String, tier: String) -> Result<String, String> {
+    let model = parse_submission_model(&model)?;
+    let tier = parse_assist_tier(&tier)?;
+    let evaluation = zylforge_kernel::model::evaluate_submission(&model, tier);
+    serde_json::to_string(&serde_json::json!({
+        "tier": evaluation.tier,
+        "summary": evaluation.summary,
+        "breaches": evaluation.breaches,
+        "ai_share": evaluation.summary.ai_share(),
+        "fully_attributed": evaluation.summary.is_fully_attributed(),
+        "compliant": evaluation.is_compliant(),
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// Issue a signed attestation binding this model's definition, its authorship
+/// record, and the tier it was submitted under.
+///
+/// Requires the institution key from the OS credential vault. Without a credential
+/// backend this REFUSES rather than emitting an unsigned attestation — an
+/// attestation nobody can verify is worse than none, because it looks like proof.
+#[tauri::command]
+fn submission_attest(model: String, tier: String) -> Result<String, String> {
+    let model = parse_submission_model(&model)?;
+    let tier = parse_assist_tier(&tier)?;
+    let key = institution_audit_key().ok_or_else(|| {
+        "SUBMISSION_KEY_UNAVAILABLE: no institution signing key is available on this platform, \
+         so a verifiable attestation cannot be issued"
+            .to_string()
+    })?;
+    let issued_at = (unix_time_ms() / 1000) as u64;
+    let attestation =
+        zylforge_kernel::model::issue_attestation(&key, &model, tier, issued_at)
+            .map_err(|e| e.to_string())?;
+    serde_json::to_string(&attestation).map_err(|e| e.to_string())
+}
+
+/// Verify an attestation against the model as submitted, returning a verdict that
+/// distinguishes a forged attestation from altered geometry from altered authorship.
+#[tauri::command]
+fn submission_verify(model: String, attestation: String) -> Result<String, String> {
+    let model = parse_submission_model(&model)?;
+    let attestation: zylforge_kernel::model::SubmissionAttestation =
+        serde_json::from_str(&attestation)
+            .map_err(|e| format!("SUBMISSION_ATTESTATION_INVALID: {e}"))?;
+    let key = institution_audit_key().ok_or_else(|| {
+        "SUBMISSION_KEY_UNAVAILABLE: no institution signing key is available on this platform, \
+         so an attestation cannot be verified here"
+            .to_string()
+    })?;
+    let verdict = zylforge_kernel::model::verify_attestation(&key, &attestation, &model)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&serde_json::json!({
+        "verdict": verdict,
+        "valid": verdict == zylforge_kernel::model::AttestationVerdict::Valid,
+    }))
+    .map_err(|e| e.to_string())
+}
+
+fn parse_submission_model(document: &str) -> Result<zylforge_kernel::model::Model, String> {
+    let value: serde_json::Value = serde_json::from_str(document)
+        .map_err(|e| format!("SUBMISSION_MODEL_INVALID: not valid JSON: {e}"))?;
+    zylforge_kernel::model::serde_v3::from_v3_document(&value)
+        .map_err(|e| format!("SUBMISSION_MODEL_INVALID: {e}"))
+}
+
+fn parse_assist_tier(tier: &str) -> Result<zylforge_kernel::model::AssistTier, String> {
+    use zylforge_kernel::model::AssistTier as T;
+    match tier.trim() {
+        "full_autonomy" => Ok(T::FullAutonomy),
+        "guided" => Ok(T::Guided),
+        "hint_only" => Ok(T::HintOnly),
+        "locked" => Ok(T::Locked),
+        other => Err(format!(
+            "SUBMISSION_TIER_INVALID: unknown assist tier {other:?}; expected full_autonomy, \
+             guided, hint_only, or locked"
+        )),
+    }
+}
+
+/// Credential-store identity for the release signing keypair.
+///
+/// Separate from the audit-signing key on purpose. The audit key is symmetric and
+/// only ever used inside the institution; this one's public half is published to
+/// every shop-floor verifier. Reusing one secret for both would mean a leak of
+/// either compromises both.
+const RELEASE_KEY_PROVIDER: &str = "release";
+const RELEASE_KEY_PROFILE: &str = "signing-keypair";
+
+/// Fetch the release signing keypair, provisioning one on first use.
+///
+/// Only the PRIVATE half is stored in the vault; the public half is derived from it,
+/// so there is one secret and no chance of a mismatched pair.
+fn release_keypair() -> Option<zylforge_kernel::release::ReleaseKeypair> {
+    use zylforge_kernel::release as rel;
+
+    if let Ok(Some(stored)) = credential::read_secret(RELEASE_KEY_PROVIDER, RELEASE_KEY_PROFILE) {
+        // A stored value we cannot decode is never replaced: overwriting it would
+        // orphan every certificate already signed with it, and those certificates are
+        // out on shop floors.
+        let bytes = zylforge_kernel::institution::decode_audit_key(&stored)?;
+        return rel::public_key_of(&bytes)
+            .ok()
+            .map(|public_hex| rel::ReleaseKeypair {
+                private_pkcs8: bytes,
+                public_hex,
+            });
+    }
+    let fresh = rel::generate_release_keypair().ok()?;
+    let encoded = zylforge_kernel::institution::encode_audit_key(&fresh.private_pkcs8);
+    match credential::set(RELEASE_KEY_PROVIDER, RELEASE_KEY_PROFILE, &encoded) {
+        Ok(_) => Some(fresh),
+        Err(_) => None,
+    }
+}
+
+/// The public half of the release signing key, for distribution to verifiers.
+///
+/// This is the only key material that ever leaves the workstation, and it is safe to
+/// print, email, or tape to a machine — it can verify a certificate but cannot
+/// produce one.
+#[tauri::command]
+fn release_public_key() -> Result<String, String> {
+    let keys = release_keypair().ok_or_else(|| {
+        "RELEASE_KEY_UNAVAILABLE: no credential backend is available, so no release signing \
+         key exists on this machine"
+            .to_string()
+    })?;
+    serde_json::to_string(&serde_json::json!({
+        "public_key": keys.public_hex,
+        "note": "Distribute this to shop-floor verifiers. It cannot sign; it can only verify.",
+    }))
+    .map_err(|e| e.to_string())
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct ReleaseRequest {
+    certificate_id: String,
+    project_id: String,
+    model_fingerprint: String,
+    /// Path to the STEP file being released. The digest is computed from the bytes on
+    /// disk, never accepted from the renderer.
+    step_path: String,
+    approver_user_id: String,
+    approver_role: String,
+    #[serde(default)]
+    constraints: Vec<zylforge_kernel::release::ConstraintVerdict>,
+}
+
+/// Issue a signed release certificate for an exported STEP file.
+///
+/// The digest is read from the file rather than supplied, so a certificate cannot
+/// claim a digest the geometry on disk does not have.
+#[tauri::command]
+fn release_issue_certificate(request: serde_json::Value) -> Result<String, String> {
+    let request: ReleaseRequest = serde_json::from_value(request)
+        .map_err(|e| format!("RELEASE_REQUEST_INVALID: {e}"))?;
+    let keys = release_keypair().ok_or_else(|| {
+        "RELEASE_KEY_UNAVAILABLE: no credential backend is available, so a verifiable release \
+         certificate cannot be signed"
+            .to_string()
+    })?;
+    let step = validated_existing_step_path(Path::new(&request.step_path))
+        .map_err(|e| format!("RELEASE_STEP_INVALID: {e}"))?;
+    let bytes = fs::read(&step).map_err(|e| format!("RELEASE_STEP_UNREADABLE: {e}"))?;
+
+    let certificate = zylforge_kernel::release::issue_release_certificate(
+        &keys.private_pkcs8,
+        request.certificate_id,
+        request.project_id,
+        request.model_fingerprint,
+        &bytes,
+        zylforge_kernel::release::Approver {
+            user_id: request.approver_user_id,
+            role: request.approver_role,
+        },
+        request.constraints,
+        (unix_time_ms() / 1000) as u64,
+    )
+    .map_err(|e| e.to_string())?;
+
+    serde_json::to_string(&serde_json::json!({
+        "certificate": certificate,
+        // `None` when a field cannot be represented unambiguously in the QR
+        // encoding. The JSON certificate is always valid; only the QR convenience
+        // form is unavailable, and the UI must say so rather than print an empty code.
+        "qr_payload": zylforge_kernel::release::qr_payload(&certificate),
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// Verify a release certificate against a STEP file on disk, from the workstation.
+///
+/// The shop floor uses the standalone `zylforge-verify` binary; this exists so an
+/// engineer can confirm what an operator will see before handing the part over.
+#[tauri::command]
+fn release_verify_certificate(
+    certificate: String,
+    step_path: String,
+) -> Result<String, String> {
+    let certificate: zylforge_kernel::release::ReleaseCertificate =
+        serde_json::from_str(&certificate)
+            .or_else(|_| {
+                zylforge_kernel::release::parse_qr_payload(&certificate)
+                    .ok_or_else(|| "RELEASE_CERTIFICATE_INVALID: neither JSON nor a QR payload")
+            })
+            .map_err(|e| e.to_string())?;
+    let keys = release_keypair().ok_or_else(|| {
+        "RELEASE_KEY_UNAVAILABLE: no release signing key exists on this machine, so nothing \
+         can be verified against it"
+            .to_string()
+    })?;
+    let step = validated_existing_step_path(Path::new(&step_path))
+        .map_err(|e| format!("RELEASE_STEP_INVALID: {e}"))?;
+    let bytes = fs::read(&step).map_err(|e| format!("RELEASE_STEP_UNREADABLE: {e}"))?;
+
+    let verdict =
+        zylforge_kernel::release::verify_release_certificate(&keys.public_hex, &certificate, &bytes);
+    serde_json::to_string(&serde_json::json!({
+        "verdict": verdict,
+        "may_manufacture": verdict.may_manufacture(),
+        "operator_message": verdict.operator_message(),
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// Author a feature into the session model, stamping provenance from HOW it was
+/// authored — not from a label the renderer chose.
+///
+/// This is the N3 capture point. Two integrity properties are structural here:
+///
+/// 1. The origin witness arrives as `ai_proposed` + `student_modified`, NOT as a
+///    free-text origin. The kernel derives the final `FeatureOrigin` from those two
+///    facts: proposed-and-unchanged is `AiProposedAccepted`, proposed-and-edited is
+///    `AiProposedEdited`. A student cannot label wholesale-accepted AI work as
+///    human-authored, because "human authored" is only expressible when the request
+///    did not come from the assistant at all.
+/// 2. The parameters persisted are exactly the approved operation's, so a feature's
+///    stored definition always matches what was executed under its approval.
+///
+/// `tool_feature` is validated against the model as it stands; the tool body must be
+/// authored before the boolean that consumes it.
+#[tauri::command]
+fn author_model_feature(
+    state: State<'_, AppState>,
+    request: serde_json::Value,
+) -> Result<String, String> {
+    #[derive(serde::Deserialize)]
+    struct AuthorRequest {
+        feature_id: String,
+        operation: serde_json::Value,
+        /// True when the parameters originated from the assistant.
+        #[serde(default)]
+        ai_proposed: bool,
+        /// True when the student changed at least one proposed parameter. Only
+        /// meaningful alongside `ai_proposed`.
+        #[serde(default)]
+        student_modified: bool,
+    }
+
+    let request: AuthorRequest = serde_json::from_value(request)
+        .map_err(|e| format!("AUTHOR_REQUEST_INVALID: {e}"))?;
+
+    // An honest origin needs both flags interpreted together; anything else is a
+    // contradictory request and is refused rather than guessed.
+    let witness = match (request.ai_proposed, request.student_modified) {
+        (false, false) => zylforge_kernel::model::OriginWitness::HumanAuthored,
+        (true, false) => zylforge_kernel::model::OriginWitness::AiProposedAccepted,
+        (true, true) => zylforge_kernel::model::OriginWitness::AiProposedEdited,
+        (false, true) => {
+            return Err(
+                "AUTHOR_ORIGIN_CONTRADICTORY: student_modified requires ai_proposed; the \
+                 student cannot have edited parameters the assistant did not propose"
+                    .to_string(),
+            )
+        }
+    };
+
+    let operation: zylforge_kernel::plan::PlannedOperation =
+        serde_json::from_value(request.operation)
+            .map_err(|e| format!("AUTHOR_OPERATION_INVALID: {e}"))?;
+    // Validation before anything enters the model, so an impossible profile is
+    // refused at authoring time rather than surviving until regeneration.
+    validate_modelling_operation(&operation)?;
+    let parameters = zylforge_kernel::model::parameters_of_operation(&operation)
+        .ok_or_else(|| "AUTHOR_IMPORT_UNSUPPORTED: an import is a file event, not an authored feature".to_string())?;
+
+    let mut model = state.session_model.lock().map_err(|e| e.to_string())?;
+    let feature_id =
+        zylforge_kernel::model::author_feature(&mut model, request.feature_id, parameters, witness)
+            .map_err(|e| e.to_string())?;
+
+    let summary = zylforge_kernel::model::ProvenanceSummary::of(&model);
+    serde_json::to_string(&serde_json::json!({
+        "feature_id": feature_id,
+        "origin": zylforge_kernel::model::provenance_origin_of(&model, &feature_id),
+        "model_fingerprint": zylforge_kernel::model::model_fingerprint(&model),
+        "summary": {
+            "total_features": summary.total_features,
+            "human_authored": summary.human_authored,
+            "ai_accepted": summary.ai_accepted,
+            "ai_edited": summary.ai_edited,
+            "imported": summary.imported,
+            "unrecorded": summary.unrecorded,
+        },
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// The recorded origin of one feature, for the authoring response.
+#[tauri::command]
+fn submission_model_document(state: State<'_, AppState>) -> Result<String, String> {
+    let model = state.session_model.lock().map_err(|e| e.to_string())?;
+    let doc = zylforge_kernel::model::serde_v3::to_v3_document(
+        &zylforge_kernel::model::ProjectId::from_string("session"),
+        &model,
+    );
+    serde_json::to_string(&doc).map_err(|e| e.to_string())
+}
+
+/// The current student model's integrity evaluation under a tier.
+#[tauri::command]
+fn submission_model_evaluate(state: State<'_, AppState>, tier: String) -> Result<String, String> {
+    let model = state.session_model.lock().map_err(|e| e.to_string())?;
+    let tier = parse_assist_tier(&tier)?;
+    let evaluation = zylforge_kernel::model::evaluate_submission(&model, tier);
+    serde_json::to_string(&serde_json::json!({
+        "tier": evaluation.tier,
+        "summary": evaluation.summary,
+        "breaches": evaluation.breaches,
+        "ai_share": evaluation.summary.ai_share(),
+        "fully_attributed": evaluation.summary.is_fully_attributed(),
+        "compliant": evaluation.is_compliant(),
+    }))
+    .map_err(|e| e.to_string())
+}
+
 /// Execute an APPROVED kernel operation, producing real measured geometry.
 ///
 /// `operation` is the exact `PlannedOperation` returned by
@@ -1154,7 +1557,7 @@ fn clear_geometry_document(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
-/// Export an APPROVED kernel operation to a STEP (AP242) file on disk (§19).
+/// Export an APPROVED kernel operation to a STEP (AP214) file on disk (§19).
 ///
 /// Writes the real serialized CAD bytes to `path` and returns a confirmation the
 /// UI can show — the byte count and absolute location — so the export is
@@ -1236,7 +1639,7 @@ fn export_geometry_operation_inner(
         })
         .map_err(|e| e.to_string())?;
     Ok(format!(
-        "Wrote {} bytes of STEP (AP242) to {}",
+        "Wrote {} bytes of STEP (AP214) to {}",
         bytes,
         target.display()
     ))
@@ -1964,6 +2367,16 @@ fn validate_window_action(action: &str) -> Result<(), String> {
     }
 }
 
+/// The canonical application version, baked in at compile time from the crate
+/// manifest. This is the ONLY source of truth for the version the UI shows —
+/// hardcoded version strings in the renderer go stale silently, which matters most
+/// for an offline field install whose operator cannot ask a server what build they
+/// are running.
+#[tauri::command]
+fn get_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
 /// Control the main application window: `"minimize"`, `"maximize-toggle"`, or
 /// `"close"`.
 #[tauri::command]
@@ -2405,7 +2818,16 @@ fn institution_audit_record(
         .unwrap_or_default();
     let mut chain = AuditChain::from_records(records);
     let timestamp = (unix_time_ms() / 1000) as u64;
-    let record = chain.append(&user_id, &role, &action, payload.as_bytes(), timestamp);
+    // Bind the record with the institution key when one is available so forging it
+    // requires the key, not merely write access to the store file. Without a
+    // credential backend the record is still hash-chained; `institution_audit_verify`
+    // reports it as unauthenticated rather than implying protection it lacks.
+    let record = match institution_audit_key() {
+        Some(key) => chain
+            .append_authenticated(&key, &user_id, &role, &action, payload.as_bytes(), timestamp)
+            .map_err(|e| e.to_string())?,
+        None => chain.append(&user_id, &role, &action, payload.as_bytes(), timestamp),
+    };
     doc["audit"] = serde_json::json!({ "records": chain.records });
     let serialized =
         serde_json::to_string(&doc).map_err(|e| format!("could not serialize governance doc: {e}"))?;
@@ -2413,9 +2835,40 @@ fn institution_audit_record(
     serde_json::to_string(&record).map_err(|e| e.to_string())
 }
 
-/// Verify the persisted audit chain's cryptographic integrity (kernel-side).
+/// Credential-store identity for the institution's audit-signing key.
+const AUDIT_KEY_PROVIDER: &str = "institution";
+const AUDIT_KEY_PROFILE: &str = "audit-signing-key";
+
+/// Fetch the institution audit-signing key, provisioning one on first use.
+///
+/// The key lives in the OS credential store, NOT in the institution JSON store —
+/// that separation is the whole point. An actor who can write `institution.json`
+/// can already recompute the unkeyed hash chain; they must not also be able to
+/// read the key that would let them recompute the MACs.
+///
+/// Returns `None` when no credential backend is available (non-Windows builds).
+/// Callers then fall back to an unauthenticated append and must report that
+/// honestly rather than implying cryptographic protection that is not present.
+fn institution_audit_key() -> Option<Vec<u8>> {
+    if let Ok(Some(existing)) = credential::read_secret(AUDIT_KEY_PROVIDER, AUDIT_KEY_PROFILE) {
+        // A stored value we cannot decode is not silently replaced: overwriting it
+        // would orphan every record already signed with it.
+        return zylforge_kernel::institution::decode_audit_key(&existing);
+    }
+    let fresh = zylforge_kernel::institution::generate_audit_key().ok()?;
+    let encoded = zylforge_kernel::institution::encode_audit_key(&fresh);
+    match credential::set(AUDIT_KEY_PROVIDER, AUDIT_KEY_PROFILE, &encoded) {
+        Ok(_) => Some(fresh.to_vec()),
+        Err(_) => None,
+    }
+}
+
+/// Verify the persisted audit chain. Reports the structural check and the
+/// cryptographic check SEPARATELY, because they are different guarantees:
+/// structural integrity catches corruption and un-rehashed edits, while
+/// authenticity is what survives an actor holding the store file.
 #[tauri::command]
-fn institution_audit_verify(app: AppHandle) -> Result<bool, String> {
+fn institution_audit_verify(app: AppHandle) -> Result<String, String> {
     let document = load_institution_store_path(&institution_store_path(&app)?)?;
     let doc: serde_json::Value = serde_json::from_str(&document)
         .map_err(|_| "institution store is not valid JSON".to_string())?;
@@ -2425,7 +2878,24 @@ fn institution_audit_verify(app: AppHandle) -> Result<bool, String> {
         .cloned()
         .and_then(|records| serde_json::from_value(records).ok())
         .unwrap_or_default();
-    Ok(AuditChain::from_records(records).verify_integrity())
+    let chain = AuditChain::from_records(records);
+    let structural = chain.verify_integrity();
+
+    let (authenticity, key_available) = match institution_audit_key() {
+        Some(key) => (chain.verify_authenticity(&key).ok(), true),
+        None => (None, false),
+    };
+
+    serde_json::to_string(&serde_json::json!({
+        "structural_integrity": structural,
+        "key_available": key_available,
+        "total": authenticity.map(|r| r.total),
+        "authenticated": authenticity.map(|r| r.authenticated),
+        "unauthenticated": authenticity.map(|r| r.unauthenticated),
+        "forged": authenticity.map(|r| r.forged),
+        "fully_authentic": authenticity.map(|r| r.is_fully_authentic()),
+    }))
+    .map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -2885,6 +3355,9 @@ fn main() {
                 approval_authority: ApprovalAuthority::generate(),
                 decision_authority: Mutex::new(DecisionAuthority::default()),
                 session_project: Mutex::new(None),
+                session_model: Mutex::new(zylforge_kernel::model::Model::new(
+                    zylforge_kernel::model::ModelId::from_string("session-model"),
+                )),
             });
 
             Ok(())
@@ -2925,6 +3398,17 @@ fn main() {
             constraint_evaluate,
             measure_constraints,
             window_control,
+            get_app_version,
+            plan_modelling_operation,
+            submission_evaluate,
+            submission_attest,
+            submission_verify,
+            author_model_feature,
+            submission_model_document,
+            submission_model_evaluate,
+            release_public_key,
+            release_issue_certificate,
+            release_verify_certificate,
             workspace_store_save,
             workspace_store_load,
             education_store_save,
@@ -2956,6 +3440,7 @@ mod tests {
         ai_capability_report, atomic_create_project, classify_project_error,
         decision_context_from_session, export_geometry_operation_inner, load_workspace_store_path,
         materialize_sample, open_project_path, parse_approved_operation, read_recent_projects,
+        validate_modelling_operation,
         read_recovery_entries, record_recent_project, sanitize_upload_name, save_project_path,
         save_workspace_store_path, empty_institution_store, institution_authorize_decision,
         load_education_store_path, load_institution_store_path, save_education_store_path,
@@ -2989,6 +3474,9 @@ mod tests {
             approval_authority: ApprovalAuthority::generate(),
             decision_authority: Mutex::new(DecisionAuthority::default()),
             session_project: Mutex::new(None),
+            session_model: Mutex::new(zylforge_kernel::model::Model::new(
+                zylforge_kernel::model::ModelId::from_string("test-session-model"),
+            )),
         }
     }
 
@@ -3521,7 +4009,7 @@ mod tests {
             target.to_string_lossy().into_owned(),
         )
         .expect("export must write a file");
-        assert!(confirmation.contains("STEP (AP242)"));
+        assert!(confirmation.contains("STEP (AP214)"));
         assert!(target.is_file(), "the STEP file must exist on disk");
         let bytes = fs::read(&target).unwrap();
         assert!(
@@ -4206,5 +4694,152 @@ mod tests {
         )
         .unwrap_err()
         .contains("INSTITUTION_BAD_ROLE"));
+    }
+
+    // -----------------------------------------------------------------------
+    // Modelling operation planning. The renderer proposes an operation; the kernel
+    // must bind it and must refuse parameters that cannot produce geometry.
+    // -----------------------------------------------------------------------
+
+    fn rect_profile_json(w: f64, h: f64) -> serde_json::Value {
+        serde_json::json!({
+            "profile": "polygon",
+            "points_mm": [[0.0, 0.0, 0.0], [w, 0.0, 0.0], [w, h, 0.0], [0.0, h, 0.0]]
+        })
+    }
+
+    #[test]
+    fn validate_modelling_operation_refuses_an_impossible_profile() {
+        let two_points: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
+            serde_json::json!({
+                "op": "extrude_profile",
+                "profile": { "profile": "polygon", "points_mm": [[0.0,0.0,0.0], [1.0,0.0,0.0]] },
+                "vector_mm": [0.0, 0.0, 10.0]
+            }),
+        )
+        .expect("the wire shape must deserialize");
+        let error = validate_modelling_operation(&two_points)
+            .expect_err("a two-point polygon is not a face");
+        assert!(error.contains("PROFILE_POINT_COUNT"), "got: {error}");
+    }
+
+    #[test]
+    fn validate_modelling_operation_refuses_a_nameless_boolean_tool() {
+        let op: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
+            serde_json::json!({ "op": "boolean_active", "kind": "subtract", "tool_feature": "  " }),
+        )
+        .unwrap();
+        let error = validate_modelling_operation(&op).expect_err("an unnamed tool must be refused");
+        assert!(error.contains("BOOLEAN_TOOL_MISSING"), "got: {error}");
+    }
+
+    #[test]
+    fn validate_modelling_operation_refuses_a_non_positive_blend_tolerance() {
+        let op: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
+            serde_json::json!({
+                "op": "fillet_active",
+                "radius_mm": 2.0,
+                "edges": { "edges": "at_z", "z_mm": 10.0, "tol_mm": 0.0 }
+            }),
+        )
+        .unwrap();
+        let error = validate_modelling_operation(&op).expect_err("a zero tolerance is meaningless");
+        assert!(error.contains("EDGE_SELECTION_TOLERANCE"), "got: {error}");
+    }
+
+    #[test]
+    fn validate_modelling_operation_accepts_well_formed_operations() {
+        for value in [
+            serde_json::json!({
+                "op": "extrude_profile",
+                "profile": rect_profile_json(100.0, 50.0),
+                "vector_mm": [0.0, 0.0, 20.0]
+            }),
+            serde_json::json!({ "op": "boolean_active", "kind": "subtract", "tool_feature": "f-drill" }),
+            serde_json::json!({
+                "op": "fillet_active",
+                "radius_mm": 2.0,
+                "edges": { "edges": "all" }
+            }),
+            serde_json::json!({
+                "op": "chamfer_active",
+                "distance_mm": 1.5,
+                "edges": { "edges": "at_z", "z_mm": 10.0, "tol_mm": 1e-6 }
+            }),
+        ] {
+            let op: zylforge_kernel::plan::PlannedOperation =
+                serde_json::from_value(value.clone()).expect("must deserialize");
+            validate_modelling_operation(&op)
+                .unwrap_or_else(|e| panic!("{value} should be valid, got: {e}"));
+        }
+    }
+
+    /// The plan the renderer receives must carry a token whose hashes the kernel
+    /// computed, and it must be usable for execution without re-derivation.
+    #[test]
+    fn a_planned_modelling_operation_is_bound_by_the_kernels_own_hashes() {
+        let authority = ApprovalAuthority::generate();
+        let operation: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
+            serde_json::json!({
+                "op": "extrude_profile",
+                "profile": rect_profile_json(100.0, 50.0),
+                "vector_mm": [0.0, 0.0, 20.0]
+            }),
+        )
+        .unwrap();
+
+        let mut plan = zylforge_kernel::plan::OperationPlan::for_operation(
+            operation.clone(),
+            "modelling operation authored in the workspace",
+        );
+        // The plan's hash must be derived from the operation, not accepted from a
+        // caller. Proven by round-tripping the operation through a second plan: two
+        // plans for the same operation must agree, and a plan for a different
+        // operation must not.
+        let same = zylforge_kernel::plan::OperationPlan::for_operation(
+            operation.clone(),
+            "modelling operation authored in the workspace",
+        );
+        assert_eq!(
+            plan.geometry_params_hash, same.geometry_params_hash,
+            "the same operation must always hash the same way"
+        );
+        assert!(plan.approval_token.is_none(), "unauthorized plans carry no token");
+
+        zylforge_kernel::plan::authorize_plan(&mut plan, &authority).expect("must authorize");
+        assert!(plan.approval_token.is_some());
+        assert!(
+            plan.summary.contains("100000"),
+            "the approval summary must show the expected volume: {}",
+            plan.summary
+        );
+
+        // A DIFFERENT profile must not verify against this plan's token.
+        let tampered: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
+            serde_json::json!({
+                "op": "extrude_profile",
+                "profile": rect_profile_json(100.5, 50.0),
+                "vector_mm": [0.0, 0.0, 20.0]
+            }),
+        )
+        .unwrap();
+        assert_ne!(
+            plan.geometry_params_hash,
+            zylforge_kernel::plan::OperationPlan::for_operation(tampered.clone(), "x")
+                .geometry_params_hash,
+            "a 0.5 mm wider profile must hash differently"
+        );
+        let swapped = zylforge_kernel::plan::ApprovedOperation {
+            plan_id: plan.plan_id.clone(),
+            request: plan.request.clone(),
+            operation: tampered,
+            approval_token: plan.approval_token.clone(),
+        };
+        let state = test_app_state();
+        let mut doc = state.geometry_document.lock().unwrap();
+        assert!(
+            zylforge_kernel::plan::execute_with_document(&swapped, &authority, &mut doc).is_err(),
+            "a token issued for one profile must not execute another"
+        );
     }
 }

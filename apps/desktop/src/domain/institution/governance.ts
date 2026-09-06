@@ -189,12 +189,82 @@ export function serializeGovernanceDoc(policy: SafetyPolicy, records: AuditRecor
 
 type IntegrityState = "unknown" | "verified" | "broken";
 
+/**
+ * The two guarantees the audit chain offers, reported separately because they are
+ * not the same claim:
+ *
+ * - `structuralIntegrity` — the stored chain is internally consistent. Catches
+ *   corruption and edits made without rehashing. Does NOT withstand an actor who
+ *   can write the store file, since the hash formula is public and unkeyed.
+ * - `fullyAuthentic` — every record carries an HMAC that verifies against the
+ *   institution key held in the OS credential vault. Forging one needs the key.
+ *
+ * `unauthenticated` counts records written before keyed signing existed. A chain
+ * containing any of them is NOT fully authentic, and the console must say so
+ * rather than rounding up to "verified".
+ */
+export type AuditVerification = {
+  structuralIntegrity: boolean;
+  keyAvailable: boolean;
+  total: number | null;
+  authenticated: number | null;
+  unauthenticated: number | null;
+  forged: number | null;
+  fullyAuthentic: boolean | null;
+};
+
+function asCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** Defensive parse of `institution_audit_verify`'s response. */
+export function parseAuditVerification(raw: unknown): AuditVerification {
+  let source: Record<string, unknown> = {};
+  if (typeof raw === "string") {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") source = parsed as Record<string, unknown>;
+    } catch {
+      source = {};
+    }
+  } else if (raw && typeof raw === "object") {
+    source = raw as Record<string, unknown>;
+  }
+
+  return {
+    structuralIntegrity: source.structural_integrity === true,
+    keyAvailable: source.key_available === true,
+    total: asCount(source.total),
+    authenticated: asCount(source.authenticated),
+    unauthenticated: asCount(source.unauthenticated),
+    forged: asCount(source.forged),
+    fullyAuthentic: typeof source.fully_authentic === "boolean" ? source.fully_authentic : null,
+  };
+}
+
+/** One-line, honest summary for the governance console. */
+export function auditVerificationLabel(v: AuditVerification): string {
+  if (!v.structuralIntegrity) return "Chain broken — a record was altered, deleted, or reordered.";
+  if (!v.keyAvailable) {
+    return "Structure intact. No signing key on this platform, so records are not cryptographically bound.";
+  }
+  if ((v.forged ?? 0) > 0) {
+    return `Structure intact but ${v.forged} record(s) FAILED signature verification — treat the chain as forged.`;
+  }
+  if ((v.unauthenticated ?? 0) > 0) {
+    return `Structure intact. ${v.authenticated ?? 0} of ${v.total ?? 0} records cryptographically signed; ${v.unauthenticated} predate signing.`;
+  }
+  return `Verified — all ${v.total ?? 0} records cryptographically signed.`;
+}
+
 type GovernanceStore = {
   hydrated: boolean;
   activeRole: SystemRole;
   policy: SafetyPolicy;
   records: AuditRecord[];
   integrity: IntegrityState;
+  /** Detail behind `integrity`; null until a verification has run. */
+  verification: AuditVerification | null;
   lastDecision: (AuthorizeDecision & { request: ActionRequest }) | null;
   lastError: string | null;
   hydrate: () => Promise<void>;
@@ -211,6 +281,7 @@ export const useGovernance = create<GovernanceStore>((set, get) => ({
   policy: { ...DEFAULT_SAFETY_POLICY },
   records: [],
   integrity: "unknown",
+  verification: null,
   lastDecision: null,
   lastError: null,
 
@@ -291,14 +362,22 @@ export const useGovernance = create<GovernanceStore>((set, get) => ({
 
   verify: async () => {
     if (!isTauriRuntime()) {
-      set({ integrity: "unknown" });
+      set({ integrity: "unknown", verification: null });
       return;
     }
     try {
-      const ok = await invokeCommand<boolean>("institution_audit_verify");
-      set({ integrity: ok ? "verified" : "broken" });
+      const raw = await invokeCommand<string>("institution_audit_verify");
+      const verification = parseAuditVerification(raw);
+      // "verified" requires BOTH an intact structure and no failed signature. A
+      // chain with legacy unsigned records is reported as verified structurally,
+      // with the shortfall spelled out in the label rather than hidden.
+      const integrity: IntegrityState =
+        !verification.structuralIntegrity || (verification.forged ?? 0) > 0
+          ? "broken"
+          : "verified";
+      set({ integrity, verification, lastError: null });
     } catch (error) {
-      set({ integrity: "unknown", lastError: errorMessage(error) });
+      set({ integrity: "unknown", verification: null, lastError: errorMessage(error) });
     }
   },
 }));

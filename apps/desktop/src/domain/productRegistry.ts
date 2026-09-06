@@ -65,6 +65,9 @@ export const PRODUCT_COMMANDS: readonly ProductCommand[] = [
   { id: "go.xr", label: "Go to Immersive", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/xr" }, primaryNavigation: true },
   { id: "go.integrations", label: "Go to Integrations", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/integrations" }, primaryNavigation: true },
   { id: "go.settings", label: "Go to Settings", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/settings" }, primaryNavigation: true },
+  { id: "go.modelling", label: "Go to Modelling Workspace", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/modelling" } },
+  { id: "go.release", label: "Go to Release Certificates", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/release" } },
+  { id: "go.submission-review", label: "Go to Submission Review", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/education/lecturer/submission-review" } },
   { id: "go.admin", label: "Go to Administration", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/admin" }, primaryNavigation: true },
 
   // ---- Run ----
@@ -78,6 +81,8 @@ export const PRODUCT_COMMANDS: readonly ProductCommand[] = [
   { id: "tools.machines", label: "Machine Library", placement: "Tools", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/machines" } },
   { id: "tools.standards", label: "Standards Profile", placement: "Tools", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/standards" } },
   { id: "tools.measure", label: "Measure Selection", placement: "Tools", status: "LIVE", action: { kind: "command", event: { kind: "viewport:inspect-selection" } } },
+  { id: "tools.modelling", label: "Modelling Workspace", placement: "Tools", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/modelling" } },
+  { id: "tools.release", label: "Release Certificates", placement: "Tools", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/release" } },
 
   // ---- Window ----
   { id: "window.minimize", label: "Minimize", placement: "Window", status: "LIVE", action: { kind: "command", event: { kind: "window:minimize" } } },
@@ -108,7 +113,7 @@ export const PRODUCT_COMMANDS: readonly ProductCommand[] = [
 // in their rendered URL form so command targets can be checked without parsing
 // React component source in tests.
 export const PRODUCT_ROUTES: readonly ProductRoute[] = [
-  ...["/app/workspace", "/app/projects", "/app/engineering", "/app/engineering/workbench", "/app/engineering/materials", "/app/engineering/machines", "/app/engineering/standards", "/app/engineering/viewport", "/app/ai", "/app/education", "/app/institution", "/app/collaboration", "/app/xr", "/app/integrations", "/app/admin", "/app/settings"].map((path) => ({ path, status: "LIVE" as LifecycleStatus })),
+  ...["/app/workspace", "/app/projects", "/app/engineering", "/app/engineering/workbench", "/app/engineering/materials", "/app/engineering/machines", "/app/engineering/standards", "/app/engineering/viewport", "/app/engineering/modelling", "/app/engineering/release", "/app/education/lecturer/submission-review", "/app/ai", "/app/education", "/app/institution", "/app/collaboration", "/app/xr", "/app/integrations", "/app/admin", "/app/settings"].map((path) => ({ path, status: "LIVE" as LifecycleStatus })),
   ...["/help/tutorials", "/help/learning", "/help/user-guide", "/help/manuals", "/help/documentation", "/help/concepts", "/help/commands", "/help/api", "/help/ai-guide", "/help/troubleshooting", "/help/whats-new", "/help/release-notes", "/help/report", "/help/shortcuts", "/help/diagnostics", "/help/about"].map((path) => ({ path, status: "LIVE" as LifecycleStatus })),
   { path: "/auth/signin", status: "PARTIAL" },
 ];

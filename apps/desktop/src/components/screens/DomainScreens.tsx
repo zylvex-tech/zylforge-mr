@@ -13,6 +13,7 @@ import { useInstitutionAdmin, assignmentStatusLabel, type AssignmentStatus } fro
 import { useTeamSpaces } from "../../domain/teamSpaces";
 import { useLoadedShape, publishLoadedShape } from "../../domain/loadedShapeStore";
 import { pushNotification } from "../../domain/notifications";
+import { useAppVersion } from "../../hooks/useAppVersion";
 
 // ZylForge domain screens — real, local-first surfaces. No "coming soon"
 // strings: every screen performs real work against local state, the native
@@ -870,6 +871,7 @@ export function AdministrationScreen() {
   const [kernelStatus, setKernelStatus] = useState<string>("checking…");
   const [dataDir, setDataDir] = useState<string | null>(null);
   const [resetResult, setResetResult] = useState<string | null>(null);
+  const appVersion = useAppVersion();
 
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) {
@@ -925,7 +927,7 @@ export function AdministrationScreen() {
           <div className="diagnostics-grid">
             <div className="diagnostic-row"><span className="diagnostic-label">Kernel</span><span className="diagnostic-value">{kernelStatus}</span></div>
             <div className="diagnostic-row"><span className="diagnostic-label">Geometry engine</span><span className="diagnostic-value">OCCT 8.0.0 · millimetres</span></div>
-            <div className="diagnostic-row"><span className="diagnostic-label">Application</span><span className="diagnostic-value">ZylForge desktop v0.1.0</span></div>
+            <div className="diagnostic-row"><span className="diagnostic-label">Application</span><span className="diagnostic-value">ZylForge desktop v{appVersion}</span></div>
             <div className="diagnostic-row"><span className="diagnostic-label">Runtime</span><span className="diagnostic-value">{("__TAURI_INTERNALS__" in window) ? "Tauri 2 (WebView2)" : "browser preview"}</span></div>
             <div className="diagnostic-row"><span className="diagnostic-label">App data directory</span><span className="diagnostic-value">{dataDir ?? "not available in this runtime"}</span></div>
           </div>

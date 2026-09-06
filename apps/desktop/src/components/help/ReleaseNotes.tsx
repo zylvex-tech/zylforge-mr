@@ -1,4 +1,7 @@
+import { useAppVersion } from "../../hooks/useAppVersion";
+
 function ReleaseNotes() {
+  const version = useAppVersion();
   return (
     <div className="help-page">
       <div className="help-header">
@@ -7,7 +10,7 @@ function ReleaseNotes() {
       </div>
       <div className="help-content">
         <section className="help-section">
-          <h2>v0.1.0</h2>
+          <h2>v{version}</h2>
           <div className="help-card">
             <h3>Initial Release</h3>
             <ul className="help-list">

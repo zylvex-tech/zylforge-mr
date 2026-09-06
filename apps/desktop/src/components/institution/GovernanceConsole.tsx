@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   actionLabel,
+  auditVerificationLabel,
   CLEARANCE_MATRIX,
   roleLabel,
   SYSTEM_ROLES,
@@ -39,6 +40,7 @@ export default function GovernanceConsole() {
     policy,
     records,
     integrity,
+    verification,
     lastDecision,
     lastError,
     savePolicy,
@@ -100,6 +102,15 @@ export default function GovernanceConsole() {
               : "Audit chain unverified"}
         </span>
       </div>
+
+      {/* The badge alone cannot distinguish "structurally intact" from
+          "cryptographically signed". Spell out which guarantee actually holds —
+          an unsigned-but-consistent chain must not read as fully verified. */}
+      {verification && (
+        <p className="governance-note" data-testid="audit-verification-detail">
+          {auditVerificationLabel(verification)}
+        </p>
+      )}
 
       {lastError && (
         <p className="verification-result wrong" role="alert">
