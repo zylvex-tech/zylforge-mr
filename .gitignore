@@ -67,3 +67,5 @@ dom-audit.html
 # Runtime sidecar / compiled executables (reproducible from source — not source-controlled)
 apps/desktop/src-tauri/binaries/*.exe
 usb-demo/*.exe
+
+config.toml

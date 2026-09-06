@@ -280,7 +280,7 @@ function hairlineSep(s, x, y, w) {
     ["Socratic AI Tutoring — BUILT", "A deterministic kernel gate asks exactly ONE question at a time and runs entirely offline — guidance, never answers"],
     ["Progress Tracking — BUILT", "kernelTask verifies hands-on work against the real geometry kernel; progressStore records competency and badges natively"],
     ["Project-Based Learning — BUILT", "Students work on real .zylforge.json projects from day one — not toy exercises"],
-    ["Instructor AI Controls — ROADMAP", "Today: a 3-level learner experience mode. Planned: professor-controlled assist tiers (full autonomy → guided → hint-only → locked)"],
+    ["Instructor AI Controls — BUILT", "Kernel-enforced assist tiers (full autonomy → guided → hint-only → locked); every feature's origin is kernel-witnessed, not self-declared"],
     ["Web CAD Sandbox — ROADMAP", "A zero-install browser environment is planned; today the academy runs inside the desktop application"],
   ];
   features.forEach((f, i) => {
@@ -393,7 +393,7 @@ function hairlineSep(s, x, y, w) {
   const benefits = [
     "Standardize engineering curriculum on one platform across all universities",
     "Hands-on coursework verified against the real geometry kernel, not self-reported",
-    "Academic-integrity controls: instructor-set AI assist tiers are the next education phase",
+    "Academic integrity: instructor-set AI assist tiers with kernel-witnessed authorship and signed submission attestations",
     "AERI Initiative can equip university labs with open hardware compute nodes",
     "Students graduate with industry-relevant, locally-built software experience",
   ];

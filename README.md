@@ -8,42 +8,61 @@
 
 ## What this is
 
-ZylForge is an AI-native Engineering Operating System. AI proposes — the deterministic kernel verifies. It works without internet, runs on low-spec hardware, and is priced for engineers in Nigeria, India, and Southeast Asia.
-
-## Mission
-
-> *"Translate human intent into physically valid, manufacturable reality — offline, affordably, globally."*
+ZylForge is an AI-native Engineering Operating System. AI proposes — the deterministic kernel verifies, and a human approves. It works without internet, runs on low-spec hardware, and is priced for engineers in Nigeria, India, and Southeast Asia.
 
 ## Current production status
 
 The verified engineering vertical is available in the Tauri desktop app:
-isolated STEP import, OCCT measurements and mesh, topology selection,
-approval-gated primitive creation, project persistence with source
-fingerprinting and durable engineering records, typed constraint evaluation
-(SATISFIED / VIOLATED / UNKNOWN against real measured facts), an engineering
-decision & release authority with tamper-evident audit, and STEP export. The
-native AI registry supports an honest offline template plus configured
-OpenAI-compatible, Anthropic, and local Ollama adapters. See
-[`docs/PRODUCTION_STATUS.md`](docs/PRODUCTION_STATUS.md) for the executable
-status and explicit release blockers.
 
-This repository is **not production ready** yet. Authentication, trusted
-authorization, TLS-enabled cloud transport, AI tools and attachments, voice,
-education/institutional services, integrations, XR, hosted sync, and the public
-website are still incomplete and are not represented as live capabilities.
+- **Parametric modelling** — sketch profiles (polygon/circle), extrude, boolean
+  union/subtract/intersect, fillet, and chamfer, all executed on the real OCCT
+  8.0.0 kernel in an isolated worker process. A drilled, filleted plate is a
+  first-class part, not an aspiration.
+- **The document loop** — a saved model reopens and re-plans identically: the
+  definition fingerprint AND the approval parameter hash survive. Approval
+  tokens are HMAC-bound to every parameter, including profiles and edge
+  selections (length-prefixed canonical encoding).
+- **Academic integrity (N3)** — every feature records its origin as witnessed by
+  the kernel: `human_authored`, `ai_proposed_accepted`, `ai_proposed_edited`,
+  `imported`, or `unrecorded`. The UI cannot express "human authored" for
+  assistant-proposed parameters. Lecturers review submissions against four
+  assist tiers (full autonomy / guided / hint only / locked) with per-feature
+  breach reporting, and verify HMAC-signed attestations that distinguish a
+  forged attestation from altered geometry from a rewritten authorship record.
+- **Signed manufacturing release (N1)** — exports are Ed25519-signed release
+  certificates bound to the exact STEP SHA-256, the approver's identity and
+  role, and the constraint verdicts at approval time. The standalone
+  [`zylforge-verify`](crates/release-verifier) binary verifies them offline on
+  shop-floor hardware (Raspberry Pi, air-gapped PC) with stable machine-gateable
+  exit codes — and holds only the public key, so a stolen verifier cannot forge.
+- **Governance** — a role-gated decision lifecycle where AI cannot approve or
+  release; an audit chain that is SHA-256 linked AND HMAC-bound to the
+  institution key; typed constraint evaluation with explicit UNKNOWN handling.
+- **Reproducibility** — STEP export is byte-reproducible; an institution can
+  independently re-derive a part and compare digests.
+
+The native AI registry supports an honest offline template plus configured
+OpenAI-compatible, Anthropic, and local Ollama adapters.
+
+See [`docs/PRODUCTION_STATUS.md`](docs/PRODUCTION_STATUS.md) for the
+executable status and explicit release blockers.
+
+**Not yet built, and not claimed:** FEA/structural analysis, CAM/G-code,
+a workshop capability graph, sketch *constraints* (profiles are authored
+numerically), and cross-platform clients. These appear in the roadmap, never
+in feature lists.
 
 ## Release history (verified engineering state)
 
 ZylForge's engineering work is released under an internal release-governance
-model with its own granular phase numbering, which is more detailed than — and
-not the same as — the long-term product roadmap below. Verified releases:
+model. Recent verified releases:
 
 ```text
+8412e56   Modelling engine, parametric document loop, keyed security, N1/N3
+e2d8c92   Modelling / Submission Review / Release panels wired into navigation
 0d281e2   Typed constraint evaluator + real engineering fact feed
 271504c   Engineering Evaluation Workspace (author → evaluate → evidence)
 309c0fe   Engineering Decision & Release Authority (durable, audit-bound)
-e8007a5   Decision & release guidance documentation
-dd02300   Typed engineering quantities (SurfaceArea) + Command Center truth
 ```
 
 The authoritative capability classification (VERIFIED / IMPLEMENTED-PARTIAL /
@@ -52,16 +71,10 @@ ARCHITECTURALLY-DEFINED / PLANNED / DEFERRED / VISION) is maintained in
 
 ## Roadmap (current)
 
-> Roadmap note: ZylForge's original public roadmap describes major
-> product-generation milestones. Internal engineering phases subsequently
-> evolved into a more granular release-governance model, so the repository
-> contains engineering phases beyond the original public roadmap numbering (see
-> Release history above).
-
 | Phase | Focus | Status |
 |---|---|---|
-| **Phase 1** | Real geometry kernel (OCCT 8.0.0 statically linked) | **VERIFIED VERTICAL** |
-| **Phase 2** | Provider-backed AI inference and native provenance | **PARTIAL** |
+| **Phase 1** | Real geometry kernel (OCCT 8.0.0 statically linked) | **VERIFIED + MODELLING** |
+| **Phase 2** | Provider-backed AI inference and native provenance | **PARTIAL** (provenance shipped) |
 | Phase 3 | Manufacturing intelligence (capability graph, DFM, cost) | Planned |
 | Phase 4 | Cross-platform clients (web WASM / mobile / MR) | Planned |
 | Phase 5 | Ecosystem (marketplace, community, education, SDK) | Planned |
@@ -71,25 +84,18 @@ ARCHITECTURALLY-DEFINED / PLANNED / DEFERRED / VISION) is maintained in
 ```
 zylforge-mr/
 ├── crates/
-│   ├── kernel/               # Rust core (geometry, constraints/facts, decisions, AI, institution)
-│   └── step-parser/          # Isolated STEP ingestion child process
+│   ├── kernel/               # Rust core: geometry + modelling, constraints, decisions,
+│   │                         #   provenance/authoring, release certificates, AI, institution
+│   ├── step-parser/          # Isolated geometry worker (v1 CLI + v2 NDJSON session)
+│   └── release-verifier/     # Shop-floor release certificate verifier (offline CLI)
 ├── apps/
 │   └── desktop/              # Tauri desktop app (the shipped client)
-├── assets/
-│   └── models/               # Sample STEP fixtures
-├── docs/
-│   ├── architecture/         # Technical design docs + capability matrix
-│   ├── audit/                # Verification / production completion evidence
-│   ├── gates/                # Phase validation evidence
-│   └── ...
-├── vendor/
-│   └── occt-8.0.0/           # Vendored OCCT headers/libs (clean-checkout acquisition not yet automated)
+├── assets/models/            # Sample STEP fixtures
+├── docs/                     # Architecture, capability matrix, production status
+├── vendor/occt-8.0.0/        # Vendored OCCT headers/libs
 ├── scripts/                  # Build/deploy automation
 └── Cargo.toml                # Workspace root
 ```
-
-> Web (WASM), mobile, and MR/Unity clients are planned future surfaces — they
-> do not yet exist in this repository.
 
 ## Build & test
 
@@ -97,15 +103,22 @@ zylforge-mr/
 # Build first: geometry tests spawn the zylforge-step-parser binary
 cargo build --workspace
 
-# Kernel tests (geometry gate)
-cargo test -p zylforge-kernel geometry
+# Kernel tests (380: geometry, modelling, provenance, release certificates)
+cargo test -p zylforge-kernel --lib
 
-# Full workspace
-cargo test --workspace
+# Subprocess session tests (PR1–PR11, real worker). Slow (~12 min debug):
+# booleans/fillets are genuinely expensive OCCT work.
+cargo test -p zylforge-step-parser -- --test-threads=1
+
+# Desktop IPC tests — run serially; parallel runs contend on OCCT startup
+cargo test -p zylforge-desktop -- --test-threads=1
+
+# Release verifier
+cargo test -p zylforge-verify
+
+# Frontend (538 tests). tsc is part of the build.
+cd apps/desktop && npm test
 ```
-
-Phase gates are documented in `docs/gates/`. The master constitution and phase
-roadmap are in `docs/architecture/P0_IMPLEMENTATION_PLAN.md` (historical).
 
 ## Guiding questions (when in doubt)
 

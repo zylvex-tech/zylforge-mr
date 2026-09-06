@@ -3,6 +3,34 @@
 The capability-by-capability production matrix is maintained in
 [`docs/audit/PRODUCTION_COMPLETION_MATRIX.md`](audit/PRODUCTION_COMPLETION_MATRIX.md).
 
+## Capability Update (2026-09-06) — modelling, provenance, release certificates
+
+Since the packaging verification below, the following shipped and are covered by
+the kernel/verifier/frontend test suites (kernel 380, step-parser 11 subprocess,
+verifier 17, desktop 48 serial, frontend 538):
+
+- **Parametric modelling** — extrude (polygon/circle profiles), boolean
+  union/subtract/intersect, fillet, chamfer, on OCCT 8.0.0 via an isolated
+  worker; 9 advertised session capabilities; parts survive save → reopen →
+  re-plan with identical fingerprints and approval hashes.
+- **N3 academic provenance** — kernel-witnessed per-feature origin, four
+  instructor assist tiers, HMAC submission attestations. The UI cannot express
+  "human authored" for assistant-proposed parameters (contradictory origin
+  requests are refused by the kernel).
+- **N1 release certificates** — Ed25519-signed, offline-verifiable via the
+  `zylforge-verify` crate (exit codes 0/10–14/2). Shop-floor verifiers hold
+  only the public key.
+- **Navigation** — Modelling, Submission Review, and Release panels are
+  registered in the product registry, menus, and command centre; the education
+  registry was pruned to the live surface (the 53 `coming-online` route stubs
+  were removed and will be re-added as they become real).
+
+Known gaps, stated plainly: no FEA, no CAM/G-code, no workshop capability
+graph, no sketch constraints (profiles are numeric), AP242 export (ships
+AP214), cross-platform clients. Test-infrastructure note: the desktop Rust
+suite must run with `--test-threads=1` (OCCT worker startup contends under
+parallelism).
+
 ## Release Packaging Blocker RESOLVED (2026-08-26)
 
 The `helper_unknown_error: setup refresh had errors` blocker that prevented any
