@@ -1,0 +1,1077 @@
+//! v2 NDJSON session runtime: the in-process **server** loop (runs inside the
+//! `zylforge-step-parser --session` child) and the kernel-side **client**
+//! ([`SessionClient`]) that drives it.
+//!
+//! Both halves speak the contract in [`crate::geometry::protocol`]. The server
+//! executes the kernel's *supported* operations (box / cylinder / transform) via
+//! the real OCCT bindings, holding each created shape in an in-memory session
+//! slot so a later `transform` can operate on it without a file round trip.
+//!
+//! Crash containment is preserved: the server runs in the isolated child, and the
+//! client degrades any child death (segfault, OOM, kill) into a structured
+//! `KernelError::Geometry` — never a parent panic. Bounded frames cap memory on
+//! both ends. Negotiation is fail-closed (see [`crate::geometry::protocol`]).
+
+use std::collections::HashMap;
+use std::io::{BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+use serde_json::json;
+use serde_json::Value;
+
+use super::isolated_parser::locate_step_parser_binary;
+use super::occt_ffi::OcctShape;
+use super::protocol::{
+    negotiate, ClientHello, ClientMessage, Request, ResponseResult, ServerError, ServerFatal,
+    ServerMessage, ServerReady, WorkerError,
+};
+use super::protocol::PROTOCOL_VERSION;
+use crate::{KernelError, KernelResult};
+
+/// One line read off the wire, or a framing outcome.
+#[derive(Debug)]
+enum LineResult {
+    /// Clean EOF (peer closed the stream).
+    Eof,
+    /// A single line exceeded [`super::protocol::MAX_FRAME_BYTES`].
+    Oversize,
+    /// A complete line (newline-terminated, or final line without newline).
+    Line(String),
+}
+
+/// Read a single newline-delimited frame, never buffering beyond `max` bytes.
+/// A trailing `\r` (CRLF) is stripped. If a line exceeds `max`, the call marks
+/// it oversize and discards the remainder up to the newline, then returns
+/// [`LineResult::Oversize`] (the caller refuses the unbounded frame). On EOF with
+/// a non-empty partial buffer, that final line is still returned.
+fn read_bounded_line<R: Read>(reader: &mut R, max: usize) -> std::io::Result<LineResult> {
+    let mut buf: Vec<u8> = Vec::with_capacity(256.min(max));
+    let mut oversize = false;
+    let mut byte = [0u8; 1];
+    loop {
+        let n = reader.read(&mut byte)?;
+        if n == 0 {
+            // EOF. Flush whatever we have; report oversize if the line was too long.
+            return Ok(if buf.is_empty() && !oversize {
+                LineResult::Eof
+            } else if oversize {
+                LineResult::Oversize
+            } else {
+                let mut s = String::from_utf8_lossy(&buf).into_owned();
+                if s.ends_with('\r') {
+                    s.pop();
+                }
+                LineResult::Line(s)
+            });
+        }
+        if byte[0] == b'\n' {
+            return Ok(if oversize {
+                LineResult::Oversize
+            } else {
+                let mut s = String::from_utf8_lossy(&buf).into_owned();
+                if s.ends_with('\r') {
+                    s.pop();
+                }
+                LineResult::Line(s)
+            });
+        }
+        if buf.len() >= max {
+            // Already at the cap: mark oversize and discard further bytes until
+            // the newline so we never retain an unbounded partial.
+            oversize = true;
+            continue;
+        }
+        buf.push(byte[0]);
+    }
+}
+
+/// In-memory session state held by the server for the lifetime of one child
+/// process. Slot IDs are transient worker-internal identifiers (CAD-01 design):
+/// they are never persisted and never cross the kernel persistence boundary.
+struct SessionState {
+    slots: HashMap<String, OcctShape>,
+    active: Option<String>,
+    next: u64,
+}
+
+impl SessionState {
+    fn new() -> Self {
+        Self {
+            slots: HashMap::new(),
+            active: None,
+            next: 0,
+        }
+    }
+
+    fn alloc_slot(&mut self, shape: OcctShape) -> String {
+        let id = format!("slot-{}", self.next);
+        self.next += 1;
+        self.slots.insert(id.clone(), shape);
+        self.active = Some(id.clone());
+        id
+    }
+
+    /// Execute a single request. Returns the measured shape data plus the slot it
+    /// was stored under, or a structured [`WorkerError`] (recoverable — the
+    /// session keeps running).
+    fn execute(&mut self, req: &Request) -> Result<(super::isolated_parser::ShapeData, String), WorkerError> {
+        match req.op.as_str() {
+            "create_box" => {
+                let p: super::protocol::BoxParams = parse_params(&req.params)?;
+                let shape = OcctShape::make_box(p.dx_mm, p.dy_mm, p.dz_mm)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&shape, "session:create_box")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(shape);
+                Ok((data, slot))
+            }
+            "create_cylinder" => {
+                let p: super::protocol::CylinderParams = parse_params(&req.params)?;
+                let shape = OcctShape::make_cylinder(p.r_mm, p.h_mm)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&shape, "session:create_cylinder")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(shape);
+                Ok((data, slot))
+            }
+            "transform" => {
+                let p: super::protocol::TransformParams = parse_params(&req.params)?;
+                let slot_id = match &p.input_slot {
+                    Some(id) => id.clone(),
+                    None => self
+                        .active
+                        .clone()
+                        .ok_or_else(|| WorkerError::OpInvalidParams {
+                            detail: "no shape available to transform; create a box or cylinder first (or pass input_slot)".into(),
+                        })?,
+                };
+                let shape = self.slots.get(&slot_id).ok_or_else(|| WorkerError::OpInvalidParams {
+                    detail: format!("unknown input_slot: {slot_id}"),
+                })?;
+                let translated = shape.clone().translate_by(p.dx_mm, p.dy_mm, p.dz_mm);
+                let data = super::measure_shape(&translated, "session:transform")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(translated);
+                Ok((data, slot))
+            }
+            "extrude" => {
+                let p: super::protocol::ExtrudeParams = parse_params(&req.params)?;
+                let shape = OcctShape::extrude_profile(&p.profile, p.vector_mm)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&shape, "session:extrude")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(shape);
+                Ok((data, slot))
+            }
+            "boolean" => {
+                let p: super::protocol::BooleanParams = parse_params(&req.params)?;
+                // Both operands must be named explicitly. Defaulting the tool
+                // operand to "the active slot" would make a cut depend on request
+                // ordering, which is exactly the kind of implicit state that makes
+                // a model irreproducible.
+                let target = self.shape_at(p.target_slot.as_deref(), "target")?.clone();
+                let tool = self.shape_at(Some(&p.tool_slot), "tool")?.clone();
+                let result = target
+                    .boolean_with(p.op, &tool)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&result, "session:boolean")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(result);
+                Ok((data, slot))
+            }
+            "fillet" => {
+                let p: super::protocol::BlendParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                let blended = shape
+                    .fillet_edges(p.size_mm, &p.edges)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&blended, "session:fillet")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(blended);
+                Ok((data, slot))
+            }
+            "chamfer" => {
+                let p: super::protocol::BlendParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                let blended = shape
+                    .chamfer_edges(p.size_mm, &p.edges)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&blended, "session:chamfer")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(blended);
+                Ok((data, slot))
+            }
+            "import_step" => {
+                let p: super::protocol::ImportStepParams = parse_params(&req.params)?;
+                let shape = super::occt_ffi::load_step(std::path::Path::new(&p.path))
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&shape, &format!("session:import({})", p.path))
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(shape);
+                Ok((data, slot))
+            }
+            "serialize" => {
+                let p: super::protocol::SerializeParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                let bytes = shape.to_step_bytes().map_err(map_execution_error)?;
+                super::isolated_parser::write_step_atomic_new(
+                    std::path::Path::new(&p.path),
+                    &bytes,
+                )
+                .map_err(map_execution_error)?;
+                // The reply is the measured shape (so the caller still gets facts
+                // from the same measurement path) — the byte count is recoverable
+                // from the file the parent just asked for.
+                let data = super::measure_shape(&shape, &format!("session:serialize({})", p.path))
+                    .map_err(map_execution_error)?;
+                let slot = p
+                    .input_slot
+                    .or_else(|| self.active.clone())
+                    .unwrap_or_default();
+                Ok((data, slot))
+            }
+            other => Err(WorkerError::ProtocolUnknownOp {
+                op: other.to_string(),
+            }),
+        }
+    }
+
+    /// Resolve a slot reference, falling back to the active slot when the caller
+    /// omitted one. `role` names which operand failed so a multi-operand error is
+    /// actionable ("tool slot missing" rather than "unknown slot").
+    fn shape_at(&self, slot: Option<&str>, role: &str) -> Result<&OcctShape, WorkerError> {
+        let id = match slot {
+            Some(id) => id.to_string(),
+            None => self
+                .active
+                .clone()
+                .ok_or_else(|| WorkerError::OpInvalidParams {
+                    detail: format!(
+                        "no {role} shape available; create geometry first, or name a slot explicitly"
+                    ),
+                })?,
+        };
+        self.slots
+            .get(&id)
+            .ok_or_else(|| WorkerError::OpInvalidParams {
+                detail: format!("unknown {role} slot: {id}"),
+            })
+    }
+}
+
+fn parse_params<T: serde::de::DeserializeOwned>(params: &Value) -> Result<T, WorkerError> {
+    serde_json::from_value(params.clone()).map_err(|e| WorkerError::OpInvalidParams {
+        detail: format!("invalid parameters: {e}"),
+    })
+}
+
+/// Map an execution `KernelError` to the right worker error code: dimension /
+/// volume / policy rejections are caller faults (`OP_INVALID_PARAMS`), anything
+/// else is an internal execution failure (`OP_EXECUTION_FAILED`).
+fn map_execution_error(e: KernelError) -> WorkerError {
+    let msg = e.to_string();
+    if msg.contains("EXCEEDS") || msg.contains("must not") || msg.contains("must be") {
+        WorkerError::OpInvalidParams { detail: msg }
+    } else {
+        WorkerError::OpExecutionFailed { detail: msg }
+    }
+}
+
+fn write_message<W: Write>(writer: &mut W, msg: &ServerMessage) -> std::io::Result<()> {
+    let s = serde_json::to_string(msg).expect("session message is always serializable");
+    writeln!(writer, "{s}")?;
+    writer.flush()
+}
+
+/// Run the v2 session server over `reader`/`writer`. Returns the process exit
+/// code: `0` for a clean client-initiated close, `1` for a fatal session fault.
+///
+/// Driven by `zylforge-step-parser --session`. The first frame MUST be a
+/// `hello`; any protocol-version mismatch is fail-closed (`fatal` + exit 1).
+/// Per-request errors are recoverable and the session keeps serving until the
+/// client closes the stream or a fatal fault occurs.
+pub fn run_session_server<R: Read, W: Write>(mut reader: R, mut writer: W) -> i32 {
+    let mut state = SessionState::new();
+
+    // 1. Negotiation: the first frame must be `hello`.
+    let hello_line = match read_bounded_line(&mut reader, super::protocol::MAX_FRAME_BYTES) {
+        Ok(LineResult::Line(line)) => line,
+        Ok(LineResult::Oversize) => {
+            let _ = write_message(
+                &mut writer,
+                &ServerMessage::Fatal(ServerFatal::from_worker(&WorkerError::ProtocolInvalidFrame)),
+            );
+            return 1;
+        }
+        Ok(LineResult::Eof) => {
+            // Client closed before saying hello; nothing to do.
+            return 0;
+        }
+        Err(e) => {
+            let _ = write_message(
+                &mut writer,
+                &ServerMessage::Fatal(ServerFatal {
+                    code: "SESSION_ABORTED".into(),
+                    message: e.to_string(),
+                }),
+            );
+            return 1;
+        }
+    };
+
+    let hello: ClientHello = match serde_json::from_str::<ClientMessage>(&hello_line) {
+        Ok(ClientMessage::Hello(h)) => h,
+        Ok(_) => {
+            let _ = write_message(
+                &mut writer,
+                &ServerMessage::Fatal(ServerFatal {
+                    code: "PROTOCOL_MALFORMED_MESSAGE".into(),
+                    message: "first frame must be a hello".into(),
+                }),
+            );
+            return 1;
+        }
+        Err(e) => {
+            let _ = write_message(
+                &mut writer,
+                &ServerMessage::Fatal(ServerFatal {
+                    code: "PROTOCOL_MALFORMED_MESSAGE".into(),
+                    message: format!("could not parse hello: {e}"),
+                }),
+            );
+            return 1;
+        }
+    };
+
+    // Fail-closed negotiation: only the exact supported version is accepted.
+    let ready: ServerReady = match negotiate(&hello) {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = write_message(&mut writer, &ServerMessage::Fatal(ServerFatal::from_worker(&e)));
+            return 1;
+        }
+    };
+    if write_message(&mut writer, &ServerMessage::Ready(ready)).is_err() {
+        return 1;
+    }
+
+    // 2. Serve requests until EOF or fatal.
+    loop {
+        match read_bounded_line(&mut reader, super::protocol::MAX_FRAME_BYTES) {
+            Ok(LineResult::Eof) => return 0,
+            Ok(LineResult::Oversize) => {
+                let _ = write_message(
+                    &mut writer,
+                    &ServerMessage::Fatal(ServerFatal::from_worker(&WorkerError::ProtocolInvalidFrame)),
+                );
+                return 1;
+            }
+            Ok(LineResult::Line(line)) => {
+                let parsed = serde_json::from_str::<ClientMessage>(&line);
+                match parsed {
+                    Ok(ClientMessage::Hello(_)) => {
+                        // Duplicate hello after negotiation is a protocol fault.
+                        let _ = write_message(
+                            &mut writer,
+                            &ServerMessage::Fatal(ServerFatal {
+                                code: "PROTOCOL_MALFORMED_MESSAGE".into(),
+                                message: "unexpected second hello".into(),
+                            }),
+                        );
+                        return 1;
+                    }
+                    Ok(ClientMessage::Request(req)) => {
+                        match state.execute(&req) {
+                            Ok((data, slot)) => {
+                                let result = ResponseResult {
+                                    id: req.id,
+                                    data,
+                                    slot,
+                                };
+                                if write_message(&mut writer, &ServerMessage::Result(result)).is_err()
+                                {
+                                    return 1;
+                                }
+                            }
+                            Err(err) => {
+                                let reply = ServerError::from_worker(Some(req.id), &err);
+                                if write_message(&mut writer, &ServerMessage::Error(reply)).is_err()
+                                {
+                                    return 1;
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        // Malformed request frame: recoverable error, keep serving.
+                        let reply = ServerError {
+                            id: None,
+                            code: "PROTOCOL_MALFORMED_MESSAGE".into(),
+                            message: format!("could not parse request: {e}"),
+                        };
+                        if write_message(&mut writer, &ServerMessage::Error(reply)).is_err() {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                let _ = write_message(
+                    &mut writer,
+                    &ServerMessage::Fatal(ServerFatal {
+                        code: "SESSION_ABORTED".into(),
+                        message: e.to_string(),
+                    }),
+                );
+                return 1;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Kernel-side client
+// ---------------------------------------------------------------------------
+
+/// A live v2 session with the isolated `zylforge-step-parser` worker.
+///
+/// Spawns the sidecar with `--session`, performs fail-closed negotiation, and
+/// exposes typed operation calls that return the measured [`ShapeData`]. The
+/// client tracks the active slot so `transform` chains off the last operation.
+///
+/// Crash containment: if the child dies, the next call returns a
+/// `KernelError::Geometry` instead of panicking.
+pub struct SessionClient {
+    child: Option<Child>,
+    stdin: Option<ChildStdin>,
+    stdout: Option<BufReader<ChildStdout>>,
+    next_id: u64,
+    active_slot: Option<String>,
+}
+
+impl SessionClient {
+    /// Start a session, optionally with an explicit parser-binary path (tests
+    /// pass `CARGO_BIN_EXE_*`). Production callers pass `None` to use the located
+    /// sibling/workspace binary.
+    pub fn start(parser_override: Option<&Path>) -> KernelResult<Self> {
+        let binary: PathBuf = match parser_override {
+            Some(p) => p.to_path_buf(),
+            None => locate_step_parser_binary()
+                .ok_or_else(|| KernelError::Geometry("zylforge-step-parser binary not found".into()))?,
+        };
+
+        let mut child = Command::new(&binary)
+            .arg("--session")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(KernelError::Io)?;
+
+        let mut stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| KernelError::Geometry("session child had no stdin".into()))?;
+        let stdout = BufReader::new(
+            child
+                .stdout
+                .take()
+                .ok_or_else(|| KernelError::Geometry("session child had no stdout".into()))?,
+        );
+
+        let hello = ClientMessage::Hello(ClientHello {
+            protocol: PROTOCOL_VERSION,
+            client: Some("kernel".into()),
+            capabilities: vec![],
+        });
+        let hello_bytes =
+            serde_json::to_vec(&hello).map_err(|e| KernelError::Geometry(e.to_string()))?;
+        stdin
+            .write_all(&hello_bytes)
+            .and_then(|_| stdin.write_all(b"\n"))
+            .and_then(|_| stdin.flush())
+            .map_err(KernelError::Io)?;
+
+        let mut reader = stdout;
+        match read_bounded_line(&mut reader, super::protocol::MAX_FRAME_BYTES) {
+            Ok(LineResult::Line(line)) => {
+                let msg: ServerMessage = serde_json::from_str(&line)
+                    .map_err(|e| KernelError::Geometry(format!("session negotiation malformed: {e}")))?;
+                match msg {
+                    ServerMessage::Ready(_) => Ok(Self {
+                        child: Some(child),
+                        stdin: Some(stdin),
+                        stdout: Some(reader),
+                        next_id: 0,
+                        active_slot: None,
+                    }),
+                    ServerMessage::Fatal(f) => {
+                        let _ = child.kill();
+                        Err(KernelError::Geometry(format!(
+                            "session negotiation fatal ({}): {}",
+                            f.code, f.message
+                        )))
+                    }
+                    other => {
+                        let _ = child.kill();
+                        Err(KernelError::Geometry(format!(
+                            "unexpected message during negotiation: {other:?}"
+                        )))
+                    }
+                }
+            }
+            Ok(LineResult::Eof) => {
+                let _ = child.kill();
+                Err(KernelError::Geometry(
+                    "session closed before sending ready".into(),
+                ))
+            }
+            Ok(LineResult::Oversize) => {
+                let _ = child.kill();
+                Err(KernelError::Geometry(
+                    "session sent an oversize negotiation frame".into(),
+                ))
+            }
+            Err(e) => {
+                let _ = child.kill();
+                Err(KernelError::Io(e))
+            }
+        }
+    }
+
+    /// Send a raw request and await its matching response. Used by the typed
+    /// helpers and by tests that exercise unknown/error paths.
+    pub fn request_raw(&mut self, op: &str, params: Value) -> KernelResult<super::isolated_parser::ShapeData> {
+        let id = format!("op-{}", self.next_id);
+        self.next_id += 1;
+        let req = ClientMessage::Request(Request::new(id.clone(), op, params));
+        let req_bytes =
+            serde_json::to_vec(&req).map_err(|e| KernelError::Geometry(e.to_string()))?;
+        {
+            let stdin = self
+                .stdin
+                .as_mut()
+                .ok_or_else(|| KernelError::Geometry("session stdin unavailable".into()))?;
+            stdin
+                .write_all(&req_bytes)
+                .and_then(|_| stdin.write_all(b"\n"))
+                .and_then(|_| stdin.flush())
+                .map_err(KernelError::Io)?;
+        }
+
+        let stdout = self
+            .stdout
+            .as_mut()
+            .ok_or_else(|| KernelError::Geometry("session stdout unavailable".into()))?;
+        loop {
+            match read_bounded_line(stdout, super::protocol::MAX_FRAME_BYTES) {
+                Ok(LineResult::Line(line)) => {
+                    let msg: ServerMessage = serde_json::from_str(&line).map_err(|e| {
+                        KernelError::Geometry(format!("malformed session response: {e}"))
+                    })?;
+                    match msg {
+                        ServerMessage::Result(r) if r.id == id => {
+                            self.active_slot = Some(r.slot.clone());
+                            return Ok(r.data);
+                        }
+                        ServerMessage::Error(e) if e.id.as_deref() == Some(id.as_str()) => {
+                            return Err(KernelError::Geometry(format!(
+                                "operation {op} failed ({}): {}",
+                                e.code, e.message
+                            )));
+                        }
+                        ServerMessage::Fatal(f) => {
+                            let _ = self.kill();
+                            return Err(KernelError::Geometry(format!(
+                                "session fatal ({}): {}",
+                                f.code, f.message
+                            )));
+                        }
+                        // Out-of-order frame (should not happen — server is
+                        // ordered): ignore and keep reading our response.
+                        _ => continue,
+                    }
+                }
+                Ok(LineResult::Eof) => {
+                    let _ = self.kill();
+                    return Err(KernelError::Geometry(
+                        "session ended before responding".into(),
+                    ));
+                }
+                Ok(LineResult::Oversize) => {
+                    let _ = self.kill();
+                    return Err(KernelError::Geometry(
+                        "session sent an oversize response frame".into(),
+                    ));
+                }
+                Err(e) => {
+                    let _ = self.kill();
+                    return Err(KernelError::Io(e));
+                }
+            }
+        }
+    }
+
+    pub fn create_box(&mut self, dx_mm: f64, dy_mm: f64, dz_mm: f64) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "create_box",
+            json!({ "dx_mm": dx_mm, "dy_mm": dy_mm, "dz_mm": dz_mm }),
+        )
+    }
+
+    pub fn create_cylinder(&mut self, r_mm: f64, h_mm: f64) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw("create_cylinder", json!({ "r_mm": r_mm, "h_mm": h_mm }))
+    }
+
+    /// Translate the active shape (or `input_slot` if given) by `(dx, dy, dz)`.
+    pub fn transform(
+        &mut self,
+        dx_mm: f64,
+        dy_mm: f64,
+        dz_mm: f64,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        let input_slot = self.active_slot.clone();
+        self.request_raw(
+            "transform",
+            json!({ "dx_mm": dx_mm, "dy_mm": dy_mm, "dz_mm": dz_mm, "input_slot": input_slot }),
+        )
+    }
+
+    /// The slot the last successful operation was stored under. Callers need this
+    /// to name operands for a boolean, since transient slot ids are the only way
+    /// to refer to intermediate geometry that never touches the filesystem.
+    pub fn active_slot(&self) -> Option<&str> {
+        self.active_slot.as_deref()
+    }
+
+    /// Extrude a closed planar profile along a vector.
+    pub fn extrude(
+        &mut self,
+        profile: &super::occt_ffi::SketchProfile,
+        vector_mm: [f64; 3],
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "extrude",
+            json!({ "profile": profile, "vector_mm": vector_mm }),
+        )
+    }
+
+    /// Build a boolean between `target_slot` (default: active) and `tool_slot`.
+    pub fn boolean(
+        &mut self,
+        op: super::occt_ffi::BooleanOp,
+        tool_slot: &str,
+        target_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "boolean",
+            json!({ "op": op, "tool_slot": tool_slot, "target_slot": target_slot }),
+        )
+    }
+
+    /// Round the selected edges of the active shape (or `input_slot`).
+    pub fn fillet(
+        &mut self,
+        size_mm: f64,
+        edges: &super::occt_ffi::EdgeSelection,
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "fillet",
+            json!({ "size_mm": size_mm, "edges": edges, "input_slot": input_slot }),
+        )
+    }
+
+    /// Bevel the selected edges of the active shape (or `input_slot`).
+    pub fn chamfer(
+        &mut self,
+        size_mm: f64,
+        edges: &super::occt_ffi::EdgeSelection,
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "chamfer",
+            json!({ "size_mm": size_mm, "edges": edges, "input_slot": input_slot }),
+        )
+    }
+
+    /// Load an existing STEP file into a new slot. The input half of the replay
+    /// bridge: a persisted document body re-enters the session as geometry without
+    /// the parent ever holding a `Solid`.
+    pub fn import_step(
+        &mut self,
+        path: &std::path::Path,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "import_step",
+            json!({ "path": path.to_string_lossy() }),
+        )
+    }
+
+    /// Write a slot's solid to a STEP file. The output half of the replay bridge:
+    /// the measured result becomes bytes the document can persist.
+    pub fn serialize_to(
+        &mut self,
+        path: &std::path::Path,
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "serialize",
+            json!({ "path": path.to_string_lossy(), "input_slot": input_slot }),
+        )
+    }
+
+    /// Forcibly terminate the worker (used by crash-containment tests and Drop).
+    pub fn kill(&mut self) -> KernelResult<()> {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        self.stdin = None;
+        self.stdout = None;
+        Ok(())
+    }
+
+    /// Gracefully end the session: close our write end so the worker sees EOF and
+    /// exits with code 0, then reap it.
+    pub fn close(&mut self) -> KernelResult<()> {
+        // Dropping stdin closes the pipe.
+        self.stdin = None;
+        if let Some(mut child) = self.child.take() {
+            // Give the child a moment to exit cleanly on EOF.
+            let _ = child.wait();
+        }
+        self.stdout = None;
+        Ok(())
+    }
+}
+
+impl Drop for SessionClient {
+    fn drop(&mut self) {
+        let _ = self.kill();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geometry::isolated_parser::ShapeData;
+    use crate::geometry::protocol::{
+        self, ClientMessage, ServerMessage, WorkerError, CAP_CREATE_BOX, CAP_TRANSFORM,
+        PROTOCOL_VERSION,
+    };
+
+    // PROTO-01: hello serializes with the negotiated version + capabilities.
+    #[test]
+    fn proto_01_hello_roundtrip() {
+        let hello = ClientMessage::Hello(ClientHello {
+            protocol: PROTOCOL_VERSION,
+            client: Some("kernel".into()),
+            capabilities: vec![],
+        });
+        let s = serde_json::to_string(&hello).unwrap();
+        assert!(s.contains("\"type\":\"hello\""));
+        assert!(s.contains(&format!("\"protocol\":{PROTOCOL_VERSION}")));
+        let back: ClientMessage = serde_json::from_str(&s).unwrap();
+        assert_eq!(back, hello);
+    }
+
+    // PROTO-02: request carries an explicit op id and typed params.
+    #[test]
+    fn proto_02_request_roundtrip() {
+        let req = ClientMessage::Request(Request::new(
+            "op-7",
+            "create_box",
+            json!({ "dx_mm": 100.0, "dy_mm": 50.0, "dz_mm": 20.0 }),
+        ));
+        let s = serde_json::to_string(&req).unwrap();
+        assert!(s.contains("\"id\":\"op-7\""));
+        assert!(s.contains("\"op\":\"create_box\""));
+        let back: ClientMessage = serde_json::from_str(&s).unwrap();
+        assert_eq!(back, req);
+    }
+
+    // PROTO-03: ready advertises supported capabilities and the frame bound.
+    #[test]
+    fn proto_03_ready_advertises_capabilities() {
+        let ready = negotiate(&ClientHello {
+            protocol: PROTOCOL_VERSION,
+            client: None,
+            capabilities: vec![],
+        })
+        .unwrap();
+        assert_eq!(ready.protocol, PROTOCOL_VERSION);
+        assert!(ready.capabilities.contains(&CAP_CREATE_BOX.to_string()));
+        assert!(ready.capabilities.contains(&CAP_TRANSFORM.to_string()));
+        assert_eq!(ready.max_frame_bytes, protocol::MAX_FRAME_BYTES);
+    }
+
+    // PROTO-04: fail-closed negotiation rejects a mismatched version.
+    #[test]
+    fn proto_04_negotiation_fail_closed() {
+        let err = negotiate(&ClientHello {
+            protocol: 1,
+            client: None,
+            capabilities: vec![],
+        })
+        .unwrap_err();
+        assert_eq!(err.code(), "PROTOCOL_VERSION_UNSUPPORTED");
+        let err = negotiate(&ClientHello {
+            protocol: 3,
+            client: None,
+            capabilities: vec![],
+        })
+        .unwrap_err();
+        assert_eq!(err.code(), "PROTOCOL_VERSION_UNSUPPORTED");
+    }
+
+    // PROTO-05: error and fatal messages carry stable codes.
+    #[test]
+    fn proto_05_error_fatal_codes() {
+        let e = ServerError::from_worker(
+            Some("op-1".into()),
+            &WorkerError::OpInvalidParams {
+                detail: "bad".into(),
+            },
+        );
+        assert_eq!(e.code, "OP_INVALID_PARAMS");
+        assert_eq!(e.id.as_deref(), Some("op-1"));
+        let f = ServerFatal::from_worker(&WorkerError::SessionAborted);
+        assert_eq!(f.code, "SESSION_ABORTED");
+    }
+
+    // PROTO-06: every WorkerError code is stable and non-empty.
+    #[test]
+    fn proto_06_worker_error_taxonomy() {
+        let cases = [
+            WorkerError::ProtocolVersionUnsupported { requested: 9 },
+            WorkerError::ProtocolInvalidFrame,
+            WorkerError::ProtocolMalformedMessage { detail: "x".into() },
+            WorkerError::ProtocolUnknownOp { op: "y".into() },
+            WorkerError::OpInvalidParams { detail: "z".into() },
+            WorkerError::OpExecutionFailed { detail: "w".into() },
+            WorkerError::SessionAborted,
+        ];
+        for c in cases {
+            assert!(!c.code().is_empty());
+            assert!(!c.message().is_empty());
+        }
+    }
+
+    // PROTO-07: a result frame echoes the request id and carries a slot.
+    #[test]
+    fn proto_07_result_roundtrip() {
+        let fake = ShapeData {
+            volume_mm3: 1.0,
+            area_mm2: 1.0,
+            center_mm: [0.0, 0.0, 0.0],
+            bounding_box_mm: [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            is_watertight: true,
+            face_count: 6,
+            edge_count: 12,
+            faces: vec![],
+            edges: vec![],
+            mesh: crate::geometry::MeshData {
+                schema_version: 1,
+                vertices: vec![],
+                normals: vec![],
+                indices: vec![],
+                face_ids: vec![],
+                edges: vec![],
+                bounds_mm: [0.0; 6],
+            },
+            topology: None,
+            source_file: "x".into(),
+        };
+        let r = ServerMessage::Result(ResponseResult {
+            id: "op-1".into(),
+            data: fake,
+            slot: "slot-0".into(),
+        });
+        let s = serde_json::to_string(&r).unwrap();
+        assert!(s.contains("\"type\":\"result\""));
+        assert!(s.contains("\"id\":\"op-1\""));
+        assert!(s.contains("\"slot\":\"slot-0\""));
+    }
+
+    // PROTO-08: the supported operation set matches the server switch.
+    #[test]
+    fn proto_08_supported_ops_consistent() {
+        let caps = protocol::supported_capabilities();
+        assert!(caps.contains(&"create_box".to_string()));
+        assert!(caps.contains(&"create_cylinder".to_string()));
+        assert!(caps.contains(&"transform".to_string()));
+    }
+
+    /// Drive the server loop over in-memory pipes (no subprocess, no temp files).
+    fn run_script(script: &str) -> (i32, Vec<String>) {
+        let mut input = std::io::Cursor::new(script.as_bytes().to_vec());
+        let mut out: Vec<u8> = Vec::new();
+        let code = run_session_server(&mut input, &mut out);
+        let lines: Vec<String> = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|l| l.to_string())
+            .collect();
+        (code, lines)
+    }
+
+    // PROTO-09: a valid hello + request yields a ready then a result.
+    #[test]
+    fn proto_09_server_happy_path() {
+        let script = format!(
+            "{{\"type\":\"hello\",\"protocol\":{PROTOCOL_VERSION}}}\n\
+             {{\"type\":\"request\",\"id\":\"op-1\",\"op\":\"create_box\",\"params\":{{\"dx_mm\":100,\"dy_mm\":50,\"dz_mm\":20}}}}\n"
+        );
+        let (code, lines) = run_script(&script);
+        assert_eq!(code, 0);
+        assert_eq!(lines.len(), 2);
+        let ready: ServerMessage = serde_json::from_str(&lines[0]).unwrap();
+        assert!(matches!(ready, ServerMessage::Ready(_)));
+        let result: ServerMessage = serde_json::from_str(&lines[1]).unwrap();
+        match result {
+            ServerMessage::Result(r) => {
+                assert_eq!(r.id, "op-1");
+                // OCCT measures volume as a real (inexact) float; assert within epsilon.
+                assert!(
+                    (r.data.volume_mm3 - 100_000.0).abs() < 1e-6,
+                    "box volume must be measured by OCCT, got {}",
+                    r.data.volume_mm3
+                );
+                assert!(r.slot.starts_with("slot-"));
+            }
+            other => panic!("expected result, got {other:?}"),
+        }
+    }
+
+    // PROTO-10: an oversize frame forces a fatal and exit 1 (bounded frames).
+    #[test]
+    fn proto_10_oversize_frame_fatal() {
+        let huge = "x".repeat(protocol::MAX_FRAME_BYTES + 10);
+        let script = format!(
+            "{{\"type\":\"hello\",\"protocol\":{PROTOCOL_VERSION}}}\n{huge}\n"
+        );
+        let (code, lines) = run_script(&script);
+        assert_eq!(code, 1);
+        // The Ready frame is always first; the fatal follows the oversize frame.
+        assert_eq!(lines.len(), 2, "expected ready + fatal");
+        let fatal: ServerMessage = serde_json::from_str(&lines[1]).unwrap();
+        match fatal {
+            ServerMessage::Fatal(f) => assert_eq!(f.code, "PROTOCOL_INVALID_FRAME"),
+            other => panic!("expected fatal, got {other:?}"),
+        }
+    }
+
+    // PROTO-11: unknown op yields a recoverable error; the session keeps serving.
+    #[test]
+    fn proto_11_unknown_op_recoverable() {
+        let script = format!(
+            "{{\"type\":\"hello\",\"protocol\":{PROTOCOL_VERSION}}}\n\
+             {{\"type\":\"request\",\"id\":\"op-1\",\"op\":\"frobnicate\",\"params\":{{}}}}\n\
+             {{\"type\":\"request\",\"id\":\"op-2\",\"op\":\"create_box\",\"params\":{{\"dx_mm\":10,\"dy_mm\":10,\"dz_mm\":10}}}}\n"
+        );
+        let (code, lines) = run_script(&script);
+        assert_eq!(code, 0);
+        assert_eq!(lines.len(), 3); // ready + error + result
+        let err: ServerMessage = serde_json::from_str(&lines[1]).unwrap();
+        match err {
+            ServerMessage::Error(e) => {
+                assert_eq!(e.code, "PROTOCOL_UNKNOWN_OP");
+                assert_eq!(e.id.as_deref(), Some("op-1"));
+            }
+            other => panic!("expected error, got {other:?}"),
+        }
+        let result: ServerMessage = serde_json::from_str(&lines[2]).unwrap();
+        assert!(matches!(result, ServerMessage::Result(_)));
+    }
+
+    // PROTO-12: invalid params yield OP_INVALID_PARAMS, session survives.
+    #[test]
+    fn proto_12_invalid_params_recoverable() {
+        let script = format!(
+            "{{\"type\":\"hello\",\"protocol\":{PROTOCOL_VERSION}}}\n\
+             {{\"type\":\"request\",\"id\":\"op-1\",\"op\":\"create_box\",\"params\":{{\"dx_mm\":-5,\"dy_mm\":10,\"dz_mm\":10}}}}\n\
+             {{\"type\":\"request\",\"id\":\"op-2\",\"op\":\"create_box\",\"params\":{{\"dx_mm\":10,\"dy_mm\":10,\"dz_mm\":10}}}}\n"
+        );
+        let (code, lines) = run_script(&script);
+        assert_eq!(code, 0);
+        let err: ServerMessage = serde_json::from_str(&lines[1]).unwrap();
+        match err {
+            ServerMessage::Error(e) => assert_eq!(e.code, "OP_INVALID_PARAMS"),
+            other => panic!("expected error, got {other:?}"),
+        }
+        let result: ServerMessage = serde_json::from_str(&lines[2]).unwrap();
+        assert!(matches!(result, ServerMessage::Result(_)));
+    }
+
+    // PROTO-13: transform chains off the active slot (no file round trip).
+    #[test]
+    fn proto_13_transform_chains_on_active_slot() {
+        let script = format!(
+            "{{\"type\":\"hello\",\"protocol\":{PROTOCOL_VERSION}}}\n\
+             {{\"type\":\"request\",\"id\":\"op-1\",\"op\":\"create_box\",\"params\":{{\"dx_mm\":100,\"dy_mm\":50,\"dz_mm\":20}}}}\n\
+             {{\"type\":\"request\",\"id\":\"op-2\",\"op\":\"transform\",\"params\":{{\"dx_mm\":10,\"dy_mm\":0,\"dz_mm\":0}}}}\n"
+        );
+        let (code, lines) = run_script(&script);
+        assert_eq!(code, 0);
+        let r1: ServerMessage = serde_json::from_str(&lines[1]).unwrap();
+        let r2: ServerMessage = serde_json::from_str(&lines[2]).unwrap();
+        if let (ServerMessage::Result(a), ServerMessage::Result(b)) = (r1, r2) {
+            // Box from origin: center (50,25,10). After +10 on X: (60,25,10).
+            assert!((a.data.center_mm[0] - 50.0).abs() < 1e-6);
+            assert!((b.data.center_mm[0] - 60.0).abs() < 1e-6);
+            assert_eq!(a.data.volume_mm3, b.data.volume_mm3);
+        } else {
+            panic!("expected two results");
+        }
+    }
+
+    // PROTO-14: transform with no available shape is a structured error.
+    #[test]
+    fn proto_14_transform_without_shape_errors() {
+        let script = format!(
+            "{{\"type\":\"hello\",\"protocol\":{PROTOCOL_VERSION}}}\n\
+             {{\"type\":\"request\",\"id\":\"op-1\",\"op\":\"transform\",\"params\":{{\"dx_mm\":1,\"dy_mm\":1,\"dz_mm\":1}}}}\n"
+        );
+        let (code, lines) = run_script(&script);
+        assert_eq!(code, 0);
+        let err: ServerMessage = serde_json::from_str(&lines[1]).unwrap();
+        match err {
+            ServerMessage::Error(e) => assert_eq!(e.code, "OP_INVALID_PARAMS"),
+            other => panic!("expected error, got {other:?}"),
+        }
+    }
+
+    // PROTO-15: a hello requesting an unsupported version is a fatal exit.
+    #[test]
+    fn proto_15_version_mismatch_fatal() {
+        let script = "{\"type\":\"hello\",\"protocol\":1}\n".to_string();
+        let (code, lines) = run_script(&script);
+        assert_eq!(code, 1);
+        let fatal: ServerMessage = serde_json::from_str(&lines[0]).unwrap();
+        match fatal {
+            ServerMessage::Fatal(f) => assert_eq!(f.code, "PROTOCOL_VERSION_UNSUPPORTED"),
+            other => panic!("expected fatal, got {other:?}"),
+        }
+    }
+
+    // PROTO-16: a malformed first frame (not hello) is a fatal exit.
+    #[test]
+    fn proto_16_bad_first_frame_fatal() {
+        let script = "{\"type\":\"request\",\"id\":\"x\",\"op\":\"create_box\",\"params\":{}}\n".to_string();
+        let (code, lines) = run_script(&script);
+        assert_eq!(code, 1);
+        let fatal: ServerMessage = serde_json::from_str(&lines[0]).unwrap();
+        assert!(matches!(fatal, ServerMessage::Fatal(_)));
+    }
+
+    // PROTO-17: v1 protocol constants are untouched by F2 (v1 remains).
+    #[test]
+    fn proto_17_v1_protocol_constant_intact() {
+        assert_eq!(
+            crate::geometry::isolated_parser::STEP_PARSER_PROTOCOL_VERSION,
+            1
+        );
+    }
+}

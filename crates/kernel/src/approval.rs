@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
-use uuid::Uuid;
 
 use crate::{KernelError, KernelResult};
 
@@ -62,14 +61,22 @@ impl fmt::Debug for ApprovalAuthority {
 }
 
 impl ApprovalAuthority {
-    /// Generate a fresh process-local signing key from two UUID-v4 values.
-    /// UUID v4 uses the platform CSPRNG through the `uuid` crate.
+    /// Generate a fresh process-local signing key from 32 raw CSPRNG bytes.
+    ///
+    /// This previously concatenated two UUID v4 values. That yields only 244 bits
+    /// of entropy in a 256-bit key, because UUID v4 fixes 4 version bits and 2
+    /// variant bits at publicly known positions — twelve known bits across the
+    /// pair. Not exploitable against HMAC-SHA256, but there is no reason to ship a
+    /// signing key with structure in it when the platform CSPRNG is right here.
+    ///
+    /// `getrandom` reads the OS entropy source directly and cannot fail on any
+    /// supported desktop platform; if it ever did, continuing with a partially
+    /// initialised key would be worse than refusing, so this panics rather than
+    /// silently degrading the gate.
     pub fn generate() -> Self {
-        let first = Uuid::new_v4();
-        let second = Uuid::new_v4();
         let mut key = [0_u8; 32];
-        key[..16].copy_from_slice(first.as_bytes());
-        key[16..].copy_from_slice(second.as_bytes());
+        getrandom::fill(&mut key)
+            .expect("the operating system CSPRNG must be available to mint an approval key");
         Self { key }
     }
 

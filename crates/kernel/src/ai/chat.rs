@@ -940,6 +940,9 @@ fn run_provider_stream(
 mod tests {
     use super::*;
     use crate::ai::config::AiConfig;
+    // Only the `cloud-http` header tests build config maps; without that feature the
+    // import would be dead.
+    #[cfg(feature = "cloud-http")]
     use std::collections::BTreeMap;
 
     fn request(messages: &[(&str, &str)], temperature: f64) -> ChatRequest {
@@ -1153,7 +1156,7 @@ mod tests {
         ]));
         let headers = stream_auth_headers(ProviderKind::Anthropic, &cfg);
         assert!(headers.iter().any(|(k, v)| k == "x-api-key" && v == "sk-ant-test"));
-        assert!(headers.iter().any(|(k, v)| k == "anthropic-version"));
+        assert!(headers.iter().any(|(k, _)| k == "anthropic-version"));
     }
 
     #[cfg(feature = "cloud-http")]

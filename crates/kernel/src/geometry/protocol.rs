@@ -1,0 +1,316 @@
+//! v2 NDJSON session protocol for the isolated `zylforge-step-parser` worker.
+//!
+//! WIRE CONTRACT (line-delimited JSON over stdin/stdout):
+//! ```text
+//!   client → hello    {"type":"hello","protocol":2,"client":"kernel","capabilities":[]}
+//!   server → ready    {"type":"ready","protocol":2,"capabilities":["create_box",...],"max_frame_bytes":16777216,"server":"zylforge-step-parser"}
+//!   client → request  {"type":"request","id":"op-1","op":"create_box","params":{"dx_mm":100,"dy_mm":50,"dz_mm":20}}
+//!   server → result   {"type":"result","id":"op-1","data":<ShapeData>,"slot":"slot-0"}
+//!   server → error    {"type":"error","id":"op-1","code":"OP_INVALID_PARAMS","message":"..."}
+//!   server → fatal    {"type":"fatal","code":"PROTOCOL_VERSION_UNSUPPORTED","message":"..."}
+//! ```
+//!
+//! DESIGN PRINCIPLES (CAD-01 master directive, F2 authorization):
+//! - *Negotiated protocol version*: the client announces the version it wants;
+//!   the server only accepts its exact supported version. Any mismatch is
+//!   **fail-closed** — the server emits `fatal` and exits rather than silently
+//!   downgrading. v1 (the positional CLI) is a separate, untouched surface.
+//! - *Explicit operation IDs*: every `request` carries a caller-chosen `id`; the
+//!   matching `result`/`error` echoes it, so request/response stay ordered and
+//!   correlate even under pipelining.
+//! - *Typed parameters*: each operation names a `params` object deserialized
+//!   into a strongly-typed struct server-side; malformed params are a structured
+//!   `OP_INVALID_PARAMS` error, not a panic.
+//! - *Bounded frames*: every frame is a single line capped at `MAX_FRAME_BYTES`.
+//!   The reader refuses to buffer beyond that, so a buggy/abusive client cannot
+//!   exhaust memory. The bound is advertised in `ready`.
+//! - *Capability advertisement*: `ready` lists the operations this worker
+//!   actually implements, so the client can fail fast on unsupported ops.
+//! - *Structured errors*: every error carries a stable `code` (see
+//!   [`WorkerError`]) plus a human-readable `message`.
+//! - *Ordered request/response*: the server answers each `request` in arrival
+//!   order; per-request errors are recoverable (the session keeps running).
+//!
+//! This module is pure data + negotiation logic. The I/O framing and the
+//! in-process session server/client live in [`crate::geometry::session`].
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::isolated_parser::ShapeData;
+
+/// The only protocol version this implementation speaks. Bump only when the
+/// wire contract changes incompatibly; negotiation is exact-match (fail-closed).
+pub const PROTOCOL_VERSION: u32 = 2;
+
+/// Maximum bytes of a single NDJSON frame (input or output). Reading past this
+/// bound is refused before any unbounded allocation occurs.
+pub const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
+
+pub const CAP_CREATE_BOX: &str = "create_box";
+pub const CAP_CREATE_CYLINDER: &str = "create_cylinder";
+pub const CAP_TRANSFORM: &str = "transform";
+pub const CAP_EXTRUDE: &str = "extrude";
+pub const CAP_BOOLEAN: &str = "boolean";
+pub const CAP_FILLET: &str = "fillet";
+pub const CAP_CHAMFER: &str = "chamfer";
+pub const CAP_IMPORT_STEP: &str = "import_step";
+pub const CAP_SERIALIZE: &str = "serialize";
+
+/// Operations this worker advertises. Keep in sync with `execute_op` in
+/// `session.rs`; an advertised-but-unimplemented op is a protocol bug.
+pub fn supported_capabilities() -> Vec<String> {
+    vec![
+        CAP_CREATE_BOX.to_string(),
+        CAP_CREATE_CYLINDER.to_string(),
+        CAP_TRANSFORM.to_string(),
+        CAP_EXTRUDE.to_string(),
+        CAP_BOOLEAN.to_string(),
+        CAP_FILLET.to_string(),
+        CAP_CHAMFER.to_string(),
+        CAP_IMPORT_STEP.to_string(),
+        CAP_SERIALIZE.to_string(),
+    ]
+}
+
+/// Structured worker error taxonomy. `code()` is the stable wire string; the
+/// message is human-readable detail. Recoverable per-request faults use
+/// `PROTOCOL_*`/`OP_*` codes carried on `error`; unrecoverable session faults
+/// use `fatal`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkerError {
+    ProtocolVersionUnsupported { requested: u32 },
+    ProtocolInvalidFrame,
+    ProtocolMalformedMessage { detail: String },
+    ProtocolUnknownOp { op: String },
+    OpInvalidParams { detail: String },
+    OpExecutionFailed { detail: String },
+    SessionAborted,
+}
+
+impl WorkerError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            WorkerError::ProtocolVersionUnsupported { .. } => "PROTOCOL_VERSION_UNSUPPORTED",
+            WorkerError::ProtocolInvalidFrame => "PROTOCOL_INVALID_FRAME",
+            WorkerError::ProtocolMalformedMessage { .. } => "PROTOCOL_MALFORMED_MESSAGE",
+            WorkerError::ProtocolUnknownOp { .. } => "PROTOCOL_UNKNOWN_OP",
+            WorkerError::OpInvalidParams { .. } => "OP_INVALID_PARAMS",
+            WorkerError::OpExecutionFailed { .. } => "OP_EXECUTION_FAILED",
+            WorkerError::SessionAborted => "SESSION_ABORTED",
+        }
+    }
+
+    pub fn message(&self) -> String {
+        match self {
+            WorkerError::ProtocolVersionUnsupported { requested } => format!(
+                "protocol version {requested} is not supported; this worker only speaks v{PROTOCOL_VERSION} (fail-closed)"
+            ),
+            WorkerError::ProtocolInvalidFrame => {
+                format!("frame exceeded the {MAX_FRAME_BYTES}-byte bounded limit")
+            }
+            WorkerError::ProtocolMalformedMessage { detail } => detail.clone(),
+            WorkerError::ProtocolUnknownOp { op } => format!("unknown operation: {op}"),
+            WorkerError::OpInvalidParams { detail } => detail.clone(),
+            WorkerError::OpExecutionFailed { detail } => detail.clone(),
+            WorkerError::SessionAborted => "session aborted".to_string(),
+        }
+    }
+}
+
+/// Strongly-typed parameter objects. Deserialized from each request's `params`
+/// so the kernel enforces shape at the boundary instead of trusting raw JSON.
+#[derive(Debug, Clone, Deserialize)]
+pub struct BoxParams {
+    pub dx_mm: f64,
+    pub dy_mm: f64,
+    pub dz_mm: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CylinderParams {
+    pub r_mm: f64,
+    pub h_mm: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct TransformParams {
+    pub dx_mm: f64,
+    pub dy_mm: f64,
+    pub dz_mm: f64,
+    #[serde(default)]
+    pub input_slot: Option<String>,
+}
+
+/// Extrude a closed planar profile along a vector. The profile is authored data:
+/// it is what the feature document persists, and the solid is derived from it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ExtrudeParams {
+    pub profile: super::occt_ffi::SketchProfile,
+    pub vector_mm: [f64; 3],
+}
+
+/// A boolean between two in-session slots.
+///
+/// `tool_slot` is REQUIRED and `target_slot` defaults to the active slot. Making
+/// the tool implicit would let a cut depend on request ordering, which quietly
+/// makes the model irreproducible — the opposite of what a feature document is for.
+#[derive(Debug, Clone, Deserialize)]
+pub struct BooleanParams {
+    pub op: super::occt_ffi::BooleanOp,
+    pub tool_slot: String,
+    #[serde(default)]
+    pub target_slot: Option<String>,
+}
+
+/// Fillet or chamfer. One shape, one size, one edge selection; the op itself
+/// distinguishes round from bevel.
+#[derive(Debug, Clone, Deserialize)]
+pub struct BlendParams {
+    /// Fillet radius or chamfer distance, in millimetres.
+    pub size_mm: f64,
+    pub edges: super::occt_ffi::EdgeSelection,
+    #[serde(default)]
+    pub input_slot: Option<String>,
+}
+
+/// Load an existing STEP file into a session slot.
+///
+/// This is what lets a persisted document body re-enter a session: the parent
+/// never holds a `Solid`, so it hands the worker a path and gets back a slot. It is
+/// the input half of the replay bridge.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ImportStepParams {
+    pub path: String,
+}
+
+/// Serialize a slot's solid to a STEP file on disk.
+///
+/// The output half of the replay bridge. Bytes go to a file rather than inline in
+/// a frame: a STEP body is unbounded in principle, frames are capped at 16 MiB, and
+/// the atomic no-clobber write already exists for the v1 export verbs. The reply
+/// carries the byte count and the path so the parent can read and verify.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SerializeParams {
+    pub path: String,
+    #[serde(default)]
+    pub input_slot: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Client → server messages
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ClientMessage {
+    Hello(ClientHello),
+    Request(Request),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ClientHello {
+    pub protocol: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Request {
+    pub id: String,
+    pub op: String,
+    pub params: Value,
+}
+
+impl Request {
+    pub fn new(id: impl Into<String>, op: impl Into<String>, params: Value) -> Self {
+        Self {
+            id: id.into(),
+            op: op.into(),
+            params,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Server → client messages
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ServerMessage {
+    Ready(ServerReady),
+    Result(ResponseResult),
+    Error(ServerError),
+    Fatal(ServerFatal),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ServerReady {
+    pub protocol: u32,
+    pub capabilities: Vec<String>,
+    pub max_frame_bytes: usize,
+    #[serde(default)]
+    pub server: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResponseResult {
+    pub id: String,
+    pub data: ShapeData,
+    /// Transient in-session slot the resulting shape was stored under. The
+    /// client may reference it in a later `transform` `input_slot`. Slot IDs are
+    /// worker-internal and never persisted (transient by CAD-01 design).
+    pub slot: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ServerError {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ServerFatal {
+    pub code: String,
+    pub message: String,
+}
+
+impl ServerError {
+    pub fn from_worker(id: Option<String>, err: &WorkerError) -> Self {
+        Self {
+            id,
+            code: err.code().to_string(),
+            message: err.message(),
+        }
+    }
+}
+
+impl ServerFatal {
+    pub fn from_worker(err: &WorkerError) -> Self {
+        Self {
+            code: err.code().to_string(),
+            message: err.message(),
+        }
+    }
+}
+
+/// Fail-closed negotiation: accept only the exact supported version. Returns the
+/// `ready` payload on success; the mismatched-version error otherwise.
+pub fn negotiate(hello: &ClientHello) -> Result<ServerReady, WorkerError> {
+    if hello.protocol != PROTOCOL_VERSION {
+        return Err(WorkerError::ProtocolVersionUnsupported {
+            requested: hello.protocol,
+        });
+    }
+    Ok(ServerReady {
+        protocol: PROTOCOL_VERSION,
+        capabilities: supported_capabilities(),
+        max_frame_bytes: MAX_FRAME_BYTES,
+        server: "zylforge-step-parser".to_string(),
+    })
+}

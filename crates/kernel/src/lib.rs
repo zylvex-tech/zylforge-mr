@@ -10,8 +10,10 @@ pub mod error;
 pub mod gate;
 pub mod geometry;
 pub mod institution;
+pub mod model;
 pub mod measurement;
 pub mod plan;
+pub mod release;
 pub mod sync;
 
 pub use error::{KernelError, KernelResult};

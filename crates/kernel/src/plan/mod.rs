@@ -40,6 +40,86 @@ pub enum PlannedOperation {
     CreateCylinder { r_mm: f64, h_mm: f64 },
     /// Translate the active body by (dx, dy, dz) millimetres.
     TranslateActive { dx_mm: f64, dy_mm: f64, dz_mm: f64 },
+    /// Extrude a closed planar profile along a vector.
+    ExtrudeProfile {
+        profile: crate::model::ProfileValue,
+        vector_mm: [f64; 3],
+    },
+    /// Boolean the active body against the body produced by `tool_feature`.
+    /// The tool is named by FEATURE, never by a transient session slot, so an
+    /// approved operation still denotes the same geometry after a restart.
+    BooleanActive {
+        kind: crate::model::BooleanKind,
+        tool_feature: String,
+    },
+    /// Round the selected edges of the active body.
+    FilletActive {
+        radius_mm: f64,
+        edges: crate::model::EdgeSetValue,
+    },
+    /// Bevel the selected edges of the active body.
+    ChamferActive {
+        distance_mm: f64,
+        edges: crate::model::EdgeSetValue,
+    },
+}
+
+/// Append a length-prefixed byte field.
+///
+/// Length prefixing is what stops two different parameter sets from encoding to
+/// the same bytes. Without it a 2-point profile and a flattened 6-number vector
+/// would be indistinguishable, and an approval token issued for one would
+/// authorize the other — the same reasoning as `approval::append_field`.
+fn append_len_prefixed(bytes: &mut Vec<u8>, field: &[u8]) {
+    bytes.extend_from_slice(&(field.len() as u32).to_be_bytes());
+    bytes.extend_from_slice(field);
+}
+
+fn append_f64(bytes: &mut Vec<u8>, value: f64) {
+    bytes.extend_from_slice(&value.to_bits().to_be_bytes());
+}
+
+/// Canonical bytes for an authored profile. The point count is length-prefixed and
+/// point ORDER is preserved, because a polygon's winding is engineering-significant.
+fn append_profile(bytes: &mut Vec<u8>, profile: &crate::model::ProfileValue) {
+    match profile {
+        crate::model::ProfileValue::Polygon { points_mm } => {
+            bytes.push(1);
+            bytes.extend_from_slice(&(points_mm.len() as u32).to_be_bytes());
+            for point in points_mm {
+                for axis in point {
+                    append_f64(bytes, *axis);
+                }
+            }
+        }
+        crate::model::ProfileValue::Circle { r_mm, normal } => {
+            bytes.push(2);
+            append_f64(bytes, *r_mm);
+            for axis in normal {
+                append_f64(bytes, *axis);
+            }
+        }
+    }
+}
+
+/// Canonical bytes for an authored edge selection.
+fn append_edge_set(bytes: &mut Vec<u8>, edges: &crate::model::EdgeSetValue) {
+    match edges {
+        crate::model::EdgeSetValue::All => bytes.push(1),
+        crate::model::EdgeSetValue::AtZ { z_mm, tol_mm } => {
+            bytes.push(2);
+            append_f64(bytes, *z_mm);
+            append_f64(bytes, *tol_mm);
+        }
+    }
+}
+
+fn boolean_discriminant(kind: crate::model::BooleanKind) -> u8 {
+    match kind {
+        crate::model::BooleanKind::Union => 1,
+        crate::model::BooleanKind::Subtract => 2,
+        crate::model::BooleanKind::Intersect => 3,
+    }
 }
 
 impl PlannedOperation {
@@ -69,6 +149,31 @@ impl PlannedOperation {
                 bytes.extend_from_slice(&dx_mm.to_bits().to_be_bytes());
                 bytes.extend_from_slice(&dy_mm.to_bits().to_be_bytes());
                 bytes.extend_from_slice(&dz_mm.to_bits().to_be_bytes());
+            }
+            PlannedOperation::ExtrudeProfile {
+                profile,
+                vector_mm,
+            } => {
+                bytes.push(4);
+                append_profile(&mut bytes, profile);
+                for axis in vector_mm {
+                    append_f64(&mut bytes, *axis);
+                }
+            }
+            PlannedOperation::BooleanActive { kind, tool_feature } => {
+                bytes.push(5);
+                bytes.push(boolean_discriminant(*kind));
+                append_len_prefixed(&mut bytes, tool_feature.as_bytes());
+            }
+            PlannedOperation::FilletActive { radius_mm, edges } => {
+                bytes.push(6);
+                append_f64(&mut bytes, *radius_mm);
+                append_edge_set(&mut bytes, edges);
+            }
+            PlannedOperation::ChamferActive { distance_mm, edges } => {
+                bytes.push(7);
+                append_f64(&mut bytes, *distance_mm);
+                append_edge_set(&mut bytes, edges);
             }
         }
         bytes
@@ -110,8 +215,98 @@ impl PlannedOperation {
                 trim(*dy_mm),
                 trim(*dz_mm),
             ),
+            PlannedOperation::ExtrudeProfile {
+                profile,
+                vector_mm,
+            } => {
+                let distance = vector_length(vector_mm);
+                match profile {
+                    crate::model::ProfileValue::Polygon { points_mm } => format!(
+                        "Extrude a closed {}-point profile {} mm along ({}, {}, {}). \
+                         Expected volume {} mm³ — the kernel will measure the real value on execution.",
+                        points_mm.len(),
+                        trim(distance),
+                        trim(vector_mm[0]),
+                        trim(vector_mm[1]),
+                        trim(vector_mm[2]),
+                        trim(polygon_area_mm2(points_mm) * distance),
+                    ),
+                    crate::model::ProfileValue::Circle { r_mm, .. } => format!(
+                        "Extrude a radius {} mm circular profile {} mm. \
+                         Expected volume {} mm³ — the kernel will measure the real value on execution.",
+                        trim(*r_mm),
+                        trim(distance),
+                        trim(std::f64::consts::PI * r_mm * r_mm * distance),
+                    ),
+                }
+            }
+            PlannedOperation::BooleanActive { kind, tool_feature } => {
+                let verb = match kind {
+                    crate::model::BooleanKind::Union => "Join",
+                    crate::model::BooleanKind::Subtract => "Cut",
+                    crate::model::BooleanKind::Intersect => "Intersect",
+                };
+                format!(
+                    "{verb} the active body against the body from feature {tool_feature}. \
+                     The kernel will measure the real result on execution; a cut that removes \
+                     all material is reported as a failure, not an empty body."
+                )
+            }
+            PlannedOperation::FilletActive { radius_mm, edges } => format!(
+                "Round {} of the active body with a {} mm radius. \
+                 The kernel will measure the real result on execution.",
+                edge_set_phrase(edges),
+                trim(*radius_mm),
+            ),
+            PlannedOperation::ChamferActive { distance_mm, edges } => format!(
+                "Bevel {} of the active body by {} mm. \
+                 The kernel will measure the real result on execution.",
+                edge_set_phrase(edges),
+                trim(*distance_mm),
+            ),
         }
     }
+}
+
+fn vector_length(v: &[f64; 3]) -> f64 {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+
+/// Plain-language description of an edge selection, for the approval surface. An
+/// operator approving a blend needs to know WHICH edges, not just the radius.
+fn edge_set_phrase(edges: &crate::model::EdgeSetValue) -> String {
+    match edges {
+        crate::model::EdgeSetValue::All => "every edge".to_string(),
+        crate::model::EdgeSetValue::AtZ { z_mm, .. } => {
+            format!("the edges lying at z = {} mm", trim(*z_mm))
+        }
+    }
+}
+
+/// Signed area of a closed polygon by the shoelace formula, absolute value taken
+/// so winding direction does not change the magnitude. Used only for the
+/// *expected* extrusion volume shown at approval time; the kernel measures the
+/// real value after execution and that measurement is the authority.
+///
+/// The polygon is assumed planar — which the geometry layer enforces when it
+/// builds the profile — and the area is computed in the plane of largest
+/// projection so a profile authored on any of the three principal planes works.
+fn polygon_area_mm2(points: &[[f64; 3]]) -> f64 {
+    if points.len() < 3 {
+        return 0.0;
+    }
+    let shoelace = |a: usize, b: usize| -> f64 {
+        let mut acc = 0.0;
+        for i in 0..points.len() {
+            let p = points[i];
+            let q = points[(i + 1) % points.len()];
+            acc += p[a] * q[b] - q[a] * p[b];
+        }
+        acc.abs() / 2.0
+    };
+    // Take the largest of the three principal projections: for a planar polygon
+    // the other two are foreshortened, and this one is the true area.
+    shoelace(0, 1).max(shoelace(1, 2)).max(shoelace(2, 0))
 }
 
 /// A planned operation plus provenance for the approval surface. `provenance`
@@ -130,6 +325,33 @@ pub struct OperationPlan {
     pub geometry_params_hash: String,
     #[serde(default)]
     pub approval_token: Option<ApprovalToken>,
+}
+
+impl OperationPlan {
+    /// Build a plan directly from an already-resolved operation.
+    ///
+    /// The natural-language entry points parse a request into an operation; a
+    /// MODEL-driven caller already has the operation (resolved from a persisted
+    /// feature) and needs a plan around it so the same approval gate applies. The
+    /// hashes are computed here rather than accepted, so a caller cannot supply a
+    /// hash that fails to match the operation it is asking to approve.
+    pub fn for_operation(operation: PlannedOperation, request: impl Into<String>) -> Self {
+        let request = request.into();
+        let source_intent_hash = source_intent_hash(request.trim());
+        let geometry_params_hash = operation.geometry_params_hash();
+        Self {
+            plan_id: Uuid::new_v4().to_string(),
+            summary: operation.summary(),
+            provenance: "Parameters resolved deterministically from the persisted feature \
+                         document by the kernel — not derived by a language model."
+                .into(),
+            request,
+            source_intent_hash,
+            geometry_params_hash,
+            operation,
+            approval_token: None,
+        }
+    }
 }
 
 /// Exact renderer-returned payload accepted by execute/export. Missing tokens
@@ -157,7 +379,7 @@ impl From<&OperationPlan> for ApprovedOperation {
 }
 
 /// One persisted body in the stateful geometry document. `step_bytes` is the
-/// serialized STEP (AP242) B-Rep that can be re-ingested by a FRESH isolated
+/// serialized STEP (AP214) B-Rep that can be re-ingested by a FRESH isolated
 /// worker for the next operation — the parent never holds a live `Solid`, only
 /// this plain data.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -166,6 +388,12 @@ pub struct DocumentBody {
     pub label: String,
     pub step_bytes: Vec<u8>,
     pub shape: isolated_parser::ShapeData,
+    /// The feature that produced this body, when it came from a parametric model.
+    /// A boolean names its tool by FEATURE, so the replay bridge needs this link to
+    /// find the tool body's bytes. `None` for bodies created outside a model (e.g. a
+    /// one-off natural-language box).
+    #[serde(default)]
+    pub feature_id: Option<String>,
 }
 
 /// The stateful engineering document: a registry of named bodies plus the active
@@ -179,8 +407,7 @@ pub struct GeometryDocument {
 }
 
 impl GeometryDocument {
-    pub fn active_body(&self) -> Option<&DocumentBody> {
-        self.active_body_id
+    pub fn active_body(&self) -> Option<&DocumentBody> {        self.active_body_id
             .as_ref()
             .and_then(|id| self.bodies.iter().find(|b| &b.id == id))
     }
@@ -441,8 +668,250 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
             // A rigid move does not change volume; no volume/dimension fact is
             // derived for it (the caller can measure the moved body directly).
         }
+        PlannedOperation::ExtrudeProfile {
+            profile,
+            vector_mm,
+        } => {
+            let distance = vector_length(vector_mm);
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Height,
+                distance,
+                "mm",
+                "plan:extrude.distance",
+            ));
+            let area = match profile {
+                crate::model::ProfileValue::Polygon { points_mm } => polygon_area_mm2(points_mm),
+                crate::model::ProfileValue::Circle { r_mm, .. } => {
+                    std::f64::consts::PI * r_mm * r_mm
+                }
+            };
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Volume,
+                area * distance,
+                "mm3",
+                "plan:extrude.volume",
+            ));
+        }
+        // Booleans and blends change volume by an amount that depends on the input
+        // body, so there is no analytic prediction to offer. Emitting a guess here
+        // would feed a fabricated number into constraint evaluation, which is worse
+        // than an honest UNKNOWN — the caller measures the real result instead.
+        PlannedOperation::BooleanActive { .. }
+        | PlannedOperation::FilletActive { .. }
+        | PlannedOperation::ChamferActive { .. } => {}
     }
     facts
+}
+
+/// The one place that states why a modelling operation cannot run through the
+/// stateless v1 paths. Kept single-sourced so the message cannot drift between the
+/// dispatch sites.
+fn modelling_needs_session(operation: &str) -> KernelError {
+    KernelError::Planning(format!(
+        "{operation} has no stateless v1 execution path. Execute it through \
+         `execute_with_document`, which replays it on the v2 session worker against the \
+         document's bodies and returns the OCCT-measured result."
+    ))
+}
+
+fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
+    match operation {
+        PlannedOperation::ExtrudeProfile { .. } => "ExtrudeProfile",
+        PlannedOperation::BooleanActive { .. } => "BooleanActive",
+        PlannedOperation::FilletActive { .. } => "FilletActive",
+        PlannedOperation::ChamferActive { .. } => "ChamferActive",
+        PlannedOperation::CreateBox { .. } => "CreateBox",
+        PlannedOperation::CreateCylinder { .. } => "CreateCylinder",
+        PlannedOperation::TranslateActive { .. } => "TranslateActive",
+    }
+}
+
+/// A scratch directory for the STEP files the replay bridge exchanges with the
+/// worker, removed on drop so a failed replay never leaves geometry behind.
+struct ReplayScratch {
+    dir: std::path::PathBuf,
+}
+
+impl ReplayScratch {
+    fn new() -> KernelResult<Self> {
+        // Uniqueness comes from pid + a monotonically increasing counter, so two
+        // replays in the same process cannot collide (the atomic write refuses to
+        // clobber, so a collision would be a hard failure rather than corruption —
+        // but a clear name is better than relying on that).
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "zylforge-replay-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).map_err(|e| {
+            KernelError::Geometry(format!("could not create replay scratch directory: {e}"))
+        })?;
+        Ok(Self { dir })
+    }
+
+    fn path(&self, name: &str) -> std::path::PathBuf {
+        self.dir.join(name)
+    }
+
+    /// Write existing STEP bytes so the worker can import them.
+    fn stage(&self, name: &str, bytes: &[u8]) -> KernelResult<std::path::PathBuf> {
+        let path = self.path(name);
+        isolated_parser::write_step_atomic_new(&path, bytes)?;
+        Ok(path)
+    }
+}
+
+impl Drop for ReplayScratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Replay a modelling operation on the v2 session worker against the document's
+/// bodies, and return both the OCCT-measured result and its STEP bytes.
+///
+/// This is the execution bridge for the four modelling operations. The parent still
+/// never holds a `Solid`: existing bodies are staged to STEP files, imported into
+/// worker slots, operated on, and the result is serialized back out. Every fact
+/// returned is measured by the kernel through the same `measure_shape` path as a
+/// loaded STEP file — nothing is inferred from the operation that produced it.
+///
+/// Caller must have already verified the approval token; this function performs no
+/// authorization of its own, exactly like the other `execute_*` internals.
+fn replay_modelling_operation(
+    operation: &PlannedOperation,
+    doc: &GeometryDocument,
+) -> KernelResult<(isolated_parser::ShapeData, Vec<u8>)> {
+    let scratch = ReplayScratch::new()?;
+    let mut session = geometry::session::SessionClient::start(None)?;
+
+    let result = (|| -> KernelResult<isolated_parser::ShapeData> {
+        match operation {
+            PlannedOperation::ExtrudeProfile {
+                profile,
+                vector_mm,
+            } => {
+                // Stateless: no existing body participates.
+                session.extrude(&to_session_profile(profile), *vector_mm)
+            }
+            PlannedOperation::BooleanActive { kind, tool_feature } => {
+                let target = require_active_body(doc, "boolean")?;
+                let tool = doc
+                    .bodies
+                    .iter()
+                    .find(|b| b.feature_id.as_deref() == Some(tool_feature.as_str()))
+                    .ok_or_else(|| {
+                        KernelError::Planning(format!(
+                            "the boolean tool body for feature {tool_feature} is not in the \
+                             document; regenerate the features it depends on first"
+                        ))
+                    })?;
+
+                let target_path = scratch.stage("target.step", &target.step_bytes)?;
+                let tool_path = scratch.stage("tool.step", &tool.step_bytes)?;
+                session.import_step(&target_path)?;
+                let target_slot = require_slot(&session, "target")?;
+                session.import_step(&tool_path)?;
+                let tool_slot = require_slot(&session, "tool")?;
+                session.boolean(to_session_boolean(*kind), &tool_slot, Some(&target_slot))
+            }
+            PlannedOperation::FilletActive { radius_mm, edges } => {
+                let active = require_active_body(doc, "fillet")?;
+                let path = scratch.stage("target.step", &active.step_bytes)?;
+                session.import_step(&path)?;
+                let slot = require_slot(&session, "input")?;
+                session.fillet(*radius_mm, &to_session_edges(edges), Some(&slot))
+            }
+            PlannedOperation::ChamferActive { distance_mm, edges } => {
+                let active = require_active_body(doc, "chamfer")?;
+                let path = scratch.stage("target.step", &active.step_bytes)?;
+                session.import_step(&path)?;
+                let slot = require_slot(&session, "input")?;
+                session.chamfer(*distance_mm, &to_session_edges(edges), Some(&slot))
+            }
+            other => Err(modelling_needs_session(modelling_operation_name(other))),
+        }
+    })();
+
+    let shape = result?;
+    // Serialize the result so the document can persist it and a later operation can
+    // re-ingest it.
+    let out = scratch.path("result.step");
+    session.serialize_to(&out, None)?;
+    let step_bytes = std::fs::read(&out).map_err(|e| {
+        KernelError::Geometry(format!("could not read the replayed STEP result: {e}"))
+    })?;
+    session.close()?;
+    Ok((shape, step_bytes))
+}
+
+fn require_active_body<'a>(
+    doc: &'a GeometryDocument,
+    operation: &str,
+) -> KernelResult<&'a DocumentBody> {
+    doc.active_body().ok_or_else(|| {
+        KernelError::Planning(format!(
+            "no active body to {operation}; create or regenerate a body first"
+        ))
+    })
+}
+
+fn require_slot(
+    session: &geometry::session::SessionClient,
+    role: &str,
+) -> KernelResult<String> {
+    session
+        .active_slot()
+        .map(|s| s.to_string())
+        .ok_or_else(|| {
+            KernelError::Geometry(format!(
+                "the worker returned no slot for the {role} body; the session cannot continue"
+            ))
+        })
+}
+
+/// Map the model layer's kernel-agnostic profile onto the geometry layer's
+/// execution type. The conversion lives here, at the boundary, so the model stays
+/// free of OCCT concepts.
+fn to_session_profile(profile: &crate::model::ProfileValue) -> geometry::occt_ffi::SketchProfile {
+    match profile {
+        crate::model::ProfileValue::Polygon { points_mm } => {
+            geometry::occt_ffi::SketchProfile::Polygon {
+                points_mm: points_mm.clone(),
+            }
+        }
+        crate::model::ProfileValue::Circle { r_mm, normal } => {
+            geometry::occt_ffi::SketchProfile::Circle {
+                r_mm: *r_mm,
+                normal: *normal,
+            }
+        }
+    }
+}
+
+/// Map an authored edge set onto an execution selection. Authored sets are always
+/// geometric, so this never produces the id-based variant — which is exactly the
+/// property that makes a persisted selection reproducible.
+fn to_session_edges(edges: &crate::model::EdgeSetValue) -> geometry::occt_ffi::EdgeSelection {
+    match edges {
+        crate::model::EdgeSetValue::All => geometry::occt_ffi::EdgeSelection::All,
+        crate::model::EdgeSetValue::AtZ { z_mm, tol_mm } => {
+            geometry::occt_ffi::EdgeSelection::AtZ {
+                z_mm: *z_mm,
+                tol_mm: *tol_mm,
+            }
+        }
+    }
+}
+
+fn to_session_boolean(kind: crate::model::BooleanKind) -> geometry::occt_ffi::BooleanOp {
+    match kind {
+        crate::model::BooleanKind::Union => geometry::occt_ffi::BooleanOp::Union,
+        crate::model::BooleanKind::Subtract => geometry::occt_ffi::BooleanOp::Subtract,
+        crate::model::BooleanKind::Intersect => geometry::occt_ffi::BooleanOp::Intersect,
+    }
 }
 
 /// Resolve a planned operation AND evaluate the caller's typed constraints
@@ -562,6 +1031,15 @@ pub fn execute_isolated(
              execute_with_document instead of execute_isolated"
                 .into(),
         )),
+        // Planned and approvable; isolated v1 execution for these is not
+        // implemented yet — `modelling_needs_session` is the single source of that
+        // message and names the path that does work.
+        other @ (PlannedOperation::ExtrudeProfile { .. }
+        | PlannedOperation::BooleanActive { .. }
+        | PlannedOperation::FilletActive { .. }
+        | PlannedOperation::ChamferActive { .. }) => {
+            Err(modelling_needs_session(modelling_operation_name(other)))
+        }
     }
 }
 
@@ -600,6 +1078,8 @@ pub fn execute_with_document(
                 label,
                 step_bytes,
                 shape: shape.clone(),
+                // Created outside a parametric model; no feature produced it.
+                feature_id: None,
             });
             Ok(shape)
         }
@@ -616,6 +1096,8 @@ pub fn execute_with_document(
                 label,
                 step_bytes,
                 shape: shape.clone(),
+                // Created outside a parametric model; no feature produced it.
+                feature_id: None,
             });
             Ok(shape)
         }
@@ -641,27 +1123,79 @@ pub fn execute_with_document(
                 label,
                 step_bytes,
                 shape: shape.clone(),
+                // Created outside a parametric model; no feature produced it.
+                feature_id: None,
+            });
+            Ok(shape)
+        }
+        // The modelling operations replay on the v2 session worker against the
+        // document's bodies. The result's STEP bytes come back with it, so the new
+        // body is immediately usable as the input to the next operation.
+        other @ (PlannedOperation::ExtrudeProfile { .. }
+        | PlannedOperation::BooleanActive { .. }
+        | PlannedOperation::FilletActive { .. }
+        | PlannedOperation::ChamferActive { .. }) => {
+            let (shape, step_bytes) = replay_modelling_operation(other, doc)?;
+            let id = doc.next_body_id();
+            doc.set_active(DocumentBody {
+                id,
+                label: other.summary(),
+                step_bytes,
+                shape: shape.clone(),
+                // Set by the model-driven caller that knows which feature this was;
+                // a directly-executed operation has no feature identity.
+                feature_id: None,
             });
             Ok(shape)
         }
     }
 }
 
+/// Execute an APPROVED operation attributed to a specific model FEATURE.
+///
+/// Identical to [`execute_with_document`] except that the resulting body records
+/// which feature produced it. That attribution is what lets a later boolean find its
+/// tool body: a boolean names its tool by feature, never by a transient slot or an
+/// incidental body id.
+pub fn execute_feature_with_document(
+    approved: &ApprovedOperation,
+    authority: &ApprovalAuthority,
+    doc: &mut GeometryDocument,
+    feature_id: &str,
+) -> KernelResult<isolated_parser::ShapeData> {
+    let shape = execute_with_document(approved, authority, doc)?;
+    if let Some(id) = doc.active_body_id.clone() {
+        if let Some(body) = doc.bodies.iter_mut().find(|b| b.id == id) {
+            body.feature_id = Some(feature_id.to_string());
+        }
+    }
+    Ok(shape)
+}
+
 fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
-    match *operation {
+    match operation {
         PlannedOperation::CreateBox {
             dx_mm,
             dy_mm,
             dz_mm,
-        } => geometry::create_box(dx_mm, dy_mm, dz_mm),
+        } => geometry::create_box(*dx_mm, *dy_mm, *dz_mm),
         PlannedOperation::CreateCylinder { r_mm, h_mm } => {
-            geometry::create_cylinder(r_mm, h_mm)
+            geometry::create_cylinder(*r_mm, *h_mm)
         }
         PlannedOperation::TranslateActive { .. } => Err(KernelError::Planning(
             "TranslateActive requires the stateful document's active body; use \
              execute_with_document instead of execute"
                 .into(),
         )),
+        // Planned and approvable; isolated v1 execution for these is not
+        // implemented yet — `modelling_needs_session` is the single source of that
+        // message and names the path that does work.
+        other @ (PlannedOperation::ExtrudeProfile { .. }
+        | PlannedOperation::BooleanActive { .. }
+        | PlannedOperation::FilletActive { .. }
+        | PlannedOperation::ChamferActive { .. }) => {
+            Err(modelling_needs_session(modelling_operation_name(&other)))
+        }
     }
 }
 
@@ -719,22 +1253,40 @@ pub fn export_step_bytes_to_path(
              through the document-aware export path instead"
                 .into(),
         )),
+        // Planned and approvable; isolated v1 execution for these is not
+        // implemented yet — `modelling_needs_session` is the single source of that
+        // message and names the path that does work.
+        other @ (PlannedOperation::ExtrudeProfile { .. }
+        | PlannedOperation::BooleanActive { .. }
+        | PlannedOperation::FilletActive { .. }
+        | PlannedOperation::ChamferActive { .. }) => {
+            Err(modelling_needs_session(modelling_operation_name(other)))
+        }
     }
 }
 
 fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<u8>> {
-    match *operation {
+    match operation {
         PlannedOperation::CreateBox {
             dx_mm,
             dy_mm,
             dz_mm,
-        } => geometry::create_box_step_bytes(dx_mm, dy_mm, dz_mm),
+        } => geometry::create_box_step_bytes(*dx_mm, *dy_mm, *dz_mm),
         PlannedOperation::CreateCylinder { r_mm, h_mm } => {
-            geometry::create_cylinder_step_bytes(r_mm, h_mm)
+            geometry::create_cylinder_step_bytes(*r_mm, *h_mm)
         }
         PlannedOperation::TranslateActive { .. } => Err(KernelError::Planning(
             "TranslateActive export requires the document's active body".into(),
         )),
+        // Planned and approvable; isolated v1 execution for these is not
+        // implemented yet — `modelling_needs_session` is the single source of that
+        // message and names the path that does work.
+        other @ (PlannedOperation::ExtrudeProfile { .. }
+        | PlannedOperation::BooleanActive { .. }
+        | PlannedOperation::FilletActive { .. }
+        | PlannedOperation::ChamferActive { .. }) => {
+            Err(modelling_needs_session(modelling_operation_name(&other)))
+        }
     }
 }
 
@@ -1076,6 +1628,10 @@ mod tests {
 
     const TEST_SECRET: &[u8; 32] = b"0123456789abcdef0123456789abcdef";
 
+    /// Scalar dimensions of a primitive/translate operation, for the natural-language
+    /// planning tests. The modelling operations carry non-scalar parameters, so a
+    /// three-number summary is meaningless for them and this panics rather than
+    /// returning zeros a test might then assert against.
     fn dims(op: &PlannedOperation) -> [f64; 3] {
         match *op {
             PlannedOperation::CreateBox {
@@ -1087,6 +1643,10 @@ mod tests {
             PlannedOperation::TranslateActive { dx_mm, dy_mm, dz_mm } => {
                 [dx_mm, dy_mm, dz_mm]
             }
+            ref other => panic!(
+                "dims() is only meaningful for scalar operations, not {}",
+                modelling_operation_name(other)
+            ),
         }
     }
 
@@ -1610,5 +2170,293 @@ mod tests {
             plan_geometry_operation_constrained("box 10x20x30", &authority, &constraints, &[])
                 .unwrap();
         assert_eq!(set.overall, crate::constraint::ConstraintStatus::Unknown);
+    }
+
+    // -----------------------------------------------------------------------
+    // Approval binding for the modelling operations. The whole point of extending
+    // `canonical_bytes` is that a token issued for one profile must not authorize a
+    // different one. These prove it rather than assert it in a comment.
+    // -----------------------------------------------------------------------
+
+    use crate::model::{BooleanKind, EdgeSetValue, ProfileValue};
+
+    fn rect(w: f64, h: f64) -> ProfileValue {
+        ProfileValue::Polygon {
+            points_mm: vec![[0.0, 0.0, 0.0], [w, 0.0, 0.0], [w, h, 0.0], [0.0, h, 0.0]],
+        }
+    }
+
+    /// Issue a real token for `operation`, then verify it against `tampered`.
+    fn approval_survives_swap(
+        operation: PlannedOperation,
+        tampered: PlannedOperation,
+    ) -> KernelResult<()> {
+        let authority = ApprovalAuthority::from_key(*TEST_SECRET);
+        let plan_id = "plan-tamper";
+        let request = "modelling operation";
+        let token = ApprovalToken::issue(
+            TEST_SECRET,
+            plan_id,
+            source_intent_hash(request),
+            operation.geometry_params_hash(),
+        )?;
+        let approved = ApprovedOperation {
+            plan_id: plan_id.to_string(),
+            request: request.to_string(),
+            operation: tampered,
+            approval_token: Some(token),
+        };
+        verify_approved_payload(&approved, &authority)
+    }
+
+    #[test]
+    fn an_approval_token_is_bound_to_the_exact_profile() {
+        let original = PlannedOperation::ExtrudeProfile {
+            profile: rect(100.0, 50.0),
+            vector_mm: [0.0, 0.0, 20.0],
+        };
+        // Unchanged: the token must verify.
+        approval_survives_swap(original.clone(), original.clone())
+            .expect("an untampered modelling operation must verify");
+
+        // One dimension of the profile altered → the token must not authorize it.
+        let widened = PlannedOperation::ExtrudeProfile {
+            profile: rect(100.1, 50.0),
+            vector_mm: [0.0, 0.0, 20.0],
+        };
+        assert!(
+            approval_survives_swap(original.clone(), widened).is_err(),
+            "a 0.1 mm change to the profile must invalidate the approval"
+        );
+
+        // Extrusion distance altered.
+        let deeper = PlannedOperation::ExtrudeProfile {
+            profile: rect(100.0, 50.0),
+            vector_mm: [0.0, 0.0, 20.5],
+        };
+        assert!(
+            approval_survives_swap(original.clone(), deeper).is_err(),
+            "changing the extrusion vector must invalidate the approval"
+        );
+
+        // Same numbers, different point ORDER — a reversed winding is different
+        // geometry intent and must not be authorized by the original token.
+        let reversed = PlannedOperation::ExtrudeProfile {
+            profile: ProfileValue::Polygon {
+                points_mm: vec![
+                    [0.0, 50.0, 0.0],
+                    [100.0, 50.0, 0.0],
+                    [100.0, 0.0, 0.0],
+                    [0.0, 0.0, 0.0],
+                ],
+            },
+            vector_mm: [0.0, 0.0, 20.0],
+        };
+        assert!(
+            approval_survives_swap(original, reversed).is_err(),
+            "reordering profile points must invalidate the approval"
+        );
+    }
+
+    #[test]
+    fn an_approval_token_is_bound_to_the_exact_edge_selection() {
+        let original = PlannedOperation::FilletActive {
+            radius_mm: 3.0,
+            edges: EdgeSetValue::AtZ {
+                z_mm: 20.0,
+                tol_mm: 1e-6,
+            },
+        };
+        approval_survives_swap(original.clone(), original.clone())
+            .expect("an untampered blend must verify");
+
+        // Widening the selection from one plane to every edge is a materially
+        // different operation on the part.
+        let all_edges = PlannedOperation::FilletActive {
+            radius_mm: 3.0,
+            edges: EdgeSetValue::All,
+        };
+        assert!(
+            approval_survives_swap(original.clone(), all_edges).is_err(),
+            "broadening the edge selection must invalidate the approval"
+        );
+
+        // A different plane.
+        let other_plane = PlannedOperation::FilletActive {
+            radius_mm: 3.0,
+            edges: EdgeSetValue::AtZ {
+                z_mm: 0.0,
+                tol_mm: 1e-6,
+            },
+        };
+        assert!(
+            approval_survives_swap(original.clone(), other_plane).is_err(),
+            "selecting a different plane must invalidate the approval"
+        );
+
+        // A bigger radius.
+        let bigger = PlannedOperation::FilletActive {
+            radius_mm: 4.0,
+            edges: EdgeSetValue::AtZ {
+                z_mm: 20.0,
+                tol_mm: 1e-6,
+            },
+        };
+        assert!(
+            approval_survives_swap(original, bigger).is_err(),
+            "changing the blend size must invalidate the approval"
+        );
+    }
+
+    #[test]
+    fn a_fillet_token_cannot_authorize_a_chamfer() {
+        let edges = EdgeSetValue::All;
+        let fillet = PlannedOperation::FilletActive {
+            radius_mm: 3.0,
+            edges: edges.clone(),
+        };
+        let chamfer = PlannedOperation::ChamferActive {
+            distance_mm: 3.0,
+            edges,
+        };
+        assert_ne!(
+            fillet.geometry_params_hash(),
+            chamfer.geometry_params_hash(),
+            "a round and a bevel of the same size must not share a parameter hash"
+        );
+        assert!(
+            approval_survives_swap(fillet, chamfer).is_err(),
+            "an approved round must not authorize a bevel"
+        );
+    }
+
+    #[test]
+    fn a_boolean_token_is_bound_to_the_kind_and_the_tool_feature() {
+        let cut = PlannedOperation::BooleanActive {
+            kind: BooleanKind::Subtract,
+            tool_feature: "f-drill".into(),
+        };
+        approval_survives_swap(cut.clone(), cut.clone()).expect("untampered cut must verify");
+
+        let join = PlannedOperation::BooleanActive {
+            kind: BooleanKind::Union,
+            tool_feature: "f-drill".into(),
+        };
+        assert!(
+            approval_survives_swap(cut.clone(), join).is_err(),
+            "swapping subtract for union must invalidate the approval"
+        );
+
+        let other_tool = PlannedOperation::BooleanActive {
+            kind: BooleanKind::Subtract,
+            tool_feature: "f-other".into(),
+        };
+        assert!(
+            approval_survives_swap(cut, other_tool).is_err(),
+            "cutting with a different tool body must invalidate the approval"
+        );
+    }
+
+    /// Length prefixing exists so two different parameter sets cannot encode to the
+    /// same bytes. Without it, a profile whose point list is split differently would
+    /// collide.
+    #[test]
+    fn profiles_that_differ_only_in_point_grouping_hash_differently() {
+        let three = PlannedOperation::ExtrudeProfile {
+            profile: ProfileValue::Polygon {
+                points_mm: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0]],
+            },
+            vector_mm: [0.0, 0.0, 5.0],
+        };
+        let four = PlannedOperation::ExtrudeProfile {
+            profile: ProfileValue::Polygon {
+                points_mm: vec![
+                    [0.0, 0.0, 0.0],
+                    [10.0, 0.0, 0.0],
+                    [10.0, 10.0, 0.0],
+                    [0.0, 10.0, 0.0],
+                ],
+            },
+            vector_mm: [0.0, 0.0, 5.0],
+        };
+        assert_ne!(three.geometry_params_hash(), four.geometry_params_hash());
+    }
+
+    /// The expected extrusion volume shown at approval time must be right, because
+    /// it feeds constraint evaluation. L-section: 40x10 + 10x20 = 600 mm² x 100 mm.
+    #[test]
+    fn extrude_plan_facts_use_the_real_polygon_area() {
+        let authority = ApprovalAuthority::from_key(*TEST_SECRET);
+        let operation = PlannedOperation::ExtrudeProfile {
+            profile: ProfileValue::Polygon {
+                points_mm: vec![
+                    [0.0, 0.0, 0.0],
+                    [40.0, 0.0, 0.0],
+                    [40.0, 10.0, 0.0],
+                    [10.0, 10.0, 0.0],
+                    [10.0, 30.0, 0.0],
+                    [0.0, 30.0, 0.0],
+                ],
+            },
+            vector_mm: [0.0, 0.0, 100.0],
+        };
+        let plan = OperationPlan {
+            plan_id: "p".into(),
+            summary: operation.summary(),
+            provenance: "test".into(),
+            request: "extrude".into(),
+            source_intent_hash: source_intent_hash("extrude"),
+            geometry_params_hash: operation.geometry_params_hash(),
+            operation,
+            approval_token: None,
+        };
+        let _ = &authority;
+
+        let volume = plan_facts(&plan)
+            .into_iter()
+            .find(|f| f.source == "plan:extrude.volume")
+            .expect("an extrusion must project a volume fact");
+        assert!(
+            (volume.value - 60_000.0).abs() < 0.01,
+            "expected 60000 mm^3 from the shoelace area, got {}",
+            volume.value
+        );
+        assert!(plan.summary.contains("60000"), "summary: {}", plan.summary);
+    }
+
+    /// Booleans and blends have no analytic volume, and must not invent one.
+    #[test]
+    fn booleans_and_blends_project_no_fabricated_volume() {
+        for operation in [
+            PlannedOperation::BooleanActive {
+                kind: BooleanKind::Subtract,
+                tool_feature: "f".into(),
+            },
+            PlannedOperation::FilletActive {
+                radius_mm: 2.0,
+                edges: EdgeSetValue::All,
+            },
+            PlannedOperation::ChamferActive {
+                distance_mm: 2.0,
+                edges: EdgeSetValue::All,
+            },
+        ] {
+            let plan = OperationPlan {
+                plan_id: "p".into(),
+                summary: operation.summary(),
+                provenance: "test".into(),
+                request: "op".into(),
+                source_intent_hash: source_intent_hash("op"),
+                geometry_params_hash: operation.geometry_params_hash(),
+                operation,
+                approval_token: None,
+            };
+            assert!(
+                plan_facts(&plan).is_empty(),
+                "an operation whose result depends on the input body must project no facts, \
+                 not a guess: {}",
+                plan.summary
+            );
+        }
     }
 }

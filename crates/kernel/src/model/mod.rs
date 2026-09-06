@@ -1,0 +1,436 @@
+//! CAD-01 engineering model — the authoritative, generalized feature document.
+//!
+//! This module is the runtime equivalent of `04_FEATURE_DOCUMENT_MODEL.md` and
+//! `05_TOPOLOGICAL_IDENTITY_DESIGN.md`. It defines the in-memory representation
+//! of an engineering model **independently of any specific geometry kernel or
+//! product**. Geometry execution is delegated to [`crate::plan::PlannedOperation`];
+//! this module never builds OCCT shapes.
+//!
+//! CAD-01 authority rules enforced here:
+//!   * No product-specific hardcoding (no gearbox/motor/pump/demo geometry).
+//!   * `FeatureKind` covers only kernel primitives (box, cylinder, translate) and
+//!     an import step — it is NOT a product.
+//!   * All identifiers are stable UUIDs; ordering is deterministic via
+//!     `(authored_index, id_bytes)`, never by hash or insertion accident.
+//!   * `generated_refs` is a DERIVED summary (`DerivedTopologySummary`), never a
+//!     persisted full `EntityRef` list (ratified X1).
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use thiserror::Error;
+use uuid::Uuid;
+
+pub mod authoring;
+pub mod canonical;
+pub mod geometry_value;
+pub mod graph;
+pub mod parameter;
+pub mod provenance;
+pub mod reference;
+pub mod regenerate;
+pub mod serde_v3;
+
+pub use authoring::{author_feature, parameters_of_operation, AuthoredParameters, OriginWitness};
+pub use canonical::{canonical_json, model_definition_canonical, model_fingerprint};
+pub use geometry_value::{BooleanKind, EdgeSetValue, ProfileValue};
+pub use parameter::resolve_parameter;
+pub use provenance::{
+    evaluate_submission, feature_origin, issue_attestation, provenance_origin_of,
+    verify_attestation, AssistTier, AttestationVerdict, FeatureOrigin, PolicyBreach,
+    ProvenanceSummary, SubmissionAttestation, SubmissionEvaluation,
+};
+pub use reference::{DerivedTopologySummary, EntityRef, EntityRefKind, EntityResolution, Origin};
+pub use regenerate::{ExecutionIntent, RegenerationPlan};
+
+/// Stable, opaque identifier newtypes. `serde(transparent)` keeps them on disk as
+/// plain strings while giving the type system a persistent-entity distinction.
+macro_rules! id_newtype {
+    ($name:ident) => {
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+        #[serde(transparent)]
+        pub struct $name(pub String);
+
+        impl $name {
+            /// Generate a fresh random UUID-backed identifier.
+            pub fn new() -> Self {
+                $name(Uuid::new_v4().to_string())
+            }
+            /// Construct from an explicit string (used by tests and deserialization).
+            pub fn from_string(s: impl Into<String>) -> Self {
+                $name(s.into())
+            }
+        }
+
+        impl Default for $name {
+            fn default() -> Self {
+                $name::new()
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "{}", self.0)
+            }
+        }
+    };
+}
+
+id_newtype!(ProjectId);
+id_newtype!(ModelId);
+id_newtype!(FeatureId);
+id_newtype!(ParameterId);
+
+/// A typed model error for the engineering model layer.
+#[derive(Debug, Error, PartialEq)]
+pub enum ModelError {
+    #[error("PARAMETER_ALIAS_CYCLE: parameter {0} participates in an alias cycle")]
+    AliasCycle(ParameterId),
+    #[error("PARAMETER_NOT_FOUND: referenced parameter {0} does not exist")]
+    ParameterNotFound(ParameterId),
+    #[error("PARAMETER_NOT_FINITE: a literal parameter value is not finite")]
+    NotFinite,
+    #[error("DEPENDENCY_CYCLE: features form a cycle through: {0}")]
+    DependencyCycle(String),
+    #[error("REFERENCE_INVALIDATED: {0}")]
+    ReferenceInvalidated(String),
+    #[error("REFERENCE_AMBIGUOUS: {0}")]
+    ReferenceAmbiguous(String),
+    #[error("UNRESOLVED_PARAMETER: feature {0} role {1} could not be resolved")]
+    UnresolvedParameter(FeatureId, String),
+    #[error("V3_SCHEMA: {0}")]
+    V3Schema(String),
+}
+
+pub type ModelResult<T> = Result<T, ModelError>;
+
+/// A model-level named parameter. Its `value` may be a literal number or an alias
+/// to another parameter (resolved at feature-build time).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Parameter {
+    pub id: ParameterId,
+    pub name: String,
+    #[serde(default = "default_unit")]
+    pub unit: String,
+    pub value: ParameterValue,
+}
+
+fn default_unit() -> String {
+    "mm".to_string()
+}
+
+/// A feature parameter binding.
+///
+/// Scalars are `Literal` or `Alias` (a reference to a model-level named
+/// parameter). Non-scalar engineering inputs — a sketch profile, an edge set, a
+/// boolean kind, a reference to the feature supplying a tool body — are their own
+/// variants rather than being smuggled through strings, so the canonicalizer and
+/// the approval binding cover them structurally.
+///
+/// (Forward-compatible `Expression`/`Derived` variants remain intentionally absent
+/// from CAD-01; they are a documented future extension, rejected-on-read.)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ParameterValue {
+    Literal { number: f64 },
+    Alias { source: ParameterId },
+    /// A closed planar sketch profile.
+    Profile { value: geometry_value::ProfileValue },
+    /// A durable, geometric edge selection.
+    EdgeSet { value: geometry_value::EdgeSetValue },
+    /// Which boolean to perform.
+    Boolean { kind: geometry_value::BooleanKind },
+    /// The feature whose body is consumed as the tool of a boolean. Features
+    /// reference FEATURES; only a live session references transient slots.
+    FeatureRef { feature: FeatureId },
+}
+
+impl ParameterValue {
+    pub fn literal(number: f64) -> Self {
+        ParameterValue::Literal { number }
+    }
+    pub fn alias(source: ParameterId) -> Self {
+        ParameterValue::Alias { source }
+    }
+    pub fn profile(value: geometry_value::ProfileValue) -> Self {
+        ParameterValue::Profile { value }
+    }
+    pub fn edge_set(value: geometry_value::EdgeSetValue) -> Self {
+        ParameterValue::EdgeSet { value }
+    }
+    pub fn boolean(kind: geometry_value::BooleanKind) -> Self {
+        ParameterValue::Boolean { kind }
+    }
+    pub fn feature_ref(feature: FeatureId) -> Self {
+        ParameterValue::FeatureRef { feature }
+    }
+
+    /// Whether this binding resolves to a number. Used to give a caller asking for
+    /// a scalar a precise error instead of a type mismatch deep in resolution.
+    pub fn is_scalar(&self) -> bool {
+        matches!(
+            self,
+            ParameterValue::Literal { .. } | ParameterValue::Alias { .. }
+        )
+    }
+
+    /// A short kind name for error messages.
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            ParameterValue::Literal { .. } => "literal",
+            ParameterValue::Alias { .. } => "alias",
+            ParameterValue::Profile { .. } => "profile",
+            ParameterValue::EdgeSet { .. } => "edge_set",
+            ParameterValue::Boolean { .. } => "boolean",
+            ParameterValue::FeatureRef { .. } => "feature_ref",
+        }
+    }
+}
+
+/// The generalized set of feature kinds the CAD-01 foundation understands. These
+/// are KERNEL PRIMITIVES AND OPERATIONS, not products — there is no
+/// gearbox/motor/pump kind, and there never will be one here.
+///
+/// Every variant maps 1:1 onto an operation the geometry kernel actually
+/// implements and the v2 session worker actually advertises. A kind with no
+/// executable operation behind it would be a promise in a data structure, which
+/// is worse than an absent feature.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FeatureKind {
+    /// Import an external STEP file as the model source.
+    ImportStep { path: String },
+    /// Axis-aligned box primitive.
+    PrimitiveBox,
+    /// Cylinder primitive.
+    PrimitiveCylinder,
+    /// Rigid translation of the active body.
+    TranslateBody,
+    /// Extrude a closed planar profile along a vector. This is what makes
+    /// arbitrary prismatic parts possible; box and cylinder are special cases.
+    /// Parameters carry the profile; the solid is always derived, never stored.
+    ExtrudeProfile,
+    /// Boolean between two bodies. `Subtract` is how holes, pockets and slots
+    /// exist at all.
+    BooleanBody,
+    /// Round selected edges.
+    FilletEdges,
+    /// Bevel selected edges.
+    ChamferEdges,
+}
+
+impl FeatureKind {
+    /// The v2 session operation that evaluates this feature, or `None` for kinds
+    /// resolved outside the session protocol (import is a file read).
+    ///
+    /// Keeping this next to the enum is what stops the model and the worker from
+    /// drifting: a new kind with no operation name fails the consistency test.
+    pub fn session_op(&self) -> Option<&'static str> {
+        match self {
+            FeatureKind::ImportStep { .. } => None,
+            FeatureKind::PrimitiveBox => Some("create_box"),
+            FeatureKind::PrimitiveCylinder => Some("create_cylinder"),
+            FeatureKind::TranslateBody => Some("transform"),
+            FeatureKind::ExtrudeProfile => Some("extrude"),
+            FeatureKind::BooleanBody => Some("boolean"),
+            FeatureKind::FilletEdges => Some("fillet"),
+            FeatureKind::ChamferEdges => Some("chamfer"),
+        }
+    }
+
+    /// Every kind, for exhaustiveness checks in tests and UI enumeration.
+    pub fn all() -> Vec<FeatureKind> {
+        vec![
+            FeatureKind::ImportStep {
+                path: String::new(),
+            },
+            FeatureKind::PrimitiveBox,
+            FeatureKind::PrimitiveCylinder,
+            FeatureKind::TranslateBody,
+            FeatureKind::ExtrudeProfile,
+            FeatureKind::BooleanBody,
+            FeatureKind::FilletEdges,
+            FeatureKind::ChamferEdges,
+        ]
+    }
+}
+
+/// The five-state lifecycle of a feature (independent of the `suppressed` flag).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum FeatureState {
+    #[default]
+    Authored,
+    Queued,
+    Evaluating,
+    Evaluated,
+    Failed,
+}
+
+/// A typed, explicit feature error (only present when `state == Failed`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FeatureError {
+    pub code: String,
+    pub message: String,
+}
+
+/// Which body/feature a feature consumes as input.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FeatureInput {
+    pub source_feature: FeatureId,
+    pub slot: String,
+}
+
+/// Provenance of a feature (origin + timestamp). Excluded from the model
+/// fingerprint (timestamps are not definition-significant).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct FeatureProvenance {
+    #[serde(default)]
+    pub origin: String,
+    #[serde(default)]
+    pub at: String,
+}
+
+/// A single feature of the engineering model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Feature {
+    pub id: FeatureId,
+    pub kind: FeatureKind,
+    /// Role → parameter binding (Literal or Alias).
+    #[serde(default)]
+    pub parameters: BTreeMap<String, ParameterValue>,
+    #[serde(default)]
+    pub inputs: Vec<FeatureInput>,
+    #[serde(default)]
+    pub source_refs: Vec<EntityRef>,
+    /// DERIVED summary only (count + digest); full EntityRefs are recomputed on
+    /// regeneration (ratified X1). Never persisted as a full EntityRef list.
+    #[serde(default)]
+    pub generated_refs: DerivedTopologySummary,
+    #[serde(default)]
+    pub state: FeatureState,
+    #[serde(default)]
+    pub error: Option<FeatureError>,
+    #[serde(default)]
+    pub suppressed: bool,
+    #[serde(default)]
+    pub provenance: FeatureProvenance,
+    /// Authoring order; used as the primary tie-break for deterministic ordering.
+    #[serde(default)]
+    pub authored_index: usize,
+}
+
+impl Feature {
+    pub fn new(id: FeatureId, kind: FeatureKind) -> Self {
+        Feature {
+            id,
+            kind,
+            parameters: BTreeMap::new(),
+            inputs: Vec::new(),
+            source_refs: Vec::new(),
+            generated_refs: DerivedTopologySummary::default(),
+            state: FeatureState::Authored,
+            error: None,
+            suppressed: false,
+            provenance: FeatureProvenance::default(),
+            authored_index: 0,
+        }
+    }
+}
+
+/// An imported source file referenced by the model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelImport {
+    pub id: String,
+    pub path: String,
+    #[serde(default)]
+    pub fingerprint: Option<serde_json::Value>,
+}
+
+/// The engineering model: the authoritative parametric definition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Model {
+    pub id: ModelId,
+    #[serde(default)]
+    pub parameters: Vec<Parameter>,
+    #[serde(default)]
+    pub features: Vec<Feature>,
+    #[serde(default)]
+    pub imports: Vec<ModelImport>,
+}
+
+impl Model {
+    pub fn new(id: ModelId) -> Self {
+        Model {
+            id,
+            parameters: Vec::new(),
+            features: Vec::new(),
+            imports: Vec::new(),
+        }
+    }
+
+    /// Look up a model-level parameter by id.
+    pub fn parameter(&self, id: &ParameterId) -> Option<&Parameter> {
+        self.parameters.iter().find(|p| &p.id == id)
+    }
+}
+
+/// Revision context — the persistent revision identity wrapping a model definition.
+/// `created_at` is recorded but excluded from the definition fingerprint.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct RevisionContext {
+    #[serde(default)]
+    pub revision_id: String,
+    #[serde(default)]
+    pub parent_revision: Option<String>,
+    #[serde(default)]
+    pub model_fingerprint: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
+/// Verification is SEPARATE from the definition. The kernel measures facts here;
+/// they are never the authoritative model and are excluded from the fingerprint.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct DerivedVerificationState {
+    #[serde(default)]
+    pub model_fingerprint: Option<String>,
+    #[serde(default)]
+    pub features: Vec<FeatureVerification>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FeatureVerification {
+    pub feature_id: FeatureId,
+    pub topology_digest: String,
+    #[serde(default)]
+    pub facts: Vec<VerificationFact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VerificationFact {
+    pub quantity: String,
+    pub value: f64,
+    pub unit: String,
+}
+
+/// The top-level project, containing one or more models.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub id: ProjectId,
+    pub name: String,
+    #[serde(default)]
+    pub models: Vec<Model>,
+}
+
+impl Project {
+    pub fn new(id: ProjectId, name: impl Into<String>) -> Self {
+        Project {
+            id,
+            name: name.into(),
+            models: Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+pub mod tests;

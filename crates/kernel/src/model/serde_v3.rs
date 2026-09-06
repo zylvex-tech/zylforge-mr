@@ -1,0 +1,368 @@
+//! v3 document (de)serialization — the CAD-01 persistence contract shape.
+//!
+//! Produces the JSON document defined in `07_PERSISTENCE_AND_MIGRATION.md` §3 so a
+//! model can be saved and reopened. This module only (de)serializes the MODEL
+//! DEFINITION; the schema-gating, v2→v3 upgrade, and native `MAX_PROJECT_BYTES`
+//! enforcement live in the persistence layer (F5/F6). `generated_refs` is persisted
+//! only as the derived summary (count + digest); full `EntityRef`s are recomputed
+//! on regeneration (ratified X1).
+
+use crate::model::{
+    DerivedTopologySummary, EntityRef, Feature, FeatureId, FeatureKind, FeatureState, Model, ModelError,
+    ModelResult, Parameter, ParameterValue, ProjectId,
+};
+use serde_json::{json, Map, Value};
+
+/// Build the v3 document JSON for a single model under a project.
+pub fn to_v3_document(project_id: &ProjectId, model: &Model) -> Value {
+    let fingerprint = crate::model::model_fingerprint(model);
+    json!({
+        "schema_version": 3,
+        "project_id": project_id.0,
+        "model_id": model.id.0,
+        "model_fingerprint": fingerprint,
+        "parameters": model.parameters.iter().map(parameter_to_value).collect::<Vec<_>>(),
+        "features": model.features.iter().map(|f| feature_to_value(f)).collect::<Vec<_>>(),
+        "rollback": null,
+        "verification": {
+            "model_fingerprint": fingerprint,
+            "recomputed_on_load": true,
+        },
+    })
+}
+
+fn parameter_to_value(p: &Parameter) -> Value {
+    json!({
+        "id": p.id.0,
+        "name": p.name,
+        "unit": p.unit,
+        "value": parameter_value_to_value(&p.value),
+    })
+}
+
+fn parameter_value_to_value(v: &ParameterValue) -> Value {
+    match v {
+        ParameterValue::Literal { number } => json!({ "type": "literal", "number": number }),
+        ParameterValue::Alias { source } => json!({ "type": "alias", "source": source.0 }),
+        // Non-scalar values serialize through their own serde derives, so the
+        // document shape and the in-memory type can never drift apart.
+        ParameterValue::Profile { value } => {
+            json!({ "type": "profile", "value": serde_json::to_value(value).unwrap_or(Value::Null) })
+        }
+        ParameterValue::EdgeSet { value } => {
+            json!({ "type": "edge_set", "value": serde_json::to_value(value).unwrap_or(Value::Null) })
+        }
+        ParameterValue::Boolean { kind } => {
+            json!({ "type": "boolean", "kind": serde_json::to_value(kind).unwrap_or(Value::Null) })
+        }
+        ParameterValue::FeatureRef { feature } => {
+            json!({ "type": "feature_ref", "feature": feature.0 })
+        }
+    }
+}
+
+fn feature_to_value(f: &Feature) -> Value {
+    let mut params = Map::new();
+    for (k, v) in &f.parameters {
+        params.insert(k.clone(), parameter_value_to_value(v));
+    }
+    let source_refs: Vec<Value> = f.source_refs.iter().map(entity_ref_to_value).collect();
+    json!({
+        "id": f.id.0,
+        "kind": feature_kind_to_value(&f.kind),
+        "parameters": Value::Object(params),
+        "inputs": f.inputs.iter().map(|i| json!({
+            "source_feature": i.source_feature.0,
+            "slot": i.slot,
+        })).collect::<Vec<_>>(),
+        "source_refs": source_refs,
+        "generated_refs": json!({
+            "count": f.generated_refs.count,
+            "topology_digest": f.generated_refs.topology_digest,
+        }),
+        "state": match f.state {
+            FeatureState::Authored => "authored",
+            FeatureState::Queued => "queued",
+            FeatureState::Evaluating => "evaluating",
+            FeatureState::Evaluated => "evaluated",
+            FeatureState::Failed => "failed",
+        },
+        "suppressed": f.suppressed,
+        "authored_index": f.authored_index,
+        // Authorship of record. Persisted with serde(default) on read so documents
+        // written before provenance existed still load — as Unrecorded, which the
+        // integrity evaluation treats honestly rather than as human work.
+        "provenance": json!({
+            "origin": f.provenance.origin,
+            "at": f.provenance.at,
+        }),
+    })
+}
+
+fn feature_kind_to_value(k: &FeatureKind) -> Value {
+    match k {
+        FeatureKind::ImportStep { path } => json!({ "kind": "import_step", "path": path }),
+        FeatureKind::PrimitiveBox => json!({ "kind": "primitive_box" }),
+        FeatureKind::PrimitiveCylinder => json!({ "kind": "primitive_cylinder" }),
+        FeatureKind::TranslateBody => json!({ "kind": "translate_body" }),
+        FeatureKind::ExtrudeProfile => json!({ "kind": "extrude_profile" }),
+        FeatureKind::BooleanBody => json!({ "kind": "boolean_body" }),
+        FeatureKind::FilletEdges => json!({ "kind": "fillet_edges" }),
+        FeatureKind::ChamferEdges => json!({ "kind": "chamfer_edges" }),
+    }
+}
+
+fn entity_ref_to_value(r: &EntityRef) -> Value {
+    let origin = match &r.origin {
+        crate::model::Origin::Generated { feature, role, slot } => json!({
+            "origin": "generated",
+            "feature": feature.0,
+            "role": role,
+            "slot": slot,
+        }),
+        crate::model::Origin::Imported { import, slot } => json!({
+            "origin": "imported",
+            "import": import,
+            "slot": slot,
+        }),
+    };
+    let resolution = match &r.resolution {
+        crate::model::EntityResolution::Resolved => json!("resolved"),
+        crate::model::EntityResolution::Invalidated { reason } => {
+            json!({ "resolution": "invalidated", "reason": reason })
+        }
+        crate::model::EntityResolution::Ambiguous { reason } => {
+            json!({ "resolution": "ambiguous", "reason": reason })
+        }
+    };
+    json!({
+        "kind": format!("{:?}", r.kind).to_lowercase(),
+        "origin": origin,
+        "descriptor": r.descriptor,
+        "resolution": resolution,
+    })
+}
+
+/// Parse a v3 document back into a [`Model`] (definition only; verification is
+/// recomputed by the kernel on load).
+pub fn from_v3_document(doc: &Value) -> ModelResult<Model> {
+    let obj = doc
+        .as_object()
+        .ok_or_else(|| ModelError::V3Schema("document is not an object".into()))?;
+    if obj.get("schema_version").and_then(|v| v.as_u64()) != Some(3) {
+        return Err(ModelError::V3Schema(
+            "schema_version must be 3 for v3 deserialization".into(),
+        ));
+    }
+    let model_id = obj
+        .get("model_id")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ModelError::V3Schema("missing model_id".into()))?
+        .to_string();
+    let mut model = Model::new(crate::model::ModelId::from_string(model_id));
+
+    if let Some(params) = obj.get("parameters").and_then(|v| v.as_array()) {
+        for p in params {
+            model.parameters.push(parameter_from_value(p)?);
+        }
+    }
+    if let Some(features) = obj.get("features").and_then(|v| v.as_array()) {
+        for f in features {
+            model.features.push(feature_from_value(f)?);
+        }
+    }
+    Ok(model)
+}
+
+fn parameter_from_value(v: &Value) -> ModelResult<Parameter> {
+    let id = v
+        .get("id")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| ModelError::V3Schema("parameter missing id".into()))?
+        .to_string();
+    let name = v.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let unit = v
+        .get("unit")
+        .and_then(|x| x.as_str())
+        .unwrap_or("mm")
+        .to_string();
+    let value = parameter_value_from_value(v.get("value").ok_or_else(|| {
+        ModelError::V3Schema("parameter missing value".into())
+    })?)?;
+    Ok(Parameter {
+        id: crate::model::ParameterId::from_string(id),
+        name,
+        unit,
+        value,
+    })
+}
+
+fn parameter_value_from_value(v: &Value) -> ModelResult<ParameterValue> {
+    let t = v
+        .get("type")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| ModelError::V3Schema("parameter value missing type".into()))?;
+    match t {
+        "literal" => {
+            let n = v
+                .get("number")
+                .and_then(|x| x.as_f64())
+                .ok_or_else(|| ModelError::V3Schema("literal missing number".into()))?;
+            Ok(ParameterValue::Literal { number: n })
+        }
+        "alias" => {
+            let s = v
+                .get("source")
+                .and_then(|x| x.as_str())
+                .ok_or_else(|| ModelError::V3Schema("alias missing source".into()))?
+                .to_string();
+            Ok(ParameterValue::Alias {
+                source: crate::model::ParameterId::from_string(s),
+            })
+        }
+        // Non-scalar values deserialize through their own serde derives and are
+        // VALIDATED on read: a document carrying an impossible profile fails at
+        // open, not silently at regeneration time years later.
+        "profile" => {
+            let value: crate::model::ProfileValue = serde_json::from_value(
+                v.get("value")
+                    .cloned()
+                    .ok_or_else(|| ModelError::V3Schema("profile missing value".into()))?,
+            )
+            .map_err(|e| ModelError::V3Schema(format!("invalid profile: {e}")))?;
+            value.validate()?;
+            Ok(ParameterValue::Profile { value })
+        }
+        "edge_set" => {
+            let value: crate::model::EdgeSetValue = serde_json::from_value(
+                v.get("value")
+                    .cloned()
+                    .ok_or_else(|| ModelError::V3Schema("edge_set missing value".into()))?,
+            )
+            .map_err(|e| ModelError::V3Schema(format!("invalid edge set: {e}")))?;
+            value.validate()?;
+            Ok(ParameterValue::EdgeSet { value })
+        }
+        "boolean" => {
+            let kind: crate::model::BooleanKind = serde_json::from_value(
+                v.get("kind")
+                    .cloned()
+                    .ok_or_else(|| ModelError::V3Schema("boolean missing kind".into()))?,
+            )
+            .map_err(|e| ModelError::V3Schema(format!("invalid boolean kind: {e}")))?;
+            Ok(ParameterValue::Boolean { kind })
+        }
+        "feature_ref" => {
+            let s = v
+                .get("feature")
+                .and_then(|x| x.as_str())
+                .ok_or_else(|| ModelError::V3Schema("feature_ref missing feature".into()))?
+                .to_string();
+            Ok(ParameterValue::FeatureRef {
+                feature: crate::model::FeatureId::from_string(s),
+            })
+        }
+        other => Err(ModelError::V3Schema(format!(
+            "unknown parameter value type {other:?}"
+        ))),
+    }
+}
+
+fn feature_from_value(v: &Value) -> ModelResult<Feature> {
+    let id = v
+        .get("id")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| ModelError::V3Schema("feature missing id".into()))?
+        .to_string();
+    let kind = feature_kind_from_value(v.get("kind").ok_or_else(|| {
+        ModelError::V3Schema("feature missing kind".into())
+    })?)?;
+    let mut feature = Feature::new(crate::model::FeatureId::from_string(id), kind);
+
+    if let Some(params) = v.get("parameters").and_then(|x| x.as_object()) {
+        for (k, val) in params {
+            feature
+                .parameters
+                .insert(k.clone(), parameter_value_from_value(val)?);
+        }
+    }
+    if let Some(inputs) = v.get("inputs").and_then(|x| x.as_array()) {
+        for i in inputs {
+            let source = i
+                .get("source_feature")
+                .and_then(|x| x.as_str())
+                .ok_or_else(|| ModelError::V3Schema("input missing source_feature".into()))?
+                .to_string();
+            let slot = i.get("slot").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            feature.inputs.push(crate::model::FeatureInput {
+                source_feature: FeatureId::from_string(source),
+                slot,
+            });
+        }
+    }
+    if let Some(gr) = v.get("generated_refs").and_then(|x| x.as_object()) {
+        feature.generated_refs = DerivedTopologySummary {
+            count: gr.get("count").and_then(|x| x.as_u64()).unwrap_or(0) as usize,
+            topology_digest: gr
+                .get("topology_digest")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string(),
+        };
+    }
+    feature.suppressed = v.get("suppressed").and_then(|x| x.as_bool()).unwrap_or(false);
+    feature.authored_index = v
+        .get("authored_index")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0) as usize;
+    if let Some(provenance) = v.get("provenance").and_then(|x| x.as_object()) {
+        feature.provenance.origin = provenance
+            .get("origin")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        feature.provenance.at = provenance
+            .get("at")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+    }
+    // No provenance block at all (a pre-provenance document) leaves the defaults in
+    // place: empty origin, which FeatureOrigin::parse reads as Unrecorded.
+    if let Some(s) = v.get("state").and_then(|x| x.as_str()) {
+        feature.state = match s {
+            "authored" => FeatureState::Authored,
+            "queued" => FeatureState::Queued,
+            "evaluating" => FeatureState::Evaluating,
+            "evaluated" => FeatureState::Evaluated,
+            "failed" => FeatureState::Failed,
+            _ => FeatureState::Authored,
+        };
+    }
+    Ok(feature)
+}
+
+fn feature_kind_from_value(v: &Value) -> ModelResult<FeatureKind> {
+    let kind = v
+        .get("kind")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| ModelError::V3Schema("kind missing kind field".into()))?;
+    let k = match kind {
+        "import_step" => FeatureKind::ImportStep {
+            path: v
+                .get("path")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string(),
+        },
+        "primitive_box" => FeatureKind::PrimitiveBox,
+        "primitive_cylinder" => FeatureKind::PrimitiveCylinder,
+        "translate_body" => FeatureKind::TranslateBody,
+        "extrude_profile" => FeatureKind::ExtrudeProfile,
+        "boolean_body" => FeatureKind::BooleanBody,
+        "fillet_edges" => FeatureKind::FilletEdges,
+        "chamfer_edges" => FeatureKind::ChamferEdges,
+        other => return Err(ModelError::V3Schema(format!("unknown feature kind {other:?}"))),
+    };
+    Ok(k)
+}

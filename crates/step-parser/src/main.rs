@@ -24,9 +24,7 @@
 //! This binary MUST NOT write anything else to stdout — no logs, no banners.
 //! A logger is never initialized here.
 
-use std::fs::OpenOptions;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
 use zylforge_kernel::geometry::isolated_parser::{
@@ -42,6 +40,17 @@ fn main() -> ExitCode {
     }
 
     match args[1].as_str() {
+        "--session" => {
+            // v2 NDJSON session mode (CAD-01 F2). All OCCT work runs here in the
+            // isolated child; the kernel drives negotiation + requests over
+            // stdin/stdout. Exit code comes from the session server: 0 for a
+            // clean client close, 1 for a fatal session fault.
+            let code = zylforge_kernel::geometry::session::run_session_server(
+                std::io::stdin(),
+                std::io::stdout(),
+            );
+            return ExitCode::from(code as u8);
+        }
         "--step-parser" => {
             if args.len() != 3 {
                 eprintln!("usage: zylforge-step-parser --step-parser <path>");
@@ -236,7 +245,7 @@ fn create_box(dx: f64, dy: f64, dz: f64) -> Result<ShapeData, String> {
     shape_to_data(&shape, format!("primitive:box({dx}x{dy}x{dz}mm)"))
 }
 
-/// Build a box, serialize it to STEP (AP242) bytes, and write the file
+/// Build a box, serialize it to STEP (AP214) bytes, and write the file
 /// atomically (temp + rename, refuses overwrite). Returns the byte count and
 /// destination path for the parent's confirmation.
 fn export_box(dx: f64, dy: f64, dz: f64, out_path: &Path) -> Result<ExportData, String> {
@@ -257,7 +266,7 @@ fn create_cylinder(r: f64, h: f64) -> Result<ShapeData, String> {
     shape_to_data(&shape, format!("primitive:cylinder(r{r},h{h}mm)"))
 }
 
-/// Build a cylinder, serialize it to STEP (AP242), and write it atomically.
+/// Build a cylinder, serialize it to STEP (AP214), and write it atomically.
 fn export_cylinder(r: f64, h: f64, out_path: &Path) -> Result<ExportData, String> {
     let shape = OcctShape::make_cylinder(r, h).map_err(|e| e.to_string())?;
     let bytes = shape.to_step_bytes().map_err(|e| e.to_string())?;
@@ -298,76 +307,16 @@ fn export_transform_step(
 }
 
 /// Measure a shape into the plain-data `ShapeData` the parent consumes.
-/// Shared by STEP parsing and primitive creation so both travel the identical
-/// measurement path (volume, area, centroid, bbox, topology, mesh).
+/// Delegates to the kernel's single measurement path so the v1 child and the v2
+/// session worker apply identical validity checks (GEOMETRY_DOMAIN_MODEL.md §5).
 fn shape_to_data(shape: &OcctShape, source_file: String) -> Result<ShapeData, String> {
-    // Derived validity (GEOMETRY_DOMAIN_MODEL.md §5): a shape that parses but
-    // is degenerate (zero/negative/infinite volume or area, empty bbox) is
-    // rejected here, in the child, before any value reaches the parent.
-    if !shape.is_watertight() {
-        return Err(format!(
-            "Non-manifold or degenerate solid: {source_file} (kernel-derived validity failed)"
-        ));
-    }
-
-    let faces = shape.faces();
-    let edges = shape.edges();
-    let topology = zylforge_kernel::geometry::topology_evidence(&faces, &edges);
-    if !topology.closed_shell {
-        return Err(format!(
-            "non-manifold or open shell: {} boundary edges, {} non-manifold edges, {} invalid references",
-            topology.boundary_edge_count,
-            topology.non_manifold_edge_count,
-            topology.invalid_reference_count
-        ));
-    }
-    let mesh = shape.mesh_data().map_err(|e| e.to_string())?;
-
-    Ok(ShapeData {
-        volume_mm3: shape.volume_mm3(),
-        area_mm2: shape.area_mm2(),
-        center_mm: shape.center_mm(),
-        bounding_box_mm: shape.bounding_box_mm(),
-        is_watertight: topology.closed_shell,
-        face_count: faces.len(),
-        edge_count: edges.len(),
-        faces,
-        edges,
-        mesh,
-        topology: Some(topology),
-        source_file,
-    })
+    zylforge_kernel::geometry::measure_shape(shape, &source_file).map_err(|e| e.to_string())
 }
 
-/// Atomically write `bytes` to a brand-new file at `path`, refusing to clobber
-/// anything that already exists. Write to a per-process temp file, flush it to
-/// disk, then `rename` into place (atomic on the same volume). The temp file is
-/// removed on any failure so a partial write never lingers.
+/// Atomically write `bytes` to a brand-new file at `path`. Delegates to the
+/// kernel so the v1 export verbs and the v2 session `serialize` op share one
+/// no-clobber, fsync'd implementation.
 fn write_atomic_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| "export path has no parent directory".to_string())?;
-    if parent.as_os_str().is_empty() || !parent.is_dir() {
-        return Err("export parent directory does not exist".to_string());
-    }
-    if path.exists() {
-        return Err("a file already exists at that path; overwrite is disabled".to_string());
-    }
-    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
-    let result = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)
-            .map_err(|e| format!("could not create temporary export file: {e}"))?;
-        file.write_all(bytes)
-            .map_err(|e| format!("could not write export file: {e}"))?;
-        file.sync_all()
-            .map_err(|e| format!("could not flush export file: {e}"))?;
-        std::fs::rename(&temp, path).map_err(|e| format!("could not finalize export file: {e}"))
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    result
+    zylforge_kernel::geometry::isolated_parser::write_step_atomic_new(path, bytes)
+        .map_err(|e| e.to_string())
 }

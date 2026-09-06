@@ -10,6 +10,8 @@
 
 pub mod isolated_parser;
 pub mod occt_ffi;
+pub mod protocol;
+pub mod session;
 
 use std::path::Path;
 
@@ -19,13 +21,135 @@ use crate::{KernelError, KernelResult};
 
 pub use occt_ffi::OcctShape;
 
+/// Rounding grid for a stable topology descriptor: 1e-6 mm (a nanometre). Coarse
+/// enough to absorb the last bits of floating-point noise, far finer than any real
+/// manufacturing tolerance.
+const TOPOLOGY_DESCRIPTOR_SCALE: f64 = 1_000_000.0;
+
+fn quantize(value: f64) -> i64 {
+    // Non-finite values would poison the digest; map them to a single sentinel so a
+    // degenerate shape produces a stable (and obviously distinct) descriptor.
+    if !value.is_finite() {
+        return i64::MIN;
+    }
+    (value * TOPOLOGY_DESCRIPTOR_SCALE).round() as i64
+}
+
+fn quantize_point(point: &[f64; 3]) -> String {
+    format!(
+        "{},{},{}",
+        quantize(point[0]),
+        quantize(point[1]),
+        quantize(point[2])
+    )
+}
+
+/// The GEOMETRIC identity of a topological edge: its unordered endpoint pair plus
+/// its measured length, all quantized to the descriptor grid.
+///
+/// This exists because OCCT `TShape` pointers are shared between located or
+/// oriented copies of the same underlying edge, so a pointer is not an identity.
+/// A geometric key is unique per topological edge, independent of location and
+/// orientation, and identical across processes.
+pub fn geometric_edge_key(start_mm: &[f64; 3], end_mm: &[f64; 3], length_mm: f64) -> String {
+    let mut ends = [quantize_point(start_mm), quantize_point(end_mm)];
+    ends.sort();
+    format!("{}|{}|{}", ends[0], ends[1], quantize(length_mm))
+}
+
+/// A zero-length closed edge is a DEGENERATE edge — the parametric pole of a
+/// spherical or conical patch, which OCCT emits on every filleted corner. It
+/// bounds nothing: treating it as an open rim wrongly condemns every filleted
+/// solid as a non-manifold shell.
+fn is_degenerate_edge(edge: &EdgeData) -> bool {
+    edge.length_mm.abs() < 1e-9
+        && (edge.start_mm[0] - edge.end_mm[0]).abs() < 1e-9
+        && (edge.start_mm[1] - edge.end_mm[1]).abs() < 1e-9
+        && (edge.start_mm[2] - edge.end_mm[2]).abs() < 1e-9
+}
+
+/// Derive STABLE topology descriptors for a measured shape.
+///
+/// Raw OCCT face/edge ids are `TShape` pointer values: they change on every
+/// process because of address-space layout randomisation, which a forensic audit
+/// confirmed by hashing three runs of the same command and getting three different
+/// digests. A digest over them would therefore be useless for the one job a
+/// topology digest has — telling you whether a regenerated model matches a
+/// persisted one.
+///
+/// These descriptors deliberately contain NO ids. A face is described by its edge
+/// count and the sorted, quantized lengths of its boundary edges; an edge by its
+/// quantized endpoints, closure flag, and length. Endpoints are sorted within an
+/// edge so a reversed traversal is not treated as different geometry.
+pub fn stable_topology_descriptors(shape: &isolated_parser::ShapeData) -> Vec<String> {
+    let edge_length: std::collections::HashMap<u64, f64> =
+        shape.edges.iter().map(|e| (e.id, e.length_mm)).collect();
+
+    let mut descriptors = Vec::with_capacity(shape.faces.len() + shape.edges.len());
+
+    for face in &shape.faces {
+        let mut lengths: Vec<i64> = face
+            .edge_ids
+            .iter()
+            .map(|id| quantize(edge_length.get(id).copied().unwrap_or(f64::NAN)))
+            .collect();
+        lengths.sort_unstable();
+        let joined: Vec<String> = lengths.iter().map(|l| l.to_string()).collect();
+        descriptors.push(format!(
+            "face:edges={}:lengths={}",
+            face.edge_ids.len(),
+            joined.join(",")
+        ));
+    }
+
+    for edge in &shape.edges {
+        let mut ends = [quantize_point(&edge.start_mm), quantize_point(&edge.end_mm)];
+        ends.sort();
+        descriptors.push(format!(
+            "edge:ends={}|{}:closed={}:len={}",
+            ends[0],
+            ends[1],
+            edge.is_closed,
+            quantize(edge.length_mm)
+        ));
+    }
+
+    descriptors
+}
+
+/// The persisted topology summary for a measured shape: a count plus a digest over
+/// [`stable_topology_descriptors`]. Reproducible across processes and machines,
+/// which is what makes it comparable to a stored value at all.
+pub fn topology_summary(shape: &isolated_parser::ShapeData) -> crate::model::DerivedTopologySummary {
+    crate::model::DerivedTopologySummary::from_descriptors(stable_topology_descriptors(shape))
+}
+
 /// A single face of a solid, identified by OCCT topology identity.
 /// `edge_ids` are the face's boundary edges (outer wire plus any inner wires),
 /// measured by the kernel — not derived from a count.
+///
+/// # Why `edge_keys` exists
+///
+/// `edge_ids` are OCCT `TShape` pointers, and OCCT **shares one TShape between
+/// edges that are located or oriented copies of each other**. On a prism built
+/// from a polygon profile the two vertical edges of each side face are exactly
+/// that: 12 real edges report only 8 distinct ids, and 4 ids each cover 2 distinct
+/// geometries. `BRepPrimAPI_MakeBox` happens not to do this, which is the only
+/// reason an id-keyed incidence check ever appeared to work.
+///
+/// `edge_keys` therefore carries a GEOMETRIC key per boundary-edge occurrence —
+/// unordered quantized endpoints plus quantized length — which is unique per
+/// topological edge, stable across processes, and independent of location and
+/// orientation. It is the sound basis for the manifold check. Empty on payloads
+/// written before this field existed; callers fall back to `edge_ids` and say so.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FaceData {
     pub id: u64,
     pub edge_ids: Vec<u64>,
+    /// Geometric key per boundary-edge occurrence, parallel to `edge_ids`.
+    /// See the type docs for why the ids alone are not sufficient.
+    #[serde(default)]
+    pub edge_keys: Vec<String>,
 }
 
 /// A single edge of a solid. `length_mm` is measured by OCCT tessellation at a
@@ -125,58 +249,92 @@ impl Default for TopologyEvidence {
 }
 
 pub fn topology_evidence(faces: &[FaceData], edges: &[EdgeData]) -> TopologyEvidence {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
 
-    let mut incidence: HashMap<u64, usize> = HashMap::new();
-    for face in faces {
-        for edge_id in &face.edge_ids {
-            *incidence.entry(*edge_id).or_insert(0) += 1;
+    // Incidence is counted over GEOMETRIC keys where the payload carries them.
+    // Counting over `edge_ids` is unsound: OCCT shares a TShape between located
+    // copies, so on an extruded profile two distinct vertical edges collapse to
+    // one id and the counts come out as 4-and-1 instead of 2-and-2.
+    let keyed = faces.iter().all(|f| f.edge_keys.len() == f.edge_ids.len())
+        && faces.iter().any(|f| !f.edge_keys.is_empty());
+
+    let mut incidence: HashMap<String, usize> = HashMap::new();
+    if keyed {
+        for face in faces {
+            for key in &face.edge_keys {
+                *incidence.entry(key.clone()).or_insert(0) += 1;
+            }
+        }
+    } else {
+        for face in faces {
+            for edge_id in &face.edge_ids {
+                *incidence.entry(edge_id.to_string()).or_insert(0) += 1;
+            }
         }
     }
-    let known_edges: std::collections::HashSet<u64> = edges.iter().map(|edge| edge.id).collect();
 
-    // Seam edges of periodic surfaces (cylinders, cones, spheres, …): OCCT
-    // reports them as a single incidence-1 edge on the lateral face, which
-    // would otherwise look like a hole. An incidence-1 edge is treated as a
-    // seam (NOT a boundary) when it is the ONLY incidence-1 edge on its face
-    // and every other edge of that face is shared (incidence >= 2). A genuinely
-    // open shell (e.g. a box with a missing face) has at least two incidence-1
-    // rim edges on the same face, so it is still correctly flagged as a
-    // boundary.
-    let mut seam_edges: std::collections::HashSet<u64> = std::collections::HashSet::new();
-    let closed_by_id: HashMap<u64, bool> = edges.iter().map(|e| (e.id, e.is_closed)).collect();
+    // Map each measured edge to the key space in use, and remember which edges are
+    // degenerate poles so they are never mistaken for an open rim.
+    let mut known_edges: HashSet<String> = HashSet::new();
+    let mut degenerate: HashSet<String> = HashSet::new();
+    let mut closed_by_key: HashMap<String, bool> = HashMap::new();
+    for edge in edges {
+        let key = if keyed {
+            geometric_edge_key(&edge.start_mm, &edge.end_mm, edge.length_mm)
+        } else {
+            edge.id.to_string()
+        };
+        if is_degenerate_edge(edge) {
+            degenerate.insert(key.clone());
+        }
+        closed_by_key.insert(key.clone(), edge.is_closed);
+        known_edges.insert(key);
+    }
+
+    // Seam edges of periodic surfaces (cylinders, cones, spheres): OCCT reports
+    // them as a single incidence-1 edge on the lateral face, which would otherwise
+    // look like a hole. An incidence-1 edge is a seam (NOT a boundary) when it is
+    // the ONLY incidence-1 edge on its face and every other edge of that face is
+    // shared. A genuinely open shell — a box missing a face — has at least two
+    // incidence-1 rim edges on the same face, so it is still flagged.
+    let mut seam_edges: HashSet<String> = HashSet::new();
     for face in faces {
-        let single_incidence: Vec<u64> = face
-            .edge_ids
+        let face_keys: Vec<String> = if keyed {
+            face.edge_keys.clone()
+        } else {
+            face.edge_ids.iter().map(|id| id.to_string()).collect()
+        };
+        let single: Vec<&String> = face_keys
             .iter()
-            .copied()
-            .filter(|id| incidence.get(id).copied().unwrap_or(0) == 1)
+            .filter(|k| incidence.get(*k).copied().unwrap_or(0) == 1)
             .collect();
-        if single_incidence.len() != 1 {
+        if single.len() != 1 {
             continue;
         }
-        let others_shared = face
-            .edge_ids
+        let sole = single[0];
+        let others_shared = face_keys
             .iter()
-            .filter(|id| **id != single_incidence[0])
-            .all(|id| incidence.get(id).copied().unwrap_or(0) >= 2);
-        let sole = single_incidence[0];
-        if others_shared && closed_by_id.get(&sole).copied() == Some(false) {
-            seam_edges.insert(sole);
+            .filter(|k| *k != sole)
+            .all(|k| incidence.get(k).copied().unwrap_or(0) >= 2);
+        if others_shared && closed_by_key.get(sole).copied() == Some(false) {
+            seam_edges.insert(sole.clone());
         }
     }
 
     let boundary_edge_count = known_edges
         .iter()
-        .filter(|id| {
-            let inc = incidence.get(id).copied().unwrap_or(0);
-            inc != 2 && !seam_edges.contains(id)
+        .filter(|key| {
+            let inc = incidence.get(*key).copied().unwrap_or(0);
+            inc != 2 && !seam_edges.contains(*key) && !degenerate.contains(*key)
         })
         .count();
-    let non_manifold_edge_count = incidence.values().filter(|count| **count > 2).count();
+    let non_manifold_edge_count = incidence
+        .iter()
+        .filter(|(key, count)| **count > 2 && !degenerate.contains(*key))
+        .count();
     let invalid_reference_count = incidence
         .keys()
-        .filter(|id| !known_edges.contains(id))
+        .filter(|key| !known_edges.contains(*key))
         .count();
     TopologyEvidence {
         edge_incidence_checked: true,
@@ -247,6 +405,50 @@ impl ShapeHandle {
     }
 }
 
+/// Measure an in-memory [`OcctShape`] into the plain-data [`isolated_parser::ShapeData`]
+/// the kernel and the v2 session protocol consume. Centralizes the *same*
+/// validity contract the isolated parser child applies (non-degenerate, closed
+/// shell), so the v2 session worker and the v1 child share one measurement
+/// path — a single source of truth for "is this a real, valid solid".
+///
+/// Returns `KernelError::Geometry` (mapped by callers to the v2
+/// `OP_INVALID_PARAMS` / `OP_EXECUTION_FAILED` codes) on a degenerate or
+/// non-manifold shape; it never fabricates measurements.
+pub fn measure_shape(
+    shape: &OcctShape,
+    source_file: &str,
+) -> KernelResult<isolated_parser::ShapeData> {
+    if !shape.is_watertight() {
+        return Err(KernelError::Geometry(format!(
+            "Non-manifold or degenerate solid: {source_file} (kernel-derived validity failed)"
+        )));
+    }
+    let faces = shape.faces();
+    let edges = shape.edges();
+    let topology = topology_evidence(&faces, &edges);
+    if !topology.closed_shell {
+        return Err(KernelError::Geometry(format!(
+            "non-manifold or open shell: {} boundary edges, {} non-manifold edges, {} invalid references",
+            topology.boundary_edge_count, topology.non_manifold_edge_count, topology.invalid_reference_count
+        )));
+    }
+    let mesh = shape.mesh_data()?;
+    Ok(isolated_parser::ShapeData {
+        volume_mm3: shape.volume_mm3(),
+        area_mm2: shape.area_mm2(),
+        center_mm: shape.center_mm(),
+        bounding_box_mm: shape.bounding_box_mm(),
+        is_watertight: topology.closed_shell,
+        face_count: faces.len(),
+        edge_count: edges.len(),
+        faces,
+        edges,
+        mesh,
+        topology: Some(topology),
+        source_file: source_file.to_string(),
+    })
+}
+
 pub struct GeometryEngine;
 
 impl GeometryEngine {
@@ -309,7 +511,7 @@ pub fn create_box(dx: f64, dy: f64, dz: f64) -> KernelResult<ShapeHandle> {
     Ok(ShapeHandle::from_shape_data(data))
 }
 
-/// Serialize a kernel-created box to STEP (AP242) bytes for export (§19), so a
+/// Serialize a kernel-created box to STEP (AP214) bytes for export (§19), so a
 /// created primitive can round-trip to a real, independently-openable CAD file.
 ///
 /// The solid is built AND serialized in the isolated worker child process; the
@@ -360,7 +562,7 @@ pub fn create_cylinder(r_mm: f64, h_mm: f64) -> KernelResult<ShapeHandle> {
     Ok(ShapeHandle::from_shape_data(data))
 }
 
-/// Create a cylinder and return its STEP (AP242) bytes (for the document store).
+/// Create a cylinder and return its STEP (AP214) bytes (for the document store).
 pub fn create_cylinder_step_bytes(r_mm: f64, h_mm: f64) -> KernelResult<Vec<u8>> {
     let export_path = std::env::temp_dir().join(format!(
         "zylforge-export-{}-{}.step",
@@ -814,6 +1016,176 @@ mod tests {
         assert!(
             head.contains("ISO-10303"),
             "exported bytes must be a STEP file, got header: {head:?}"
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Regression tests for two defects found the moment real modelling
+    // operations were surfaced. Both made `topology_evidence` condemn valid
+    // solids, and neither could be triggered by a box or a cylinder — which is
+    // why the check appeared correct for as long as those were all we could build.
+    // -----------------------------------------------------------------------
+
+    fn edge(id: u64, start: [f64; 3], end: [f64; 3], length: f64, closed: bool) -> EdgeData {
+        EdgeData {
+            id,
+            start_mm: start,
+            end_mm: end,
+            is_closed: closed,
+            length_mm: length,
+            polyline_mm: vec![start, end],
+        }
+    }
+
+    fn face(id: u64, edges: &[&EdgeData]) -> FaceData {
+        FaceData {
+            id,
+            edge_ids: edges.iter().map(|e| e.id).collect(),
+            edge_keys: edges
+                .iter()
+                .map(|e| geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm))
+                .collect(),
+        }
+    }
+
+    /// DEFECT 1: OCCT shares one `TShape` between located copies of an edge, so on
+    /// a prism built from a polygon profile two distinct vertical edges report the
+    /// SAME id. Measured on a 100x50x20 extrusion: 12 real edges, 8 distinct ids,
+    /// 4 ids each covering 2 geometries — the id-keyed count produced 4 edges at
+    /// incidence 4 and 4 at incidence 1, condemning a perfectly closed solid.
+    #[test]
+    fn colliding_tshape_ids_do_not_break_the_manifold_check() {
+        // Two geometrically distinct edges that OCCT reports under one id.
+        let a = edge(700, [0.0, 0.0, 0.0], [0.0, 0.0, 20.0], 20.0, false);
+        let b = edge(700, [10.0, 0.0, 0.0], [10.0, 0.0, 20.0], 20.0, false);
+        let bottom = edge(701, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let top = edge(702, [0.0, 0.0, 20.0], [10.0, 0.0, 20.0], 10.0, false);
+
+        // Two faces, each sharing all four edges — a closed 2-face shell for the
+        // purposes of the incidence count.
+        let faces = vec![
+            face(1, &[&bottom, &a, &top, &b]),
+            face(2, &[&bottom, &a, &top, &b]),
+        ];
+        let edges = vec![a.clone(), b.clone(), bottom.clone(), top.clone()];
+
+        let evidence = topology_evidence(&faces, &edges);
+        assert_eq!(
+            evidence.boundary_edge_count, 0,
+            "geometric keying must see 4 edges at incidence 2, not 2 ids at incidence 4"
+        );
+        assert_eq!(evidence.non_manifold_edge_count, 0);
+        assert!(evidence.closed_shell);
+    }
+
+    /// DEFECT 2: every filleted corner produces a zero-length closed edge — the
+    /// parametric pole of a spherical patch. Measured on a filleted 20 mm cube: 8
+    /// such edges, each on exactly one face. They bound nothing, but the old check
+    /// counted them as an open rim and rejected every filleted solid.
+    #[test]
+    fn degenerate_pole_edges_are_not_counted_as_an_open_rim() {
+        let shared_a = edge(800, [0.0, 0.0, 0.0], [5.0, 0.0, 0.0], 5.0, false);
+        let shared_b = edge(801, [5.0, 0.0, 0.0], [5.0, 5.0, 0.0], 5.0, false);
+        // A spherical patch pole: start == end, zero length, reported closed.
+        let pole = edge(802, [3.0, 17.0, 0.0], [3.0, 17.0, 0.0], 0.0, true);
+
+        let faces = vec![
+            face(1, &[&shared_a, &shared_b, &pole]),
+            face(2, &[&shared_a, &shared_b]),
+        ];
+        let edges = vec![shared_a.clone(), shared_b.clone(), pole.clone()];
+
+        let evidence = topology_evidence(&faces, &edges);
+        assert_eq!(
+            evidence.boundary_edge_count, 0,
+            "a zero-length closed edge is a pole, not a boundary"
+        );
+        assert!(evidence.closed_shell);
+    }
+
+    /// The fixes must NOT make the check permissive. A genuinely open shell — a box
+    /// with a missing face, leaving four unshared rim edges — is still rejected.
+    #[test]
+    fn a_genuinely_open_shell_is_still_rejected() {
+        let rim = [
+            edge(900, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false),
+            edge(901, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false),
+            edge(902, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0, false),
+            edge(903, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0, false),
+        ];
+        // One face carrying all four rim edges: nothing shares them.
+        let faces = vec![face(1, &[&rim[0], &rim[1], &rim[2], &rim[3]])];
+        let edges = rim.to_vec();
+
+        let evidence = topology_evidence(&faces, &edges);
+        assert_eq!(
+            evidence.boundary_edge_count, 4,
+            "four unshared rim edges must still be reported as boundaries"
+        );
+        assert!(
+            !evidence.closed_shell,
+            "an open shell must never pass the manifold check"
+        );
+    }
+
+    /// A real non-manifold edge — three faces meeting on one edge — must still be
+    /// caught now that incidence is counted geometrically.
+    #[test]
+    fn a_real_non_manifold_edge_is_still_caught() {
+        let spine = edge(910, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let faces = vec![
+            face(1, &[&spine]),
+            face(2, &[&spine]),
+            face(3, &[&spine]),
+        ];
+        let edges = vec![spine.clone()];
+
+        let evidence = topology_evidence(&faces, &edges);
+        assert_eq!(
+            evidence.non_manifold_edge_count, 1,
+            "an edge shared by three faces is non-manifold"
+        );
+        assert!(!evidence.closed_shell);
+    }
+
+    /// Legacy payloads written before `edge_keys` existed must still be checked,
+    /// by falling back to id keying rather than silently passing everything. Two
+    /// unshared edges on one face is the case the seam rule does NOT forgive (it
+    /// forgives exactly one sole incidence-1 edge per face, which is how a
+    /// cylinder's seam is handled), so it proves the fallback still evaluates.
+    #[test]
+    fn payloads_without_edge_keys_fall_back_to_id_keying() {
+        let a = edge(920, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 1.0, false);
+        let b = edge(921, [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], 1.0, false);
+        let legacy_face = FaceData {
+            id: 1,
+            edge_ids: vec![920, 921],
+            edge_keys: Vec::new(),
+        };
+        let evidence = topology_evidence(&[legacy_face], &[a, b]);
+        assert!(
+            evidence.edge_incidence_checked,
+            "a legacy payload must still be checked"
+        );
+        assert_eq!(
+            evidence.boundary_edge_count, 2,
+            "two unshared edges on one face is an open shell under id keying too"
+        );
+        assert!(!evidence.closed_shell);
+    }
+
+    /// The geometric key must ignore traversal direction: an edge measured
+    /// start→end and end→start is the same topological edge.
+    #[test]
+    fn geometric_edge_key_is_orientation_independent() {
+        let forward = geometric_edge_key(&[0.0, 0.0, 0.0], &[10.0, 5.0, 0.0], 11.18034);
+        let reverse = geometric_edge_key(&[10.0, 5.0, 0.0], &[0.0, 0.0, 0.0], 11.18034);
+        assert_eq!(forward, reverse);
+
+        let different = geometric_edge_key(&[0.0, 0.0, 0.0], &[10.0, 5.0, 0.0], 12.0);
+        assert_ne!(
+            forward, different,
+            "a different measured length is a different edge"
         );
     }
 }

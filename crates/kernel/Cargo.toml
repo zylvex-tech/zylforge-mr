@@ -21,6 +21,19 @@ uuid = { workspace = true }
 automerge = { workspace = true }
 cadrum = "=0.8.16"
 
+# Raw CSPRNG bytes for signing keys. Pinned to the version already resolved in
+# Cargo.lock (transitively, via `uuid`), so this is a purely offline compile — no
+# new crate is downloaded. Used instead of concatenating UUID v4 values, which
+# would leave 12 bits of a 256-bit key at fixed, publicly known positions.
+getrandom = "=0.4.3"
+
+# Ed25519 for manufacturing release certificates. ASYMMETRIC on purpose: a
+# shop-floor verifier holds only the public key, so a stolen verifier cannot forge
+# a certificate. HMAC would require the signing key on every verifier device, which
+# defeats the point. Pinned to the version already resolved in Cargo.lock (via the
+# rustls graph) so this stays an offline compile.
+ring = "=0.17.14"
+
 # Optional HTTP transport for cloud/local AI providers. Pinned to the exact
 # version already resolved in Cargo.lock (transitively via tauri) so enabling
 # `cloud-http` is a purely offline compile — no new crate is downloaded.

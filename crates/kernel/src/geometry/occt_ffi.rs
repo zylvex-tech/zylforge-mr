@@ -9,10 +9,76 @@
 
 use std::path::Path;
 
-use cadrum::{DVec3, Solid, Tessellation};
+use cadrum::{DVec3, Edge, Solid, Tessellation};
 
 use super::{EdgeData, EdgePolylineData, FaceData, MassProperties, MeshData, GEOMETRY_MESH_VERSION};
 use crate::{KernelError, KernelResult};
+
+// ---------------------------------------------------------------------------
+// Modelling operation policy. Same spirit as the primitive limits below: these
+// are resource/precision bounds that keep native construction and the f32 mesh
+// within a sane range. They are NOT manufacturability limits.
+// ---------------------------------------------------------------------------
+
+/// Smallest fillet radius / chamfer distance we will ask OCCT for. Below this the
+/// operation is numerically meaningless at our 0.01 mm tessellation tolerance.
+pub const MIN_BLEND_MM: f64 = 0.01;
+/// Largest blend we will attempt. OCCT fails on radii that exceed the local
+/// geometry; this only stops absurd input before the native call.
+pub const MAX_BLEND_MM: f64 = 1_000.0;
+/// Bounds for a sketch profile point, matching the primitive envelope.
+pub const MAX_PROFILE_COORDINATE_MM: f64 = 10_000.0;
+/// A polygon profile needs at least a triangle.
+pub const MIN_PROFILE_POINTS: usize = 3;
+/// Upper bound on profile complexity, so a pathological request cannot make OCCT
+/// chew through unbounded work inside the worker.
+pub const MAX_PROFILE_POINTS: usize = 10_000;
+/// Extrusion distance bounds.
+pub const MIN_EXTRUDE_MM: f64 = 0.01;
+pub const MAX_EXTRUDE_MM: f64 = 10_000.0;
+
+/// Which edges a blend (fillet/chamfer) applies to.
+///
+/// Selection is PLAIN DATA because it has to cross the isolated-worker boundary.
+/// `Ids` carries transient OCCT topology ids, which are only meaningful inside
+/// the process that produced them — valid for a v2 session request that follows
+/// the `result` frame those ids came from, never for anything persisted.
+/// `AtZ` and `All` are geometric and therefore process-independent.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "select", rename_all = "snake_case")]
+pub enum EdgeSelection {
+    /// Every edge of the solid.
+    All,
+    /// Edges whose endpoints all lie on the plane z = `z_mm` (within `tol_mm`).
+    /// This is how "round the top face" is expressed without ids.
+    AtZ { z_mm: f64, tol_mm: f64 },
+    /// Specific transient topology ids from an earlier measurement in the SAME
+    /// process/session.
+    Ids { ids: Vec<u64> },
+}
+
+/// A closed 2D sketch profile, as plain data, ready to be extruded.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "profile", rename_all = "snake_case")]
+pub enum SketchProfile {
+    /// Closed polygon through the given points, in order. cadrum closes the loop.
+    Polygon { points_mm: Vec<[f64; 3]> },
+    /// Circle of `r_mm` in the plane whose normal is `normal`, centred on origin.
+    Circle { r_mm: f64, normal: [f64; 3] },
+}
+
+/// Which boolean to build. Named so the wire contract reads as engineering intent
+/// rather than as operator symbols.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BooleanOp {
+    /// A ∪ B — join.
+    Union,
+    /// A \ B — cut. The workhorse: holes, pockets, slots.
+    Subtract,
+    /// A ∩ B — common volume.
+    Intersect,
+}
 
 /// Provisional application resource/precision policy for box primitives.
 ///
@@ -97,7 +163,127 @@ pub fn validate_translation(dx: f64, dy: f64, dz: f64) -> KernelResult<()> {
     Ok(())
 }
 
+/// Validate a fillet radius or chamfer distance before the native call.
+pub fn validate_blend(label: &str, value: f64) -> KernelResult<()> {
+    if !value.is_finite() {
+        return Err(KernelError::Geometry(format!(
+            "BLEND_NON_FINITE: {label} must be finite (got {value} mm)"
+        )));
+    }
+    if value < MIN_BLEND_MM {
+        return Err(KernelError::Geometry(format!(
+            "BLEND_BELOW_MINIMUM: {label} must be at least {MIN_BLEND_MM} mm (got {value} mm)"
+        )));
+    }
+    if value > MAX_BLEND_MM {
+        return Err(KernelError::Geometry(format!(
+            "BLEND_EXCEEDS_MAXIMUM: {label} must not exceed {MAX_BLEND_MM} mm (got {value} mm)"
+        )));
+    }
+    Ok(())
+}
+
+/// Validate a sketch profile before handing it to OCCT.
+pub fn validate_profile(profile: &SketchProfile) -> KernelResult<()> {
+    match profile {
+        SketchProfile::Polygon { points_mm } => {
+            if points_mm.len() < MIN_PROFILE_POINTS {
+                return Err(KernelError::Geometry(format!(
+                    "PROFILE_TOO_FEW_POINTS: a closed polygon profile needs at least {MIN_PROFILE_POINTS} points (got {})",
+                    points_mm.len()
+                )));
+            }
+            if points_mm.len() > MAX_PROFILE_POINTS {
+                return Err(KernelError::Geometry(format!(
+                    "PROFILE_TOO_MANY_POINTS: profile must not exceed {MAX_PROFILE_POINTS} points (got {})",
+                    points_mm.len()
+                )));
+            }
+            for (index, point) in points_mm.iter().enumerate() {
+                for (axis, value) in ["x", "y", "z"].iter().zip(point.iter()) {
+                    if !value.is_finite() {
+                        return Err(KernelError::Geometry(format!(
+                            "PROFILE_POINT_NON_FINITE: point {index} {axis} must be finite (got {value})"
+                        )));
+                    }
+                    if value.abs() > MAX_PROFILE_COORDINATE_MM {
+                        return Err(KernelError::Geometry(format!(
+                            "PROFILE_POINT_OUT_OF_BOUNDS: point {index} {axis} must be within \u{b1}{MAX_PROFILE_COORDINATE_MM} mm (got {value} mm)"
+                        )));
+                    }
+                }
+            }
+            // Consecutive duplicate points make a zero-length edge, which OCCT
+            // rejects with a far less useful message than this one.
+            for window in points_mm.windows(2) {
+                if points_equal(&window[0], &window[1]) {
+                    return Err(KernelError::Geometry(
+                        "PROFILE_DEGENERATE_SEGMENT: consecutive profile points must not coincide"
+                            .into(),
+                    ));
+                }
+            }
+            if points_equal(&points_mm[0], &points_mm[points_mm.len() - 1]) {
+                return Err(KernelError::Geometry(
+                    "PROFILE_EXPLICITLY_CLOSED: the loop is closed automatically; do not repeat the first point"
+                        .into(),
+                ));
+            }
+            Ok(())
+        }
+        SketchProfile::Circle { r_mm, normal } => {
+            if !r_mm.is_finite() || *r_mm < MIN_BLEND_MM {
+                return Err(KernelError::Geometry(format!(
+                    "PROFILE_RADIUS_INVALID: circle radius must be finite and at least {MIN_BLEND_MM} mm (got {r_mm} mm)"
+                )));
+            }
+            if *r_mm > MAX_PROFILE_COORDINATE_MM {
+                return Err(KernelError::Geometry(format!(
+                    "PROFILE_RADIUS_EXCEEDS_MAXIMUM: circle radius must not exceed {MAX_PROFILE_COORDINATE_MM} mm (got {r_mm} mm)"
+                )));
+            }
+            let mag = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+            if !mag.is_finite() || mag < 1e-9 {
+                return Err(KernelError::Geometry(
+                    "PROFILE_NORMAL_DEGENERATE: circle plane normal must be a non-zero finite vector"
+                        .into(),
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
+fn points_equal(a: &[f64; 3], b: &[f64; 3]) -> bool {
+    (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9 && (a[2] - b[2]).abs() < 1e-9
+}
+
+/// Validate an extrusion vector: finite, and a length inside the envelope.
+pub fn validate_extrusion(vector_mm: [f64; 3]) -> KernelResult<()> {
+    let mag = (vector_mm[0] * vector_mm[0]
+        + vector_mm[1] * vector_mm[1]
+        + vector_mm[2] * vector_mm[2])
+        .sqrt();
+    if !mag.is_finite() {
+        return Err(KernelError::Geometry(
+            "EXTRUDE_NON_FINITE: extrusion vector must be finite".into(),
+        ));
+    }
+    if mag < MIN_EXTRUDE_MM {
+        return Err(KernelError::Geometry(format!(
+            "EXTRUDE_BELOW_MINIMUM: extrusion distance must be at least {MIN_EXTRUDE_MM} mm (got {mag} mm)"
+        )));
+    }
+    if mag > MAX_EXTRUDE_MM {
+        return Err(KernelError::Geometry(format!(
+            "EXTRUDE_EXCEEDS_MAXIMUM: extrusion distance must not exceed {MAX_EXTRUDE_MM} mm (got {mag} mm)"
+        )));
+    }
+    Ok(())
+}
+
 /// A real OCCT-backed shape. `cadrum::Solid` is `Send` but not `Sync`; each
+
 /// handle owns its shape and is moved, never shared across threads.
 #[derive(Clone)]
 pub struct OcctShape {
@@ -190,7 +376,200 @@ impl OcctShape {
         }
     }
 
-    /// Serialize this solid to a STEP (AP242) byte buffer via OCCT's writer.
+    // -----------------------------------------------------------------------
+    // Modelling operations. These are what turn ZylForge from a primitive
+    // viewer into something that can build a real part: a plate with holes, a
+    // bracket with a filleted web, an L-beam. Every one runs inside the isolated
+    // worker (a boolean on degenerate input is one of the classic ways to crash
+    // OCCT), and every one is MEASURED afterwards by the same path as a loaded
+    // STEP file — no fact is ever inferred from the operation that produced it.
+    // -----------------------------------------------------------------------
+
+    /// Extrude a closed planar profile along a vector, via OCCT's
+    /// `BRepPrimAPI_MakePrism` (cadrum `Solid::extrude`).
+    ///
+    /// This is the operation that makes arbitrary prismatic parts possible; box
+    /// and cylinder are then just two convenient special cases. The profile is
+    /// plain data so it can cross the worker boundary and be persisted in the
+    /// feature document as an authored definition.
+    pub fn extrude_profile(profile: &SketchProfile, vector_mm: [f64; 3]) -> KernelResult<Self> {
+        validate_profile(profile)?;
+        validate_extrusion(vector_mm)?;
+        let direction = DVec3::new(vector_mm[0], vector_mm[1], vector_mm[2]);
+
+        let solid = match profile {
+            SketchProfile::Polygon { points_mm } => {
+                let points: Vec<DVec3> = points_mm
+                    .iter()
+                    .map(|p| DVec3::new(p[0], p[1], p[2]))
+                    .collect();
+                let wire = Edge::polygon(&points).map_err(|e| {
+                    KernelError::Geometry(format!(
+                        "PROFILE_BUILD_FAILED: OCCT could not build the polygon profile: {e}"
+                    ))
+                })?;
+                Solid::extrude(&wire, direction)
+            }
+            SketchProfile::Circle { r_mm, normal } => {
+                let axis = DVec3::new(normal[0], normal[1], normal[2]);
+                let circle = Edge::circle(*r_mm, axis).map_err(|e| {
+                    KernelError::Geometry(format!(
+                        "PROFILE_BUILD_FAILED: OCCT could not build the circular profile: {e}"
+                    ))
+                })?;
+                Solid::extrude(&[circle], direction)
+            }
+        }
+        .map_err(|e| KernelError::Geometry(format!("EXTRUDE_FAILED: OCCT extrusion failed: {e}")))?;
+
+        Self::from_verified_solid(solid, "extrusion")
+    }
+
+    /// Build a boolean between this shape and `other` via OCCT's `BRepAlgoAPI`
+    /// (cadrum's `+` / `-` / `*` operators).
+    ///
+    /// `Subtract` is the one that matters most: it is how holes, pockets and slots
+    /// exist at all. A boolean that yields no material is a REAL engineering
+    /// error (you cut the part away entirely), so it is reported as a typed
+    /// failure rather than handed back as an empty solid that later measures as
+    /// zero volume.
+    pub fn boolean_with(&self, op: BooleanOp, other: &Self) -> KernelResult<Self> {
+        if self.solid.is_null() || other.solid.is_null() {
+            return Err(KernelError::Geometry(
+                "BOOLEAN_NULL_OPERAND: both operands must be real solids".into(),
+            ));
+        }
+        let built = match op {
+            BooleanOp::Union => (&self.solid + &other.solid).build(),
+            BooleanOp::Subtract => (&self.solid - &other.solid).build(),
+            BooleanOp::Intersect => (&self.solid * &other.solid).build(),
+        };
+        let solid = built.map_err(|e| {
+            KernelError::Geometry(format!(
+                "BOOLEAN_FAILED: OCCT {op:?} produced no single solid ({e}). \
+                 Disjoint operands, a cut that removes all material, or an \
+                 intersection with no common volume all land here."
+            ))
+        })?;
+        Self::from_verified_solid(solid, "boolean")
+    }
+
+    /// Round the selected edges by `radius_mm` (OCCT `BRepFilletAPI_MakeFillet`).
+    ///
+    /// A radius larger than the local geometry can support is an OCCT failure, not
+    /// a panic — it surfaces here as `BLEND_FAILED` with the radius named, which
+    /// is the message an operator can act on ("try a smaller radius").
+    pub fn fillet_edges(&self, radius_mm: f64, selection: &EdgeSelection) -> KernelResult<Self> {
+        validate_blend("fillet radius", radius_mm)?;
+        let chosen = self.select_edges(selection)?;
+        let solid = self
+            .solid
+            .fillet_edges(radius_mm, chosen.iter().copied())
+            .map_err(|e| {
+                KernelError::Geometry(format!(
+                    "BLEND_FAILED: OCCT could not apply a {radius_mm} mm fillet to {} edge(s): {e}",
+                    chosen.len()
+                ))
+            })?;
+        Self::from_verified_solid(solid, "fillet")
+    }
+
+    /// Bevel the selected edges by `distance_mm` (OCCT `BRepFilletAPI_MakeChamfer`).
+    pub fn chamfer_edges(&self, distance_mm: f64, selection: &EdgeSelection) -> KernelResult<Self> {
+        validate_blend("chamfer distance", distance_mm)?;
+        let chosen = self.select_edges(selection)?;
+        let solid = self
+            .solid
+            .chamfer_edges(distance_mm, chosen.iter().copied())
+            .map_err(|e| {
+                KernelError::Geometry(format!(
+                    "BLEND_FAILED: OCCT could not apply a {distance_mm} mm chamfer to {} edge(s): {e}",
+                    chosen.len()
+                ))
+            })?;
+        Self::from_verified_solid(solid, "chamfer")
+    }
+
+    /// Resolve a plain-data [`EdgeSelection`] into real OCCT edges.
+    ///
+    /// An empty selection is refused. cadrum treats zero edges as a silent no-op
+    /// returning an unchanged clone, which would report success for an operation
+    /// that did nothing — exactly the kind of quiet lie this codebase forbids.
+    fn select_edges(&self, selection: &EdgeSelection) -> KernelResult<Vec<&cadrum::Edge>> {
+        let chosen: Vec<&cadrum::Edge> = match selection {
+            EdgeSelection::All => self.solid.iter_edge().collect(),
+            EdgeSelection::AtZ { z_mm, tol_mm } => {
+                if !z_mm.is_finite() || !tol_mm.is_finite() || *tol_mm <= 0.0 {
+                    return Err(KernelError::Geometry(
+                        "EDGE_SELECTION_INVALID: AtZ needs a finite plane and a positive tolerance"
+                            .into(),
+                    ));
+                }
+                self.solid
+                    .iter_edge()
+                    .filter(|edge| {
+                        [edge.start_point(), edge.end_point()]
+                            .iter()
+                            .all(|p| (p.z - z_mm).abs() < *tol_mm)
+                    })
+                    .collect()
+            }
+            EdgeSelection::Ids { ids } => {
+                if ids.is_empty() {
+                    return Err(KernelError::Geometry(
+                        "EDGE_SELECTION_EMPTY: no edge ids were supplied".into(),
+                    ));
+                }
+                let wanted: std::collections::HashSet<u64> = ids.iter().copied().collect();
+                let found: Vec<&cadrum::Edge> = self
+                    .solid
+                    .iter_edge()
+                    .filter(|edge| wanted.contains(&edge.id()))
+                    .collect();
+                if found.len() != wanted.len() {
+                    return Err(KernelError::Geometry(format!(
+                        "EDGE_SELECTION_UNRESOLVED: {} of {} requested edge ids exist on this solid. \
+                         Topology ids are transient — they are only valid within the process that \
+                         measured them.",
+                        found.len(),
+                        wanted.len()
+                    )));
+                }
+                found
+            }
+        };
+        if chosen.is_empty() {
+            return Err(KernelError::Geometry(
+                "EDGE_SELECTION_EMPTY: the selection matched no edges, so the operation would \
+                 silently do nothing"
+                    .into(),
+            ));
+        }
+        Ok(chosen)
+    }
+
+    /// Wrap a freshly-built OCCT solid, refusing anything degenerate. Every
+    /// modelling operation funnels through here so "the operation returned" and
+    /// "the operation produced usable geometry" can never be confused.
+    fn from_verified_solid(solid: Solid, operation: &str) -> KernelResult<Self> {
+        let shape = Self { solid };
+        if shape.is_null() {
+            return Err(KernelError::Geometry(format!(
+                "OPERATION_NULL_RESULT: OCCT produced a null solid for the {operation}"
+            )));
+        }
+        if !shape.is_watertight() {
+            return Err(KernelError::Geometry(format!(
+                "OPERATION_DEGENERATE_RESULT: the {operation} produced a solid that is not \
+                 watertight (volume {} mm^3, area {} mm^2)",
+                shape.volume_mm3(),
+                shape.area_mm2()
+            )));
+        }
+        Ok(shape)
+    }
+
+    /// Serialize this solid to a STEP (AP214) byte buffer via OCCT's writer.
     /// Used by the export path (§19) so a created primitive can round-trip to a
     /// real, independently-openable CAD file. Returns `Err` on writer failure.
     pub fn to_step_bytes(&self) -> KernelResult<Vec<u8>> {
@@ -253,13 +632,38 @@ impl OcctShape {
     }
 
     /// Real per-face topology: stable OCCT identity plus the set of boundary
-    /// edge ids. This is entity-level data, measured by the kernel.
+    /// edge ids AND their geometric keys. Both are emitted because the ids alone
+    /// are ambiguous: OCCT shares a `TShape` between located copies of an edge, so
+    /// a prism's two vertical edges per face report the same id. The geometric key
+    /// is what the manifold check actually counts.
     pub fn faces(&self) -> Vec<FaceData> {
+        let tessellation = Tessellation {
+            deflection_linear: 0.01,
+            relative_linear: false,
+            ..Tessellation::default()
+        };
         self.solid
             .iter_face()
-            .map(|face| FaceData {
-                id: face.id(),
-                edge_ids: face.iter_edge().map(|edge| edge.id()).collect(),
+            .map(|face| {
+                let mut edge_ids = Vec::new();
+                let mut edge_keys = Vec::new();
+                for edge in face.iter_edge() {
+                    let start = edge.start_point();
+                    let end = edge.end_point();
+                    let points = edge.approximation_segments(tessellation);
+                    let length = polyline_length(&points, edge.is_closed());
+                    edge_ids.push(edge.id());
+                    edge_keys.push(super::geometric_edge_key(
+                        &[start.x, start.y, start.z],
+                        &[end.x, end.y, end.z],
+                        length,
+                    ));
+                }
+                FaceData {
+                    id: face.id(),
+                    edge_ids,
+                    edge_keys,
+                }
             })
             .collect()
     }
@@ -436,6 +840,413 @@ mod tests {
         assert_eq!(reimported.edge_count(), 12, "re-imported box must have 12 edges");
         assert!(reimported.is_watertight(), "re-imported solid must be watertight");
 
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // -----------------------------------------------------------------------
+    // Modelling operations. Every volume below is checked against a value worked
+    // out by hand, not against whatever OCCT happened to return — otherwise the
+    // test only proves the call did not error.
+    // -----------------------------------------------------------------------
+
+    fn rect_profile(w: f64, h: f64) -> SketchProfile {
+        SketchProfile::Polygon {
+            points_mm: vec![[0.0, 0.0, 0.0], [w, 0.0, 0.0], [w, h, 0.0], [0.0, h, 0.0]],
+        }
+    }
+
+    /// Extruding a rectangle must agree with the box primitive. This cross-checks
+    /// the new path against the one that was already trusted.
+    #[test]
+    fn extruded_rectangle_matches_the_box_primitive() {
+        let extruded = OcctShape::extrude_profile(&rect_profile(100.0, 50.0), [0.0, 0.0, 20.0])
+            .expect("rectangle extrusion must build");
+        let primitive = OcctShape::make_box(100.0, 50.0, 20.0).expect("box must build");
+
+        assert!(
+            (extruded.volume_mm3() - primitive.volume_mm3()).abs() < 1e-6,
+            "extruded {} vs primitive {}",
+            extruded.volume_mm3(),
+            primitive.volume_mm3()
+        );
+        assert_eq!(extruded.face_count(), 6);
+        assert_eq!(extruded.edge_count(), 12);
+        assert!(extruded.is_watertight());
+    }
+
+    /// An L-beam: the shape you cannot make from primitives, and the reason
+    /// extrusion matters. Cross-section 40x10 + 10x20 = 600 mm^2, extruded 100 mm.
+    #[test]
+    fn extruded_l_beam_has_the_hand_computed_volume() {
+        let profile = SketchProfile::Polygon {
+            points_mm: vec![
+                [0.0, 0.0, 0.0],
+                [40.0, 0.0, 0.0],
+                [40.0, 10.0, 0.0],
+                [10.0, 10.0, 0.0],
+                [10.0, 30.0, 0.0],
+                [0.0, 30.0, 0.0],
+            ],
+        };
+        let beam = OcctShape::extrude_profile(&profile, [0.0, 0.0, 100.0]).expect("L-beam");
+        assert!(
+            (beam.volume_mm3() - 60_000.0).abs() < 0.01,
+            "expected 60000 mm^3, got {}",
+            beam.volume_mm3()
+        );
+        assert_eq!(beam.face_count(), 8, "an L-section prism has 8 faces");
+        assert!(beam.is_watertight());
+    }
+
+    /// A circular profile extruded along Z must equal the cylinder primitive.
+    #[test]
+    fn extruded_circle_matches_the_cylinder_primitive() {
+        let disc = OcctShape::extrude_profile(
+            &SketchProfile::Circle {
+                r_mm: 10.0,
+                normal: [0.0, 0.0, 1.0],
+            },
+            [0.0, 0.0, 20.0],
+        )
+        .expect("circle extrusion");
+        let primitive = OcctShape::make_cylinder(10.0, 20.0).expect("cylinder");
+        assert!(
+            (disc.volume_mm3() - primitive.volume_mm3()).abs() < 1e-6,
+            "extruded {} vs primitive {}",
+            disc.volume_mm3(),
+            primitive.volume_mm3()
+        );
+    }
+
+    /// The part that proves this is real CAD: a 100x60x10 plate with four
+    /// through-holes of radius 4. Volume must be 60000 - 4*pi*16*10.
+    #[test]
+    fn plate_with_four_through_holes_measures_correctly() {
+        let plate = OcctShape::make_box(100.0, 60.0, 10.0).expect("plate");
+        let mut part = plate;
+        let centres = [(20.0, 15.0), (80.0, 15.0), (20.0, 45.0), (80.0, 45.0)];
+        for (x, y) in centres {
+            // Overshoot the plate in Z so the cut is a genuine through-hole.
+            let drill = OcctShape::make_cylinder(4.0, 30.0)
+                .expect("drill")
+                .translate_by(x, y, -10.0);
+            part = part
+                .boolean_with(BooleanOp::Subtract, &drill)
+                .expect("through-hole cut must succeed");
+        }
+
+        let expected = 60_000.0 - 4.0 * std::f64::consts::PI * 16.0 * 10.0;
+        assert!(
+            (part.volume_mm3() - expected).abs() < 1.0,
+            "expected ~{expected:.2} mm^3, got {}",
+            part.volume_mm3()
+        );
+        assert!(part.is_watertight(), "a drilled plate is still a closed solid");
+        assert!(
+            part.face_count() > 6,
+            "four holes must add faces; got {}",
+            part.face_count()
+        );
+    }
+
+    #[test]
+    fn union_of_two_touching_boxes_sums_their_volume() {
+        let a = OcctShape::make_box(10.0, 10.0, 10.0).expect("a");
+        let b = OcctShape::make_box(10.0, 10.0, 10.0)
+            .expect("b")
+            .translate_by(10.0, 0.0, 0.0);
+        let joined = a.boolean_with(BooleanOp::Union, &b).expect("union");
+        assert!(
+            (joined.volume_mm3() - 2_000.0).abs() < 0.01,
+            "expected 2000 mm^3, got {}",
+            joined.volume_mm3()
+        );
+    }
+
+    #[test]
+    fn intersection_yields_only_the_overlap() {
+        let a = OcctShape::make_box(10.0, 10.0, 10.0).expect("a");
+        let b = OcctShape::make_box(10.0, 10.0, 10.0)
+            .expect("b")
+            .translate_by(5.0, 0.0, 0.0);
+        let common = a.boolean_with(BooleanOp::Intersect, &b).expect("intersect");
+        assert!(
+            (common.volume_mm3() - 500.0).abs() < 0.01,
+            "expected 500 mm^3 overlap, got {}",
+            common.volume_mm3()
+        );
+    }
+
+    /// Cutting a solid away entirely is an engineering error, not an empty solid
+    /// that later measures as zero volume.
+    #[test]
+    fn a_cut_that_removes_all_material_is_a_typed_error() {
+        let small = OcctShape::make_box(5.0, 5.0, 5.0).expect("small");
+        let big = OcctShape::make_box(50.0, 50.0, 50.0)
+            .expect("big")
+            .translate_by(-10.0, -10.0, -10.0);
+        let error = small
+            .boolean_with(BooleanOp::Subtract, &big)
+            .expect_err("subtracting a superset must fail loudly")
+            .to_string();
+        assert!(
+            error.contains("BOOLEAN_FAILED") || error.contains("OPERATION_DEGENERATE_RESULT"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn filleting_every_edge_rounds_the_solid_and_removes_material() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let rounded = cube
+            .fillet_edges(3.0, &EdgeSelection::All)
+            .expect("uniform fillet must succeed");
+        assert!(
+            rounded.volume_mm3() < cube.volume_mm3(),
+            "rounding corners removes material: {} vs {}",
+            rounded.volume_mm3(),
+            cube.volume_mm3()
+        );
+        assert!(rounded.is_watertight());
+        assert!(
+            rounded.face_count() > cube.face_count(),
+            "each filleted edge adds a face: {} vs {}",
+            rounded.face_count(),
+            cube.face_count()
+        );
+    }
+
+    /// "Round the top face" without ids — the process-independent selector.
+    #[test]
+    fn at_z_selection_blends_only_the_named_plane() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let top_only = cube
+            .fillet_edges(
+                3.0,
+                &EdgeSelection::AtZ {
+                    z_mm: 20.0,
+                    tol_mm: 1e-6,
+                },
+            )
+            .expect("top fillet");
+        let all = cube.fillet_edges(3.0, &EdgeSelection::All).expect("all");
+        assert!(
+            top_only.volume_mm3() > all.volume_mm3(),
+            "filleting 4 edges must remove less material than filleting 12: {} vs {}",
+            top_only.volume_mm3(),
+            all.volume_mm3()
+        );
+    }
+
+    #[test]
+    fn chamfer_removes_less_material_than_a_fillet_of_the_same_size() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let chamfered = cube
+            .chamfer_edges(3.0, &EdgeSelection::All)
+            .expect("chamfer");
+        let filleted = cube.fillet_edges(3.0, &EdgeSelection::All).expect("fillet");
+        assert!(chamfered.is_watertight());
+        assert!(
+            chamfered.volume_mm3() < filleted.volume_mm3(),
+            "a 3 mm bevel cuts more than a 3 mm round: chamfer {} vs fillet {}",
+            chamfered.volume_mm3(),
+            filleted.volume_mm3()
+        );
+    }
+
+    /// A selection matching nothing must fail. cadrum silently returns an
+    /// unchanged clone for an empty edge set, which would report success for an
+    /// operation that did nothing.
+    #[test]
+    fn an_empty_edge_selection_fails_instead_of_silently_doing_nothing() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let error = cube
+            .fillet_edges(
+                2.0,
+                &EdgeSelection::AtZ {
+                    z_mm: 999.0,
+                    tol_mm: 1e-6,
+                },
+            )
+            .expect_err("no edge lies at z=999")
+            .to_string();
+        assert!(error.contains("EDGE_SELECTION_EMPTY"), "got: {error}");
+
+        let by_id = cube
+            .fillet_edges(2.0, &EdgeSelection::Ids { ids: vec![] })
+            .expect_err("empty id list")
+            .to_string();
+        assert!(by_id.contains("EDGE_SELECTION_EMPTY"), "got: {by_id}");
+    }
+
+    /// Transient ids are only valid inside the process that measured them; an id
+    /// from elsewhere must be refused rather than silently ignored.
+    #[test]
+    fn unresolvable_edge_ids_are_refused() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let error = cube
+            .fillet_edges(
+                2.0,
+                &EdgeSelection::Ids {
+                    ids: vec![u64::MAX],
+                },
+            )
+            .expect_err("a bogus id must not be ignored")
+            .to_string();
+        assert!(error.contains("EDGE_SELECTION_UNRESOLVED"), "got: {error}");
+    }
+
+    /// Real per-edge selection: measure the solid, pick ids, blend those.
+    #[test]
+    fn measured_edge_ids_round_trip_into_a_blend() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let top: Vec<u64> = cube
+            .edges()
+            .into_iter()
+            .filter(|e| (e.start_mm[2] - 20.0).abs() < 1e-6 && (e.end_mm[2] - 20.0).abs() < 1e-6)
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(top.len(), 4, "a box has 4 edges on its top face");
+
+        let blended = cube
+            .fillet_edges(2.0, &EdgeSelection::Ids { ids: top })
+            .expect("id-selected fillet");
+        assert!(blended.is_watertight());
+        assert!(blended.volume_mm3() < cube.volume_mm3());
+    }
+
+    #[test]
+    fn an_oversized_fillet_fails_with_a_radius_the_operator_can_act_on() {
+        let cube = OcctShape::make_box(10.0, 10.0, 10.0).expect("cube");
+        let error = cube
+            .fillet_edges(50.0, &EdgeSelection::All)
+            .expect_err("a 50 mm round on a 10 mm cube is impossible")
+            .to_string();
+        assert!(
+            error.contains("BLEND_FAILED") || error.contains("OPERATION_"),
+            "got: {error}"
+        );
+        assert!(error.contains("50"), "the message must name the radius: {error}");
+    }
+
+    #[test]
+    fn profile_validation_rejects_degenerate_input_before_occt() {
+        let too_few = OcctShape::extrude_profile(
+            &SketchProfile::Polygon {
+                points_mm: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+            },
+            [0.0, 0.0, 1.0],
+        )
+        .expect_err("2 points is not a face")
+        .to_string();
+        assert!(too_few.contains("PROFILE_TOO_FEW_POINTS"), "got: {too_few}");
+
+        let duplicated = OcctShape::extrude_profile(
+            &SketchProfile::Polygon {
+                points_mm: vec![[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [1.0, 1.0, 0.0]],
+            },
+            [0.0, 0.0, 1.0],
+        )
+        .expect_err("zero-length segment")
+        .to_string();
+        assert!(
+            duplicated.contains("PROFILE_DEGENERATE_SEGMENT"),
+            "got: {duplicated}"
+        );
+
+        let closed = OcctShape::extrude_profile(
+            &SketchProfile::Polygon {
+                points_mm: vec![
+                    [0.0, 0.0, 0.0],
+                    [1.0, 0.0, 0.0],
+                    [1.0, 1.0, 0.0],
+                    [0.0, 0.0, 0.0],
+                ],
+            },
+            [0.0, 0.0, 1.0],
+        )
+        .expect_err("the loop closes automatically")
+        .to_string();
+        assert!(closed.contains("PROFILE_EXPLICITLY_CLOSED"), "got: {closed}");
+
+        let nan = OcctShape::extrude_profile(&rect_profile(f64::NAN, 5.0), [0.0, 0.0, 1.0])
+            .expect_err("NaN must never reach OCCT")
+            .to_string();
+        assert!(nan.contains("PROFILE_POINT_NON_FINITE"), "got: {nan}");
+    }
+
+    #[test]
+    fn extrusion_vector_bounds_are_enforced() {
+        let zero = OcctShape::extrude_profile(&rect_profile(10.0, 10.0), [0.0, 0.0, 0.0])
+            .expect_err("a zero-length extrusion is not a solid")
+            .to_string();
+        assert!(zero.contains("EXTRUDE_BELOW_MINIMUM"), "got: {zero}");
+
+        let huge = OcctShape::extrude_profile(&rect_profile(10.0, 10.0), [0.0, 0.0, 1e9])
+            .expect_err("unbounded extrusion")
+            .to_string();
+        assert!(huge.contains("EXTRUDE_EXCEEDS_MAXIMUM"), "got: {huge}");
+
+        let bad = OcctShape::extrude_profile(&rect_profile(10.0, 10.0), [f64::INFINITY, 0.0, 0.0])
+            .expect_err("non-finite extrusion")
+            .to_string();
+        assert!(bad.contains("EXTRUDE_NON_FINITE"), "got: {bad}");
+    }
+
+    #[test]
+    fn blend_size_bounds_are_enforced_before_the_native_call() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        for (value, code) in [
+            (0.0, "BLEND_BELOW_MINIMUM"),
+            (5_000.0, "BLEND_EXCEEDS_MAXIMUM"),
+            (f64::NAN, "BLEND_NON_FINITE"),
+        ] {
+            let error = cube
+                .fillet_edges(value, &EdgeSelection::All)
+                .expect_err("must be rejected")
+                .to_string();
+            assert!(error.contains(code), "expected {code}, got: {error}");
+        }
+    }
+
+    /// A modelled part must export and re-import like any other solid — the whole
+    /// point of building it in the first place.
+    #[test]
+    fn a_modelled_part_round_trips_through_step() {
+        let plate = OcctShape::make_box(60.0, 40.0, 8.0).expect("plate");
+        let hole = OcctShape::make_cylinder(5.0, 24.0)
+            .expect("hole")
+            .translate_by(30.0, 20.0, -8.0);
+        let drilled = plate
+            .boolean_with(BooleanOp::Subtract, &hole)
+            .expect("drill");
+        let part = drilled
+            .fillet_edges(
+                2.0,
+                &EdgeSelection::AtZ {
+                    z_mm: 8.0,
+                    tol_mm: 1e-6,
+                },
+            )
+            .expect("fillet the top rim");
+
+        let bytes = part.to_step_bytes().expect("export");
+        let dir = std::env::temp_dir().join(format!("zf-part-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("part.step");
+        {
+            let mut file = std::fs::File::create(&path).unwrap();
+            file.write_all(&bytes).unwrap();
+            file.sync_all().unwrap();
+        }
+        let reimported = load_step(&path).expect("a modelled part must re-import");
+        assert!(
+            (reimported.volume_mm3() - part.volume_mm3()).abs() < 0.1,
+            "volume must survive the round trip: {} vs {}",
+            reimported.volume_mm3(),
+            part.volume_mm3()
+        );
+        assert!(reimported.is_watertight());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

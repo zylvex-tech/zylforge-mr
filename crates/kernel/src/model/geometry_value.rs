@@ -1,0 +1,121 @@
+//! Non-scalar engineering parameter values: sketch profiles and edge sets.
+//!
+//! These are the authored, persistent descriptions of *what the engineer asked
+//! for*. They are deliberately KERNEL-AGNOSTIC — no OCCT, no cadrum, no
+//! `occt_ffi` type appears here — because the model layer describes engineering
+//! intent and the geometry layer is responsible for mapping that intent onto a
+//! specific kernel. `crate::geometry` converts these into its own execution types.
+//!
+//! Everything here must survive the canonicalization contract in
+//! [`crate::model::canonical`]: deterministic field order, integers preserved,
+//! non-finite values rejected. That is what allows an approval token to bind a
+//! profile as tightly as it already binds three box dimensions.
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::{ModelError, ModelResult};
+
+/// Bounds shared with the geometry layer's profile policy. Duplicated as a
+/// model-level guard so an invalid profile is rejected at authoring time, not only
+/// at the native boundary.
+pub const MIN_PROFILE_POINTS: usize = 3;
+pub const MAX_PROFILE_POINTS: usize = 10_000;
+
+/// A closed planar sketch profile, as authored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "profile", rename_all = "snake_case")]
+pub enum ProfileValue {
+    /// Closed polygon through these points in order. The loop closes implicitly;
+    /// repeating the first point is an error, not a convenience.
+    Polygon { points_mm: Vec<[f64; 3]> },
+    /// Circle of `r_mm` in the plane with this normal, centred on the origin.
+    Circle { r_mm: f64, normal: [f64; 3] },
+}
+
+impl ProfileValue {
+    /// Validate an authored profile. Mirrors the geometry layer's checks so a bad
+    /// profile cannot be persisted into a document and only fail years later on
+    /// regeneration.
+    pub fn validate(&self) -> ModelResult<()> {
+        match self {
+            ProfileValue::Polygon { points_mm } => {
+                if points_mm.len() < MIN_PROFILE_POINTS || points_mm.len() > MAX_PROFILE_POINTS {
+                    return Err(ModelError::V3Schema(format!(
+                        "PROFILE_POINT_COUNT: a polygon profile needs {MIN_PROFILE_POINTS}..={MAX_PROFILE_POINTS} points (got {})",
+                        points_mm.len()
+                    )));
+                }
+                if points_mm
+                    .iter()
+                    .any(|p| p.iter().any(|value| !value.is_finite()))
+                {
+                    return Err(ModelError::NotFinite);
+                }
+                Ok(())
+            }
+            ProfileValue::Circle { r_mm, normal } => {
+                if !r_mm.is_finite() || normal.iter().any(|value| !value.is_finite()) {
+                    return Err(ModelError::NotFinite);
+                }
+                if *r_mm <= 0.0 {
+                    return Err(ModelError::V3Schema(
+                        "PROFILE_RADIUS_INVALID: circle radius must be positive".into(),
+                    ));
+                }
+                let magnitude =
+                    (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+                if magnitude < 1e-9 {
+                    return Err(ModelError::V3Schema(
+                        "PROFILE_NORMAL_DEGENERATE: circle plane normal must be non-zero".into(),
+                    ));
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Which edges an operation applies to, as authored.
+///
+/// `Ids` is deliberately absent. Kernel topology ids are transient — a forensic
+/// audit confirmed they move with address-space layout on every process — so an
+/// id set is meaningful for one in-session request and must never be persisted as
+/// an engineering reference. Authored selections are therefore geometric, which is
+/// also what makes them survive regeneration.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "edges", rename_all = "snake_case")]
+pub enum EdgeSetValue {
+    /// Every edge of the body.
+    All,
+    /// Edges lying on the plane z = `z_mm`, within `tol_mm`. This is how "the top
+    /// face" is expressed durably.
+    AtZ { z_mm: f64, tol_mm: f64 },
+}
+
+impl EdgeSetValue {
+    pub fn validate(&self) -> ModelResult<()> {
+        match self {
+            EdgeSetValue::All => Ok(()),
+            EdgeSetValue::AtZ { z_mm, tol_mm } => {
+                if !z_mm.is_finite() || !tol_mm.is_finite() {
+                    return Err(ModelError::NotFinite);
+                }
+                if *tol_mm <= 0.0 {
+                    return Err(ModelError::V3Schema(
+                        "EDGE_SELECTION_TOLERANCE: AtZ tolerance must be positive".into(),
+                    ));
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Which boolean an authored feature performs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BooleanKind {
+    Union,
+    Subtract,
+    Intersect,
+}

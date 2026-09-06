@@ -1,0 +1,18 @@
+[package]
+name = "zylforge-verify"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+# The shop-floor verifier. Deliberately tiny and dependency-light: it must build and
+# run on a Raspberry Pi or an offline workshop PC, and it must never need a network,
+# a clock, or a secret. It links the kernel for the certificate format only — no
+# OCCT, no geometry, no Tauri.
+[[bin]]
+name = "zylforge-verify"
+path = "src/main.rs"
+
+[dependencies]
+zylforge-kernel = { path = "../kernel" }
+serde_json = { workspace = true }

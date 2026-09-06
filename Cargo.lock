@@ -5543,9 +5543,11 @@ dependencies = [
  "automerge",
  "cadrum",
  "env_logger",
+ "getrandom 0.4.3",
  "hmac",
  "log",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "sha2",
@@ -5556,6 +5558,14 @@ dependencies = [
 
 [[package]]
 name = "zylforge-step-parser"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "zylforge-kernel",
+]
+
+[[package]]
+name = "zylforge-verify"
 version = "0.1.0"
 dependencies = [
  "serde_json",

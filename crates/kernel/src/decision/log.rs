@@ -479,7 +479,7 @@ mod tests {
         let mut log = DecisionLog::new();
         let authority = DecisionAuthority::new(SystemRole::Engineer);
         let (draft, _) = log.record_draft(snapshot("part A", 100), &authority, 100).unwrap();
-        let (submitted, _) = log
+        let (_submitted, _) = log
             .transition(&draft.id, DecisionAction::Submit, &authority, 200, None)
             .unwrap();
         assert!(log.verify_integrity().is_ok());

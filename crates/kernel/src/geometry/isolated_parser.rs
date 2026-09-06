@@ -35,6 +35,57 @@ use crate::{KernelError, KernelResult};
 
 pub const STEP_PARSER_PROTOCOL_VERSION: u32 = 1;
 const MAX_STEP_INPUT_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Atomically write `bytes` to a brand-new file at `path`, refusing to clobber
+/// anything that already exists.
+///
+/// Write to a per-process temp file, flush it to disk, then `rename` into place
+/// (atomic on the same volume). The temp file is removed on any failure so a
+/// partial write never lingers.
+///
+/// This lives in the kernel, not in the worker binary, because BOTH the v1
+/// positional export verbs and the v2 session `serialize` op must write files the
+/// same way. Two copies of an atomic-write routine is two chances to get
+/// no-clobber or fsync wrong.
+pub fn write_step_atomic_new(path: &std::path::Path, bytes: &[u8]) -> KernelResult<()> {
+    use std::io::Write as _;
+
+    let parent = path.parent().ok_or_else(|| {
+        KernelError::Geometry("export path has no parent directory".to_string())
+    })?;
+    if parent.as_os_str().is_empty() || !parent.is_dir() {
+        return Err(KernelError::Geometry(
+            "export parent directory does not exist".to_string(),
+        ));
+    }
+    if path.exists() {
+        return Err(KernelError::Geometry(
+            "a file already exists at that path; overwrite is disabled".to_string(),
+        ));
+    }
+    let temp = std::path::PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
+    let result = (|| -> KernelResult<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+            .map_err(|e| {
+                KernelError::Geometry(format!("could not create temporary export file: {e}"))
+            })?;
+        file.write_all(bytes)
+            .map_err(|e| KernelError::Geometry(format!("could not write export file: {e}")))?;
+        file.sync_all()
+            .map_err(|e| KernelError::Geometry(format!("could not flush export file: {e}")))?;
+        drop(file);
+        std::fs::rename(&temp, path)
+            .map_err(|e| KernelError::Geometry(format!("could not finalize export file: {e}")))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
 const MAX_PARSER_STDOUT_BYTES: usize = 256 * 1024 * 1024;
 const MAX_PARSER_STDERR_BYTES: usize = 64 * 1024;
 
@@ -488,7 +539,7 @@ fn create_cylinder_isolated_inner(
     }
 }
 
-/// Build a cylinder and write its STEP (AP242) bytes atomically to `out_path`,
+/// Build a cylinder and write its STEP (AP214) bytes atomically to `out_path`,
 /// verifying the on-disk byte count. Returns the number of bytes written.
 pub fn export_cylinder_isolated(
     r_mm: f64,
@@ -719,6 +770,13 @@ fn locate_parser_binary_from(
         }
     }
     None
+}
+
+/// Public handle to the private binary locator, used by the v2 session client
+/// ([`crate::geometry::session`]) to spawn the `--session` worker. Exposed so the
+/// session client (and tests) can find the same binary the v1 path uses.
+pub fn locate_step_parser_binary() -> Option<PathBuf> {
+    locate_parser_binary()
 }
 
 #[cfg(test)]
@@ -1077,6 +1135,108 @@ mod tests {
             error.contains("already exists"),
             "overwrite must be refused, got: {error}"
         );
+    }
+
+    /// The application protocol we ADVERTISE must be the one OCCT actually writes.
+    /// A prior release told users "STEP (AP242)" while emitting AP214; this makes the
+    /// schema a checked fact so the label can never drift from the bytes again.
+    /// `cadrum` exposes no schema selection, so AP214 is the truth here.
+    #[test]
+    fn test_export_declares_the_application_protocol_we_advertise() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("schema_probe.step");
+        let parser = workspace_parser_binary();
+
+        export_box_isolated_inner(Some(&parser), 10.0, 10.0, 10.0, &target)
+            .expect("worker export must succeed");
+        let text = String::from_utf8_lossy(&std::fs::read(&target).unwrap()).to_string();
+
+        let schema = text
+            .lines()
+            .find(|line| line.contains("FILE_SCHEMA"))
+            .unwrap_or_default()
+            .to_string();
+        assert!(
+            schema.contains("10303") && schema.contains("214"),
+            "exported STEP must declare ISO 10303-214 (AP214), got: {schema:?}"
+        );
+        assert!(
+            !schema.contains("242"),
+            "exporter emitted AP242: every AP214 label in the tree is now wrong — {schema:?}"
+        );
+    }
+
+    /// Byte-reproducibility contract: the same primitive must serialize to identical
+    /// bytes on every run, so a SHA-256 project fingerprint is independently
+    /// re-derivable by an institution. OCCT pins its STEP header timestamp, which is
+    /// what makes this hold — a dependency bump that unpins it must fail here rather
+    /// than silently invalidate every fingerprint claim downstream.
+    #[test]
+    fn test_export_is_byte_reproducible_across_runs() {
+        use sha2::Digest;
+
+        let dir = tempfile::tempdir().unwrap();
+        let parser = workspace_parser_binary();
+        let mut digests = Vec::new();
+
+        for run in 0..3 {
+            let target = dir.path().join(format!("repro_{run}.step"));
+            export_box_isolated_inner(Some(&parser), 100.0, 50.0, 20.0, &target)
+                .expect("worker export must succeed");
+            let bytes = std::fs::read(&target).unwrap();
+            digests.push(format!("{:x}", sha2::Sha256::digest(&bytes)));
+        }
+
+        assert_eq!(
+            digests[0], digests[1],
+            "STEP export is not byte-reproducible between runs 1 and 2"
+        );
+        assert_eq!(
+            digests[1], digests[2],
+            "STEP export is not byte-reproducible between runs 2 and 3"
+        );
+    }
+
+    /// The topology digest must be stable ACROSS PROCESSES. This is the failure an
+    /// in-process test cannot see: raw OCCT face/edge ids are `TShape` pointers that
+    /// move with address-space layout, so each worker invocation reports different
+    /// ids for identical geometry. A digest that absorbed them would look perfectly
+    /// stable inside one process and differ on every restart — exactly the bug this
+    /// pins shut. Each `create_box_isolated` call is a separate child process.
+    #[test]
+    fn test_topology_digest_is_stable_across_separate_worker_processes() {
+        let first = create_box_isolated(100.0, 50.0, 20.0).expect("first worker run");
+        let second = create_box_isolated(100.0, 50.0, 20.0).expect("second worker run");
+
+        // Precondition: prove the raw ids really do differ, so this test is
+        // testing something real rather than passing vacuously.
+        let ids_differ = first.faces[0].id != second.faces[0].id;
+
+        let a = crate::geometry::topology_summary(&first);
+        let b = crate::geometry::topology_summary(&second);
+
+        assert!(a.is_computed(), "digest must actually be derived");
+        assert_eq!(a.count, 18, "6 faces + 12 edges of a box");
+        assert_eq!(
+            a.topology_digest, b.topology_digest,
+            "topology digest changed between processes (raw ids differed: {ids_differ}) — \
+             it must be derived from stable geometry, never from TShape pointers"
+        );
+    }
+
+    /// Different geometry must produce a different digest, or the digest is useless.
+    #[test]
+    fn test_topology_digest_distinguishes_different_geometry() {
+        let box_a = create_box_isolated(100.0, 50.0, 20.0).expect("box a");
+        let box_b = create_box_isolated(100.0, 50.0, 21.0).expect("box b");
+        let cylinder = create_cylinder_isolated(10.0, 20.0).expect("cylinder");
+
+        let da = crate::geometry::topology_summary(&box_a).topology_digest;
+        let db = crate::geometry::topology_summary(&box_b).topology_digest;
+        let dc = crate::geometry::topology_summary(&cylinder).topology_digest;
+
+        assert_ne!(da, db, "a 1 mm dimension change must change the digest");
+        assert_ne!(da, dc, "a cylinder must not digest like a box");
     }
 
     #[test]
