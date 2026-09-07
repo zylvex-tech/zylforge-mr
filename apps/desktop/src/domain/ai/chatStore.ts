@@ -135,10 +135,106 @@ export const TRANSLATE_GEOMETRY_TOOL: AiToolDefinition = {
   },
 };
 
+/** Extrude a closed profile along a direction vector. */
+export const EXTRUDE_PROFILE_TOOL: AiToolDefinition = {
+  name: "extrude_profile",
+  description:
+    "Extrude a closed planar profile along a direction vector to create a solid body. Use after a body exists (the extrusion becomes the new active body). The profile is defined as a polygon (array of [x,y,z] points in mm) or a circle (radius + normal). The vector defines direction and distance in mm.",
+  parameters: {
+    type: "object",
+    properties: {
+      profile: {
+        type: "object",
+        description: "The closed planar profile to extrude",
+        properties: {
+          profile: { type: "string", enum: ["polygon", "circle"], description: "Profile type" },
+          points_mm: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, description: "Polygon vertices as [x,y,z] in mm (for polygon profile)" },
+          r_mm: { type: "number", description: "Circle radius in mm (for circle profile)", minimum: 0.01 },
+          normal: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Circle plane normal [x,y,z] (for circle profile)" },
+        },
+        required: ["profile"],
+      },
+      vector_mm: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Extrusion direction and distance [dx,dy,dz] in mm" },
+    },
+    required: ["profile", "vector_mm"],
+    additionalProperties: false,
+  },
+};
+
+/** Boolean operation between the active body and a named tool feature. */
+export const BOOLEAN_ACTIVE_TOOL: AiToolDefinition = {
+  name: "boolean_active",
+  description:
+    "Perform a boolean operation (union, subtract, or intersect) between the currently active body and another named feature's body. The tool_feature names the feature supplying the cutting/tool body.",
+  parameters: {
+    type: "object",
+    properties: {
+      kind: { type: "string", enum: ["union", "subtract", "intersect"], description: "Boolean operation type" },
+      tool_feature: { type: "string", description: "Name of the feature whose body is the tool operand" },
+    },
+    required: ["kind", "tool_feature"],
+    additionalProperties: false,
+  },
+};
+
+/** Fillet (round) selected edges of the active body. */
+export const FILLET_ACTIVE_TOOL: AiToolDefinition = {
+  name: "fillet_active",
+  description:
+    "Apply a fillet (rounded edge blend) to selected edges of the currently active body. Use edges='all' for all edges, or specify edges at a Z plane to fillet top/bottom edges. The body must already exist in the viewport.",
+  parameters: {
+    type: "object",
+    properties: {
+      radius_mm: { type: "number", description: "Fillet radius in mm (positive)", minimum: 0.01 },
+      edges: {
+        type: "object",
+        description: "Which edges to fillet",
+        properties: {
+          edges: { type: "string", enum: ["all", "at_z"], description: "Selection mode: 'all' for every edge, 'at_z' for edges on a Z plane" },
+          z_mm: { type: "number", description: "Z coordinate in mm (for at_z selection)" },
+          tol_mm: { type: "number", description: "Tolerance in mm (for at_z selection, default 0.001)" },
+        },
+        required: ["edges"],
+      },
+    },
+    required: ["radius_mm", "edges"],
+    additionalProperties: false,
+  },
+};
+
+/** Chamfer (bevel) selected edges of the active body. */
+export const CHAMFER_ACTIVE_TOOL: AiToolDefinition = {
+  name: "chamfer_active",
+  description:
+    "Apply a chamfer (bevel) to selected edges of the currently active body. Use edges='all' for all edges, or specify edges at a Z plane. The body must already exist in the viewport.",
+  parameters: {
+    type: "object",
+    properties: {
+      distance_mm: { type: "number", description: "Chamfer distance in mm (positive)", minimum: 0.01 },
+      edges: {
+        type: "object",
+        description: "Which edges to chamfer",
+        properties: {
+          edges: { type: "string", enum: ["all", "at_z"], description: "Selection mode" },
+          z_mm: { type: "number", description: "Z coordinate in mm (for at_z selection)" },
+          tol_mm: { type: "number", description: "Tolerance in mm (for at_z selection)" },
+        },
+        required: ["edges"],
+      },
+    },
+    required: ["distance_mm", "edges"],
+    additionalProperties: false,
+  },
+};
+
 export const ENGINEERING_TOOLS: AiToolDefinition[] = [
   CREATE_PRIMITIVE_BOX_TOOL,
   CREATE_PRIMITIVE_CYLINDER_TOOL,
   TRANSLATE_GEOMETRY_TOOL,
+  EXTRUDE_PROFILE_TOOL,
+  BOOLEAN_ACTIVE_TOOL,
+  FILLET_ACTIVE_TOOL,
+  CHAMFER_ACTIVE_TOOL,
 ];
 
 export const CHAT_STORAGE_KEY = "zylforge-ai-chat";
@@ -152,7 +248,11 @@ export const SYSTEM_PROMPT =
   "- create_primitive_box(dx_mm, dy_mm, dz_mm): a box spanning the origin. E.g. \"create a 100x50x20mm box\" → create_primitive_box({dx_mm:100, dy_mm:50, dz_mm:20, units:\"mm\"}).\n" +
   "- create_primitive_cylinder(r_mm, h_mm): a cylinder of radius r_mm and height h_mm on the Z axis. E.g. \"create a cylinder radius 50mm height 200mm\" → create_primitive_cylinder({r_mm:50, h_mm:200, units:\"mm\"}).\n" +
   "- translate_geometry(dx_mm, dy_mm, dz_mm): rigidly move the CURRENT active body. Use it AFTER a body exists (created in a prior turn) — e.g. \"translate the active body 100mm up\" → translate_geometry({dx_mm:0, dy_mm:0, dz_mm:100, units:\"mm\"}). If the user asks to translate before any body exists, tell them a body must be created first.\n" +
-  "Request only ONE tool call per user request, and only request a tool when the user's intent is a concrete buildable geometry with all numeric parameters present. Always use millimetres. Never claim a shape was built — the user's approval and the kernel do that.";
+  "- extrude_profile(profile, vector_mm): extrude a closed profile along a direction. Use when the user wants to create a solid from a sketch shape. E.g. \"extrude a 50x30mm rectangle 20mm up\" → extrude_profile({profile:{profile:\"polygon\",points_mm:[[0,0,0],[50,0,0],[50,30,0],[0,30,0]]},vector_mm:[0,0,20]}).\n" +
+  "- boolean_active(kind, tool_feature): boolean union/subtract/intersect between the active body and a named tool feature. E.g. \"subtract the hole from the plate\" → boolean_active({kind:\"subtract\",tool_feature:\"hole\"}).\n" +
+  "- fillet_active(radius_mm, edges): round selected edges. Use edges:{edges:\"all\"} for all edges, or edges:{edges:\"at_z\",z_mm:20} for edges at a specific Z plane. E.g. \"fillet all edges with 2mm radius\" → fillet_active({radius_mm:2,edges:{edges:\"all\"}}).\n" +
+  "- chamfer_active(distance_mm, edges): bevel selected edges. Same edge selection as fillet. E.g. \"chamfer the top edges with 1mm\" → chamfer_active({distance_mm:1,edges:{edges:\"at_z\",z_mm:20,tol_mm:0.001}}).\n" +
+  "Request only ONE tool call per user request, and only request a tool when the user's intent is a concrete buildable geometry with all numeric parameters present. Always use millimetres. Never claim a shape was built — the user's approval and the kernel do that."; 
 
 export const PREVIEW_NOTICE =
   "Preview mode: this browser build has no Tauri AI kernel, so your message was not sent to a provider. Run the desktop app to use the AI engineer.";
@@ -580,6 +680,25 @@ function handleToolCall(
       const dz = typeof args.dz_mm === "number" ? args.dz_mm : NaN;
       if (Number.isFinite(dx) && Number.isFinite(dy) && Number.isFinite(dz)) {
         summary = `The AI proposed translating the active body by (${dx}, ${dy}, ${dz}) mm. Nothing was built yet — approve it below to apply the rigid move to the current shape in the viewport.`;
+      }
+    } else if (call.name === "extrude_profile") {
+      const vec = args.vector_mm;
+      if (Array.isArray(vec) && vec.length === 3) {
+        summary = `The AI proposed extruding a profile along (${vec[0]}, ${vec[1]}, ${vec[2]}) mm. Nothing was built yet — approve it below to create the extruded solid.`;
+      }
+    } else if (call.name === "boolean_active") {
+      const kind = typeof args.kind === "string" ? args.kind : "unknown";
+      const tool = typeof args.tool_feature === "string" ? args.tool_feature : "unknown";
+      summary = `The AI proposed a ${kind} boolean with tool feature "${tool}". Nothing was built yet — approve it below to apply the boolean operation.`;
+    } else if (call.name === "fillet_active") {
+      const r = typeof args.radius_mm === "number" ? args.radius_mm : NaN;
+      if (Number.isFinite(r)) {
+        summary = `The AI proposed filleting edges with ${r} mm radius. Nothing was built yet — approve it below to apply the fillet.`;
+      }
+    } else if (call.name === "chamfer_active") {
+      const d = typeof args.distance_mm === "number" ? args.distance_mm : NaN;
+      if (Number.isFinite(d)) {
+        summary = `The AI proposed chamfering edges with ${d} mm distance. Nothing was built yet — approve it below to apply the chamfer.`;
       }
     }
   } catch {

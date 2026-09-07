@@ -24,6 +24,12 @@ verifier 17, desktop 48 serial, frontend 538):
   registered in the product registry, menus, and command centre; the education
   registry was pruned to the live surface (the 53 `coming-online` route stubs
   were removed and will be re-added as they become real).
+- **AI modelling tool schema** — the AI Engineer can now propose all7 modelling
+  operations as tool calls: create box, create cylinder, translate, extrude
+  profile, boolean (union/subtract/intersect), fillet, and chamfer. Each tool
+  call routes through `plan_modelling_operation` → HMAC approval → isolated
+  OCCT worker. The system prompt teaches the model when and how to use each
+  tool. Previously only box/cylinder/translate were exposed.
 
 ## Runtime Walkthrough (2026-09-06) — end-to-end N1 round trip confirmed
 

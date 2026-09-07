@@ -945,6 +945,65 @@ function parseTranslateGoal(args: string): string | null {
   }
 }
 
+/** Parse `extrude_profile` arguments into a goal string. */
+function parseExtrudeGoal(args: string): string | null {
+  try {
+    const parsed = JSON.parse(args) as Record<string, unknown>;
+    const vec = parsed.vector_mm;
+    if (!Array.isArray(vec) || vec.length !== 3) return null;
+    const profile = parsed.profile as Record<string, unknown> | undefined;
+    if (!profile) return null;
+    const kind = profile.profile === "circle" ? `circle r=${profile.r_mm}mm` : "polygon";
+    return `extrude ${kind} along (${vec[0]}, ${vec[1]}, ${vec[2]}) mm`;
+  } catch {
+    return null;
+  }
+}
+
+/** Parse `boolean_active` arguments into a goal string. */
+function parseBooleanGoal(args: string): string | null {
+  try {
+    const parsed = JSON.parse(args) as Record<string, unknown>;
+    const kind = typeof parsed.kind === "string" ? parsed.kind : null;
+    const tool = typeof parsed.tool_feature === "string" ? parsed.tool_feature : null;
+    if (kind && tool) return `${kind} boolean with tool "${tool}"`;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Parse `fillet_active` arguments into a goal string. */
+function parseFilletGoal(args: string): string | null {
+  try {
+    const parsed = JSON.parse(args) as Record<string, unknown>;
+    const r = typeof parsed.radius_mm === "number" ? parsed.radius_mm : NaN;
+    if (!Number.isFinite(r)) return null;
+    const edges = parsed.edges as Record<string, unknown> | undefined;
+    const edgeDesc = edges?.edges === "all" ? "all edges" : `edges at z=${edges?.z_mm}mm`;
+    return `fillet ${edgeDesc} with ${r} mm radius`;
+  } catch {
+    return null;
+  }
+}
+
+/** Parse `chamfer_active` arguments into a goal string. */
+function parseChamferGoal(args: string): string | null {
+  try {
+    const parsed = JSON.parse(args) as Record<string, unknown>;
+    const d = typeof parsed.distance_mm === "number" ? parsed.distance_mm : NaN;
+    if (!Number.isFinite(d)) return null;
+    const edges = parsed.edges as Record<string, unknown> | undefined;
+    const edgeDesc = edges?.edges === "all" ? "all edges" : `edges at z=${edges?.z_mm}mm`;
+    return `chamfer ${edgeDesc} with ${d} mm distance`;
+  } catch {
+    return null;
+  }
+}
+
+/** Names of tool calls that route through plan_modelling_operation (typed ops). */
+const MODELLING_TOOL_NAMES = new Set(["extrude_profile", "boolean_active", "fillet_active", "chamfer_active"]);
+
 function toolCallGoal(toolCall: { name: string; arguments: string }): string | null {
   switch (toolCall.name) {
     case "create_primitive_box":
@@ -953,6 +1012,14 @@ function toolCallGoal(toolCall: { name: string; arguments: string }): string | n
       return parseCylinderGoal(toolCall.arguments);
     case "translate_geometry":
       return parseTranslateGoal(toolCall.arguments);
+    case "extrude_profile":
+      return parseExtrudeGoal(toolCall.arguments);
+    case "boolean_active":
+      return parseBooleanGoal(toolCall.arguments);
+    case "fillet_active":
+      return parseFilletGoal(toolCall.arguments);
+    case "chamfer_active":
+      return parseChamferGoal(toolCall.arguments);
     default:
       return null;
   }
@@ -970,7 +1037,23 @@ function ToolCallCard({ toolCall }: ToolCallCardProps) {
 
   async function buildInViewport(): Promise<void> {
     setBuildState({ status: "building" });
-    const outcome = await bridge.execute(goalStr);
+    let outcome;
+    if (MODELLING_TOOL_NAMES.has(toolCall.name)) {
+      // Typed modelling op — route through plan_modelling_operation
+      try {
+        const operation = JSON.parse(toolCall.arguments);
+        operation.op = toolCall.name === "extrude_profile" ? "extrude_profile"
+          : toolCall.name === "boolean_active" ? "boolean_active"
+          : toolCall.name === "fillet_active" ? "fillet_active"
+          : "chamfer_active";
+        outcome = await bridge.executeModelling(operation);
+      } catch {
+        outcome = { ok: false as const, stage: "parse", error: "Failed to parse tool call arguments." };
+      }
+    } else {
+      // NL primitive path (box/cylinder/translate)
+      outcome = await bridge.execute(goalStr);
+    }
     setBuildState(
       outcome.ok
         ? { status: "built", volume: outcome.volumeMm3, ms: outcome.executionMs }

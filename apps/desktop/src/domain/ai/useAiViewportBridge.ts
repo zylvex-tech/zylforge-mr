@@ -25,6 +25,7 @@ import { useViewportStore, viewportActions } from "../../store/useViewportStore"
 import {
   executeApprovedGeometry,
   planGeometry,
+  planModellingOperation,
   provenanceFromExecution,
 } from "../../services/ipcGeometryService";
 import { GeometryPipelineError } from "../geometryTypes";
@@ -78,6 +79,28 @@ export async function executeApprovedGoal(goal: string): Promise<BridgeRunOutcom
 }
 
 /**
+ * Execute a typed modelling operation (extrude/boolean/fillet/chamfer) through
+ * plan_modelling_operation → execute_geometry_operation. The kernel validates
+ * the operation shape and mints the HMAC token; the approval boundary is
+ * identical to the NL path.
+ */
+export async function executeModellingOp(operation: Record<string, unknown>): Promise<BridgeRunOutcome> {
+  viewportActions.markExecuting();
+  try {
+    const plan = await planModellingOperation(operation);
+    const result = await executeApprovedGeometry(plan);
+    viewportActions.confirm(result.shape, provenanceFromExecution(result));
+    publishLoadedShape(result.shape);
+    return { ok: true, volumeMm3: result.shape.volume_mm3, executionMs: result.executionMs };
+  } catch (error) {
+    const stage = error instanceof GeometryPipelineError ? error.stage : "execute";
+    const message = error instanceof Error ? error.message : String(error);
+    viewportActions.fail(message);
+    return { ok: false, stage, error: message };
+  }
+}
+
+/**
  * React binding: mirrors the gate store into the viewport.
  *   * A new gate result previews its goal as a ghost (with the decision label).
  *   * REJECT clears the ghost — a rejected request must not linger as if valid.
@@ -85,6 +108,7 @@ export async function executeApprovedGoal(goal: string): Promise<BridgeRunOutcom
  */
 export function useAiViewportBridge(): {
   execute: (goal: string) => Promise<BridgeRunOutcome>;
+  executeModelling: (operation: Record<string, unknown>) => Promise<BridgeRunOutcome>;
   preview: (goal: string) => boolean;
   clearPreview: () => void;
   status: ReturnType<typeof useViewportStore.getState>["status"];
@@ -103,8 +127,9 @@ export function useAiViewportBridge(): {
   }, [gateResult, gateGoal]);
 
   const execute = useCallback((goal: string) => executeApprovedGoal(goal), []);
+  const executeModelling = useCallback((op: Record<string, unknown>) => executeModellingOp(op), []);
   const preview = useCallback((goal: string) => previewGoal(goal, null), []);
   const clearPreview = useCallback(() => viewportActions.clearProposal(), []);
 
-  return { execute, preview, clearPreview, status };
+  return { execute, executeModelling, preview, clearPreview, status };
 }

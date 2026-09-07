@@ -94,6 +94,24 @@ export async function planAndExecute(prompt: string): Promise<GeometryExecutionR
   return executeApprovedGeometry(plan);
 }
 
+/** Step 1b — plan a typed modelling operation (extrude/boolean/fillet/chamfer). */
+export async function planModellingOperation(operation: Record<string, unknown>): Promise<OperationPlan> {
+  if (!isTauriRuntime()) {
+    throw new GeometryPipelineError("unavailable", "Modelling requires the ZylForge desktop app.");
+  }
+  let raw: string;
+  try {
+    raw = await invokeCommand<string>("plan_modelling_operation", { operation });
+  } catch (error) {
+    throw new GeometryPipelineError("plan", errorMessage(error));
+  }
+  try {
+    return parseOperationPlan(raw);
+  } catch {
+    throw new GeometryPipelineError("plan", "The kernel returned a plan this build cannot verify.");
+  }
+}
+
 /** Load the bundled sample solid through the real kernel (guarded). */
 export async function loadSampleShape() {
   if (!isTauriRuntime()) {
