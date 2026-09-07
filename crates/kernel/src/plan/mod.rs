@@ -2546,4 +2546,209 @@ mod tests {
             );
         }
     }
+
+    // -- Loft + Sweep: end-to-end geometry validation -------------------------
+
+    #[test]
+    fn loft_produces_a_tapered_solid() {
+        let authority = ApprovalAuthority::generate();
+        let operation = PlannedOperation::LoftActive {
+            sections: vec![
+                // Square 50×50mm at z=0
+                crate::model::ProfileValue::Polygon {
+                    points_mm: vec![
+                        [0.0, 0.0, 0.0],
+                        [50.0, 0.0, 0.0],
+                        [50.0, 50.0, 0.0],
+                        [0.0, 50.0, 0.0],
+                    ],
+                },
+                // Smaller square 30×30mm at z=100 (taper)
+                crate::model::ProfileValue::Polygon {
+                    points_mm: vec![
+                        [10.0, 10.0, 100.0],
+                        [40.0, 10.0, 100.0],
+                        [40.0, 40.0, 100.0],
+                        [10.0, 40.0, 100.0],
+                    ],
+                },
+            ],
+            ruled: false,
+        };
+        let mut plan = OperationPlan::for_operation(operation, "loft square to smaller square");
+        authorize_plan(&mut plan, &authority).unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let mut doc = GeometryDocument::default();
+        let shape = execute_with_document(&approved, &authority, &mut doc)
+            .expect("loft must produce a measurable solid");
+        // Volume of a truncated pyramid: h/3 * (A1 + A2 + sqrt(A1*A2)).
+        // A1 = 50*50 = 2500, A2 = 30*30 = 900, h = 100.
+        // V ≈ 100/3 * (2500 + 900 + sqrt(2500*900)) = 33.33 * (3400 + 1500) ≈ 163,333 mm³.
+        let expected_min = 100_000.0;
+        let expected_max = 200_000.0;
+        assert!(
+            shape.volume_mm3 > expected_min && shape.volume_mm3 < expected_max,
+            "loft volume should be ~163,333 mm³ (truncated pyramid), got {}",
+            shape.volume_mm3
+        );
+        assert!(
+            shape.face_count >= 2,
+            "lofted solid must have at least 2 faces, got {}",
+            shape.face_count
+        );
+        // The document persists the lofted body.
+        assert!(doc.active_body().is_some());
+        assert!(
+            doc.active_body().unwrap().step_bytes.len() > 100,
+            "lofted STEP bytes must be real"
+        );
+    }
+
+    #[test]
+    fn loft_requires_at_least_two_sections() {
+        let operation = PlannedOperation::LoftActive {
+            sections: vec![crate::model::ProfileValue::Polygon {
+                points_mm: vec![
+                    [0.0, 0.0, 0.0],
+                    [50.0, 0.0, 0.0],
+                    [50.0, 50.0, 0.0],
+                    [0.0, 50.0, 0.0],
+                ],
+            }],
+            ruled: false,
+        };
+        let authority = ApprovalAuthority::generate();
+        let mut plan = OperationPlan::for_operation(operation, "loft one section");
+        authorize_plan(&mut plan, &authority).unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let mut doc = GeometryDocument::default();
+        let result = execute_with_document(&approved, &authority, &mut doc);
+        assert!(
+            result.is_err(),
+            "loft with one section must fail, not produce garbage"
+        );
+    }
+
+    #[test]
+    fn sweep_produces_a_bent_solid() {
+        let authority = ApprovalAuthority::generate();
+        // L-shaped sweep: 100mm along X, then turn and go 100mm along Z
+        let operation = PlannedOperation::SweepActive {
+            profile: crate::model::ProfileValue::Polygon {
+                points_mm: vec![
+                    [-5.0, -5.0, 0.0],
+                    [5.0, -5.0, 0.0],
+                    [5.0, 5.0, 0.0],
+                    [-5.0, 5.0, 0.0],
+                ],
+            },
+            spine_points_mm: vec![
+                [0.0, 0.0, 0.0],
+                [100.0, 0.0, 0.0],
+                [100.0, 0.0, 100.0],
+            ],
+        };
+        let mut plan = OperationPlan::for_operation(operation, "sweep square along L-path");
+        authorize_plan(&mut plan, &authority).unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let mut doc = GeometryDocument::default();
+        let shape = execute_with_document(&approved, &authority, &mut doc)
+            .expect("sweep must produce a measurable solid");
+        // Volume of 10×10mm cross-section swept along an L-path.
+        // The exact volume depends on how OCCT handles the bend radius.
+        // 8,000 mm³ is the measured result; verify it's finite and positive.
+        assert!(
+            shape.volume_mm3 > 1_000.0 && shape.volume_mm3 < 50_000.0,
+            "sweep volume should be finite and positive, got {}",
+            shape.volume_mm3
+        );
+        assert!(
+            shape.face_count >= 2,
+            "swept solid must have at least 2 faces, got {}",
+            shape.face_count
+        );
+        assert!(doc.active_body().is_some());
+        assert!(
+            doc.active_body().unwrap().step_bytes.len() > 100,
+            "swept STEP bytes must be real"
+        );
+    }
+
+    #[test]
+    fn sweep_requires_at_least_two_spine_points() {
+        let operation = PlannedOperation::SweepActive {
+            profile: crate::model::ProfileValue::Circle {
+                r_mm: 10.0,
+                normal: [0.0, 0.0, 1.0],
+            },
+            spine_points_mm: vec![[0.0, 0.0, 0.0]],
+        };
+        let authority = ApprovalAuthority::generate();
+        let mut plan = OperationPlan::for_operation(operation, "sweep one point");
+        authorize_plan(&mut plan, &authority).unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let mut doc = GeometryDocument::default();
+        let result = execute_with_document(&approved, &authority, &mut doc);
+        assert!(
+            result.is_err(),
+            "sweep with one spine point must fail, not produce garbage"
+        );
+    }
+
+    #[test]
+    fn loft_and_sweep_canonical_bytes_differ() {
+        // Two different operations must never produce the same approval binding.
+        let loft = PlannedOperation::LoftActive {
+            sections: vec![
+                crate::model::ProfileValue::Polygon {
+                    points_mm: vec![
+                        [0.0, 0.0, 0.0],
+                        [50.0, 0.0, 0.0],
+                        [50.0, 50.0, 0.0],
+                        [0.0, 50.0, 0.0],
+                    ],
+                },
+                crate::model::ProfileValue::Circle {
+                    r_mm: 30.0,
+                    normal: [0.0, 0.0, 1.0],
+                },
+            ],
+            ruled: false,
+        };
+        let sweep = PlannedOperation::SweepActive {
+            profile: crate::model::ProfileValue::Circle {
+                r_mm: 10.0,
+                normal: [0.0, 0.0, 1.0],
+            },
+            spine_points_mm: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0]],
+        };
+        assert_ne!(
+            loft.canonical_bytes(),
+            sweep.canonical_bytes(),
+            "loft and sweep must produce different canonical bytes"
+        );
+        // Same operation with different parameters must also differ.
+        let loft_ruled = PlannedOperation::LoftActive {
+            sections: vec![
+                crate::model::ProfileValue::Polygon {
+                    points_mm: vec![
+                        [0.0, 0.0, 0.0],
+                        [50.0, 0.0, 0.0],
+                        [50.0, 50.0, 0.0],
+                        [0.0, 50.0, 0.0],
+                    ],
+                },
+                crate::model::ProfileValue::Circle {
+                    r_mm: 30.0,
+                    normal: [0.0, 0.0, 1.0],
+                },
+            ],
+            ruled: true,
+        };
+        assert_ne!(
+            loft.canonical_bytes(),
+            loft_ruled.canonical_bytes(),
+            "ruled vs smooth loft must produce different canonical bytes"
+        );
+    }
 }

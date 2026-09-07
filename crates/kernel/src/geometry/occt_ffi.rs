@@ -491,13 +491,18 @@ impl OcctShape {
                 vec![circle]
             }
         };
-        let spine_dvecs: Vec<DVec3> = spine_points_mm
-            .iter()
-            .map(|p| DVec3::new(p[0], p[1], p[2]))
-            .collect();
-        let spine_edges = Edge::polygon(&spine_dvecs).map_err(|e| {
-            KernelError::Geometry(format!("SWEEP_SPINE_FAILED: {e}"))
-        })?;
+        // Build an OPEN polyline spine from consecutive line segments.
+        // Edge::polygon would close back to the start, which makes a degenerate
+        // spine for sweeps. Edge::line gives us open connected segments.
+        let mut spine_edges = Vec::with_capacity(spine_points_mm.len() - 1);
+        for i in 0..spine_points_mm.len() - 1 {
+            let a = DVec3::new(spine_points_mm[i][0], spine_points_mm[i][1], spine_points_mm[i][2]);
+            let b = DVec3::new(spine_points_mm[i + 1][0], spine_points_mm[i + 1][1], spine_points_mm[i + 1][2]);
+            let edge = Edge::line(a, b).map_err(|e| {
+                KernelError::Geometry(format!("SWEEP_SPINE_FAILED: segment {i}: {e}"))
+            })?;
+            spine_edges.push(edge);
+        }
         let solid = Solid::sweep(&profile_edges, &spine_edges, cadrum::ProfileOrient::Up(DVec3::new(0.0, 0.0, 1.0)))
             .map_err(|e| KernelError::Geometry(format!("SWEEP_FAILED: OCCT sweep failed: {e}")))?;
         Self::from_verified_solid(solid, "sweep")

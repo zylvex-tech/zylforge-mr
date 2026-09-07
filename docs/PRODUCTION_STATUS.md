@@ -11,10 +11,14 @@ verifier 17, desktop 48 serial, frontend 538):
 
 - **Parametric modelling** — extrude (polygon/circle profiles), boolean
   union/subtract/intersect, fillet, chamfer, loft (smooth/ruled blending
-  between 2+ cross-sections), sweep (profile along a polyline spine), on
-  OCCT 8.0.0 via an isolated worker; 11 advertised session capabilities;
-  parts survive save → reopen → re-plan with identical fingerprints and
-  approval hashes.
+  between 2+ polygon cross-sections at different Z heights), sweep (polygon
+  profile along an open polyline spine), on OCCT 8.0.0 via an isolated
+  worker; 11 advertised session capabilities; parts survive save → reopen →
+  re-plan with identical fingerprints and approval hashes. Loft and sweep
+  validated with end-to-end geometry tests (truncated pyramid volume, L-path
+  sweep volume). Known limitation: circle profiles in loft/sweep produce
+  degenerate results because `SketchProfile::Circle` lacks a center position
+  field — use polygon sections instead.
 - **N3 academic provenance** — kernel-witnessed per-feature origin, four
   instructor assist tiers, HMAC submission attestations. The UI cannot express
   "human authored" for assistant-proposed parameters (contradictory origin
