@@ -564,13 +564,20 @@ fn has_step_extension(path: &Path) -> bool {
 }
 
 fn validated_existing_step_path(path: &Path) -> Result<PathBuf, String> {
-    if !path.is_absolute() {
-        return Err("STEP path must be absolute".to_string());
-    }
-    if !has_step_extension(path) {
+    // Resolve relative paths against the working directory, matching the
+    // export handler's behaviour so "C:/exports/box.step" works regardless of
+    // how the user types it.
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|e| format!("could not resolve working directory: {e}"))?
+            .join(path)
+    };
+    if !has_step_extension(&absolute) {
         return Err("STEP path must end with .step or .stp".to_string());
     }
-    let resolved = path
+    let resolved = absolute
         .canonicalize()
         .map_err(|e| format!("could not resolve STEP path: {e}"))?;
     if !resolved.is_file() {
@@ -1557,6 +1564,18 @@ fn clear_geometry_document(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
+/// Return the current session model's fingerprint (SHA-256 of the canonical
+/// model definition). Returns null when no model features exist yet.
+#[tauri::command]
+fn get_session_model_fingerprint(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let model = state.session_model.lock().map_err(|e| e.to_string())?;
+    if model.features.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(zylforge_kernel::model::model_fingerprint(&model)))
+    }
+}
+
 /// Export an APPROVED kernel operation to a STEP (AP214) file on disk (§19).
 ///
 /// Writes the real serialized CAD bytes to `path` and returns a confirmation the
@@ -1609,7 +1628,19 @@ fn export_geometry_operation_inner(
     approved: ApprovedOperation,
     path: String,
 ) -> Result<String, String> {
-    let target = PathBuf::from(&path);
+    // Resolve relative paths against the process working directory so the
+    // renderer can type "box.step" and get a predictable absolute location
+    // rather than a file hidden inside the Tauri working directory.
+    let target = {
+        let p = PathBuf::from(&path);
+        if p.is_absolute() {
+            p
+        } else {
+            std::env::current_dir()
+                .map_err(|e| format!("could not resolve working directory: {e}"))?
+                .join(p)
+        }
+    };
     // Authenticate the complete operation before inspecting or touching the
     // requested destination. Unauthorized renderer payloads must fail closed
     // before any export-path behavior is observable.
@@ -1618,7 +1649,18 @@ fn export_geometry_operation_inner(
         return Err("export path must end with .step or .stp".to_string());
     }
     if target.exists() {
-        return Err("a file already exists at that path; overwrite is disabled".to_string());
+        return Err(format!(
+            "a file already exists at {}; remove it first or choose a different name",
+            target.display()
+        ));
+    }
+    // Auto-create parent directories so the user can type "C:/exports/box.step"
+    // without manually mkdir-ing first.
+    if let Some(parent) = target.parent() {
+        if !parent.exists() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("could not create export directory {}: {e}", parent.display()))?;
+        }
     }
     // The ISOLATED worker builds the solid, serializes the STEP bytes, and
     // writes the file atomically (refusing overwrite). For operations that
@@ -3384,6 +3426,7 @@ fn main() {
             export_geometry_operation,
             get_geometry_document,
             clear_geometry_document,
+            get_session_model_fingerprint,
             ai_capabilities,
             debug_voice_log,
             credential_status,

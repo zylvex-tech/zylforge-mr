@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   parseIssueResult,
   parsePublicKey,
@@ -47,6 +47,21 @@ export default function ReleaseCertificatePanel({ invoke }: { invoke: InvokeFn }
   const [verifyStepPath, setVerifyStepPath] = useState("");
   const [publicKey, setPublicKey] = useState<string | null>(null);
 
+  // Auto-populate model fingerprint from the current session model when the
+  // panel mounts or the session changes. This is a convenience — the field
+  // remains editable so an engineer can paste a fingerprint from a prior run.
+  useEffect(() => {
+    void invoke<string | null>("get_session_model_fingerprint")
+      .then((fp) => {
+        if (fp && typeof fp === "string" && fp.length > 0) {
+          setModelFingerprint(fp);
+        }
+      })
+      .catch(() => {
+        // Silently leave the field empty — the user can type it manually.
+      });
+  }, [invoke]);
+
   async function issue(): Promise<void> {
     setPhase({ kind: "working" });
     try {
@@ -71,7 +86,7 @@ export default function ReleaseCertificatePanel({ invoke }: { invoke: InvokeFn }
     try {
       const raw = await invoke<string>("release_verify_certificate", {
         certificate: verifyCertificate,
-        step_path: verifyStepPath,
+        stepPath: verifyStepPath,
       });
       setPhase({ kind: "verified", result: parseVerifyResult(raw) });
     } catch (reason) {
