@@ -3,10 +3,10 @@
 The capability-by-capability production matrix is maintained in
 [`docs/audit/PRODUCTION_COMPLETION_MATRIX.md`](audit/PRODUCTION_COMPLETION_MATRIX.md).
 
-## Capability Update (2026-09-06) — modelling, provenance, release certificates
+## Capability Update (2026-09-07) — loft, sweep, AI tools, native dialogs
 
 Since the packaging verification below, the following shipped and are covered by
-the kernel/verifier/frontend test suites (kernel 380, step-parser 11 subprocess,
+the kernel/verifier/frontend test suites (kernel 385, step-parser 12,
 verifier 17, desktop 48 serial, frontend 538):
 
 - **Parametric modelling** — extrude (polygon/circle profiles), boolean
@@ -45,7 +45,7 @@ verifier 17, desktop 48 serial, frontend 538):
   opens a native OS file picker (Windows Explorer) instead of requiring manual
   path entry. Save As dialog available when no project path is set.
 
-## Runtime Walkthrough (2026-09-06) — end-to-end N1 round trip confirmed
+## Runtime Walkthrough (2026-09-07) — end-to-end N1 round trip confirmed
 
 A full runtime walkthrough of the installed Tauri desktop app confirmed:
 
