@@ -167,6 +167,50 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
                 edges,
             }))
         }
+        FeatureKind::LoftSections => {
+            // Loft sections are stored as section_0, section_1, etc.
+            let mut sections = Vec::new();
+            let mut i = 0;
+            loop {
+                let role = format!("section_{i}");
+                match resolve_profile_role(&feature.id, &feature.parameters, &role) {
+                    Ok(profile) => sections.push(profile),
+                    Err(_) => break,
+                }
+                i += 1;
+            }
+            let ruled = resolve_role(model, &feature.id, &feature.parameters, "ruled")
+                .map(|v: f64| v > 0.5)
+                .unwrap_or(false);
+            Ok(ExecutionIntent::Operation(PlannedOperation::LoftActive {
+                sections,
+                ruled,
+            }))
+        }
+        FeatureKind::SweepPath => {
+            let profile = resolve_profile_role(&feature.id, &feature.parameters, "profile")?;
+            // Spine points stored as spine_0_x, spine_0_y, spine_0_z, etc.
+            let mut spine_points = Vec::new();
+            let mut i = 0;
+            loop {
+                let x_role = format!("spine_{i}_x");
+                let y_role = format!("spine_{i}_y");
+                let z_role = format!("spine_{i}_z");
+                match (
+                    resolve_role(model, &feature.id, &feature.parameters, &x_role),
+                    resolve_role(model, &feature.id, &feature.parameters, &y_role),
+                    resolve_role(model, &feature.id, &feature.parameters, &z_role),
+                ) {
+                    (Ok(x), Ok(y), Ok(z)) => spine_points.push([x, y, z]),
+                    _ => break,
+                }
+                i += 1;
+            }
+            Ok(ExecutionIntent::Operation(PlannedOperation::SweepActive {
+                profile,
+                spine_points_mm: spine_points,
+            }))
+        }
     }
 }
 

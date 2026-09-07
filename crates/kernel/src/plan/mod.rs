@@ -62,6 +62,17 @@ pub enum PlannedOperation {
         distance_mm: f64,
         edges: crate::model::EdgeSetValue,
     },
+    /// Loft between multiple cross-section profiles to create a smooth solid.
+    LoftActive {
+        sections: Vec<crate::model::ProfileValue>,
+        #[serde(default)]
+        ruled: bool,
+    },
+    /// Sweep a profile along a spine polyline to create a swept solid.
+    SweepActive {
+        profile: crate::model::ProfileValue,
+        spine_points_mm: Vec<[f64; 3]>,
+    },
 }
 
 /// Append a length-prefixed byte field.
@@ -175,6 +186,27 @@ impl PlannedOperation {
                 append_f64(&mut bytes, *distance_mm);
                 append_edge_set(&mut bytes, edges);
             }
+            PlannedOperation::LoftActive { sections, ruled } => {
+                bytes.push(8);
+                bytes.extend_from_slice(&(sections.len() as u32).to_be_bytes());
+                for profile in sections {
+                    append_profile(&mut bytes, profile);
+                }
+                bytes.push(if *ruled { 1 } else { 0 });
+            }
+            PlannedOperation::SweepActive {
+                profile,
+                spine_points_mm,
+            } => {
+                bytes.push(9);
+                append_profile(&mut bytes, profile);
+                bytes.extend_from_slice(&(spine_points_mm.len() as u32).to_be_bytes());
+                for point in spine_points_mm {
+                    for axis in point {
+                        append_f64(&mut bytes, *axis);
+                    }
+                }
+            }
         }
         bytes
     }
@@ -264,6 +296,32 @@ impl PlannedOperation {
                 edge_set_phrase(edges),
                 trim(*distance_mm),
             ),
+            PlannedOperation::LoftActive { sections, ruled } => {
+                let mode = if *ruled { "ruled" } else { "smooth" };
+                format!(
+                    "Loft between {} cross-sections ({mode} blending). \
+                     The kernel will measure the real result on execution.",
+                    sections.len(),
+                )
+            }
+            PlannedOperation::SweepActive {
+                profile,
+                spine_points_mm,
+            } => {
+                let profile_desc = match profile {
+                    crate::model::ProfileValue::Polygon { points_mm } => {
+                        format!("{}-point polygon", points_mm.len())
+                    }
+                    crate::model::ProfileValue::Circle { r_mm, .. } => {
+                        format!("radius {} mm circle", trim(*r_mm))
+                    }
+                };
+                format!(
+                    "Sweep a {profile_desc} profile along a {}-point spine. \
+                     The kernel will measure the real result on execution.",
+                    spine_points_mm.len(),
+                )
+            }
         }
     }
 }
@@ -698,7 +756,11 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
         // than an honest UNKNOWN — the caller measures the real result instead.
         PlannedOperation::BooleanActive { .. }
         | PlannedOperation::FilletActive { .. }
-        | PlannedOperation::ChamferActive { .. } => {}
+        | PlannedOperation::ChamferActive { .. }
+        // Loft and sweep volumes depend on the3D geometry of the sections and
+        // spine; no closed-form prediction exists for arbitrary profiles.
+        | PlannedOperation::LoftActive { .. }
+        | PlannedOperation::SweepActive { .. } => {}
     }
     facts
 }
@@ -720,6 +782,8 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
         PlannedOperation::BooleanActive { .. } => "BooleanActive",
         PlannedOperation::FilletActive { .. } => "FilletActive",
         PlannedOperation::ChamferActive { .. } => "ChamferActive",
+        PlannedOperation::LoftActive { .. } => "LoftActive",
+        PlannedOperation::SweepActive { .. } => "SweepActive",
         PlannedOperation::CreateBox { .. } => "CreateBox",
         PlannedOperation::CreateCylinder { .. } => "CreateCylinder",
         PlannedOperation::TranslateActive { .. } => "TranslateActive",
@@ -830,6 +894,19 @@ fn replay_modelling_operation(
                 session.import_step(&path)?;
                 let slot = require_slot(&session, "input")?;
                 session.chamfer(*distance_mm, &to_session_edges(edges), Some(&slot))
+            }
+            PlannedOperation::LoftActive { sections, ruled } => {
+                // Stateless: no existing body participates.
+                let session_sections: Vec<geometry::occt_ffi::SketchProfile> =
+                    sections.iter().map(|s| to_session_profile(s)).collect();
+                session.loft(&session_sections, *ruled)
+            }
+            PlannedOperation::SweepActive {
+                profile,
+                spine_points_mm,
+            } => {
+                // Stateless: no existing body participates.
+                session.sweep(&to_session_profile(profile), spine_points_mm)
             }
             other => Err(modelling_needs_session(modelling_operation_name(other))),
         }
@@ -1037,7 +1114,9 @@ pub fn execute_isolated(
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::FilletActive { .. }
-        | PlannedOperation::ChamferActive { .. }) => {
+        | PlannedOperation::ChamferActive { .. }
+        | PlannedOperation::LoftActive { .. }
+        | PlannedOperation::SweepActive { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
     }
@@ -1134,7 +1213,9 @@ pub fn execute_with_document(
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::FilletActive { .. }
-        | PlannedOperation::ChamferActive { .. }) => {
+        | PlannedOperation::ChamferActive { .. }
+        | PlannedOperation::LoftActive { .. }
+        | PlannedOperation::SweepActive { .. }) => {
             let (shape, step_bytes) = replay_modelling_operation(other, doc)?;
             let id = doc.next_body_id();
             doc.set_active(DocumentBody {
@@ -1193,7 +1274,9 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::FilletActive { .. }
-        | PlannedOperation::ChamferActive { .. }) => {
+        | PlannedOperation::ChamferActive { .. }
+        | PlannedOperation::LoftActive { .. }
+        | PlannedOperation::SweepActive { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(&other)))
         }
     }
@@ -1259,7 +1342,9 @@ pub fn export_step_bytes_to_path(
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::FilletActive { .. }
-        | PlannedOperation::ChamferActive { .. }) => {
+        | PlannedOperation::ChamferActive { .. }
+        | PlannedOperation::LoftActive { .. }
+        | PlannedOperation::SweepActive { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
     }
@@ -1284,7 +1369,9 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::FilletActive { .. }
-        | PlannedOperation::ChamferActive { .. }) => {
+        | PlannedOperation::ChamferActive { .. }
+        | PlannedOperation::LoftActive { .. }
+        | PlannedOperation::SweepActive { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(&other)))
         }
     }

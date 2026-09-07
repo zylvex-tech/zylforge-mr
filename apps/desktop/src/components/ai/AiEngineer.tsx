@@ -1001,8 +1001,36 @@ function parseChamferGoal(args: string): string | null {
   }
 }
 
+/** Parse `loft_active` arguments into a goal string. */
+function parseLoftGoal(args: string): string | null {
+  try {
+    const parsed = JSON.parse(args) as Record<string, unknown>;
+    const sections = parsed.sections;
+    if (!Array.isArray(sections) || sections.length < 2) return null;
+    const mode = parsed.ruled === true ? "ruled" : "smooth";
+    return `loft ${sections.length} sections (${mode} blending)`;
+  } catch {
+    return null;
+  }
+}
+
+/** Parse `sweep_active` arguments into a goal string. */
+function parseSweepGoal(args: string): string | null {
+  try {
+    const parsed = JSON.parse(args) as Record<string, unknown>;
+    const profile = parsed.profile as Record<string, unknown> | undefined;
+    if (!profile) return null;
+    const kind = profile.profile === "circle" ? `circle r=${profile.r_mm}mm` : "polygon";
+    const spine = parsed.spine_points_mm;
+    if (!Array.isArray(spine) || spine.length < 2) return null;
+    return `sweep ${kind} along ${spine.length}-point spine`;
+  } catch {
+    return null;
+  }
+}
+
 /** Names of tool calls that route through plan_modelling_operation (typed ops). */
-const MODELLING_TOOL_NAMES = new Set(["extrude_profile", "boolean_active", "fillet_active", "chamfer_active"]);
+const MODELLING_TOOL_NAMES = new Set(["extrude_profile", "boolean_active", "fillet_active", "chamfer_active", "loft_active", "sweep_active"]);
 
 function toolCallGoal(toolCall: { name: string; arguments: string }): string | null {
   switch (toolCall.name) {
@@ -1020,6 +1048,10 @@ function toolCallGoal(toolCall: { name: string; arguments: string }): string | n
       return parseFilletGoal(toolCall.arguments);
     case "chamfer_active":
       return parseChamferGoal(toolCall.arguments);
+    case "loft_active":
+      return parseLoftGoal(toolCall.arguments);
+    case "sweep_active":
+      return parseSweepGoal(toolCall.arguments);
     default:
       return null;
   }
@@ -1045,7 +1077,9 @@ function ToolCallCard({ toolCall }: ToolCallCardProps) {
         operation.op = toolCall.name === "extrude_profile" ? "extrude_profile"
           : toolCall.name === "boolean_active" ? "boolean_active"
           : toolCall.name === "fillet_active" ? "fillet_active"
-          : "chamfer_active";
+          : toolCall.name === "chamfer_active" ? "chamfer_active"
+          : toolCall.name === "loft_active" ? "loft_active"
+          : "sweep_active";
         outcome = await bridge.executeModelling(operation);
       } catch {
         outcome = { ok: false as const, stage: "parse", error: "Failed to parse tool call arguments." };

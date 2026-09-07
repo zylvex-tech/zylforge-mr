@@ -216,6 +216,10 @@ pub enum FeatureKind {
     FilletEdges,
     /// Bevel selected edges.
     ChamferEdges,
+    /// Loft between multiple cross-section profiles.
+    LoftSections,
+    /// Sweep a profile along a spine polyline.
+    SweepPath,
 }
 
 impl FeatureKind {
@@ -234,6 +238,8 @@ impl FeatureKind {
             FeatureKind::BooleanBody => Some("boolean"),
             FeatureKind::FilletEdges => Some("fillet"),
             FeatureKind::ChamferEdges => Some("chamfer"),
+            FeatureKind::LoftSections => Some("loft"),
+            FeatureKind::SweepPath => Some("sweep"),
         }
     }
 
@@ -250,6 +256,8 @@ impl FeatureKind {
             FeatureKind::BooleanBody,
             FeatureKind::FilletEdges,
             FeatureKind::ChamferEdges,
+            FeatureKind::LoftSections,
+            FeatureKind::SweepPath,
         ]
     }
 }

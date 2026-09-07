@@ -39,12 +39,14 @@ export type EdgeSetValue =
 
 export type BooleanKind = "union" | "subtract" | "intersect";
 
-/** The four modelling operations, matching the Rust `PlannedOperation` variants. */
+/** The modelling operations, matching the Rust `PlannedOperation` variants. */
 export type ModellingOperation =
   | { op: "extrude_profile"; profile: ProfileValue; vector_mm: Point3 }
   | { op: "boolean_active"; kind: BooleanKind; tool_feature: string }
   | { op: "fillet_active"; radius_mm: number; edges: EdgeSetValue }
-  | { op: "chamfer_active"; distance_mm: number; edges: EdgeSetValue };
+  | { op: "chamfer_active"; distance_mm: number; edges: EdgeSetValue }
+  | { op: "loft_active"; sections: ProfileValue[]; ruled: boolean }
+  | { op: "sweep_active"; profile: ProfileValue; spine_points_mm: Point3[] };
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -91,6 +93,28 @@ export function validateModellingOperation(operation: ModellingOperation): strin
         problems.push(`The ${label} must be at least 0.01 mm.`);
       }
       problems.push(...validateEdgeSet(operation.edges));
+      break;
+    }
+    case "loft_active": {
+      if (operation.sections.length < 2) {
+        problems.push("A loft needs at least 2 cross-sections.");
+      }
+      for (let i = 0; i < operation.sections.length; i += 1) {
+        const sectionProblems = validateProfile(operation.sections[i]);
+        for (const p of sectionProblems) {
+          problems.push(`Section ${i + 1}: ${p}`);
+        }
+      }
+      break;
+    }
+    case "sweep_active": {
+      problems.push(...validateProfile(operation.profile));
+      if (operation.spine_points_mm.length < 2) {
+        problems.push("A sweep spine needs at least 2 points.");
+      }
+      if (!operation.spine_points_mm.every(isPoint3)) {
+        problems.push("Every spine point needs three finite coordinates.");
+      }
       break;
     }
   }

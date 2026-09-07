@@ -54,6 +54,8 @@ pub const CAP_EXTRUDE: &str = "extrude";
 pub const CAP_BOOLEAN: &str = "boolean";
 pub const CAP_FILLET: &str = "fillet";
 pub const CAP_CHAMFER: &str = "chamfer";
+pub const CAP_LOFT: &str = "loft";
+pub const CAP_SWEEP: &str = "sweep";
 pub const CAP_IMPORT_STEP: &str = "import_step";
 pub const CAP_SERIALIZE: &str = "serialize";
 
@@ -68,6 +70,8 @@ pub fn supported_capabilities() -> Vec<String> {
         CAP_BOOLEAN.to_string(),
         CAP_FILLET.to_string(),
         CAP_CHAMFER.to_string(),
+        CAP_LOFT.to_string(),
+        CAP_SWEEP.to_string(),
         CAP_IMPORT_STEP.to_string(),
         CAP_SERIALIZE.to_string(),
     ]
@@ -172,6 +176,24 @@ pub struct BlendParams {
     pub edges: super::occt_ffi::EdgeSelection,
     #[serde(default)]
     pub input_slot: Option<String>,
+}
+
+/// Loft between multiple cross-section profiles. Each profile is positioned at
+/// its authored3D coordinates; the kernel builds a solid by interpolating
+/// between the sections.
+#[derive(Debug, Clone, Deserialize)]
+pub struct LoftParams {
+    pub sections: Vec<super::occt_ffi::SketchProfile>,
+    #[serde(default)]
+    pub ruled: bool,
+}
+
+/// Sweep a profile along a spine path. The spine is a polyline of3D points;
+/// the profile is swept from the first point to the last.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SweepParams {
+    pub profile: super::occt_ffi::SketchProfile,
+    pub spine_points_mm: Vec<[f64; 3]>,
 }
 
 /// Load an existing STEP file into a session slot.

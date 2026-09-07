@@ -202,6 +202,24 @@ impl SessionState {
                 let slot = self.alloc_slot(blended);
                 Ok((data, slot))
             }
+            "loft" => {
+                let p: super::protocol::LoftParams = parse_params(&req.params)?;
+                let shape = OcctShape::loft_profiles(&p.sections, p.ruled)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&shape, "session:loft")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(shape);
+                Ok((data, slot))
+            }
+            "sweep" => {
+                let p: super::protocol::SweepParams = parse_params(&req.params)?;
+                let shape = OcctShape::sweep_profile(&p.profile, &p.spine_points_mm)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&shape, "session:sweep")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(shape);
+                Ok((data, slot))
+            }
             "import_step" => {
                 let p: super::protocol::ImportStepParams = parse_params(&req.params)?;
                 let shape = super::occt_ffi::load_step(std::path::Path::new(&p.path))
@@ -693,6 +711,30 @@ impl SessionClient {
         self.request_raw(
             "chamfer",
             json!({ "size_mm": size_mm, "edges": edges, "input_slot": input_slot }),
+        )
+    }
+
+    /// Loft between multiple cross-section profiles.
+    pub fn loft(
+        &mut self,
+        sections: &[super::occt_ffi::SketchProfile],
+        ruled: bool,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "loft",
+            json!({ "sections": sections, "ruled": ruled }),
+        )
+    }
+
+    /// Sweep a profile along a spine polyline.
+    pub fn sweep(
+        &mut self,
+        profile: &super::occt_ffi::SketchProfile,
+        spine_points_mm: &[[f64; 3]],
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "sweep",
+            json!({ "profile": profile, "spine_points_mm": spine_points_mm }),
         )
     }
 

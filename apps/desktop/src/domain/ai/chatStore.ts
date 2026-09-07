@@ -227,6 +227,67 @@ export const CHAMFER_ACTIVE_TOOL: AiToolDefinition = {
   },
 };
 
+/** Loft between multiple cross-section profiles. */
+export const LOFT_ACTIVE_TOOL: AiToolDefinition = {
+  name: "loft_active",
+  description:
+    "Create a solid body by lofting between two or more cross-section profiles. Each section is a closed profile (polygon or circle) at its3D position. Use 'ruled'=true for linear interpolation, false for smooth blending. Loft is stateless — no existing body needed.",
+  parameters: {
+    type: "object",
+    properties: {
+      sections: {
+        type: "array",
+        description: "Array of2+ closed cross-section profiles, each at its3D position",
+        items: {
+          type: "object",
+          properties: {
+            profile: { type: "string", enum: ["polygon", "circle"], description: "Profile type" },
+            points_mm: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, description: "Polygon vertices as [x,y,z] in mm" },
+            r_mm: { type: "number", description: "Circle radius in mm", minimum: 0.01 },
+            normal: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Circle plane normal [x,y,z]" },
+          },
+          required: ["profile"],
+        },
+        minItems: 2,
+      },
+      ruled: { type: "boolean", description: "True for linear (ruled) blending, false for smooth (default: false)", default: false },
+    },
+    required: ["sections"],
+    additionalProperties: false,
+  },
+};
+
+/** Sweep a profile along a spine path. */
+export const SWEEP_ACTIVE_TOOL: AiToolDefinition = {
+  name: "sweep_active",
+  description:
+    "Create a solid body by sweeping a closed profile along a spine polyline. The profile is swept from the first spine point to the last. Sweep is stateless — no existing body needed.",
+  parameters: {
+    type: "object",
+    properties: {
+      profile: {
+        type: "object",
+        description: "The closed profile to sweep",
+        properties: {
+          profile: { type: "string", enum: ["polygon", "circle"], description: "Profile type" },
+          points_mm: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, description: "Polygon vertices as [x,y,z] in mm" },
+          r_mm: { type: "number", description: "Circle radius in mm", minimum: 0.01 },
+          normal: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Circle plane normal [x,y,z]" },
+        },
+        required: ["profile"],
+      },
+      spine_points_mm: {
+        type: "array",
+        description: "Polyline of3D points defining the sweep path (minimum2 points)",
+        items: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+        minItems: 2,
+      },
+    },
+    required: ["profile", "spine_points_mm"],
+    additionalProperties: false,
+  },
+};
+
 export const ENGINEERING_TOOLS: AiToolDefinition[] = [
   CREATE_PRIMITIVE_BOX_TOOL,
   CREATE_PRIMITIVE_CYLINDER_TOOL,
@@ -235,6 +296,8 @@ export const ENGINEERING_TOOLS: AiToolDefinition[] = [
   BOOLEAN_ACTIVE_TOOL,
   FILLET_ACTIVE_TOOL,
   CHAMFER_ACTIVE_TOOL,
+  LOFT_ACTIVE_TOOL,
+  SWEEP_ACTIVE_TOOL,
 ];
 
 export const CHAT_STORAGE_KEY = "zylforge-ai-chat";
@@ -252,6 +315,8 @@ export const SYSTEM_PROMPT =
   "- boolean_active(kind, tool_feature): boolean union/subtract/intersect between the active body and a named tool feature. E.g. \"subtract the hole from the plate\" → boolean_active({kind:\"subtract\",tool_feature:\"hole\"}).\n" +
   "- fillet_active(radius_mm, edges): round selected edges. Use edges:{edges:\"all\"} for all edges, or edges:{edges:\"at_z\",z_mm:20} for edges at a specific Z plane. E.g. \"fillet all edges with 2mm radius\" → fillet_active({radius_mm:2,edges:{edges:\"all\"}}).\n" +
   "- chamfer_active(distance_mm, edges): bevel selected edges. Same edge selection as fillet. E.g. \"chamfer the top edges with 1mm\" → chamfer_active({distance_mm:1,edges:{edges:\"at_z\",z_mm:20,tol_mm:0.001}}).\n" +
+  "- loft_active(sections, ruled): loft between2+ cross-section profiles. Each section is a closed profile at its3D position. Use ruled=true for linear, false for smooth. E.g. \"loft a square to a circle\" → loft_active({sections:[{profile:\"polygon\",points_mm:[...]},{profile:\"circle\",r_mm:25,normal:[0,0,1]}],ruled:false}). Loft is stateless — no existing body needed.\n" +
+  "- sweep_active(profile, spine_points_mm): sweep a closed profile along a polyline path. E.g. \"sweep a circle along a path\" → sweep_active({profile:{profile:\"circle\",r_mm:10,normal:[0,0,1]},spine_points_mm:[[0,0,0],[100,0,0],[100,100,0]]}). Sweep is stateless — no existing body needed.\n" +
   "Request only ONE tool call per user request, and only request a tool when the user's intent is a concrete buildable geometry with all numeric parameters present. Always use millimetres. Never claim a shape was built — the user's approval and the kernel do that.\n\n" +
   "Multi-step design: when the user describes a compound part (e.g. 'a plate with rounded corners and four corner holes'), you may issue MULTIPLE tool calls across MULTIPLE turns. Break the design into the correct sequence: create the base body first, then apply features to it. Each tool call is approved and executed individually. Tell the user the sequence you plan before issuing the first call. Example: 'I'll build this in three steps: (1) create the plate as a box, (2) fillet the top edges, (3) subtract four corner holes.' Then issue the first tool call. After the user approves and it builds, issue the next one. Always explain which body is active before each operation."; 
 

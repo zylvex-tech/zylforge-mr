@@ -109,6 +109,8 @@ fn feature_kind_to_value(k: &FeatureKind) -> Value {
         FeatureKind::BooleanBody => json!({ "kind": "boolean_body" }),
         FeatureKind::FilletEdges => json!({ "kind": "fillet_edges" }),
         FeatureKind::ChamferEdges => json!({ "kind": "chamfer_edges" }),
+        FeatureKind::LoftSections => json!({ "kind": "loft_sections" }),
+        FeatureKind::SweepPath => json!({ "kind": "sweep_path" }),
     }
 }
 
@@ -362,6 +364,8 @@ fn feature_kind_from_value(v: &Value) -> ModelResult<FeatureKind> {
         "boolean_body" => FeatureKind::BooleanBody,
         "fillet_edges" => FeatureKind::FilletEdges,
         "chamfer_edges" => FeatureKind::ChamferEdges,
+        "loft_sections" => FeatureKind::LoftSections,
+        "sweep_path" => FeatureKind::SweepPath,
         other => return Err(ModelError::V3Schema(format!("unknown feature kind {other:?}"))),
     };
     Ok(k)

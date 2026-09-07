@@ -106,6 +106,14 @@ pub enum AuthoredParameters {
         distance_mm: f64,
         edges: EdgeSetValue,
     },
+    Loft {
+        sections: Vec<ProfileValue>,
+        ruled: bool,
+    },
+    Sweep {
+        profile: ProfileValue,
+        spine_points_mm: Vec<[f64; 3]>,
+    },
 }
 
 impl AuthoredParameters {
@@ -119,6 +127,8 @@ impl AuthoredParameters {
             AuthoredParameters::Boolean { .. } => FeatureKind::BooleanBody,
             AuthoredParameters::Fillet { .. } => FeatureKind::FilletEdges,
             AuthoredParameters::Chamfer { .. } => FeatureKind::ChamferEdges,
+            AuthoredParameters::Loft { .. } => FeatureKind::LoftSections,
+            AuthoredParameters::Sweep { .. } => FeatureKind::SweepPath,
         }
     }
 
@@ -174,6 +184,26 @@ impl AuthoredParameters {
                 ("distance_mm".into(), lit(distance_mm)),
                 ("edges".into(), ParameterValue::edge_set(edges)),
             ],
+            AuthoredParameters::Loft { sections, ruled } => {
+                let mut params = Vec::new();
+                for (i, section) in sections.into_iter().enumerate() {
+                    params.push((format!("section_{i}"), ParameterValue::profile(section)));
+                }
+                params.push(("ruled".into(), lit(if ruled { 1.0 } else { 0.0 })));
+                params
+            }
+            AuthoredParameters::Sweep {
+                profile,
+                spine_points_mm,
+            } => {
+                let mut params = vec![("profile".into(), ParameterValue::profile(profile))];
+                for (i, point) in spine_points_mm.into_iter().enumerate() {
+                    params.push((format!("spine_{i}_x"), lit(point[0])));
+                    params.push((format!("spine_{i}_y"), lit(point[1])));
+                    params.push((format!("spine_{i}_z"), lit(point[2])));
+                }
+                params
+            }
         }
     }
 
@@ -222,6 +252,22 @@ impl AuthoredParameters {
             }
             AuthoredParameters::Chamfer { distance_mm, .. } => {
                 format!("Chamfer {distance_mm} mm")
+            }
+            AuthoredParameters::Loft { sections, ruled } => {
+                let mode = if *ruled { "ruled" } else { "smooth" };
+                format!("Loft {} sections ({mode})", sections.len())
+            }
+            AuthoredParameters::Sweep {
+                profile,
+                spine_points_mm,
+            } => {
+                let desc = match profile {
+                    ProfileValue::Polygon { points_mm } => {
+                        format!("{}-point polygon", points_mm.len())
+                    }
+                    ProfileValue::Circle { r_mm, .. } => format!("r={r_mm}mm circle"),
+                };
+                format!("Sweep {desc} along {}-point path", spine_points_mm.len())
             }
         }
     }
@@ -340,6 +386,17 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
         } => Some(AuthoredParameters::Chamfer {
             distance_mm: *distance_mm,
             edges: edges.clone(),
+        }),
+        PlannedOperation::LoftActive { sections, ruled } => Some(AuthoredParameters::Loft {
+            sections: sections.clone(),
+            ruled: *ruled,
+        }),
+        PlannedOperation::SweepActive {
+            profile,
+            spine_points_mm,
+        } => Some(AuthoredParameters::Sweep {
+            profile: profile.clone(),
+            spine_points_mm: spine_points_mm.clone(),
         }),
     }
 }

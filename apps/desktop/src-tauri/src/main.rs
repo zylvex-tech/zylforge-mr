@@ -1138,6 +1138,22 @@ fn validate_modelling_operation(
             }
             Ok(())
         }
+        Op::LoftActive { sections, .. } => {
+            if sections.len() < 2 {
+                return Err("LOFT_REQUIRES_SECTIONS: a loft needs at least 2 cross-sections".into());
+            }
+            for (i, profile) in sections.iter().enumerate() {
+                profile.validate().map_err(|e| format!("section {}: {}", i + 1, e))?;
+            }
+            Ok(())
+        }
+        Op::SweepActive { profile, spine_points_mm, .. } => {
+            profile.validate().map_err(|e| e.to_string())?;
+            if spine_points_mm.len() < 2 {
+                return Err("SWEEP_REQUIRES_SPINE: a sweep needs at least 2 spine points".into());
+            }
+            Ok(())
+        }
         Op::CreateBox { .. } | Op::CreateCylinder { .. } | Op::TranslateActive { .. } => Ok(()),
     }
 }

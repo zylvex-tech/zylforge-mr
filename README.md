@@ -15,11 +15,12 @@ ZylForge is an AI-native Engineering Operating System. AI proposes — the deter
 The verified engineering vertical is available in the Tauri desktop app:
 
 - **Parametric modelling** — sketch profiles (polygon/circle), extrude, boolean
-  union/subtract/intersect, fillet, and chamfer, all executed on the real OCCT
-  8.0.0 kernel in an isolated worker process. A drilled, filleted plate is a
-  first-class part, not an aspiration. All7 operations are now exposed as AI
-  tool calls: the AI Engineer can propose extrusions, booleans, fillets, and
-  chamfers — not just primitives and translations.
+  union/subtract/intersect, fillet, chamfer, loft (smooth/ruled blending between
+  2+ cross-sections), and sweep (profile along a polyline spine), all executed on
+  the real OCCT 8.0.0 kernel in an isolated worker process. A drilled, filleted
+  plate is a first-class part, not an aspiration. All9 operations are now
+  exposed as AI tool calls: the AI Engineer can propose extrusions, booleans,
+  fillets, chamfers, lofts, and sweeps — not just primitives and translations.
 - **The document loop** — a saved model reopens and re-plans identically: the
   definition fingerprint AND the approval parameter hash survive. Approval
   tokens are HMAC-bound to every parameter, including profiles and edge

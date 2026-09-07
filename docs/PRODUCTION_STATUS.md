@@ -10,9 +10,11 @@ the kernel/verifier/frontend test suites (kernel 380, step-parser 11 subprocess,
 verifier 17, desktop 48 serial, frontend 538):
 
 - **Parametric modelling** — extrude (polygon/circle profiles), boolean
-  union/subtract/intersect, fillet, chamfer, on OCCT 8.0.0 via an isolated
-  worker; 9 advertised session capabilities; parts survive save → reopen →
-  re-plan with identical fingerprints and approval hashes.
+  union/subtract/intersect, fillet, chamfer, loft (smooth/ruled blending
+  between 2+ cross-sections), sweep (profile along a polyline spine), on
+  OCCT 8.0.0 via an isolated worker; 11 advertised session capabilities;
+  parts survive save → reopen → re-plan with identical fingerprints and
+  approval hashes.
 - **N3 academic provenance** — kernel-witnessed per-feature origin, four
   instructor assist tiers, HMAC submission attestations. The UI cannot express
   "human authored" for assistant-proposed parameters (contradictory origin
@@ -24,12 +26,13 @@ verifier 17, desktop 48 serial, frontend 538):
   registered in the product registry, menus, and command centre; the education
   registry was pruned to the live surface (the 53 `coming-online` route stubs
   were removed and will be re-added as they become real).
-- **AI modelling tool schema** — the AI Engineer can now propose all7 modelling
+- **AI modelling tool schema** — the AI Engineer can now propose all9 modelling
   operations as tool calls: create box, create cylinder, translate, extrude
-  profile, boolean (union/subtract/intersect), fillet, and chamfer. Each tool
-  call routes through `plan_modelling_operation` → HMAC approval → isolated
-  OCCT worker. The system prompt teaches the model when and how to use each
-  tool. Previously only box/cylinder/translate were exposed.
+  profile, boolean (union/subtract/intersect), fillet, chamfer, loft, and
+  sweep. Each tool call routes through `plan_modelling_operation` → HMAC
+  approval → isolated OCCT worker. The system prompt teaches the model when
+  and how to use each tool, including loft's multi-section blending and
+  sweep's profile-along-path semantics. Previously only7 were exposed.
 - **Multi-step AI design** — the system prompt now supports sequential tool
   calls: the AI can propose a multi-step plan (e.g. "create plate → fillet
   edges → subtract holes"), issuing one tool call per turn. Each step is

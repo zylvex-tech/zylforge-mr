@@ -425,6 +425,84 @@ impl OcctShape {
         Self::from_verified_solid(solid, "extrusion")
     }
 
+    /// Loft between multiple cross-section profiles. Each section is a closed
+    /// profile at its authored3D position. `ruled=true` produces linear
+    /// interpolation; `false` produces smooth blending.
+    pub fn loft_profiles(sections: &[SketchProfile], ruled: bool) -> KernelResult<Self> {
+        if sections.len() < 2 {
+            return Err(KernelError::Geometry(
+                "LOFT_REQUIRES_SECTIONS: a loft needs at least2 cross-sections".into(),
+            ));
+        }
+        let mut section_edges: Vec<Vec<Edge>> = Vec::new();
+        for profile in sections {
+            validate_profile(profile)?;
+            let edges = match profile {
+                SketchProfile::Polygon { points_mm } => {
+                    let points: Vec<DVec3> = points_mm
+                        .iter()
+                        .map(|p| DVec3::new(p[0], p[1], p[2]))
+                        .collect();
+                    let wire = Edge::polygon(&points).map_err(|e| {
+                        KernelError::Geometry(format!("LOFT_PROFILE_FAILED: {e}"))
+                    })?;
+                    wire
+                }
+                SketchProfile::Circle { r_mm, normal } => {
+                    let axis = DVec3::new(normal[0], normal[1], normal[2]);
+                    let circle = Edge::circle(*r_mm, axis).map_err(|e| {
+                        KernelError::Geometry(format!("LOFT_PROFILE_FAILED: {e}"))
+                    })?;
+                    vec![circle]
+                }
+            };
+            section_edges.push(edges);
+        }
+        let section_refs: Vec<&[Edge]> = section_edges.iter().map(|e| e.as_slice()).collect();
+        let solid = Solid::loft(section_refs, ruled)
+            .map_err(|e| KernelError::Geometry(format!("LOFT_FAILED: OCCT loft failed: {e}")))?;
+        Self::from_verified_solid(solid, "loft")
+    }
+
+    /// Sweep a profile along a spine polyline. The spine defines the path;
+    /// the profile is swept from the first spine point to the last.
+    pub fn sweep_profile(profile: &SketchProfile, spine_points_mm: &[[f64; 3]]) -> KernelResult<Self> {
+        validate_profile(profile)?;
+        if spine_points_mm.len() < 2 {
+            return Err(KernelError::Geometry(
+                "SWEEP_REQUIRES_SPINE: a sweep needs at least2 spine points".into(),
+            ));
+        }
+        let profile_edges = match profile {
+            SketchProfile::Polygon { points_mm } => {
+                let points: Vec<DVec3> = points_mm
+                    .iter()
+                    .map(|p| DVec3::new(p[0], p[1], p[2]))
+                    .collect();
+                Edge::polygon(&points).map_err(|e| {
+                    KernelError::Geometry(format!("SWEEP_PROFILE_FAILED: {e}"))
+                })?
+            }
+            SketchProfile::Circle { r_mm, normal } => {
+                let axis = DVec3::new(normal[0], normal[1], normal[2]);
+                let circle = Edge::circle(*r_mm, axis).map_err(|e| {
+                    KernelError::Geometry(format!("SWEEP_PROFILE_FAILED: {e}"))
+                })?;
+                vec![circle]
+            }
+        };
+        let spine_dvecs: Vec<DVec3> = spine_points_mm
+            .iter()
+            .map(|p| DVec3::new(p[0], p[1], p[2]))
+            .collect();
+        let spine_edges = Edge::polygon(&spine_dvecs).map_err(|e| {
+            KernelError::Geometry(format!("SWEEP_SPINE_FAILED: {e}"))
+        })?;
+        let solid = Solid::sweep(&profile_edges, &spine_edges, cadrum::ProfileOrient::Up(DVec3::new(0.0, 0.0, 1.0)))
+            .map_err(|e| KernelError::Geometry(format!("SWEEP_FAILED: OCCT sweep failed: {e}")))?;
+        Self::from_verified_solid(solid, "sweep")
+    }
+
     /// Build a boolean between this shape and `other` via OCCT's `BRepAlgoAPI`
     /// (cadrum's `+` / `-` / `*` operators).
     ///
