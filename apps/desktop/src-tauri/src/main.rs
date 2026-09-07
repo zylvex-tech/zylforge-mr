@@ -3404,6 +3404,7 @@ fn main() {
 
             Ok(())
         })
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             get_kernel_status,
             load_step_file,

@@ -5,6 +5,12 @@
   "windows": ["main"],
   "permissions": [
     "core:event:default",
-    "core:webview:deny-internal-toggle-devtools"
+    "core:webview:deny-internal-toggle-devtools",
+    "dialog:default",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "dialog:allow-ask",
+    "dialog:allow-confirm",
+    "dialog:allow-message"
   ]
 }

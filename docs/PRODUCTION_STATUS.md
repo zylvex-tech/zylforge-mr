@@ -30,6 +30,13 @@ verifier 17, desktop 48 serial, frontend 538):
   call routes through `plan_modelling_operation` → HMAC approval → isolated
   OCCT worker. The system prompt teaches the model when and how to use each
   tool. Previously only box/cylinder/translate were exposed.
+- **Multi-step AI design** — the system prompt now supports sequential tool
+  calls: the AI can propose a multi-step plan (e.g. "create plate → fillet
+  edges → subtract holes"), issuing one tool call per turn. Each step is
+  individually approved and executed.
+- **Native file dialogs** — `tauri-plugin-dialog` added; Open Project now
+  opens a native OS file picker (Windows Explorer) instead of requiring manual
+  path entry. Save As dialog available when no project path is set.
 
 ## Runtime Walkthrough (2026-09-06) — end-to-end N1 round trip confirmed
 

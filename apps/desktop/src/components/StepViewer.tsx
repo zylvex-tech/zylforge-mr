@@ -22,6 +22,8 @@ import { liveControlState, parseAiCapabilities, textIntentSummary, voiceControlS
 import { isSpeechRecognitionAvailable } from "../domain/ai/voice";
 import { publishLoadedShape } from "../domain/loadedShapeStore";
 import { pushNotification } from "../domain/notifications";
+import { isTauriRuntime } from "../domain/ai/runtime";
+import { nativeProjectFileDialogService, unavailableProjectFileDialogService } from "../domain/projectFileDialog";
 import { MACHINE_PROFILES } from "../domain/machining";
 import { materialById } from "../domain/materials";
 import {
@@ -1418,6 +1420,20 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         navigate(location.pathname, { replace: true });
         return;
       }
+      // No pending path — open the native file dialog if available
+      const dialog = isTauriRuntime() ? nativeProjectFileDialogService : unavailableProjectFileDialogService;
+      void dialog.openProject().then((result) => {
+        if (result.status === "SELECTED") {
+          const projectPathInput = document.querySelector<HTMLInputElement>("#project-path");
+          const openProjectBtn = document.querySelector<HTMLButtonElement>("#open-project-btn");
+          if (projectPathInput && openProjectBtn) {
+            projectPathInput.value = result.path;
+            openProjectBtn.click();
+          }
+        }
+      });
+      navigate(location.pathname, { replace: true });
+      return;
     }
     const selector = action ? targets[action] : undefined;
     if (!selector) return;
@@ -1469,7 +1485,19 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         document.querySelector<HTMLButtonElement>("#discard-op-btn")?.click();
       }),
       onCommand("project:save", () => {
-        document.querySelector<HTMLButtonElement>("#save-project-btn")?.focus();
+        // If no project path is set, open Save As dialog
+        const projectPathInput = document.querySelector<HTMLInputElement>("#project-path");
+        if (isTauriRuntime() && projectPathInput && !projectPathInput.value.trim()) {
+          const dialog = nativeProjectFileDialogService;
+          void dialog.saveProjectAs().then((result) => {
+            if (result.status === "SELECTED") {
+              projectPathInput.value = result.path;
+              document.querySelector<HTMLButtonElement>("#save-project-btn")?.click();
+            }
+          });
+        } else {
+          document.querySelector<HTMLButtonElement>("#save-project-btn")?.focus();
+        }
       }),
       onCommand("project:import-step", () => {
         document.querySelector<HTMLButtonElement>("#upload-btn")?.focus();

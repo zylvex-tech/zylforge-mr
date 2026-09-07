@@ -17,6 +17,7 @@ tauri-build = { version = "2.0.0-beta.19", features = [] }
 # unavailable states rather than fabricating "AI Online".
 zylforge-kernel = { path = "../../../crates/kernel", features = ["cloud-http"] }
 tauri = { version = "2.0.0-beta.24", features = [] }
+tauri-plugin-dialog = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
