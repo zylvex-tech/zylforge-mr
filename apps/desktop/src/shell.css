@@ -214,13 +214,15 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  max-width: 960px;
 }
 .section-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--zf-text-primary);
+  margin: 0;
 }
 
 .capability-grid {

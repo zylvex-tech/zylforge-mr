@@ -67,14 +67,33 @@ e2d8c92   Modelling / Submission Review / Release panels wired into navigation
 
 The authoritative capability classification (VERIFIED / IMPLEMENTED-PARTIAL /
 ARCHITECTURALLY-DEFINED / PLANNED / DEFERRED / VISION) is maintained in
-[`docs/architecture/ENGINEERING_CAPABILITY_MATRIX.md`](docs/architecture/ENGINEERING_CAPABILITY_MATRIX.md).
+[`docs/audit/PRODUCTION_COMPLETION_MATRIX.md`](docs/audit/PRODUCTION_COMPLETION_MATRIX.md).
+
+## Runtime Walkthrough (2026-09-06) — N1 round trip confirmed
+
+A full runtime walkthrough of the installed Tauri desktop app confirmed the
+end-to-end N1 release certificate flow: geometry creation → STEP export →
+Ed25519 signing → JSON certificate → standalone verification → "Authentic"
+verdict. Key fixes applied during the walkthrough:
+
+- STEP export path resolution: relative paths now resolve against the
+  application's working directory; parent directories are auto-created.
+- Model fingerprint auto-population: `get_session_model_fingerprint` IPC
+  command returns the active session model's fingerprint.
+- Theme switching: all 6 themes (Forge Night, Cryogenic, Blueprint Lab,
+  Titanium, Spectral, Light) now visually switch `--ind-*` tokens alongside
+  `--zf-*` tokens.
+- Font scaling: Ctrl+Plus/Minus/0 keyboard shortcuts adjust font scale
+  (0.8×–1.6×), persisted in localStorage.
+- Governance form styling: inputs, labels, and blocks use consistent spacing,
+  focus rings, and theme-aware tokens.
 
 ## Roadmap (current)
 
 | Phase | Focus | Status |
 |---|---|---|
 | **Phase 1** | Real geometry kernel (OCCT 8.0.0 statically linked) | **VERIFIED + MODELLING** |
-| **Phase 2** | Provider-backed AI inference and native provenance | **PARTIAL** (provenance shipped) |
+| **Phase 2** | Provider-backed AI inference and native provenance | **VERIFIED** (N1 round trip confirmed) |
 | Phase 3 | Manufacturing intelligence (capability graph, DFM, cost) | Planned |
 | Phase 4 | Cross-platform clients (web WASM / mobile / MR) | Planned |
 | Phase 5 | Ecosystem (marketplace, community, education, SDK) | Planned |

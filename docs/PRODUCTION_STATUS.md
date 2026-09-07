@@ -25,6 +25,28 @@ verifier 17, desktop 48 serial, frontend 538):
   registry was pruned to the live surface (the 53 `coming-online` route stubs
   were removed and will be re-added as they become real).
 
+## Runtime Walkthrough (2026-09-06) — end-to-end N1 round trip confirmed
+
+A full runtime walkthrough of the installed Tauri desktop app confirmed:
+
+- **STEP export path resolution** — relative paths now resolve against the
+  application's working directory; parent directories are auto-created. Export
+  to `C:\exports\box.step` succeeds without manual directory setup.
+- **Model fingerprint auto-population** — `get_session_model_fingerprint` IPC
+  command returns the active session model's fingerprint, auto-filling the
+  Release Certificate panel.
+- **N1 sign/verify round trip** — geometry creation → STEP export → Ed25519
+  signing → JSON certificate → standalone verification → "Authentic" verdict.
+  The verify IPC correctly uses camelCase (`stepPath`) for Tauri v2.
+- **Theme switching** — all 6 themes (Forge Night, Cryogenic, Blueprint Lab,
+  Titanium, Spectral, Light) now visually switch `--ind-*` tokens alongside
+  `--zf-*` tokens. Previously, `--ind-*` variables in `industrial.css` were
+  hardcoded to the "core" palette.
+- **Font scaling** — Ctrl+Plus/Minus/0 keyboard shortcuts adjust font scale
+  (0.8×–1.6×), persisted in localStorage.
+- **Governance form styling** — inputs, labels, and blocks use consistent
+  spacing, focus rings, and theme-aware tokens.
+
 Known gaps, stated plainly: no FEA, no CAM/G-code, no workshop capability
 graph, no sketch constraints (profiles are numeric), AP242 export (ships
 AP214), cross-platform clients. Test-infrastructure note: the desktop Rust
