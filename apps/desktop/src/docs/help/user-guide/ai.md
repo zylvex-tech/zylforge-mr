@@ -29,20 +29,36 @@ Type your message and press `Enter`. The AI responds with:
 
 ## Tool Calling
 
-The AI has 10 engineering tools:
+The AI has 27 engineering tools:
 
 | Tool                   | Description                              |
 |------------------------|------------------------------------------|
 | `create_primitive_box` | Create a box                             |
 | `create_primitive_cylinder` | Create a cylinder                   |
+| `create_primitive_sphere` | Create a sphere                     |
+| `create_primitive_cone` | Create a cone                          |
+| `create_primitive_torus` | Create a torus                        |
 | `translate_geometry`   | Move a body                              |
 | `extrude_profile`      | Extrude a profile                        |
-| `boolean_active`       | Boolean operation                        |
+| `boolean_active`       | Boolean operation (union/subtract/intersect) |
 | `fillet_active`        | Round edges                              |
 | `chamfer_active`       | Bevel edges                              |
 | `loft_active`          | Loft between sections                    |
 | `sweep_active`         | Sweep along a path                       |
+| `hole_active`          | Drill a cylindrical hole                 |
+| `shell_active`         | Hollow body with wall thickness          |
+| `draft_angle_active`   | Apply draft angle to faces               |
+| `rect_pattern_active`  | Rectangular pattern                      |
+| `circ_pattern_active`  | Circular pattern                         |
+| `mirror_active`        | Mirror across a plane                    |
+| `scale_active`         | Uniform scale                            |
+| `rotate_active`        | Rotate around axis                       |
+| `offset_active`        | Offset all faces                         |
+| `sew_active`           | Heal topology gaps                       |
+| `clean_active`         | Remove degenerate topology               |
+| `import_step`          | Import STEP file                         |
 | `revolve_active`       | Revolve around an axis                   |
+| `plan_modelling_operation` | General-purpose modelling planner    |
 
 ## Approval Workflow
 
@@ -85,7 +101,7 @@ Attach files to the conversation:
 - No spatial reasoning (relies on engineering facts).
 - No parametric constraints.
 - No assembly mates.
-- No simulation.
+- FEA and CAM are available as AI tool calls. CFD is not yet available.
 
 ## Best Practices
 

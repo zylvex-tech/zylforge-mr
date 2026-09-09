@@ -142,10 +142,14 @@ Every operation is recorded in an HMAC-keyed audit chain. Each entry includes:
 
 ### FeatureKinds
 
-- ImportStep, PrimitiveBox, PrimitiveCylinder.
+- ImportStep, PrimitiveBox, PrimitiveCylinder, PrimitiveSphere, PrimitiveCone, PrimitiveTorus.
 - ExtrudeProfile, BooleanBody, FilletEdges, ChamferEdges.
 - LoftSections, SweepPath, RevolvePath.
 - TranslateBody.
+- Hole, Shell, DraftAngle.
+- RectPattern, CircPattern, Mirror.
+- Scale, Rotate, Offset, Sew, Clean.
+- WorkPlane, WorkAxis.
 
 ### DocumentBody
 

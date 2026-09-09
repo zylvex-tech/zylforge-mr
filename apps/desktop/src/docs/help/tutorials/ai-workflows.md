@@ -11,12 +11,15 @@ language descriptions into engineering operations. It uses a tool-calling archit
 where the AI proposes operations, you review and approve them, and the kernel
 executes them.
 
-The AI assistant has 10 engineering tools:
+The AI assistant has 27 engineering tools:
 
 | Tool                   | Description                                      |
 |------------------------|--------------------------------------------------|
 | `create_primitive_box` | Create a box with specified dimensions           |
 | `create_primitive_cylinder` | Create a cylinder with specified radius and height |
+| `create_primitive_sphere` | Create a sphere with specified radius          |
+| `create_primitive_cone` | Create a cone with specified radii and height   |
+| `create_primitive_torus` | Create a torus with specified radii            |
 | `translate_geometry`   | Move a body by a vector                          |
 | `extrude_profile`      | Extrude a closed profile along a direction       |
 | `boolean_active`       | Boolean operation (subtract, union, intersect)   |
@@ -25,6 +28,19 @@ The AI assistant has 10 engineering tools:
 | `loft_active`          | Blend between cross-section profiles             |
 | `sweep_active`         | Sweep a profile along a path                     |
 | `revolve_active`       | Rotate a profile around an axis                  |
+| `hole_active`          | Drill a cylindrical hole                         |
+| `shell_active`         | Hollow body with uniform wall thickness          |
+| `draft_angle_active`   | Apply draft angle to faces                       |
+| `rect_pattern_active`  | Rectangular grid pattern                         |
+| `circ_pattern_active`  | Circular pattern around an axis                  |
+| `mirror_active`        | Mirror across a plane                            |
+| `scale_active`         | Uniform scale about origin                       |
+| `rotate_active`        | Rotate around arbitrary axis                     |
+| `offset_active`        | Offset all faces                                 |
+| `sew_active`           | Heal topology gaps                               |
+| `clean_active`         | Remove degenerate topology                       |
+| `import_step`          | Import a STEP file                               |
+| `plan_modelling_operation` | General-purpose modelling planner             |
 
 The AI never executes operations without your explicit approval. Every operation
 follows the plan → approve → execute workflow.
@@ -362,9 +378,10 @@ The AI assistant has limitations you should be aware of:
   engineering facts (volume, topology) to understand the geometry.
 - **No parametric constraints**: The AI cannot define relationships between parameters.
 - **No assembly mates**: The AI cannot define how parts fit together.
-- **No simulation**: The AI cannot run FEA or CFD simulations.
-- **Limited tool set**: The AI can only use the 10 built-in tools. It cannot access
-  plugin tools without explicit configuration.
+- **FEA and CAM**: The AI can invoke FEA analysis and CAM toolpath generation.
+  CFD is not yet available.
+- **Tool set**: The AI uses 27 built-in tools. It cannot access plugin tools
+  without explicit configuration.
 
 ## Prompt Best Practices
 

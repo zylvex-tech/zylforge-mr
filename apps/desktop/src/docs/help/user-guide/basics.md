@@ -173,7 +173,7 @@ The primary surface for geometry creation and inspection:
 
 The parametric operation builder:
 
-- **Operation dropdown**: Select from 10 operations (box, cylinder, extrude, boolean, fillet, chamfer, loft, sweep, revolve, translate)
+- **Operation dropdown**: Select from 26 operations (box, cylinder, sphere, cone, torus, extrude, boolean, fillet, chamfer, loft, sweep, revolve, translate, hole, shell, draft angle, patterns, mirror, scale, rotate, offset, sew, clean, work planes/axes)
 - **Parameter inputs**: Enter dimensions, radii, angles, etc.
 - **Plan Operation**: Send the plan to the kernel
 - **Approve & Build**: Execute the approved plan

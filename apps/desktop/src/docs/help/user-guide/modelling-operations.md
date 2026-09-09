@@ -1,7 +1,8 @@
 # Modelling Operations Reference
 
-ZylForge supports 26 parametric modelling operations, all routed through the
-same HMAC-gated pipeline: **plan → approve → execute → measure**.
+ZylForge supports 26 parametric modelling operations (including Draft Angle,
+fully wired since cadrum 0.8.16+), all routed through the same HMAC-gated
+pipeline: **plan → approve → execute → measure**.
 
 ## Primitives (always available)
 
@@ -48,12 +49,6 @@ same HMAC-gated pipeline: **plan → approve → execute → measure**.
 | **Work Plane** | origin, normal | Reference plane for other operations |
 | **Work Axis** | origin, direction | Reference axis for other operations |
 
-## Stubbed Operations
-
-| Operation | Status | Notes |
-|---|---|---|
-| **Draft Angle** | Stubbed | Requires cadrum C++ extension (BRepOffsetAPI_DraftAngle) not available in 0.8.16 |
-
 ## Edge Selection
 
 For fillet and chamfer operations, edges are selected using:
@@ -83,8 +78,10 @@ Every operation goes through:
 
 ## AI Tool Calling
 
-All 26 operations are exposed as AI tools. The AI proposes parameters, the
-kernel validates and plans, the user approves, then the kernel executes.
+All 27 AI tools are exposed, covering all 26 modelling operations (the27th is
+`plan_modelling_operation`, the general-purpose planning entry point). The AI
+proposes parameters, the kernel validates and plans, the user approves, then
+the kernel executes.
 
 The AI never directly mutates geometry — it always goes through the same
 approval pipeline as human-authored operations.
