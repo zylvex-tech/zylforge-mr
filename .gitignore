@@ -82,6 +82,9 @@ usb-demo/*.exe
 .pytest_cache/
 
 # Android / Gradle (separate project, not part of ZylForge)
+.gradle/
+gradlew
+gradlew.bat
 app/
 build.gradle.kts
 settings.gradle.kts
