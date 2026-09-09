@@ -1,7 +1,9 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 
 interface AuthenticationState {
   isAuthenticated: boolean;
+  /** true when the user explicitly chose "Continue in Local Mode". */
+  isLocalMode: boolean;
   userId: string | null;
   email: string | null;
   displayName: string | null;
@@ -14,24 +16,23 @@ interface AuthenticationContextType {
   authentication: AuthenticationState;
   signIn: (credentials: { email: string; password: string }) => Promise<void>;
   signOut: () => void;
+  /** Enter local engineering mode — the Fusion-style "Work Offline" choice. */
+  enterLocalMode: () => void;
   updateProfile: (updates: Partial<AuthenticationState>) => void;
   isGuest: () => boolean;
-  /**
-   * Whether a hosted identity provider is configured in this build. It is
-   * `false` here: ZylForge is local-first and no hosted identity backend
-   * exists yet. The Sign In screen reads this to disable credential entry
-   * rather than presenting a form that can never succeed.
-   */
   hostedIdentityConfigured: boolean;
 }
 
 /** Hosted identity is intentionally not configured in this local-first build. */
 const HOSTED_IDENTITY_CONFIGURED = false;
 
+const LOCAL_MODE_KEY = "zylforge-local-mode";
+
 const AuthenticationContext = createContext<AuthenticationContextType | undefined>(undefined);
 
 const DEFAULT_AUTHENTICATION: AuthenticationState = {
   isAuthenticated: false,
+  isLocalMode: false,
   userId: null,
   email: null,
   displayName: null,
@@ -41,13 +42,19 @@ const DEFAULT_AUTHENTICATION: AuthenticationState = {
 };
 
 export const AuthenticationProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [authentication, setAuthentication] = useState<AuthenticationState>(DEFAULT_AUTHENTICATION);
+  const [authentication, setAuthentication] = useState<AuthenticationState>(() => {
+    // Restore local mode choice from localStorage on first render.
+    try {
+      if (localStorage.getItem(LOCAL_MODE_KEY) === "true") {
+        return { ...DEFAULT_AUTHENTICATION, isLocalMode: true };
+      }
+    } catch { /* ignore */ }
+    return DEFAULT_AUTHENTICATION;
+  });
 
-  // Account sessions are not available in this offline-first build. Local CAD
-  // does not depend on this provider; hosted account surfaces must not mint a
-  // browser-controlled session.
+  // Account sessions are not available in this offline-first build.
   useEffect(() => {
-    setAuthentication(DEFAULT_AUTHENTICATION);
+    setAuthentication(prev => ({ ...DEFAULT_AUTHENTICATION, isLocalMode: prev.isLocalMode }));
   }, []);
 
   const signIn = async (credentials: { email: string; password: string }): Promise<void> => {
@@ -55,11 +62,18 @@ export const AuthenticationProvider: React.FC<{ children: ReactNode }> = ({ chil
     throw new Error('Hosted identity is not configured. Use Local Engineering Mode for offline CAD.');
   };
 
+  const enterLocalMode = useCallback(() => {
+    setAuthentication(prev => ({ ...prev, isLocalMode: true }));
+    try {
+      localStorage.setItem(LOCAL_MODE_KEY, "true");
+    } catch { /* ignore */ }
+  }, []);
+
   const signOut = () => {
     setAuthentication(DEFAULT_AUTHENTICATION);
-    // Do NOT remove experience state - it must persist independently
-    // localStorage.removeItem('zylforge-intent');
-    // localStorage.removeItem('zylforge-experience-mode');
+    try {
+      localStorage.removeItem(LOCAL_MODE_KEY);
+    } catch { /* ignore */ }
   };
 
   const updateProfile = (updates: Partial<AuthenticationState>) => {
@@ -70,13 +84,14 @@ export const AuthenticationProvider: React.FC<{ children: ReactNode }> = ({ chil
   };
 
   const isGuest = (): boolean => {
-    return !authentication.isAuthenticated;
+    return !authentication.isAuthenticated && !authentication.isLocalMode;
   };
 
   const value: AuthenticationContextType = {
     authentication,
     signIn,
     signOut,
+    enterLocalMode,
     updateProfile,
     isGuest,
     hostedIdentityConfigured: HOSTED_IDENTITY_CONFIGURED

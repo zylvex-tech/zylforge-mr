@@ -1,0 +1,480 @@
+//! AI provider management, chat, streaming, and transcription commands.
+
+use std::io::Write;
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use zylforge_kernel::ai::provider::{Availability, ProviderKind, ProviderStatus};
+use zylforge_kernel::ai::provider::AiProvider;
+
+use crate::AppState;
+
+// ---------------------------------------------------------------------------
+// Capability report
+// ---------------------------------------------------------------------------
+
+pub fn ai_capability_report(statuses: &[ProviderStatus]) -> serde_json::Value {
+    let providers = statuses
+        .iter()
+        .map(|status| {
+            serde_json::json!({
+                "id": status.descriptor.id,
+                "name": status.descriptor.name,
+                "kind": status.descriptor.kind.label(),
+                "model_derived": status.descriptor.kind.is_model_derived(),
+                "availability": status.availability.as_str(),
+                "ready": status.availability.is_ready(),
+                "model": status.descriptor.model,
+                "offline": status.descriptor.capabilities.offline,
+                "requires_auth": status.descriptor.capabilities.requires_auth,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    let model_ready = statuses
+        .iter()
+        .find(|s| s.descriptor.kind.is_model_derived() && s.availability.is_ready());
+    let model_registered = statuses
+        .iter()
+        .any(|s| s.descriptor.kind.is_model_derived());
+    let template_ready = statuses
+        .iter()
+        .find(|s| !s.descriptor.kind.is_model_derived() && s.availability.is_ready());
+
+    let (available, model_backed, effective_id, reason): (
+        bool,
+        bool,
+        Option<&str>,
+        Option<String>,
+    ) = if let Some(m) = model_ready {
+        (true, true, Some(m.descriptor.id.as_str()), None)
+    } else if !model_registered {
+        match template_ready {
+            Some(t) => (
+                true,
+                false,
+                Some(t.descriptor.id.as_str()),
+                Some(
+                    "Intent comes from the deterministic offline template, not a language \
+                         model. Configure a model provider (e.g. a local Ollama server) for \
+                         model-derived intent."
+                        .to_string(),
+                ),
+            ),
+            None => (
+                false,
+                false,
+                None,
+                Some("No AI provider is ready.".to_string()),
+            ),
+        }
+    } else {
+        (
+            false,
+            false,
+            None,
+            Some(
+                "A model AI provider is configured but not reachable right now, so intent \
+                     parsing is unavailable (nl_to_intent returns AI_PROVIDER_UNAVAILABLE). The \
+                     offline template is never a silent fallback."
+                    .to_string(),
+            ),
+        )
+    };
+    serde_json::json!({
+        "text_intent": {
+            "available": available,
+            "model_backed": model_backed,
+            "effective_provider_id": effective_id,
+            "reason": reason,
+            "providers": providers,
+        },
+        "speech_to_text": {
+            "available": false,
+            "status": "not_configured",
+            "reason": "No speech-to-text provider is configured in this build, so spoken prompts cannot be transcribed. Type your request instead.",
+        },
+        "realtime_voice": {
+            "available": false,
+            "status": "not_configured",
+            "reason": "Realtime voice sessions need a streaming voice provider; none is available in this build.",
+        },
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Tauri commands
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn ai_capabilities(state: State<'_, AppState>) -> Result<String, String> {
+    let ai = state.ai.lock().map_err(|e| e.to_string())?;
+    let report = ai_capability_report(&ai.provider_statuses());
+    serde_json::to_string(&report).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn debug_voice_log(line: String) -> Result<String, String> {
+    let mut path = std::env::temp_dir();
+    path.push("zylforge-voice-diag.log");
+    let entry = format!(
+        "[{}] {}\n",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis().to_string())
+            .unwrap_or_else(|_| "?".into()),
+        line
+    );
+    match std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        Ok(mut f) => {
+            let _ = f.write_all(entry.as_bytes());
+            Ok(path.to_string_lossy().into_owned())
+        }
+        Err(e) => Err(format!("cannot open diag log: {e}")),
+    }
+}
+
+#[tauri::command]
+pub fn credential_status(provider: String, profile: String) -> Result<String, String> {
+    serde_json::to_string(&crate::credential::status(&provider, &profile)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn credential_set(provider: String, profile: String, secret: String) -> Result<String, String> {
+    let result = crate::credential::set(&provider, &profile, &secret)?;
+    serde_json::to_string(&result).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn credential_delete(provider: String, profile: String) -> Result<String, String> {
+    let result = crate::credential::delete(&provider, &profile)?;
+    serde_json::to_string(&result).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Provider connection testing
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, serde::Deserialize)]
+pub struct ProviderConnectionRequest {
+    pub provider: String,
+    #[serde(default = "default_profile")]
+    pub profile: String,
+    pub endpoint: String,
+    pub model: String,
+}
+
+fn default_profile() -> String {
+    "default".into()
+}
+
+#[derive(Debug, serde::Serialize)]
+struct ProviderConnectionResult {
+    provider: String,
+    status: String,
+    reason: String,
+    model: Option<String>,
+}
+
+fn safe_connection_result(
+    provider: &str,
+    status: &str,
+    reason: &str,
+    model: Option<String>,
+) -> Result<String, String> {
+    serde_json::to_string(&ProviderConnectionResult {
+        provider: provider.into(),
+        status: status.into(),
+        reason: reason.into(),
+        model,
+    })
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn test_ai_provider_connection(request: ProviderConnectionRequest) -> Result<String, String> {
+    if request.provider == "ollama" || request.provider == "local-ollama" {
+        let status = zylforge_kernel::ai::probe_ollama(&request.endpoint, &request.model, 3)
+            .map_err(|e| e.to_string())?;
+        return Ok(serde_json::json!({"provider":"ollama","status":status.availability.as_str(),"reason":match status.availability { Availability::Ready => "Ollama responded and the configured model is available.", Availability::NotConfigured => "Ollama responded, but the configured model is not available.", Availability::Unreachable => "Ollama could not be reached.", Availability::Disabled => "Ollama is disabled.", Availability::NotInstalled => "Ollama is not installed.", },"model":status.descriptor.model}).to_string());
+    }
+    let secret = match crate::credential::read_secret(&request.provider, &request.profile) {
+        Ok(Some(secret)) if !secret.is_empty() => secret,
+        Ok(_) => {
+            return safe_connection_result(&request.provider, "NOT_CONFIGURED", "No native credential is configured.", None)
+        }
+        Err(_) => {
+            return safe_connection_result(&request.provider, "ERROR", "Native credential storage could not be queried.", None)
+        }
+    };
+    let transport: Arc<dyn zylforge_kernel::ai::transport::HttpTransport> =
+        Arc::new(zylforge_kernel::ai::transport::ReqwestTransport::new().map_err(|e| e.to_string())?);
+    let cfg = zylforge_kernel::ai::config::CloudProviderConfig {
+        api_key: secret,
+        base_url: request.endpoint,
+        model: request.model,
+        timeout_secs: 10,
+        temperature: 0.0,
+    };
+    let intent_request = zylforge_kernel::ai::provider::IntentRequest::new(
+        "connection test: return a minimal valid engineering intent JSON",
+        "Return only a valid engineering intent JSON object.",
+    );
+    let result = match request.provider.as_str() {
+        "openai-compatible" | "openai" => {
+            let provider = zylforge_kernel::ai::providers::OpenAiCompatibleProvider::new(
+                "openai", "OpenAI-compatible", cfg, transport,
+            );
+            provider.infer_intent(&intent_request)
+        }
+        "anthropic-compatible" | "anthropic" => {
+            let provider = zylforge_kernel::ai::providers::AnthropicProvider::new(
+                "anthropic", "Anthropic-compatible", cfg, transport,
+            );
+            provider.infer_intent(&intent_request)
+        }
+        _ => {
+            return safe_connection_result(&request.provider, "ERROR", "Unsupported provider type.", None)
+        }
+    };
+    match result {
+        Ok(response) => safe_connection_result(&request.provider, "READY", "Provider responded successfully.", response.model),
+        Err(error) => {
+            let reason = format!("Provider connection test failed: {}", error);
+            safe_connection_result(
+                &request.provider,
+                match error.code {
+                    zylforge_kernel::ai::error::AiErrorCode::Auth => "AUTH_REQUIRED",
+                    zylforge_kernel::ai::error::AiErrorCode::Timeout
+                    | zylforge_kernel::ai::error::AiErrorCode::Transport => "UNREACHABLE",
+                    _ => "ERROR",
+                },
+                &reason,
+                None,
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Provider registration
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn ai_register_provider(
+    state: State<'_, AppState>,
+    request: ProviderConnectionRequest,
+) -> Result<String, String> {
+    let (kind, kind_label): (ProviderKind, &str) = match request.provider.as_str() {
+        "openai-compatible" | "openai" => (ProviderKind::OpenAiCompatible, "OpenAI-compatible"),
+        "anthropic-compatible" | "anthropic" => (ProviderKind::Anthropic, "Anthropic-compatible"),
+        _ => {
+            return serde_json::to_string(&ProviderConnectionResult {
+                provider: request.provider.clone(),
+                status: "ERROR".into(),
+                reason: "Unsupported provider type for registration.".into(),
+                model: None,
+            })
+            .map_err(|e| e.to_string())
+        }
+    };
+
+    let secret = match crate::credential::read_secret(&request.provider, &request.profile) {
+        Ok(Some(secret)) if !secret.is_empty() => secret,
+        Ok(_) => {
+            return serde_json::to_string(&ProviderConnectionResult {
+                provider: request.provider.clone(),
+                status: "NOT_CONFIGURED".into(),
+                reason: "No native credential is configured for this provider.".into(),
+                model: None,
+            })
+            .map_err(|e| e.to_string())
+        }
+        Err(_) => {
+            return serde_json::to_string(&ProviderConnectionResult {
+                provider: request.provider.clone(),
+                status: "ERROR".into(),
+                reason: "Native credential storage could not be queried.".into(),
+                model: None,
+            })
+            .map_err(|e| e.to_string())
+        }
+    };
+
+    let cfg = zylforge_kernel::ai::config::CloudProviderConfig {
+        api_key: secret,
+        base_url: request.endpoint.clone(),
+        model: request.model.clone(),
+        timeout_secs: 30,
+        temperature: 0.0,
+    };
+
+    {
+        let mut ai = state.ai.lock().map_err(|e| e.to_string())?;
+        ai.register_cloud_provider(kind, cfg);
+    }
+
+    let availability = state
+        .ai
+        .lock()
+        .map_err(|e| e.to_string())?
+        .provider_statuses()
+        .iter()
+        .find(|s| s.descriptor.id == request.provider.as_str())
+        .map(|s| s.availability.as_str())
+        .unwrap_or("ERROR");
+    let ready = availability == Availability::Ready.as_str();
+    serde_json::to_string(&ProviderConnectionResult {
+        provider: request.provider.clone(),
+        status: if ready { "READY" } else if availability == Availability::NotConfigured.as_str() { "NOT_CONFIGURED" } else { "ERROR" }.into(),
+        reason: if ready { format!("{kind_label} registered and ready for chat.") } else { format!("{kind_label} registered but not ready.") },
+        model: Some(request.model.clone()),
+    })
+    .map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Chat
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn ai_chat_send(state: State<'_, AppState>, request: serde_json::Value) -> Result<String, String> {
+    let request: zylforge_kernel::ai::chat::ChatRequest =
+        serde_json::from_value(request).map_err(|e| format!("AI_BAD_REQUEST: {e}"))?;
+
+    let cap = {
+        let ai = state.ai.lock().map_err(|e| e.to_string())?;
+        ai.chat_timeout_cap()
+    };
+
+    let ai = state.ai.clone();
+    let (sender, receiver) =
+        std::sync::mpsc::channel::<Result<zylforge_kernel::ai::chat::ChatReply, String>>();
+    std::thread::spawn(move || {
+        let result = match ai.lock() {
+            Ok(runtime) => runtime.chat(&request).map_err(|e| e.to_string()),
+            Err(e) => Err(format!("AI_INTERNAL_ERROR: AI runtime lock poisoned: {e}")),
+        };
+        let _ = sender.send(result);
+    });
+
+    match receiver.recv_timeout(cap) {
+        Ok(Ok(reply)) => serde_json::to_string(&reply).map_err(|e| e.to_string()),
+        Ok(Err(error)) => Err(error),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            Err("AI_TIMEOUT: provider did not respond within the configured timeout".to_string())
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            Err("AI_TIMEOUT: provider thread terminated without a result".to_string())
+        }
+    }
+}
+
+#[tauri::command]
+pub fn ai_chat_stream_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: serde_json::Value,
+) -> Result<String, String> {
+    let request: zylforge_kernel::ai::chat::ChatRequest =
+        serde_json::from_value(request).map_err(|e| format!("AI_BAD_REQUEST: {e}"))?;
+
+    let stream = {
+        let ai = state.ai.lock().map_err(|e| e.to_string())?;
+        ai.chat_stream_start(&request).map_err(|e| e.to_string())?
+    };
+    let stream_id = stream.stream_id.clone();
+    let stream_id_for_events = stream_id.clone();
+    let receiver = stream.receiver;
+
+    std::thread::spawn(move || {
+        use zylforge_kernel::ai::chat::StreamEvent;
+        while let Ok(event) = receiver.recv() {
+            match event {
+                StreamEvent::Delta(delta) => {
+                    let _ = app.emit(
+                        "ai://stream",
+                        serde_json::json!({ "stream_id": stream_id_for_events, "delta": delta }),
+                    );
+                }
+                StreamEvent::ToolCall(call) => {
+                    let _ = app.emit(
+                        "ai://stream-tool-call",
+                        serde_json::json!({
+                            "stream_id": stream_id_for_events,
+                            "tool_call": call,
+                        }),
+                    );
+                }
+                StreamEvent::Done { provider_id, model } => {
+                    let _ = app.emit(
+                        "ai://stream-done",
+                        serde_json::json!({
+                            "stream_id": stream_id_for_events,
+                            "provider_id": provider_id,
+                            "model": model,
+                        }),
+                    );
+                    break;
+                }
+                StreamEvent::Error(error) => {
+                    let _ = app.emit(
+                        "ai://stream-error",
+                        serde_json::json!({ "stream_id": stream_id_for_events, "error": error }),
+                    );
+                    break;
+                }
+            }
+        }
+    });
+
+    serde_json::to_string(&serde_json::json!({ "stream_id": stream_id })).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Transcription
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, serde::Deserialize)]
+pub struct TranscribeAudioRequest {
+    pub provider: String,
+    #[serde(default = "default_profile")]
+    pub profile: String,
+    pub endpoint: String,
+    pub model: String,
+    #[serde(default)]
+    pub audio: Vec<u8>,
+    #[serde(default)]
+    pub mime_type: String,
+}
+
+#[tauri::command]
+pub fn ai_transcribe_audio(request: TranscribeAudioRequest) -> Result<String, String> {
+    if !matches!(request.provider.as_str(), "openai-compatible" | "openai") {
+        return Err("AI_BAD_REQUEST: transcription is supported only by OpenAI-compatible providers in this build".into());
+    }
+    let secret = match crate::credential::read_secret(&request.provider, &request.profile) {
+        Ok(Some(secret)) if !secret.is_empty() => secret,
+        Ok(_) => return Err("AI_NOT_CONFIGURED: no native credential is configured for this provider".into()),
+        Err(e) => return Err(format!("AI_CREDENTIAL_ERROR: native credential storage could not be queried: {e}")),
+    };
+    let cfg = zylforge_kernel::ai::config::CloudProviderConfig {
+        api_key: secret,
+        base_url: request.endpoint,
+        model: request.model,
+        timeout_secs: 60,
+        temperature: 0.0,
+    };
+    let mime = if request.mime_type.trim().is_empty() {
+        "audio/webm"
+    } else {
+        request.mime_type.trim()
+    };
+    let result = zylforge_kernel::ai::transcribe_audio(&cfg, &request.audio, mime)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&result).map_err(|e| e.to_string())
+}

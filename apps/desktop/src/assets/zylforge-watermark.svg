@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">ZylForge watermark</title>
+  <desc id="desc">Outline-only Z mark for use as a watermark on certificates and official documents.</desc>
+  <path fill="none" stroke="#94a3b8" stroke-width="2" stroke-linejoin="round" d="M12 14h40v9L26 42h26v9H12V42l26-19H12z"/>
+  <path fill="none" stroke="#94a3b8" stroke-linecap="round" stroke-width="2" d="M20 19h24M20 45h24" opacity=".5"/>
+</svg>

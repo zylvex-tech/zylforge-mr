@@ -22,14 +22,19 @@ pub const MIN_PROFILE_POINTS: usize = 3;
 pub const MAX_PROFILE_POINTS: usize = 10_000;
 
 /// A closed planar sketch profile, as authored.
+
+fn default_center() -> [f64; 3] {
+    [0.0, 0.0, 0.0]
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "profile", rename_all = "snake_case")]
 pub enum ProfileValue {
     /// Closed polygon through these points in order. The loop closes implicitly;
     /// repeating the first point is an error, not a convenience.
     Polygon { points_mm: Vec<[f64; 3]> },
-    /// Circle of `r_mm` in the plane with this normal, centred on the origin.
-    Circle { r_mm: f64, normal: [f64; 3] },
+    /// Circle of `r_mm` in the plane with this normal, centred on `center_mm`.
+    Circle { r_mm: f64, normal: [f64; 3], #[serde(default = "default_center")] center_mm: [f64; 3] },
 }
 
 impl ProfileValue {
@@ -53,8 +58,8 @@ impl ProfileValue {
                 }
                 Ok(())
             }
-            ProfileValue::Circle { r_mm, normal } => {
-                if !r_mm.is_finite() || normal.iter().any(|value| !value.is_finite()) {
+            ProfileValue::Circle { r_mm, normal, center_mm } => {
+                if !r_mm.is_finite() || normal.iter().any(|value| !value.is_finite()) || center_mm.iter().any(|value| !value.is_finite()) {
                     return Err(ModelError::NotFinite);
                 }
                 if *r_mm <= 0.0 {

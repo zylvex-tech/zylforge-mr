@@ -244,7 +244,7 @@ export function ProjectsScreen() {
       </header>
 
       {showNewHint && (
-        <div className="section-block" style={{ borderColor: "rgba(34, 211, 238, 0.4)" }}>
+        <div className="section-block" style={{ borderColor: "var(--zf-accent-muted)" }}>
           <div className="section-block-body">
             <p className="section-block-sub" style={{ color: "var(--ind-text-1)" }}>
               A project is created in the workbench: load or build geometry, then save it as a

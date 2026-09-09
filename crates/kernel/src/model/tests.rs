@@ -10,6 +10,105 @@ use crate::model::serde_v3::{from_v3_document, to_v3_document};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+#[test]
+fn definition_integrity_round_trip_preserves_imports_and_all_reference_states() {
+    let mut model = sample_model();
+    model.imports.push(ModelImport {
+        id: "import-1".into(),
+        path: "source.step".into(),
+        fingerprint: Some(serde_json::json!({"algorithm": "sha256", "digest": "abc"})),
+    });
+    let mut resolved = EntityRef::generated(fid("f1"), "body", 0, "source body");
+    resolved.kind = EntityRefKind::Face;
+    let mut invalidated = resolved.clone();
+    invalidated.invalidate("face removed");
+    let mut ambiguous = resolved.clone();
+    ambiguous.mark_ambiguous("two candidate faces");
+    let imported = EntityRef {
+        kind: EntityRefKind::Edge,
+        origin: Origin::Imported { import: "import-1".into(), slot: 1 },
+        descriptor: "edge on datum".into(),
+        resolution: EntityResolution::Resolved,
+    };
+    model.features[1].source_refs = vec![resolved, invalidated, ambiguous, imported];
+    let document = to_v3_document(&ProjectId::from_string("p"), &model);
+    let reopened = from_v3_document(&document).unwrap();
+    assert_eq!(reopened.imports, model.imports);
+    assert_eq!(reopened.features[1].source_refs, model.features[1].source_refs);
+    assert_eq!(model_fingerprint(&reopened), model_fingerprint(&model));
+}
+
+#[test]
+fn definition_integrity_old_documents_without_reference_fields_still_open() {
+    let mut document = to_v3_document(&ProjectId::from_string("p"), &sample_model());
+    document.as_object_mut().unwrap().remove("imports");
+    for feature in document["features"].as_array_mut().unwrap() {
+        feature.as_object_mut().unwrap().remove("source_refs");
+    }
+    let reopened = from_v3_document(&document).unwrap();
+    assert!(reopened.imports.is_empty());
+    assert!(reopened.features.iter().all(|f| f.source_refs.is_empty()));
+}
+
+#[test]
+fn definition_integrity_malformed_persisted_references_are_rejected() {
+    let document = to_v3_document(&ProjectId::from_string("p"), &sample_model());
+    for value in [serde_json::json!({}), serde_json::json!([{"kind": "face"}])] {
+        let mut broken = document.clone();
+        broken["features"][1]["source_refs"] = value;
+        assert!(from_v3_document(&broken).is_err(), "malformed source_refs must not disappear");
+    }
+    let mut broken = document;
+    broken["imports"] = serde_json::json!({});
+    assert!(from_v3_document(&broken).is_err());
+}
+
+#[test]
+fn definition_integrity_reference_dependency_survives_save_and_suppression() {
+    let mut model = sample_model();
+    model.features.truncate(2);
+    model.features[1].inputs.clear();
+    model.features[1].source_refs.push(EntityRef::generated(fid("f1"), "body", 0, "source"));
+    model.features[0].authored_index = 5;
+    model.features[1].authored_index = 0;
+    for candidate in [model.clone(), from_v3_document(&to_v3_document(&ProjectId::from_string("p"), &model)).unwrap()] {
+        assert_eq!(deterministic_order(&candidate).unwrap(), vec![fid("f1"), fid("f2")]);
+        let mut suppressed = candidate;
+        suppressed.features[0].suppressed = true;
+        let plan = build_plan(&suppressed).unwrap();
+        assert_eq!(plan.blocked, vec![fid("f2")]);
+        assert!(plan.order.is_empty());
+    }
+}
+
+#[test]
+fn definition_integrity_typed_tool_dependency_orders_and_blocks_after_reopen() {
+    let mut model = sample_model();
+    model.features.truncate(1);
+    model.features[0].authored_index = 9;
+    let mut boolean = Feature::new(fid("cut"), FeatureKind::BooleanBody);
+    boolean.parameters.insert("kind".into(), ParameterValue::boolean(BooleanKind::Subtract));
+    boolean.parameters.insert("tool".into(), ParameterValue::feature_ref(fid("f1")));
+    model.features.push(boolean);
+    for mut candidate in [model.clone(), from_v3_document(&to_v3_document(&ProjectId::from_string("p"), &model)).unwrap()] {
+        assert_eq!(deterministic_order(&candidate).unwrap(), vec![fid("f1"), fid("cut")]);
+        candidate.features[0].suppressed = true;
+        let plan = build_plan(&candidate).unwrap();
+        assert_eq!(plan.blocked, vec![fid("cut")]);
+        assert!(plan.order.is_empty());
+    }
+}
+
+#[test]
+fn definition_integrity_missing_and_self_dependencies_fail_visibly() {
+    let mut model = sample_model();
+    model.features.truncate(1);
+    model.features[0].parameters.insert("tool".into(), ParameterValue::feature_ref(fid("missing")));
+    assert!(matches!(deterministic_order(&model), Err(ModelError::ReferenceInvalidated(_))));
+    model.features[0].parameters.insert("tool".into(), ParameterValue::feature_ref(fid("f1")));
+    assert!(matches!(deterministic_order(&model), Err(ModelError::DependencyCycle(_))));
+}
+
 fn fid(s: &str) -> FeatureId {
     FeatureId::from_string(s.to_string())
 }
@@ -286,8 +385,8 @@ fn every_feature_kind_maps_to_an_advertised_worker_operation() {
         match kind.session_op() {
             // Import is a file read, not a session op — the one legitimate None.
             None => assert!(
-                matches!(kind, FeatureKind::ImportStep { .. }),
-                "only import_step may have no session operation, got {kind:?}"
+                matches!(kind, FeatureKind::ImportStep { .. } | FeatureKind::DraftAngle | FeatureKind::WorkPlane | FeatureKind::WorkAxis),
+                "only import_step, draft_angle, work_plane, and work_axis may have no session operation, got {kind:?}"
             ),
             Some(op) => assert!(
                 advertised.iter().any(|c| c == op),

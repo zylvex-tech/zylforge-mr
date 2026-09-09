@@ -33,8 +33,8 @@ describe("ZylForge theme domain", () => {
   });
 
   it("defines the Core theme as the default ZylForge identity", () => {
-    expect(THEME_TOKENS.core["--zf-surface-app"]).toBe("#0b0e14");
-    expect(THEME_TOKENS.core["--zf-accent"]).toBe("#00b4d8");
+    expect(THEME_TOKENS.core["--zf-surface-app"]).toBe("#09090b");
+    expect(THEME_TOKENS.core["--zf-accent"]).toBe("#00d4c8");
   });
 
   it("provides every required semantic token for every theme", () => {

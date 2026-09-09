@@ -5,7 +5,7 @@
 //! same model always yields the same evaluation order, regardless of HashMap
 //! iteration, insertion order, or ID randomness.
 
-use crate::model::{FeatureId, Model, ModelError, ModelResult, Origin};
+use crate::model::{FeatureId, Model, ModelError, ModelResult, Origin, ParameterValue};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap};
 
@@ -14,20 +14,47 @@ use std::collections::{BTreeMap, BinaryHeap};
 /// A feature depends on: (a) any feature named in its `inputs`, and (b) any
 /// feature named as the `Generated` origin of one of its `source_refs`. Self-edges
 /// (a feature referencing itself) are ignored.
-pub fn derive_dependencies(model: &Model) -> BTreeMap<FeatureId, Vec<FeatureId>> {
+///
+/// Returns an error if any feature references a non-existent feature.
+pub fn derive_dependencies(model: &Model) -> ModelResult<BTreeMap<FeatureId, Vec<FeatureId>>> {
     let by_id: BTreeMap<&FeatureId, &crate::model::Feature> =
         model.features.iter().map(|f| (&f.id, f)).collect();
     let mut deps: BTreeMap<FeatureId, Vec<FeatureId>> = BTreeMap::new();
     for f in &model.features {
         let mut d = Vec::new();
-        for input in &f.inputs {
-            if by_id.contains_key(&input.source_feature) && input.source_feature != f.id {
-                d.push(input.source_feature.clone());
+        // Validate FeatureRef parameters reference existing features
+        for (_role, param) in &f.parameters {
+            if let ParameterValue::FeatureRef { feature } = param {
+                if !by_id.contains_key(feature) {
+                    return Err(ModelError::ReferenceInvalidated(format!(
+                        "feature {} references non-existent feature {} via parameter",
+                        f.id.0, feature.0
+                    )));
+                }
+                d.push(feature.clone());
             }
+        }
+        for input in &f.inputs {
+            if input.source_feature == f.id {
+                continue; // self-reference ignored
+            }
+            if !by_id.contains_key(&input.source_feature) {
+                return Err(ModelError::ReferenceInvalidated(format!(
+                    "feature {} references non-existent feature {} via input",
+                    f.id.0, input.source_feature.0
+                )));
+            }
+            d.push(input.source_feature.clone());
         }
         for r in &f.source_refs {
             if let Origin::Generated { feature, .. } = &r.origin {
                 if feature != &f.id {
+                    if !by_id.contains_key(feature) {
+                        return Err(ModelError::ReferenceInvalidated(format!(
+                            "feature {} references non-existent feature {} via source_ref",
+                            f.id.0, feature.0
+                        )));
+                    }
                     d.push(feature.clone());
                 }
             }
@@ -36,7 +63,7 @@ pub fn derive_dependencies(model: &Model) -> BTreeMap<FeatureId, Vec<FeatureId>>
         d.dedup();
         deps.insert(f.id.clone(), d);
     }
-    deps
+    Ok(deps)
 }
 
 /// A min-heap key that orders features by `(authored_index, id_bytes)`.
@@ -63,7 +90,7 @@ impl PartialOrd for TieKey {
 /// the result stable and reproducible. (Suppression/blocking is handled by the
 /// regeneration planner, not here — this orders the full feature set.)
 pub fn deterministic_order(model: &Model) -> ModelResult<Vec<FeatureId>> {
-    let deps = derive_dependencies(model);
+    let deps = derive_dependencies(model)?;
     let by_id: BTreeMap<&FeatureId, usize> = model
         .features
         .iter()
@@ -131,7 +158,10 @@ pub fn depends_on_any(
     target: &FeatureId,
     blocked: &std::collections::HashSet<FeatureId>,
 ) -> bool {
-    let deps = derive_dependencies(model);
+    let deps = match derive_dependencies(model) {
+        Ok(d) => d,
+        Err(_) => return false,
+    };
     let mut stack: Vec<FeatureId> = vec![target.clone()];
     let mut visited = std::collections::HashSet::new();
     while let Some(cur) = stack.pop() {

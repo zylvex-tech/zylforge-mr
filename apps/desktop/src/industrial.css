@@ -41,6 +41,25 @@
   --ind-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, "SF Mono", monospace;
   --ind-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --ind-tnum: "SF Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+  /* Glass (Zinc+teal glass system — overridden at runtime by ThemeContext) */
+  --ind-glass-bg: rgba(9, 9, 11, 0.85);
+  --ind-glass-border: rgba(63, 63, 70, 0.5);
+  --ind-glass-blur: blur(20px) saturate(180%);
+
+  /* Glow */
+  --ind-glow-accent: 0 0 80px rgba(0, 212, 200, 0.12);
+  --ind-glow-accent-sm: 0 0 30px rgba(0, 212, 200, 0.15);
+  --ind-glow-accent-ring: 0 0 0 1px rgba(0, 212, 200, 0.4), 0 0 30px rgba(0, 212, 200, 0.15);
+
+  /* Motion */
+  --ind-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --ind-dur-fast: 150ms;
+  --ind-dur: 250ms;
+  --ind-dur-slow: 400ms;
+
+  /* Focus ring (box-shadow form) */
+  --ind-focus-ring-shadow: 0 0 0 3px rgba(0, 212, 200, 0.3);
 }
 
 /* ── Base typography & numerics ─────────────────────────────────────────── */
@@ -92,8 +111,10 @@ table.data-table td,
   flex-direction: column;
   gap: 0;
   padding: 0;
-  background: linear-gradient(180deg, var(--ind-surface-1) 0%, #0a0e15 100%);
-  border-bottom: 1px solid var(--ind-line);
+  background: var(--ind-glass-bg);
+  backdrop-filter: var(--ind-glass-blur);
+  -webkit-backdrop-filter: var(--ind-glass-blur);
+  border-bottom: 1px solid var(--ind-glass-border);
   flex: 0 0 auto;
   box-shadow: var(--ind-shadow-1);
 }

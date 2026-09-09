@@ -1,6 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
   <title id="title">ZylForge mark</title>
-  <desc id="desc">A forged geometric Z formed by two rails and a central cut.</desc>
-  <path fill="#fff" d="M8 10h48v11L27 43h29v11H8V43l29-22H8z"/>
-  <path fill="none" stroke="#0f172a" stroke-linecap="round" stroke-width="5" d="M18 16h28M18 48h28" opacity=".9"/>
+  <desc id="desc">A forged geometric Z formed by two rails and a central diagonal, with subtle accent glow.</desc>
+  <defs>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="z-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#e2e8f0"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="10" fill="url(#bg-grad)"/>
+  <path fill="url(#z-grad)" d="M12 14h40v9L26 42h26v9H12V42l26-19H12z"/>
+  <path fill="none" stroke="#3b82f6" stroke-linecap="round" stroke-width="3" d="M20 19h24M20 45h24" opacity=".6"/>
 </svg>

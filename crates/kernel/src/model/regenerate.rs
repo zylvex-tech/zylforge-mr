@@ -211,6 +211,191 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
                 spine_points_mm: spine_points,
             }))
         }
+        FeatureKind::RevolvePath => {
+            let profile = resolve_profile_role(&feature.id, &feature.parameters, "profile")?;
+            let ox = resolve_role(model, &feature.id, &feature.parameters, "axis_ox")?;
+            let oy = resolve_role(model, &feature.id, &feature.parameters, "axis_oy")?;
+            let oz = resolve_role(model, &feature.id, &feature.parameters, "axis_oz")?;
+            let dx = resolve_role(model, &feature.id, &feature.parameters, "axis_dx")?;
+            let dy = resolve_role(model, &feature.id, &feature.parameters, "axis_dy")?;
+            let dz = resolve_role(model, &feature.id, &feature.parameters, "axis_dz")?;
+            let angle = resolve_role(model, &feature.id, &feature.parameters, "angle_rad")?;
+            Ok(ExecutionIntent::Operation(
+                PlannedOperation::RevolveActive {
+                    profile,
+                    axis_origin: [ox, oy, oz],
+                    axis_direction: [dx, dy, dz],
+                    angle_rad: angle,
+                },
+            ))
+        }
+        FeatureKind::HoleBody => {
+            let px = resolve_role(model, &feature.id, &feature.parameters, "pos_x")?;
+            let py = resolve_role(model, &feature.id, &feature.parameters, "pos_y")?;
+            let pz = resolve_role(model, &feature.id, &feature.parameters, "pos_z")?;
+            let dx = resolve_role(model, &feature.id, &feature.parameters, "dir_x")?;
+            let dy = resolve_role(model, &feature.id, &feature.parameters, "dir_y")?;
+            let dz = resolve_role(model, &feature.id, &feature.parameters, "dir_z")?;
+            let radius = resolve_role(model, &feature.id, &feature.parameters, "radius_mm")?;
+            let depth = resolve_role(model, &feature.id, &feature.parameters, "depth_mm")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::HoleActive {
+                position: [px, py, pz],
+                direction: [dx, dy, dz],
+                radius_mm: radius,
+                depth_mm: depth,
+            }))
+        }
+        FeatureKind::ShellBody => {
+            let thickness = resolve_role(model, &feature.id, &feature.parameters, "thickness_mm")?;
+            let mut open_face_ids = Vec::new();
+            let mut i = 0;
+            loop {
+                let role = format!("face_{i}");
+                match resolve_role(model, &feature.id, &feature.parameters, &role) {
+                    Ok(id) => open_face_ids.push(id as u64),
+                    Err(_) => break,
+                }
+                i += 1;
+            }
+            Ok(ExecutionIntent::Operation(PlannedOperation::ShellActive {
+                thickness_mm: thickness,
+                open_face_ids,
+            }))
+        }
+        FeatureKind::DraftAngle => {
+            // Draft requires a cadrum extension (BRepOffsetAPI_DraftAngle) that
+            // does not exist in 0.8.16. Return a clear error during regeneration.
+            Err(ModelError::V3Schema(
+                "DraftAngle regeneration requires a cadrum C++ wrapper for \
+                 BRepOffsetAPI_DraftAngle that does not exist in cadrum 0.8.16. \
+                 Suppress this feature until the vendor crate is extended."
+                    .into(),
+            ))
+        }
+        FeatureKind::RectPattern => {
+            let d1x = resolve_role(model, &feature.id, &feature.parameters, "dir1_x")?;
+            let d1y = resolve_role(model, &feature.id, &feature.parameters, "dir1_y")?;
+            let d1z = resolve_role(model, &feature.id, &feature.parameters, "dir1_z")?;
+            let c1 = resolve_role(model, &feature.id, &feature.parameters, "count_1")?;
+            let s1 = resolve_role(model, &feature.id, &feature.parameters, "spacing_1")?;
+            let direction_2 = match resolve_role(model, &feature.id, &feature.parameters, "dir2_x") {
+                Ok(x) => {
+                    let y = resolve_role(model, &feature.id, &feature.parameters, "dir2_y")?;
+                    let z = resolve_role(model, &feature.id, &feature.parameters, "dir2_z")?;
+                    Some([x, y, z])
+                }
+                Err(_) => None,
+            };
+            let count_2 = resolve_role(model, &feature.id, &feature.parameters, "count_2")
+                .ok()
+                .map(|v| v as u32);
+            let spacing_2 = resolve_role(model, &feature.id, &feature.parameters, "spacing_2")
+                .ok();
+            Ok(ExecutionIntent::Operation(PlannedOperation::RectPatternActive {
+                direction_1: [d1x, d1y, d1z],
+                count_1: c1 as u32,
+                spacing_1_mm: s1,
+                direction_2,
+                count_2,
+                spacing_2_mm: spacing_2,
+            }))
+        }
+        FeatureKind::CircPattern => {
+            let ox = resolve_role(model, &feature.id, &feature.parameters, "origin_x")?;
+            let oy = resolve_role(model, &feature.id, &feature.parameters, "origin_y")?;
+            let oz = resolve_role(model, &feature.id, &feature.parameters, "origin_z")?;
+            let dx = resolve_role(model, &feature.id, &feature.parameters, "axis_dx")?;
+            let dy = resolve_role(model, &feature.id, &feature.parameters, "axis_dy")?;
+            let dz = resolve_role(model, &feature.id, &feature.parameters, "axis_dz")?;
+            let count = resolve_role(model, &feature.id, &feature.parameters, "count")?;
+            let angle = resolve_role(model, &feature.id, &feature.parameters, "angle_rad")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::CircPatternActive {
+                axis_origin: [ox, oy, oz],
+                axis_direction: [dx, dy, dz],
+                count: count as u32,
+                angle_rad: angle,
+            }))
+        }
+        FeatureKind::MirrorBody => {
+            let ox = resolve_role(model, &feature.id, &feature.parameters, "origin_x")?;
+            let oy = resolve_role(model, &feature.id, &feature.parameters, "origin_y")?;
+            let oz = resolve_role(model, &feature.id, &feature.parameters, "origin_z")?;
+            let nx = resolve_role(model, &feature.id, &feature.parameters, "normal_x")?;
+            let ny = resolve_role(model, &feature.id, &feature.parameters, "normal_y")?;
+            let nz = resolve_role(model, &feature.id, &feature.parameters, "normal_z")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::MirrorActive {
+                plane_origin: [ox, oy, oz],
+                plane_normal: [nx, ny, nz],
+            }))
+        }
+        FeatureKind::WorkPlane => {
+            let ox = resolve_role(model, &feature.id, &feature.parameters, "origin_x")?;
+            let oy = resolve_role(model, &feature.id, &feature.parameters, "origin_y")?;
+            let oz = resolve_role(model, &feature.id, &feature.parameters, "origin_z")?;
+            let nx = resolve_role(model, &feature.id, &feature.parameters, "normal_x")?;
+            let ny = resolve_role(model, &feature.id, &feature.parameters, "normal_y")?;
+            let nz = resolve_role(model, &feature.id, &feature.parameters, "normal_z")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::CreateWorkPlane {
+                origin: [ox, oy, oz],
+                normal: [nx, ny, nz],
+            }))
+        }
+        FeatureKind::WorkAxis => {
+            let ox = resolve_role(model, &feature.id, &feature.parameters, "origin_x")?;
+            let oy = resolve_role(model, &feature.id, &feature.parameters, "origin_y")?;
+            let oz = resolve_role(model, &feature.id, &feature.parameters, "origin_z")?;
+            let dx = resolve_role(model, &feature.id, &feature.parameters, "dir_dx")?;
+            let dy = resolve_role(model, &feature.id, &feature.parameters, "dir_dy")?;
+            let dz = resolve_role(model, &feature.id, &feature.parameters, "dir_dz")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::CreateWorkAxis {
+                origin: [ox, oy, oz],
+                direction: [dx, dy, dz],
+            }))
+        }
+        FeatureKind::PrimitiveSphere => {
+            let r_mm = resolve_role(model, &feature.id, &feature.parameters, "r_mm")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::CreateSphere { r_mm }))
+        }
+        FeatureKind::PrimitiveCone => {
+            let r1_mm = resolve_role(model, &feature.id, &feature.parameters, "r1_mm")?;
+            let r2_mm = resolve_role(model, &feature.id, &feature.parameters, "r2_mm")?;
+            let h_mm = resolve_role(model, &feature.id, &feature.parameters, "h_mm")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm }))
+        }
+        FeatureKind::PrimitiveTorus => {
+            let r_major_mm = resolve_role(model, &feature.id, &feature.parameters, "r_major_mm")?;
+            let r_minor_mm = resolve_role(model, &feature.id, &feature.parameters, "r_minor_mm")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::CreateTorus { r_major_mm, r_minor_mm }))
+        }
+        FeatureKind::ScaleBody => {
+            let factor = resolve_role(model, &feature.id, &feature.parameters, "factor")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::ScaleActive { factor }))
+        }
+        FeatureKind::RotateBody => {
+            let ox = resolve_role(model, &feature.id, &feature.parameters, "origin_x")?;
+            let oy = resolve_role(model, &feature.id, &feature.parameters, "origin_y")?;
+            let oz = resolve_role(model, &feature.id, &feature.parameters, "origin_z")?;
+            let dx = resolve_role(model, &feature.id, &feature.parameters, "axis_dx")?;
+            let dy = resolve_role(model, &feature.id, &feature.parameters, "axis_dy")?;
+            let dz = resolve_role(model, &feature.id, &feature.parameters, "axis_dz")?;
+            let angle_rad = resolve_role(model, &feature.id, &feature.parameters, "angle_rad")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::RotateActive {
+                axis_origin: [ox, oy, oz],
+                axis_direction: [dx, dy, dz],
+                angle_rad,
+            }))
+        }
+        FeatureKind::OffsetBody => {
+            let offset_mm = resolve_role(model, &feature.id, &feature.parameters, "offset_mm")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::OffsetActive { offset_mm }))
+        }
+        FeatureKind::SewBody => {
+            let tolerance_mm = resolve_role(model, &feature.id, &feature.parameters, "tolerance_mm")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::SewActive { tolerance_mm }))
+        }
+        FeatureKind::CleanBody => {
+            Ok(ExecutionIntent::Operation(PlannedOperation::CleanActive))
+        }
     }
 }
 

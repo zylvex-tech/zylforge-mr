@@ -24,6 +24,15 @@ use zylforge_kernel::{
     plan::ApprovedOperation,
 };
 mod credential;
+mod commands;
+use commands::*;
+pub use commands::util::replace_file_with_backup;
+pub use commands::util::has_step_extension;
+pub use commands::util::has_project_extension;
+pub use commands::util::unix_time_ms;
+pub use commands::util::serialize_shape;
+pub use commands::util::serialize_shape_data;
+pub use commands::util::serialize_shape_data_with_volume;
 
 /// The Phase 7 session project context: which project the desktop session is
 /// currently bound to. Set when a project document is saved or opened. The
@@ -108,1055 +117,12 @@ fn load_and_serialize(state: &AppState, path: &Path) -> Result<String, String> {
     serialize_shape(&shape, volume)
 }
 
-/// Serialize a kernel [`ShapeHandle`] into the structured JSON the frontend
-/// consumes (source_file, measured facts, entity topology, mesh).
-fn serialize_shape(shape: &ShapeHandle, volume: f64) -> Result<String, String> {
-    let faces = shape
-        .faces
-        .iter()
-        .map(|face| {
-            serde_json::json!({
-                "id": face.id.to_string(),
-                "edge_ids": face.edge_ids.iter().map(u64::to_string).collect::<Vec<_>>(),
-            })
-        })
-        .collect::<Vec<_>>();
-    let edges = shape
-        .edges
-        .iter()
-        .map(|edge| {
-            serde_json::json!({
-                "id": edge.id.to_string(),
-                "start_mm": edge.start_mm,
-                "end_mm": edge.end_mm,
-                "is_closed": edge.is_closed,
-                "length_mm": edge.length_mm,
-                "polyline_mm": edge.polyline_mm,
-            })
-        })
-        .collect::<Vec<_>>();
-    let mesh_edges = shape
-        .mesh
-        .edges
-        .iter()
-        .map(|edge| {
-            serde_json::json!({
-                "id": edge.id.to_string(),
-                "points_mm": edge.points_mm,
-            })
-        })
-        .collect::<Vec<_>>();
-    // Structured JSON so the UI renders real kernel values (watertight, face/
-    // edge counts) instead of parsing a formatted string. Same command, same
-    // signature — the payload is the only change.
-    serde_json::to_string(&serde_json::json!({
-        "source_file": shape.source_file,
-        "volume_mm3": volume,
-        "area_mm2": shape.area_mm2,
-        "center_mm": shape.center_mm,
-        "bounding_box_mm": shape.bounding_box_mm,
-        "is_valid": shape.is_valid,
-        "is_watertight": shape.is_watertight,
-        "face_count": shape.face_count,
-        "edge_count": shape.edge_count,
-        "faces": faces,
-        "edges": edges,
-        "mesh": {
-            "schema_version": shape.mesh.schema_version,
-            "vertices": shape.mesh.vertices,
-            "normals": shape.mesh.normals,
-            "indices": shape.mesh.indices,
-            "face_ids": shape.mesh.face_ids.iter().map(u64::to_string).collect::<Vec<_>>(),
-            "edges": mesh_edges,
-            "bounds_mm": shape.mesh.bounds_mm,
-        },
-        "topology": &shape.topology,
-    }))
-    .map_err(|e| e.to_string())
-}
+// Shared utilities (serialize_shape, replace_file_with_backup, etc.) moved to commands/util.rs
+// and re-exported at crate root via pub use declarations above.
 
-/// Serialize raw isolated-worker plain data into the SAME JSON shape as
-/// [`serialize_shape`], so a created primitive (which never materializes a
-/// `ShapeHandle` in the parent) renders identically to a loaded STEP file.
-/// Derived validity is recomputed from the authoritative topology, exactly as
-/// `ShapeHandle::from_shape_data` does.
-fn serialize_shape_data(data: &ShapeData) -> Result<String, String> {
-    let handle = ShapeHandle::from_shape_data(data.clone());
-    serialize_shape(&handle, handle.volume_mm3)
-}
+// Project persistence (save/open, recovery, recent projects) extracted to commands/projects.rs
 
-const MAX_PROJECT_BYTES: usize = 10 * 1024 * 1024;
-const PROJECT_SCHEMA_V1: u64 = 1;
-const PROJECT_SCHEMA_CURRENT: u64 = 2;
-const MAX_RECENT_PROJECTS: usize = 20;
-const RECENT_PROJECTS_SCHEMA: u64 = 1;
-const MAX_RECOVERY_BYTES: usize = 5 * 1024 * 1024;
-const RECOVERY_SCHEMA: u64 = 1;
-
-fn project_error(code: &str, message: impl Into<String>) -> String {
-    serde_json::json!({ "code": code, "message": message.into() }).to_string()
-}
-
-fn classify_project_error(message: String) -> String {
-    let code = if message.contains("source STEP file does not exist") {
-        "MODEL_NOT_FOUND"
-    } else if message.contains("does not exist") || message.contains("could not read project file")
-    {
-        "PROJECT_NOT_FOUND"
-    } else if message.contains("not valid JSON") {
-        "PROJECT_CORRUPT"
-    } else if message.contains("unsupported project schema")
-        || message.contains("schema 2 is missing")
-    {
-        "PROJECT_UNSUPPORTED_VERSION"
-    } else if message.contains("permission") || message.contains("Access is denied") {
-        "PROJECT_PERMISSION_DENIED"
-    } else if message.contains("already exists") {
-        "PROJECT_OVERWRITE_REJECTED"
-    } else if message.contains("source") || message.contains("project path") {
-        "PROJECT_INVALID"
-    } else {
-        "PROJECT_OPERATION_FAILED"
-    };
-    project_error(code, message)
-}
-
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-struct RecentProjectEntry {
-    project_id: String,
-    display_name: String,
-    path: String,
-    last_opened_unix_ms: u128,
-    schema_version: u64,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-struct RecentProjectStore {
-    schema_version: u64,
-    entries: Vec<RecentProjectEntry>,
-}
-
-fn recovery_project_id(parsed: &serde_json::Value) -> Result<&str, String> {
-    parsed
-        .get("project_id")
-        .and_then(serde_json::Value::as_str)
-        .filter(|value| {
-            !value.is_empty()
-                && value.len() <= 128
-                && value
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        })
-        .ok_or_else(|| "recovery snapshot has an invalid project_id".to_string())
-}
-
-fn validate_recovery_snapshot(document: &str) -> Result<serde_json::Value, String> {
-    if document.len() > MAX_RECOVERY_BYTES {
-        return Err("recovery snapshot exceeds the 5 MiB limit".to_string());
-    }
-    let parsed: serde_json::Value = serde_json::from_str(document)
-        .map_err(|_| "recovery snapshot is not valid JSON".to_string())?;
-    if parsed
-        .get("schema_version")
-        .and_then(serde_json::Value::as_u64)
-        != Some(RECOVERY_SCHEMA)
-    {
-        return Err("unsupported recovery schema version".to_string());
-    }
-    recovery_project_id(&parsed)?;
-    for field in [
-        "source_path",
-        "saved_at",
-        "application_version",
-        "dirty_state",
-    ] {
-        if parsed
-            .get(field)
-            .and_then(serde_json::Value::as_str)
-            .is_none_or(str::is_empty)
-        {
-            return Err(format!("recovery snapshot is missing {field}"));
-        }
-    }
-    if !matches!(
-        parsed
-            .get("dirty_state")
-            .and_then(serde_json::Value::as_str),
-        Some("DIRTY" | "RECOVERABLE")
-    ) {
-        return Err("recovery snapshot has an invalid dirty_state".to_string());
-    }
-    Ok(parsed)
-}
-
-fn recovery_directory(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_data_dir()
-        .map(|path| path.join("recovery"))
-        .map_err(|e| format!("could not resolve recovery directory: {e}"))
-}
-
-fn recovery_path(directory: &Path, project_id: &str) -> PathBuf {
-    directory.join(format!("{project_id}.recovery.json"))
-}
-
-fn read_recovery_entries(directory: &Path) -> Vec<serde_json::Value> {
-    let Ok(entries) = fs::read_dir(directory) else {
-        return Vec::new();
-    };
-    let mut snapshots = entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().extension().and_then(|value| value.to_str()) == Some("json"))
-        .filter_map(|entry| fs::read_to_string(entry.path()).ok())
-        .filter_map(|contents| validate_recovery_snapshot(&contents).ok())
-        .collect::<Vec<_>>();
-    snapshots.sort_by(|a, b| {
-        b.get("saved_at")
-            .and_then(serde_json::Value::as_str)
-            .cmp(&a.get("saved_at").and_then(serde_json::Value::as_str))
-    });
-    snapshots.truncate(MAX_RECENT_PROJECTS);
-    snapshots
-}
-
-fn corrupt_recovery_count(directory: &Path) -> usize {
-    let Ok(entries) = fs::read_dir(directory) else {
-        return 0;
-    };
-    entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().extension().and_then(|value| value.to_str()) == Some("json"))
-        .filter(|entry| {
-            fs::read_to_string(entry.path())
-                .ok()
-                .and_then(|contents| validate_recovery_snapshot(&contents).ok())
-                .is_none()
-        })
-        .count()
-}
-
-fn write_recovery_snapshot_path(
-    directory: &Path,
-    parsed: &serde_json::Value,
-) -> Result<(), String> {
-    fs::create_dir_all(directory)
-        .map_err(|e| format!("could not create recovery directory: {e}"))?;
-    let project_id = recovery_project_id(parsed)?;
-    let path = recovery_path(directory, project_id);
-    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
-    let bytes = serde_json::to_vec_pretty(parsed)
-        .map_err(|e| format!("could not serialize recovery snapshot: {e}"))?;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&temp)
-        .map_err(|e| format!("could not create recovery temporary file: {e}"))?;
-    file.write_all(&bytes)
-        .map_err(|e| format!("could not write recovery snapshot: {e}"))?;
-    file.sync_all()
-        .map_err(|e| format!("could not flush recovery snapshot: {e}"))?;
-    drop(file);
-    let backup = PathBuf::from(format!("{}.bak", path.display()));
-    let result = if path.exists() {
-        replace_file_with_backup(&path, &temp, &backup)
-    } else {
-        fs::rename(&temp, &path).map_err(|e| format!("could not finalize recovery snapshot: {e}"))
-    };
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
-}
-
-fn unix_time_ms() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-}
-
-fn read_recent_projects(path: &Path) -> Vec<RecentProjectEntry> {
-    let Ok(contents) = fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    let Ok(store) = serde_json::from_str::<RecentProjectStore>(&contents) else {
-        return Vec::new();
-    };
-    if store.schema_version != RECENT_PROJECTS_SCHEMA {
-        return Vec::new();
-    }
-    store
-        .entries
-        .into_iter()
-        .filter(|entry| {
-            !entry.project_id.is_empty()
-                && !entry.display_name.is_empty()
-                && has_project_extension(Path::new(&entry.path))
-                && Path::new(&entry.path).is_file()
-        })
-        .take(MAX_RECENT_PROJECTS)
-        .collect()
-}
-
-#[cfg(windows)]
-fn replace_file_with_backup(path: &Path, temp: &Path, backup: &Path) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{ReplaceFileW, REPLACEFILE_WRITE_THROUGH};
-
-    let wide = |value: &Path| {
-        value
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect::<Vec<_>>()
-    };
-    let path_wide = wide(path);
-    let temp_wide = wide(temp);
-    let backup_wide = wide(backup);
-    // ReplaceFileW refuses to replace an existing backup destination. Removing
-    // only the stale backup leaves the authoritative store intact if the OS
-    // replacement itself fails.
-    if backup.exists() {
-        fs::remove_file(backup)
-            .map_err(|e| format!("could not rotate recent-project backup: {e}"))?;
-    }
-    let replaced = unsafe {
-        ReplaceFileW(
-            path_wide.as_ptr(),
-            temp_wide.as_ptr(),
-            backup_wide.as_ptr(),
-            REPLACEFILE_WRITE_THROUGH,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
-    if replaced == 0 {
-        return Err(format!(
-            "could not atomically replace recent projects: {}",
-            std::io::Error::last_os_error()
-        ));
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn replace_file_with_backup(path: &Path, temp: &Path, backup: &Path) -> Result<(), String> {
-    fs::copy(path, backup).map_err(|e| format!("could not back up recent projects: {e}"))?;
-    fs::rename(temp, path).map_err(|e| format!("could not finalize recent projects: {e}"))
-}
-
-fn write_recent_projects(path: &Path, entries: &[RecentProjectEntry]) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| "recent-project store has no parent directory".to_string())?;
-    fs::create_dir_all(parent)
-        .map_err(|e| format!("could not create recent-project directory: {e}"))?;
-    let store = RecentProjectStore {
-        schema_version: RECENT_PROJECTS_SCHEMA,
-        entries: entries.iter().take(MAX_RECENT_PROJECTS).cloned().collect(),
-    };
-    let bytes = serde_json::to_vec_pretty(&store)
-        .map_err(|e| format!("could not serialize recent projects: {e}"))?;
-    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&temp)
-        .map_err(|e| format!("could not create recent-project temporary file: {e}"))?;
-    file.write_all(&bytes)
-        .map_err(|e| format!("could not write recent projects: {e}"))?;
-    file.sync_all()
-        .map_err(|e| format!("could not flush recent projects: {e}"))?;
-    drop(file);
-    let backup = PathBuf::from(format!("{}.bak", path.display()));
-    let result = if path.exists() {
-        replace_file_with_backup(path, &temp, &backup)
-    } else {
-        fs::rename(&temp, path).map_err(|e| format!("could not finalize recent projects: {e}"))
-    };
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
-}
-
-fn record_recent_project(
-    store_path: &Path,
-    project_path: &Path,
-    document: &serde_json::Value,
-) -> Result<(), String> {
-    let canonical = project_path
-        .canonicalize()
-        .map_err(|e| format!("could not resolve saved project path: {e}"))?;
-    let project_id = document
-        .get("project_id")
-        .and_then(serde_json::Value::as_str)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| "project document is missing project_id".to_string())?;
-    let display_name = document
-        .get("project_name")
-        .and_then(serde_json::Value::as_str)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| "project document is missing project_name".to_string())?;
-    let schema_version = supported_project_schema(document)?;
-    let canonical_text = canonical.to_string_lossy().into_owned();
-    let mut entries = read_recent_projects(store_path);
-    entries.retain(|entry| entry.project_id != project_id && entry.path != canonical_text);
-    entries.insert(
-        0,
-        RecentProjectEntry {
-            project_id: project_id.to_string(),
-            display_name: display_name.to_string(),
-            path: canonical_text,
-            last_opened_unix_ms: unix_time_ms(),
-            schema_version,
-        },
-    );
-    write_recent_projects(store_path, &entries)
-}
-
-fn recent_projects_path(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_data_dir()
-        .map(|path| path.join("recent-projects.json"))
-        .map_err(|e| format!("could not resolve application data directory: {e}"))
-}
-
-fn supported_project_schema(parsed: &serde_json::Value) -> Result<u64, String> {
-    let schema_version = parsed
-        .get("schema_version")
-        .and_then(serde_json::Value::as_u64)
-        .ok_or_else(|| "project document is missing schema_version".to_string())?;
-    match schema_version {
-        PROJECT_SCHEMA_V1 => Ok(PROJECT_SCHEMA_V1),
-        PROJECT_SCHEMA_CURRENT => {
-            for field in ["project_id", "project_name", "created_at", "modified_at"] {
-                if parsed
-                    .get(field)
-                    .and_then(serde_json::Value::as_str)
-                    .is_none_or(str::is_empty)
-                {
-                    return Err(format!("project schema 2 is missing {field}"));
-                }
-            }
-            Ok(PROJECT_SCHEMA_CURRENT)
-        }
-        _ => Err("unsupported project schema version".to_string()),
-    }
-}
-
-fn has_project_extension(path: &Path) -> bool {
-    path.to_string_lossy()
-        .to_ascii_lowercase()
-        .ends_with(".zylforge.json")
-}
-
-fn has_step_extension(path: &Path) -> bool {
-    matches!(
-        path.extension()
-            .and_then(|ext| ext.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref(),
-        Some("step" | "stp")
-    )
-}
-
-fn validated_existing_step_path(path: &Path) -> Result<PathBuf, String> {
-    // Resolve relative paths against the working directory, matching the
-    // export handler's behaviour so "C:/exports/box.step" works regardless of
-    // how the user types it.
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()
-            .map_err(|e| format!("could not resolve working directory: {e}"))?
-            .join(path)
-    };
-    if !has_step_extension(&absolute) {
-        return Err("STEP path must end with .step or .stp".to_string());
-    }
-    let resolved = absolute
-        .canonicalize()
-        .map_err(|e| format!("could not resolve STEP path: {e}"))?;
-    if !resolved.is_file() {
-        return Err("STEP path is not a regular file".to_string());
-    }
-    Ok(resolved)
-}
-
-fn sha256_file(path: &Path) -> Result<String, String> {
-    let file = File::open(path).map_err(|e| format!("could not open source STEP file: {e}"))?;
-    let mut reader = BufReader::new(file);
-    let mut hasher = Sha256::new();
-    let mut buffer = [0_u8; 64 * 1024];
-    loop {
-        let read = reader
-            .read(&mut buffer)
-            .map_err(|e| format!("could not fingerprint source STEP file: {e}"))?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(format!("{:x}", hasher.finalize()))
-}
-
-fn validated_source_path(project_path: &Path, source_path: &str) -> Result<PathBuf, String> {
-    let source = PathBuf::from(source_path);
-    let resolved = if source.is_absolute() {
-        source
-    } else {
-        project_path
-            .parent()
-            .ok_or_else(|| "project path has no parent directory".to_string())?
-            .join(source)
-    };
-    if !has_step_extension(&resolved) {
-        return Err("project source_path must reference a .step or .stp file".to_string());
-    }
-    if !resolved.is_file() {
-        return Err("source STEP file does not exist or is not a regular file".to_string());
-    }
-    Ok(resolved)
-}
-
-/// Persist a brand-new project without exposing a partially written document.
-/// This first-save path refuses to overwrite an existing file. It is exercised
-/// by the test suite; the desktop first-save flow currently routes through the
-/// file dialog command layer, so the production build does not call it directly.
-#[cfg_attr(not(test), allow(dead_code))]
-fn atomic_create_project(path: &Path, document: &str) -> Result<(), String> {
-    if !has_project_extension(path) {
-        return Err("project path must end with .zylforge.json".to_string());
-    }
-    if document.len() > MAX_PROJECT_BYTES {
-        return Err("project document exceeds the 10 MiB limit".to_string());
-    }
-    let parsed: serde_json::Value = serde_json::from_str(document)
-        .map_err(|_| "project document is not valid JSON".to_string())?;
-    supported_project_schema(&parsed)?;
-    let source_path = parsed
-        .get("source_path")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("");
-    if source_path.is_empty() {
-        return Err("project document is missing source_path".to_string());
-    }
-    let parent = path
-        .parent()
-        .ok_or_else(|| "project path has no parent directory".to_string())?;
-    if !parent.is_dir() {
-        return Err("project parent directory does not exist".to_string());
-    }
-    if path.exists() {
-        return Err(
-            "project already exists; overwrite is disabled for this first save path".to_string(),
-        );
-    }
-    let persisted = document.to_string();
-    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
-    let result = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)
-            .map_err(|e| format!("could not create temporary project file: {e}"))?;
-        file.write_all(persisted.as_bytes())
-            .map_err(|e| format!("could not write project file: {e}"))?;
-        file.sync_all()
-            .map_err(|e| format!("could not flush project file: {e}"))?;
-        fs::rename(&temp, path).map_err(|e| format!("could not finalize project file: {e}"))
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
-}
-
-/// Persist an existing project without exposing a partially written document.
-/// The previous file is copied to a sibling `.bak` before replacement so a
-/// failed or interrupted save leaves a recoverable prior version.
-fn atomic_replace_project(path: &Path, document: &str) -> Result<(), String> {
-    if !has_project_extension(path) {
-        return Err("project path must end with .zylforge.json".to_string());
-    }
-    if document.len() > MAX_PROJECT_BYTES {
-        return Err("project document exceeds the 10 MiB limit".to_string());
-    }
-    let parsed: serde_json::Value = serde_json::from_str(document)
-        .map_err(|_| "project document is not valid JSON".to_string())?;
-    supported_project_schema(&parsed)?;
-    if parsed
-        .get("source_path")
-        .and_then(serde_json::Value::as_str)
-        .is_none_or(str::is_empty)
-    {
-        return Err("project document is missing source_path".to_string());
-    }
-    let parent = path
-        .parent()
-        .ok_or_else(|| "project path has no parent directory".to_string())?;
-    if !parent.is_dir() {
-        return Err("project parent directory does not exist".to_string());
-    }
-
-    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
-    let backup = PathBuf::from(format!("{}.bak", path.display()));
-    let result = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)
-            .map_err(|e| format!("could not create temporary project file: {e}"))?;
-        file.write_all(document.as_bytes())
-            .map_err(|e| format!("could not write project file: {e}"))?;
-        file.sync_all()
-            .map_err(|e| format!("could not flush project file: {e}"))?;
-
-        if path.exists() {
-            fs::copy(path, &backup).map_err(|e| format!("could not create project backup: {e}"))?;
-            fs::remove_file(path)
-                .map_err(|e| format!("could not prepare project replacement: {e}"))?;
-        }
-        fs::rename(&temp, path).map_err(|e| {
-            if backup.exists() && !path.exists() {
-                let _ = fs::copy(&backup, path);
-            }
-            format!("could not finalize project file: {e}")
-        })
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
-}
-
-#[derive(Debug, serde::Serialize)]
-struct ProjectOpenResult {
-    schema_version: u64,
-    project_path: String,
-    source_path: String,
-    source_file: String,
-    source_status: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    saved_fingerprint: Option<String>,
-    current_fingerprint: String,
-    project_document: serde_json::Value,
-}
-
-fn open_project_path(path: &Path) -> Result<ProjectOpenResult, String> {
-    if !has_project_extension(path) {
-        return Err("project path must end with .zylforge.json".to_string());
-    }
-    let metadata =
-        fs::metadata(path).map_err(|e| format!("could not read project file metadata: {e}"))?;
-    if !metadata.is_file() {
-        return Err("project path is not a regular file".to_string());
-    }
-    if metadata.len() > MAX_PROJECT_BYTES as u64 {
-        return Err("project document exceeds the 10 MiB limit".to_string());
-    }
-    let document =
-        fs::read_to_string(path).map_err(|e| format!("could not read project file: {e}"))?;
-    let parsed: serde_json::Value = serde_json::from_str(&document)
-        .map_err(|_| "project document is not valid JSON".to_string())?;
-    let schema_version = supported_project_schema(&parsed)?;
-    let source_path = parsed
-        .get("source_path")
-        .and_then(serde_json::Value::as_str)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| "project document is missing source_path".to_string())?;
-    let saved_fingerprint = match parsed.get("source_fingerprint") {
-        None => None,
-        Some(value) => {
-            let fingerprint = value
-                .as_object()
-                .ok_or_else(|| "project source_fingerprint must be an object".to_string())?;
-            if fingerprint
-                .get("algorithm")
-                .and_then(serde_json::Value::as_str)
-                != Some("sha256")
-            {
-                return Err("project fingerprint algorithm must be sha256".to_string());
-            }
-            Some(
-                fingerprint
-                    .get("digest")
-                    .and_then(serde_json::Value::as_str)
-                    .filter(|digest| {
-                        digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
-                    })
-                    .ok_or_else(|| "project source fingerprint is invalid".to_string())?,
-            )
-        }
-    };
-    let source = validated_source_path(path, source_path)?;
-    let current_fingerprint = sha256_file(&source)?;
-    let source_file = parsed
-        .get("source_file")
-        .and_then(serde_json::Value::as_str)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-        .or_else(|| {
-            source
-                .file_name()
-                .and_then(|name| name.to_str())
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| "source.step".to_string());
-
-    Ok(ProjectOpenResult {
-        schema_version,
-        project_path: path.to_string_lossy().into_owned(),
-        source_path: source.to_string_lossy().into_owned(),
-        source_file,
-        source_status: match saved_fingerprint {
-            Some(saved) if saved.eq_ignore_ascii_case(&current_fingerprint) => "verified",
-            Some(_) => "changed",
-            None => "unverified",
-        },
-        saved_fingerprint: saved_fingerprint.map(str::to_ascii_lowercase),
-        current_fingerprint,
-        project_document: parsed,
-    })
-}
-
-/// Update the Phase 7 session project context from a project document's
-/// `project_id` (when present). A document without a project id leaves the
-/// session context unchanged.
-fn set_session_project_from_document(state: &AppState, document: &serde_json::Value) {
-    let project_id = document
-        .get("project_id")
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned)
-        .filter(|id| !id.is_empty());
-    let mut session = state.session_project.lock().expect("session project lock");
-    *session = project_id.map(|project_id| SessionProjectContext { project_id });
-}
-
-#[tauri::command]
-fn save_project_file(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    path: String,
-    document: String,
-) -> Result<(), String> {
-    save_project_path(Path::new(&path), &document).map_err(classify_project_error)?;
-    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&document) {
-        set_session_project_from_document(state.inner(), &parsed);
-        if let Ok(recent_path) = recent_projects_path(&app) {
-            let _ = record_recent_project(&recent_path, Path::new(&path), &parsed);
-        }
-    }
-    Ok(())
-}
-
-fn save_project_path(project_path: &Path, document: &str) -> Result<(), String> {
-    let mut parsed: serde_json::Value = serde_json::from_str(document)
-        .map_err(|_| "project document is not valid JSON".to_string())?;
-    let source_path = parsed
-        .get("source_path")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("");
-    let source = validated_source_path(project_path, source_path)?;
-    let digest = sha256_file(&source)?;
-    parsed["source_fingerprint"] = serde_json::json!({
-        "algorithm": "sha256",
-        "digest": digest,
-    });
-    // Phase 7: stamp the authoritative source digest onto every persisted
-    // measurement/validation record. The renderer never knows the fingerprint —
-    // the native save layer is the sole authority for source identity. Records
-    // written by older builds (empty fingerprint) are upgraded on the next save.
-    for record in parsed
-        .get_mut("measurements")
-        .and_then(serde_json::Value::as_array_mut)
-        .into_iter()
-        .flatten()
-    {
-        if let Some(evidence) = record.get_mut("kernelEvidence") {
-            evidence["sourceFingerprint"] = serde_json::Value::String(digest.clone());
-        }
-    }
-    for record in parsed
-        .get_mut("validation")
-        .and_then(serde_json::Value::as_array_mut)
-        .into_iter()
-        .flatten()
-    {
-        record["sourceFingerprint"] = serde_json::Value::String(digest.clone());
-    }
-    let enriched = serde_json::to_string_pretty(&parsed)
-        .map_err(|e| format!("could not serialize project document: {e}"))?;
-    atomic_replace_project(project_path, &enriched)
-}
-
-#[tauri::command]
-fn open_project_file(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    path: String,
-) -> Result<String, String> {
-    let result = open_project_path(Path::new(&path)).map_err(classify_project_error)?;
-    set_session_project_from_document(state.inner(), &result.project_document);
-    if let Ok(recent_path) = recent_projects_path(&app) {
-        let _ = record_recent_project(&recent_path, Path::new(&path), &result.project_document);
-    }
-    serde_json::to_string(&result)
-        .map_err(|e| project_error("PROJECT_OPERATION_FAILED", e.to_string()))
-}
-
-#[tauri::command]
-fn list_recent_projects(app: AppHandle) -> Result<String, String> {
-    let path = recent_projects_path(&app)?;
-    let entries = read_recent_projects(&path);
-    write_recent_projects(&path, &entries)?;
-    serde_json::to_string(&entries)
-        .map_err(|e| project_error("PROJECT_OPERATION_FAILED", e.to_string()))
-}
-
-#[tauri::command]
-fn remove_recent_project(app: AppHandle, project_id: String) -> Result<(), String> {
-    let path = recent_projects_path(&app)?;
-    let mut entries = read_recent_projects(&path);
-    entries.retain(|entry| entry.project_id != project_id);
-    write_recent_projects(&path, &entries)
-}
-
-#[tauri::command]
-fn clear_recent_projects(app: AppHandle) -> Result<(), String> {
-    let path = recent_projects_path(&app)?;
-    if path.exists() {
-        fs::remove_file(path).map_err(|e| format!("could not clear recent projects: {e}"))?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn write_recovery_snapshot(app: AppHandle, document: String) -> Result<(), String> {
-    let mut parsed =
-        validate_recovery_snapshot(&document).map_err(|e| project_error("RECOVERY_INVALID", e))?;
-    let source_path = parsed
-        .get("source_path")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| {
-            project_error(
-                "RECOVERY_INVALID",
-                "recovery snapshot is missing source_path",
-            )
-        })?;
-    let source = validated_existing_step_path(Path::new(source_path))
-        .map_err(|e| project_error("RECOVERY_MODEL_INVALID", e))?;
-    parsed["source_fingerprint"] = serde_json::json!({
-        "algorithm": "sha256",
-        "digest": sha256_file(&source).map_err(|e| project_error("RECOVERY_MODEL_INVALID", e))?,
-    });
-    write_recovery_snapshot_path(&recovery_directory(&app)?, &parsed)
-        .map_err(|e| project_error("RECOVERY_WRITE_FAILED", e))
-}
-
-#[tauri::command]
-fn list_recovery_snapshots(app: AppHandle) -> Result<String, String> {
-    let directory = recovery_directory(&app)?;
-    serde_json::to_string(&serde_json::json!({
-        "snapshots": read_recovery_entries(&directory),
-        "corrupt_count": corrupt_recovery_count(&directory),
-    }))
-    .map_err(|e| project_error("RECOVERY_READ_FAILED", e.to_string()))
-}
-
-#[tauri::command]
-fn discard_recovery_snapshot(app: AppHandle, project_id: String) -> Result<(), String> {
-    let path = recovery_path(&recovery_directory(&app)?, &project_id);
-    if path.exists() {
-        fs::remove_file(path)
-            .map_err(|e| project_error("RECOVERY_DISCARD_FAILED", e.to_string()))?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn clear_recovery_snapshot(app: AppHandle, project_id: String) -> Result<(), String> {
-    discard_recovery_snapshot(app, project_id)
-}
-
-#[tauri::command]
-fn discard_corrupt_recovery_snapshots(app: AppHandle) -> Result<(), String> {
-    let directory = recovery_directory(&app)?;
-    let Ok(entries) = fs::read_dir(&directory) else {
-        return Ok(());
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if path.extension().and_then(|value| value.to_str()) != Some("json") {
-            continue;
-        }
-        let valid = fs::read_to_string(&path)
-            .ok()
-            .and_then(|contents| validate_recovery_snapshot(&contents).ok())
-            .is_some();
-        if !valid {
-            fs::remove_file(path)
-                .map_err(|e| project_error("RECOVERY_DISCARD_FAILED", e.to_string()))?;
-        }
-    }
-    Ok(())
-}
-
-#[derive(serde::Serialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-enum SelectedEntity {
-    Face { id: String, entity: FaceData },
-    Edge { id: String, entity: EdgeData },
-}
-
-/// Validate a renderer pick against the last kernel-loaded topology.
-/// Entity IDs are strings at this boundary so JavaScript never has to carry
-/// arbitrary OCCT u64 identifiers through a lossy IEEE-754 number.
-#[tauri::command]
-fn select_entity(state: State<'_, AppState>, kind: String, id: String) -> Result<String, String> {
-    let loaded_shape = state.loaded_shape.lock().map_err(|e| e.to_string())?;
-    select_shape_entity(loaded_shape.as_ref(), &kind, &id)
-}
-
-fn select_shape_entity(
-    shape: Option<&ShapeHandle>,
-    kind: &str,
-    id: &str,
-) -> Result<String, String> {
-    let entity_id = id
-        .parse::<u64>()
-        .map_err(|_| format!("invalid {kind} entity id: {id}"))?;
-    let shape = shape.ok_or_else(|| "no STEP shape is loaded".to_string())?;
-
-    let selected = match kind.to_ascii_lowercase().as_str() {
-        "face" => shape
-            .faces
-            .iter()
-            .find(|face| face.id == entity_id)
-            .cloned()
-            .map(|entity| SelectedEntity::Face {
-                id: id.to_string(),
-                entity,
-            }),
-        "edge" => shape
-            .edges
-            .iter()
-            .find(|edge| edge.id == entity_id)
-            .cloned()
-            .map(|entity| SelectedEntity::Edge {
-                id: id.to_string(),
-                entity,
-            }),
-        other => return Err(format!("unsupported entity kind: {other}")),
-    }
-    .ok_or_else(|| format!("{kind} entity {id} is not present in the loaded shape"))?;
-
-    serde_json::to_string(&selected).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn nl_to_intent(state: State<'_, AppState>, prompt: String) -> Result<String, String> {
-    let ai = state.ai.lock().map_err(|e| e.to_string())?;
-    ai.nl_to_eim(&prompt).map_err(|e| e.to_string())
-}
-
-// ---------------------------------------------------------------------------
-// Group 3 geometry-operation pipeline (master directive §14–§19):
-//   request → PLAN (kernel determines) → APPROVE → EXECUTE (real geometry) →
-//   render in viewport → select → inspect.
-//
-// Planning and execution are two separate commands so no geometry is ever
-// built — and no state is ever mutated — without the user first approving the
-// concrete, deterministic plan the kernel produced.
-// ---------------------------------------------------------------------------
-
-/// Propose a kernel operation from a natural-language engineering request
-/// (the KERNEL-DETERMINES step). The deterministic planner resolves the request
-/// into a concrete, executable operation with exact dimensions parsed from the
-/// request text. This performs NO state mutation and builds NO geometry — it
-/// only returns an `OperationPlan` for the user to approve. Unsupported or
-/// under-specified requests fail with a typed, honest error, never a silent
-/// default shape.
-#[tauri::command]
-fn plan_geometry_operation(state: State<'_, AppState>, prompt: String) -> Result<String, String> {
-    let plan = zylforge_kernel::plan::plan_geometry_operation(&prompt, &state.approval_authority)
-        .map_err(|e| e.to_string())?;
-    serde_json::to_string(&plan).map_err(|e| e.to_string())
-}
-
-/// Plan a MODELLING operation from typed parameters, returning a plan for the user
-/// to approve.
-///
-/// `plan_geometry_operation` parses natural language into a primitive. This is its
-/// counterpart for the operations whose parameters cannot be expressed as a
-/// sentence: an extrusion carries a profile, a blend carries an edge selection, a
-/// boolean names a tool feature.
-///
-/// The renderer PROPOSES the operation; the kernel binds it. The approval hashes and
-/// the HMAC token are computed here from the operation itself, so a renderer cannot
-/// supply a hash that fails to match what it is asking to approve. Parameters are
-/// validated before a plan is minted, so an impossible profile is refused at
-/// planning time rather than surviving approval and failing at execution.
-#[tauri::command]
-fn plan_modelling_operation(
-    state: State<'_, AppState>,
-    operation: Option<serde_json::Value>,
-) -> Result<String, String> {
-    let value = operation.ok_or_else(|| "a modelling operation is required".to_string())?;
-    let operation: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(value)
-        .map_err(|e| format!("MODELLING_OPERATION_INVALID: {e}"))?;
-
-    validate_modelling_operation(&operation)?;
-
-    let mut plan = zylforge_kernel::plan::OperationPlan::for_operation(
-        operation,
-        "modelling operation authored in the workspace",
-    );
-    zylforge_kernel::plan::authorize_plan(&mut plan, &state.approval_authority)
-        .map_err(|e| e.to_string())?;
-    serde_json::to_string(&plan).map_err(|e| e.to_string())
-}
-
-/// Reject a modelling operation whose parameters cannot produce geometry, before a
-/// plan is minted for it. The kernel validates again at the native boundary; this is
-/// the earlier, friendlier failure.
-fn validate_modelling_operation(
-    operation: &zylforge_kernel::plan::PlannedOperation,
-) -> Result<(), String> {
-    use zylforge_kernel::plan::PlannedOperation as Op;
-    match operation {
-        Op::ExtrudeProfile { profile, .. } => profile.validate().map_err(|e| e.to_string()),
-        Op::FilletActive { edges, .. } | Op::ChamferActive { edges, .. } => {
-            edges.validate().map_err(|e| e.to_string())
-        }
-        Op::BooleanActive { tool_feature, .. } => {
-            if tool_feature.trim().is_empty() {
-                return Err("BOOLEAN_TOOL_MISSING: a boolean must name the feature supplying its tool body".into());
-            }
-            Ok(())
-        }
-        Op::LoftActive { sections, .. } => {
-            if sections.len() < 2 {
-                return Err("LOFT_REQUIRES_SECTIONS: a loft needs at least 2 cross-sections".into());
-            }
-            for (i, profile) in sections.iter().enumerate() {
-                profile.validate().map_err(|e| format!("section {}: {}", i + 1, e))?;
-            }
-            Ok(())
-        }
-        Op::SweepActive { profile, spine_points_mm, .. } => {
-            profile.validate().map_err(|e| e.to_string())?;
-            if spine_points_mm.len() < 2 {
-                return Err("SWEEP_REQUIRES_SPINE: a sweep needs at least 2 spine points".into());
-            }
-            Ok(())
-        }
-        Op::CreateBox { .. } | Op::CreateCylinder { .. } | Op::TranslateActive { .. } => Ok(()),
-    }
-}
+// Entity selection, NL intent, plan/validate modelling operations extracted to commands/geometry.rs
 
 /// Evaluate a submitted model against an assignment's assist tier.
 ///
@@ -1189,7 +155,7 @@ fn submission_evaluate(model: String, tier: String) -> Result<String, String> {
 fn submission_attest(model: String, tier: String) -> Result<String, String> {
     let model = parse_submission_model(&model)?;
     let tier = parse_assist_tier(&tier)?;
-    let key = institution_audit_key().ok_or_else(|| {
+    let key = commands::institution::institution_audit_key().ok_or_else(|| {
         "SUBMISSION_KEY_UNAVAILABLE: no institution signing key is available on this platform, \
          so a verifiable attestation cannot be issued"
             .to_string()
@@ -1209,7 +175,7 @@ fn submission_verify(model: String, attestation: String) -> Result<String, Strin
     let attestation: zylforge_kernel::model::SubmissionAttestation =
         serde_json::from_str(&attestation)
             .map_err(|e| format!("SUBMISSION_ATTESTATION_INVALID: {e}"))?;
-    let key = institution_audit_key().ok_or_else(|| {
+    let key = commands::institution::institution_audit_key().ok_or_else(|| {
         "SUBMISSION_KEY_UNAVAILABLE: no institution signing key is available on this platform, \
          so an attestation cannot be verified here"
             .to_string()
@@ -1580,6 +546,16 @@ fn clear_geometry_document(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
+/// Return which modelling operations are available given the current session model.
+/// The frontend uses this to filter the operation dropdown in the ModellingPanel.
+#[tauri::command]
+fn model_available_operations(state: State<'_, AppState>) -> Result<String, String> {
+    let model = state.session_model.lock().map_err(|e| e.to_string())?;
+    let ops = zylforge_kernel::model::capability::available_operations(&model);
+    let names: Vec<&str> = ops.iter().map(|k| zylforge_kernel::model::capability::operation_name(k)).collect();
+    serde_json::to_string(&names).map_err(|e| e.to_string())
+}
+
 /// Return the current session model's fingerprint (SHA-256 of the canonical
 /// model definition). Returns null when no model features exist yet.
 #[tauri::command]
@@ -1786,1175 +762,18 @@ fn load_step_bytes(
     result
 }
 
-/// Build an honest capability report from live provider statuses.
-///
-/// Pure and testable. `text_intent.available` MIRRORS the kernel's
-/// `registry::resolve` policy so the UI never claims intent parsing works when
-/// the command would error: it is true only when resolve would succeed on the
-/// default path (a model provider is ready, or — with no model provider
-/// registered — the offline template default). `model_backed` distinguishes real
-/// model inference from the template, `effective_provider_id` names the provider
-/// resolve would pick, and `reason` explains any unavailable/template-only state.
-/// Speech-to-text and realtime voice are reported as `not_configured` because
-/// this build ships no STT/realtime backend — a genuine, disclosed limitation,
-/// never a fake control. The UI gates its mic/live buttons on these flags and
-/// shows the `reason` verbatim.
-fn ai_capability_report(statuses: &[ProviderStatus]) -> serde_json::Value {
-    let providers = statuses
-        .iter()
-        .map(|status| {
-            serde_json::json!({
-                "id": status.descriptor.id,
-                "name": status.descriptor.name,
-                "kind": status.descriptor.kind.label(),
-                "model_derived": status.descriptor.kind.is_model_derived(),
-                "availability": status.availability.as_str(),
-                "ready": status.availability.is_ready(),
-                "model": status.descriptor.model,
-                "offline": status.descriptor.capabilities.offline,
-                "requires_auth": status.descriptor.capabilities.requires_auth,
-            })
-        })
-        .collect::<Vec<_>>();
-    // `text_intent.available` MUST mirror what `nl_to_intent` (kernel
-    // `registry::resolve`) actually does on the default path, or the header would
-    // claim intent parsing works while the command errors — a trust bug. Resolve's
-    // policy: a ready model-derived provider wins; if NO model-derived provider is
-    // registered the offline template is the honest default; but if a model
-    // provider IS registered and none is ready, resolve returns
-    // AI_PROVIDER_UNAVAILABLE and explicitly does NOT fall back to the template.
-    let model_ready = statuses
-        .iter()
-        .find(|s| s.descriptor.kind.is_model_derived() && s.availability.is_ready());
-    let model_registered = statuses
-        .iter()
-        .any(|s| s.descriptor.kind.is_model_derived());
-    let template_ready = statuses
-        .iter()
-        .find(|s| !s.descriptor.kind.is_model_derived() && s.availability.is_ready());
+// AI provider management, chat, streaming, transcription extracted to commands/ai.rs
 
-    // What resolve would use, whether it is real model inference, and — when it is
-    // not usable — an honest reason the UI shows verbatim.
-    let (available, model_backed, effective_id, reason): (
-        bool,
-        bool,
-        Option<&str>,
-        Option<String>,
-    ) = if let Some(m) = model_ready {
-        (true, true, Some(m.descriptor.id.as_str()), None)
-    } else if !model_registered {
-        match template_ready {
-            Some(t) => (
-                true,
-                false,
-                Some(t.descriptor.id.as_str()),
-                Some(
-                    "Intent comes from the deterministic offline template, not a language \
-                         model. Configure a model provider (e.g. a local Ollama server) for \
-                         model-derived intent."
-                        .to_string(),
-                ),
-            ),
-            None => (
-                false,
-                false,
-                None,
-                Some("No AI provider is ready.".to_string()),
-            ),
-        }
-    } else {
-        (
-            false,
-            false,
-            None,
-            Some(
-                "A model AI provider is configured but not reachable right now, so intent \
-                     parsing is unavailable (nl_to_intent returns AI_PROVIDER_UNAVAILABLE). The \
-                     offline template is never a silent fallback."
-                    .to_string(),
-            ),
-        )
-    };
-    serde_json::json!({
-        "text_intent": {
-            "available": available,
-            "model_backed": model_backed,
-            "effective_provider_id": effective_id,
-            "reason": reason,
-            "providers": providers,
-        },
-        "speech_to_text": {
-            "available": false,
-            "status": "not_configured",
-            "reason": "No speech-to-text provider is configured in this build, so spoken prompts cannot be transcribed. Type your request instead.",
-        },
-        "realtime_voice": {
-            "available": false,
-            "status": "not_configured",
-            "reason": "Realtime voice sessions need a streaming voice provider; none is available in this build.",
-        },
-    })
-}
-
-/// Expose real AI input-modality capabilities to the UI. Wraps the live
-/// [`AiRuntime::provider_statuses`] so text intent reflects the actual registry
-/// and voice/live are gated on genuine availability.
-#[tauri::command]
-fn ai_capabilities(state: State<'_, AppState>) -> Result<String, String> {
-    let ai = state.ai.lock().map_err(|e| e.to_string())?;
-    let report = ai_capability_report(&ai.provider_statuses());
-    serde_json::to_string(&report).map_err(|e| e.to_string())
-}
-
-/// TEMPORARY DIAGNOSTIC: append a timestamped line to a temp log file so the
-/// voice pipeline can be traced from the running app without a console.
-/// This command writes ONLY diagnostic markers (event names, timestamps,
-/// availability booleans) — never secrets or transcripts.
-#[tauri::command]
-fn debug_voice_log(line: String) -> Result<String, String> {
-    use std::io::Write;
-    let mut path = std::env::temp_dir();
-    path.push("zylforge-voice-diag.log");
-    let entry = format!(
-        "[{}] {}\n",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis().to_string())
-            .unwrap_or_else(|_| "?".into()),
-        line
-    );
-    match std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-    {
-        Ok(mut f) => {
-            let _ = f.write_all(entry.as_bytes());
-            Ok(path.to_string_lossy().into_owned())
-        }
-        Err(e) => Err(format!("cannot open diag log: {e}")),
-    }
-}
-
-#[tauri::command]
-fn credential_status(provider: String, profile: String) -> Result<String, String> {
-    serde_json::to_string(&credential::status(&provider, &profile)).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn credential_set(provider: String, profile: String, secret: String) -> Result<String, String> {
-    let result = credential::set(&provider, &profile, &secret)?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn credential_delete(provider: String, profile: String) -> Result<String, String> {
-    let result = credential::delete(&provider, &profile)?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct ProviderConnectionRequest {
-    provider: String,
-    #[serde(default = "default_profile")]
-    profile: String,
-    endpoint: String,
-    model: String,
-}
-
-fn default_profile() -> String {
-    "default".into()
-}
-
-#[derive(Debug, serde::Serialize)]
-struct ProviderConnectionResult {
-    provider: String,
-    status: String,
-    reason: String,
-    model: Option<String>,
-}
-
-#[tauri::command]
-fn test_ai_provider_connection(request: ProviderConnectionRequest) -> Result<String, String> {
-    // The frontend's provider id is "local-ollama" (canonical config id); the
-    // kernel historically used "ollama". Accept both so the Ollama probe path
-    // is actually reached instead of falling through to the credential/HTTP
-    // path and reporting "Unsupported provider type."
-    if request.provider == "ollama" || request.provider == "local-ollama" {
-        let status = zylforge_kernel::ai::probe_ollama(&request.endpoint, &request.model, 3)
-            .map_err(|e| e.to_string())?;
-        return Ok(serde_json::json!({"provider":"ollama","status":status.availability.as_str(),"reason":match status.availability { zylforge_kernel::ai::provider::Availability::Ready => "Ollama responded and the configured model is available.", zylforge_kernel::ai::provider::Availability::NotConfigured => "Ollama responded, but the configured model is not available.", zylforge_kernel::ai::provider::Availability::Unreachable => "Ollama could not be reached.", zylforge_kernel::ai::provider::Availability::Disabled => "Ollama is disabled.", zylforge_kernel::ai::provider::Availability::NotInstalled => "Ollama is not installed.", },"model":status.descriptor.model}).to_string());
-    }
-    let secret = match credential::read_secret(&request.provider, &request.profile) {
-        Ok(Some(secret)) if !secret.is_empty() => secret,
-        Ok(_) => {
-            return safe_connection_result(
-                &request.provider,
-                "NOT_CONFIGURED",
-                "No native credential is configured.",
-                None,
-            )
-        }
-        Err(_) => {
-            return safe_connection_result(
-                &request.provider,
-                "ERROR",
-                "Native credential storage could not be queried.",
-                None,
-            )
-        }
-    };
-    let transport: std::sync::Arc<dyn zylforge_kernel::ai::transport::HttpTransport> =
-        std::sync::Arc::new(
-            zylforge_kernel::ai::transport::ReqwestTransport::new().map_err(|e| e.to_string())?,
-        );
-    let cfg = zylforge_kernel::ai::config::CloudProviderConfig {
-        api_key: secret,
-        base_url: request.endpoint,
-        model: request.model,
-        timeout_secs: 10,
-        temperature: 0.0,
-    };
-    let intent_request = zylforge_kernel::ai::provider::IntentRequest::new(
-        "connection test: return a minimal valid engineering intent JSON",
-        "Return only a valid engineering intent JSON object.",
-    );
-    let result = match request.provider.as_str() {
-        "openai-compatible" | "openai" => {
-            let provider = zylforge_kernel::ai::providers::OpenAiCompatibleProvider::new(
-                "openai",
-                "OpenAI-compatible",
-                cfg,
-                transport,
-            );
-            provider.infer_intent(&intent_request)
-        }
-        "anthropic-compatible" | "anthropic" => {
-            let provider = zylforge_kernel::ai::providers::AnthropicProvider::new(
-                "anthropic",
-                "Anthropic-compatible",
-                cfg,
-                transport,
-            );
-            provider.infer_intent(&intent_request)
-        }
-        _ => {
-            return safe_connection_result(
-                &request.provider,
-                "ERROR",
-                "Unsupported provider type.",
-                None,
-            )
-        }
-    };
-    match result {
-        Ok(response) => safe_connection_result(
-            &request.provider,
-            "READY",
-            "Provider responded successfully.",
-            response.model,
-        ),
-        Err(error) => {
-            let reason = format!("Provider connection test failed: {}", error);
-            safe_connection_result(
-                &request.provider,
-                match error.code {
-                    zylforge_kernel::ai::error::AiErrorCode::Auth => "AUTH_REQUIRED",
-                    zylforge_kernel::ai::error::AiErrorCode::Timeout
-                    | zylforge_kernel::ai::error::AiErrorCode::Transport => "UNREACHABLE",
-                    _ => "ERROR",
-                },
-                &reason,
-                None,
-            )
-        }
-    }
-}
-
-fn safe_connection_result(
-    provider: &str,
-    status: &str,
-    reason: &str,
-    model: Option<String>,
-) -> Result<String, String> {
-    serde_json::to_string(&ProviderConnectionResult {
-        provider: provider.into(),
-        status: status.into(),
-        reason: reason.into(),
-        model,
-    })
-    .map_err(|e| e.to_string())
-}
-
-/// Register (or replace) a provider in the kernel's AiRuntime registry using the
-/// configuration the user saved in Settings (endpoint, model) plus the API key
-/// stored in the OS credential store. After this, `ai_chat_send` /
-/// `ai_chat_stream_start` resolve the provider by id and send real completions.
-///
-/// The secret is read natively and passed into the kernel provider once; it is
-/// never returned or logged.
-#[tauri::command]
-fn ai_register_provider(
-    state: State<'_, AppState>,
-    request: ProviderConnectionRequest,
-) -> Result<String, String> {
-    use zylforge_kernel::ai::provider::{Availability, ProviderKind};
-
-    let (kind, kind_label): (ProviderKind, &str) = match request.provider.as_str() {
-        "openai-compatible" | "openai" => (ProviderKind::OpenAiCompatible, "OpenAI-compatible"),
-        "anthropic-compatible" | "anthropic" => (ProviderKind::Anthropic, "Anthropic-compatible"),
-        _ => {
-            return serde_json::to_string(&ProviderConnectionResult {
-                provider: request.provider.clone(),
-                status: "ERROR".into(),
-                reason: "Unsupported provider type for registration.".into(),
-                model: None,
-            })
-            .map_err(|e| e.to_string())
-        }
-    };
-
-    // Read the OS-stored credential (Windows Credential Manager). Never echo it.
-    let secret = match credential::read_secret(&request.provider, &request.profile) {
-        Ok(Some(secret)) if !secret.is_empty() => secret,
-        Ok(_) => {
-            return serde_json::to_string(&ProviderConnectionResult {
-                provider: request.provider.clone(),
-                status: "NOT_CONFIGURED".into(),
-                reason: "No native credential is configured for this provider.".into(),
-                model: None,
-            })
-            .map_err(|e| e.to_string())
-        }
-        Err(_) => {
-            return serde_json::to_string(&ProviderConnectionResult {
-                provider: request.provider.clone(),
-                status: "ERROR".into(),
-                reason: "Native credential storage could not be queried.".into(),
-                model: None,
-            })
-            .map_err(|e| e.to_string())
-        }
-    };
-
-    let cfg = zylforge_kernel::ai::config::CloudProviderConfig {
-        api_key: secret,
-        base_url: request.endpoint.clone(),
-        model: request.model.clone(),
-        timeout_secs: 30,
-        temperature: 0.0,
-    };
-
-    {
-        let mut ai = state.ai.lock().map_err(|e| e.to_string())?;
-        ai.register_cloud_provider(kind, cfg);
-    }
-
-    // Report the now-registered provider's status honestly.
-    let availability = state
-        .ai
-        .lock()
-        .map_err(|e| e.to_string())?
-        .provider_statuses()
-        .iter()
-        .find(|s| s.descriptor.id == request.provider.as_str())
-        .map(|s| s.availability.as_str())
-        .unwrap_or("ERROR");
-    let ready = availability == Availability::Ready.as_str();
-    serde_json::to_string(&ProviderConnectionResult {
-        provider: request.provider.clone(),
-        status: if ready {
-            "READY"
-        } else if availability == Availability::NotConfigured.as_str() {
-            "NOT_CONFIGURED"
-        } else {
-            "ERROR"
-        }
-        .into(),
-        reason: if ready {
-            format!("{kind_label} registered and ready for chat.")
-        } else {
-            format!("{kind_label} registered but not ready.")
-        },
-        model: Some(request.model.clone()),
-    })
-    .map_err(|e| e.to_string())
-}
+// Gate + constraint evaluation extracted to commands/gate.rs
+// Window commands extracted to commands/window.rs
+// Workspace + education stores extracted to commands/store.rs
 
 // ---------------------------------------------------------------------------
-// AI chat + streaming + engineering gate + window control + workspace store.
+// Institutional governance extracted to commands/institution.rs
 // ---------------------------------------------------------------------------
 
-/// Complete a chat over the resolved provider (template when no real provider
-/// is registered; never a silent fallback). The provider call runs on a
-/// background thread that the command waits on with a cap
-/// (`chat_timeout_cap`), so a hung provider cannot block the command thread
-/// forever — on timeout the honest `AI_TIMEOUT` error is returned.
-#[tauri::command]
-fn ai_chat_send(state: State<'_, AppState>, request: serde_json::Value) -> Result<String, String> {
-    let request: zylforge_kernel::ai::chat::ChatRequest =
-        serde_json::from_value(request).map_err(|e| format!("AI_BAD_REQUEST: {e}"))?;
-
-    let cap = {
-        let ai = state.ai.lock().map_err(|e| e.to_string())?;
-        ai.chat_timeout_cap()
-    };
-
-    let ai = state.ai.clone();
-    let (sender, receiver) =
-        std::sync::mpsc::channel::<Result<zylforge_kernel::ai::chat::ChatReply, String>>();
-    std::thread::spawn(move || {
-        let result = match ai.lock() {
-            Ok(runtime) => runtime.chat(&request).map_err(|e| e.to_string()),
-            Err(e) => Err(format!("AI_INTERNAL_ERROR: AI runtime lock poisoned: {e}")),
-        };
-        let _ = sender.send(result);
-    });
-
-    match receiver.recv_timeout(cap) {
-        Ok(Ok(reply)) => serde_json::to_string(&reply).map_err(|e| e.to_string()),
-        Ok(Err(error)) => Err(error),
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-            Err("AI_TIMEOUT: provider did not respond within the configured timeout".to_string())
-        }
-        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-            Err("AI_TIMEOUT: provider thread terminated without a result".to_string())
-        }
-    }
-}
-
-/// Start a streaming chat and return `{"stream_id": ...}` immediately. A
-/// draining thread emits `ai://stream` / `ai://stream-done` / `ai://stream-error`
-/// events on the main event system as the provider's deltas arrive.
-#[tauri::command]
-fn ai_chat_stream_start(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    request: serde_json::Value,
-) -> Result<String, String> {
-    let request: zylforge_kernel::ai::chat::ChatRequest =
-        serde_json::from_value(request).map_err(|e| format!("AI_BAD_REQUEST: {e}"))?;
-
-    let stream = {
-        let ai = state.ai.lock().map_err(|e| e.to_string())?;
-        ai.chat_stream_start(&request).map_err(|e| e.to_string())?
-    };
-    let stream_id = stream.stream_id.clone();
-    let stream_id_for_events = stream_id.clone();
-    let receiver = stream.receiver;
-
-    std::thread::spawn(move || {
-        use zylforge_kernel::ai::chat::StreamEvent;
-        while let Ok(event) = receiver.recv() {
-            match event {
-                StreamEvent::Delta(delta) => {
-                    let _ = app.emit(
-                        "ai://stream",
-                        serde_json::json!({ "stream_id": stream_id_for_events, "delta": delta }),
-                    );
-                }
-                StreamEvent::ToolCall(call) => {
-                    let _ = app.emit(
-                        "ai://stream-tool-call",
-                        serde_json::json!({
-                            "stream_id": stream_id_for_events,
-                            "tool_call": call,
-                        }),
-                    );
-                }
-                StreamEvent::Done { provider_id, model } => {
-                    let _ = app.emit(
-                        "ai://stream-done",
-                        serde_json::json!({
-                            "stream_id": stream_id_for_events,
-                            "provider_id": provider_id,
-                            "model": model,
-                        }),
-                    );
-                    break;
-                }
-                StreamEvent::Error(error) => {
-                    let _ = app.emit(
-                        "ai://stream-error",
-                        serde_json::json!({ "stream_id": stream_id_for_events, "error": error }),
-                    );
-                    break;
-                }
-            }
-        }
-    });
-
-    serde_json::to_string(&serde_json::json!({ "stream_id": stream_id })).map_err(|e| e.to_string())
-}
-
-/// Wire request for speech-to-text transcription: the configured provider
-/// (endpoint/model), the recorded audio bytes, and its MIME type. The API key
-/// is read from the native credential store — it is never sent from the
-/// renderer and never returned.
-#[derive(Debug, serde::Deserialize)]
-struct TranscribeAudioRequest {
-    provider: String,
-    #[serde(default = "default_profile")]
-    profile: String,
-    endpoint: String,
-    model: String,
-    #[serde(default)]
-    audio: Vec<u8>,
-    #[serde(default)]
-    mime_type: String,
-}
-
-/// Transcribe an audio clip through the configured OpenAI-compatible provider's
-/// Whisper endpoint (`/audio/transcriptions`). The renderer records audio with
-/// the MediaRecorder API (functional in WebView2) because the Web Speech API's
-/// recognition service is not operational inside WebView2 even though the
-/// constructor exists — the runtime proof, not an assumption. The credential is
-/// read from the OS store and never leaves the kernel boundary.
-#[tauri::command]
-fn ai_transcribe_audio(request: TranscribeAudioRequest) -> Result<String, String> {
-    if !matches!(request.provider.as_str(), "openai-compatible" | "openai") {
-        return Err("AI_BAD_REQUEST: transcription is supported only by OpenAI-compatible providers in this build".into());
-    }
-    let secret = match credential::read_secret(&request.provider, &request.profile) {
-        Ok(Some(secret)) if !secret.is_empty() => secret,
-        Ok(_) => return Err("AI_NOT_CONFIGURED: no native credential is configured for this provider".into()),
-        Err(e) => return Err(format!("AI_CREDENTIAL_ERROR: native credential storage could not be queried: {e}")),
-    };
-    let cfg = zylforge_kernel::ai::config::CloudProviderConfig {
-        api_key: secret,
-        base_url: request.endpoint,
-        model: request.model,
-        timeout_secs: 60,
-        temperature: 0.0,
-    };
-    let mime = if request.mime_type.trim().is_empty() {
-        "audio/webm"
-    } else {
-        request.mime_type.trim()
-    };
-    let result = zylforge_kernel::ai::transcribe_audio(&cfg, &request.audio, mime)
-        .map_err(|e| e.to_string())?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-/// The wire request for the engineering gate: the goal text plus the proposal.
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct GateEvaluateRequest {
-    goal: String,
-    proposal: zylforge_kernel::gate::GateProposal,
-}
-
-/// Evaluate an engineering proposal with the deterministic Socratic gate and
-/// return the `GateResult` JSON (decision, questions, missing parameters,
-/// evidence, reason).
-#[tauri::command]
-fn gate_evaluate(request: serde_json::Value) -> Result<String, String> {
-    let request: GateEvaluateRequest =
-        serde_json::from_value(request).map_err(|e| format!("GATE_BAD_REQUEST: {e}"))?;
-    let result = zylforge_kernel::gate::evaluate(&request.goal, &request.proposal);
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-/// Request for the typed constraint evaluator: an array of constraints (the EIM
-/// `Constraint` wire shape) plus an array of engineering facts (`EngineeringFact`
-/// wire shape).
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ConstraintEvaluateRequest {
-    constraints: Vec<zylforge_kernel::eim::Constraint>,
-    facts: Vec<zylforge_kernel::constraint::EngineeringFact>,
-}
-
-/// Evaluate typed engineering constraints deterministically against a set of
-/// engineering facts, returning `SATISFIED | VIOLATED | UNKNOWN` for each
-/// constraint plus an overall status and evidence. This is the Phase 2 typed
-/// evaluator exposed at the IPC boundary; `gate_evaluate` remains the legacy
-/// heuristic Socratic gate.
-#[tauri::command]
-fn constraint_evaluate(request: serde_json::Value) -> Result<String, String> {
-    let request: ConstraintEvaluateRequest =
-        serde_json::from_value(request).map_err(|e| format!("CONSTRAINT_BAD_REQUEST: {e}"))?;
-    let set =
-        zylforge_kernel::constraint::ConstraintEvaluator::evaluate(&request.constraints, &request.facts);
-    serde_json::to_string(&set).map_err(|e| e.to_string())
-}
-
-/// Request for the Phase 3 real fact feed: typed constraints plus an optional
-/// material name. The command derives engineering facts from the currently
-/// loaded OCCT shape (volume + bounding box) and the embedded material catalog,
-/// then evaluates the constraints against those facts.
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MeasureConstraintsRequest {
-    constraints: Vec<zylforge_kernel::eim::Constraint>,
-    #[serde(default)]
-    material: Option<String>,
-}
-
-/// Evaluate typed constraints against engineering facts DERIVED from the real
-/// loaded geometry and the embedded material catalog (Phase 3 fact feed).
-///
-/// Unlike `constraint_evaluate` (which trusts caller-supplied facts), this
-/// derives `Volume`/`Length`/`Width`/`Height`/`Diameter` from the loaded OCCT
-/// shape and `Density`/`YieldStrength`/`Mass` from the material catalog, then
-/// returns `SATISFIED`/`VIOLATED`/`UNKNOWN` per constraint. Errors when no shape
-/// is loaded (there are no real geometry facts to evaluate against).
-#[tauri::command]
-fn measure_constraints(
-    state: State<'_, AppState>,
-    request: serde_json::Value,
-) -> Result<String, String> {
-    let request: MeasureConstraintsRequest =
-        serde_json::from_value(request).map_err(|e| format!("CONSTRAINT_BAD_REQUEST: {e}"))?;
-    let loaded = state.loaded_shape.lock().map_err(|e| e.to_string())?;
-    let shape = loaded
-        .as_ref()
-        .ok_or_else(|| "no STEP shape is loaded; load a shape or execute an operation first".to_string())?;
-    // Derive facts from the real geometry + material catalog (no invented facts).
-    let facts = zylforge_kernel::gate::facts_from_shape(shape, request.material.as_deref());
-    let set = zylforge_kernel::constraint::ConstraintEvaluator::evaluate(&request.constraints, &facts);
-    serde_json::to_string(&set).map_err(|e| e.to_string())
-}
-
-/// Validate a window-control action without touching a window (pure, testable).
-fn validate_window_action(action: &str) -> Result<(), String> {
-    match action {
-        "minimize" | "maximize-toggle" | "close" => Ok(()),
-        other => Err(format!("unsupported window action: {other}")),
-    }
-}
-
-/// The canonical application version, baked in at compile time from the crate
-/// manifest. This is the ONLY source of truth for the version the UI shows —
-/// hardcoded version strings in the renderer go stale silently, which matters most
-/// for an offline field install whose operator cannot ask a server what build they
-/// are running.
-#[tauri::command]
-fn get_app_version() -> String {
-    env!("CARGO_PKG_VERSION").to_string()
-}
-
-/// Control the main application window: `"minimize"`, `"maximize-toggle"`, or
-/// `"close"`.
-#[tauri::command]
-fn window_control(app: AppHandle, action: String) -> Result<(), String> {
-    validate_window_action(&action)?;
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "main window not found".to_string())?;
-    match action.as_str() {
-        "minimize" => window.minimize().map_err(|e| e.to_string()),
-        "maximize-toggle" => {
-            // `WebviewWindow` in this Tauri version exposes `is_maximized` +
-            // `maximize`/`unmaximize` rather than a `toggle_maximize` helper.
-            if window.is_maximized().map_err(|e| e.to_string())? {
-                window.unmaximize().map_err(|e| e.to_string())
-            } else {
-                window.maximize().map_err(|e| e.to_string())
-            }
-        }
-        "close" => window.close().map_err(|e| e.to_string()),
-        _ => unreachable!("validated above"),
-    }
-}
-
-/// Bounded (≤ 1 MiB) validated workspace store. Must be a JSON object with an
-/// array `availableWorkspaces` field.
-const MAX_WORKSPACE_STORE_BYTES: usize = 1024 * 1024;
-
-fn validate_workspace_store(document: &str) -> Result<serde_json::Value, String> {
-    if document.len() > MAX_WORKSPACE_STORE_BYTES {
-        return Err(format!(
-            "workspace store exceeds the {} MiB limit",
-            MAX_WORKSPACE_STORE_BYTES / (1024 * 1024)
-        ));
-    }
-    let parsed: serde_json::Value = serde_json::from_str(document)
-        .map_err(|_| "workspace store is not valid JSON".to_string())?;
-    if !parsed.is_object() {
-        return Err("workspace store must be a JSON object".to_string());
-    }
-    let workspaces = parsed
-        .get("availableWorkspaces")
-        .ok_or_else(|| "workspace store is missing availableWorkspaces".to_string())?;
-    if !workspaces.is_array() {
-        return Err("workspace store availableWorkspaces must be an array".to_string());
-    }
-    Ok(parsed)
-}
-
-fn workspace_store_path(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_data_dir()
-        .map(|path| path.join("workspace.json"))
-        .map_err(|e| format!("could not resolve application data directory: {e}"))
-}
-
-/// Persist the workspace store atomically with a sibling `.bak` (same pattern
-/// as project/recovery persistence).
-fn save_workspace_store_path(path: &Path, document: &str) -> Result<(), String> {
-    let parsed = validate_workspace_store(document)?;
-    let parent = path
-        .parent()
-        .ok_or_else(|| "workspace store has no parent directory".to_string())?;
-    fs::create_dir_all(parent)
-        .map_err(|e| format!("could not create workspace store directory: {e}"))?;
-    let bytes = serde_json::to_vec_pretty(&parsed)
-        .map_err(|e| format!("could not serialize workspace store: {e}"))?;
-    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
-    let result = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&temp)
-            .map_err(|e| format!("could not create workspace store temporary file: {e}"))?;
-        file.write_all(&bytes)
-            .map_err(|e| format!("could not write workspace store: {e}"))?;
-        file.sync_all()
-            .map_err(|e| format!("could not flush workspace store: {e}"))?;
-        drop(file);
-        let backup = PathBuf::from(format!("{}.bak", path.display()));
-        if path.exists() {
-            replace_file_with_backup(path, &temp, &backup)
-        } else {
-            fs::rename(&temp, path).map_err(|e| format!("could not finalize workspace store: {e}"))
-        }
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
-}
-
-/// Load the workspace store; returns `{}` when absent or corrupt (validated
-/// JSON only — a corrupt store is never surfaced as if it were valid).
-fn load_workspace_store_path(path: &Path) -> Result<String, String> {
-    if !path.exists() {
-        return Ok("{}".to_string());
-    }
-    let contents =
-        fs::read_to_string(path).map_err(|e| format!("could not read workspace store: {e}"))?;
-    match validate_workspace_store(&contents) {
-        Ok(_) => Ok(contents),
-        Err(_) => Ok("{}".to_string()),
-    }
-}
-
-#[tauri::command]
-fn workspace_store_save(app: AppHandle, state: String) -> Result<(), String> {
-    let path = workspace_store_path(&app)?;
-    save_workspace_store_path(&path, &state)
-}
-
-#[tauri::command]
-fn workspace_store_load(app: AppHandle) -> Result<String, String> {
-    let path = workspace_store_path(&app)?;
-    load_workspace_store_path(&path)
-}
-
 // ---------------------------------------------------------------------------
-// Education progress store (Phase 2). Progress-of-record — completed modules,
-// passed kernel-backed tasks, and earned competency badges — lives in native
-// app-data, not only in the renderer, so a learner's advancement survives a
-// reload. Same atomic/validated/bounded pattern as the workspace store; a
-// corrupt store is never surfaced as if it were real progress.
-// ---------------------------------------------------------------------------
-const MAX_EDUCATION_STORE_BYTES: usize = 1024 * 1024;
-const EDUCATION_STORE_SCHEMA: u64 = 1;
-const EMPTY_EDUCATION_STORE: &str =
-    "{\"schema_version\":1,\"completed_module_ids\":[],\"passed_task_ids\":[],\"badges\":[]}";
-
-/// Validate an education store document: a JSON object with `schema_version: 1`
-/// and array `completed_module_ids` / `passed_task_ids` fields. Bounded to
-/// [`MAX_EDUCATION_STORE_BYTES`]. The `badges` field is derived on the renderer
-/// and persisted for display; it is not required here.
-fn validate_education_store(document: &str) -> Result<serde_json::Value, String> {
-    if document.len() > MAX_EDUCATION_STORE_BYTES {
-        return Err(format!(
-            "education store exceeds the {} MiB limit",
-            MAX_EDUCATION_STORE_BYTES / (1024 * 1024)
-        ));
-    }
-    let parsed: serde_json::Value = serde_json::from_str(document)
-        .map_err(|_| "education store is not valid JSON".to_string())?;
-    if !parsed.is_object() {
-        return Err("education store must be a JSON object".to_string());
-    }
-    if parsed
-        .get("schema_version")
-        .and_then(serde_json::Value::as_u64)
-        != Some(EDUCATION_STORE_SCHEMA)
-    {
-        return Err("unsupported education store schema version".to_string());
-    }
-    for field in ["completed_module_ids", "passed_task_ids"] {
-        if !parsed
-            .get(field)
-            .map(serde_json::Value::is_array)
-            .unwrap_or(false)
-        {
-            return Err(format!("education store field {field} must be an array"));
-        }
-    }
-    Ok(parsed)
-}
-
-fn education_store_path(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_data_dir()
-        .map(|path| path.join("education-progress.json"))
-        .map_err(|e| format!("could not resolve application data directory: {e}"))
-}
-
-/// Persist the education store atomically with a sibling `.bak` (same pattern
-/// as workspace/project/recovery persistence).
-fn save_education_store_path(path: &Path, document: &str) -> Result<(), String> {
-    let parsed = validate_education_store(document)?;
-    let parent = path
-        .parent()
-        .ok_or_else(|| "education store has no parent directory".to_string())?;
-    fs::create_dir_all(parent)
-        .map_err(|e| format!("could not create education store directory: {e}"))?;
-    let bytes = serde_json::to_vec_pretty(&parsed)
-        .map_err(|e| format!("could not serialize education store: {e}"))?;
-    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
-    let result = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&temp)
-            .map_err(|e| format!("could not create education store temporary file: {e}"))?;
-        file.write_all(&bytes)
-            .map_err(|e| format!("could not write education store: {e}"))?;
-        file.sync_all()
-            .map_err(|e| format!("could not flush education store: {e}"))?;
-        drop(file);
-        let backup = PathBuf::from(format!("{}.bak", path.display()));
-        if path.exists() {
-            replace_file_with_backup(path, &temp, &backup)
-        } else {
-            fs::rename(&temp, path)
-                .map_err(|e| format!("could not finalize education store: {e}"))
-        }
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
-}
-
-/// Load the education store; returns the empty-progress document when absent or
-/// corrupt (validated JSON only — corrupt progress is never surfaced as real).
-fn load_education_store_path(path: &Path) -> Result<String, String> {
-    if !path.exists() {
-        return Ok(EMPTY_EDUCATION_STORE.to_string());
-    }
-    let contents =
-        fs::read_to_string(path).map_err(|e| format!("could not read education store: {e}"))?;
-    match validate_education_store(&contents) {
-        Ok(_) => Ok(contents),
-        Err(_) => Ok(EMPTY_EDUCATION_STORE.to_string()),
-    }
-}
-
-#[tauri::command]
-fn education_store_save(app: AppHandle, state: String) -> Result<(), String> {
-    let path = education_store_path(&app)?;
-    save_education_store_path(&path, &state)
-}
-
-#[tauri::command]
-fn education_store_load(app: AppHandle) -> Result<String, String> {
-    let path = education_store_path(&app)?;
-    load_education_store_path(&path)
-}
-
-// ---------------------------------------------------------------------------
-// Institutional governance (Phase 3): workshop RBAC + tamper-evident audit
-// chain. The admin-set safety policy and the SHA-256-linked audit log persist
-// in native app-data (same atomic/validated pattern as the other stores).
-// Authorization verdicts and hash-chain construction/verification are performed
-// by the kernel `institution` module — the renderer supplies inputs, never
-// verdicts or hashes, and can never present a laxer policy than the stored one.
-// ---------------------------------------------------------------------------
-const MAX_INSTITUTION_STORE_BYTES: usize = 4 * 1024 * 1024;
-const INSTITUTION_STORE_SCHEMA: u64 = 1;
-
-/// The empty governance document: default safety policy + an empty audit chain.
-fn empty_institution_store() -> String {
-    let policy = serde_json::to_value(SafetyPolicy::default()).unwrap_or(serde_json::Value::Null);
-    serde_json::json!({
-        "schema_version": INSTITUTION_STORE_SCHEMA,
-        "policy": policy,
-        "audit": { "records": [] },
-    })
-    .to_string()
-}
-
-/// Validate a governance document: object with `schema_version: 1`, a `policy`
-/// object, and an `audit.records` array. Bounded to
-/// [`MAX_INSTITUTION_STORE_BYTES`].
-fn validate_institution_store(document: &str) -> Result<serde_json::Value, String> {
-    if document.len() > MAX_INSTITUTION_STORE_BYTES {
-        return Err(format!(
-            "institution store exceeds the {} MiB limit",
-            MAX_INSTITUTION_STORE_BYTES / (1024 * 1024)
-        ));
-    }
-    let parsed: serde_json::Value = serde_json::from_str(document)
-        .map_err(|_| "institution store is not valid JSON".to_string())?;
-    if !parsed.is_object() {
-        return Err("institution store must be a JSON object".to_string());
-    }
-    if parsed
-        .get("schema_version")
-        .and_then(serde_json::Value::as_u64)
-        != Some(INSTITUTION_STORE_SCHEMA)
-    {
-        return Err("unsupported institution store schema version".to_string());
-    }
-    if !parsed.get("policy").map(serde_json::Value::is_object).unwrap_or(false) {
-        return Err("institution store policy must be an object".to_string());
-    }
-    if !parsed
-        .get("audit")
-        .and_then(|audit| audit.get("records"))
-        .map(serde_json::Value::is_array)
-        .unwrap_or(false)
-    {
-        return Err("institution store audit.records must be an array".to_string());
-    }
-    Ok(parsed)
-}
-
-fn institution_store_path(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_data_dir()
-        .map(|path| path.join("institution-governance.json"))
-        .map_err(|e| format!("could not resolve application data directory: {e}"))
-}
-
-fn save_institution_store_path(path: &Path, document: &str) -> Result<(), String> {
-    let parsed = validate_institution_store(document)?;
-    let parent = path
-        .parent()
-        .ok_or_else(|| "institution store has no parent directory".to_string())?;
-    fs::create_dir_all(parent)
-        .map_err(|e| format!("could not create institution store directory: {e}"))?;
-    let bytes = serde_json::to_vec_pretty(&parsed)
-        .map_err(|e| format!("could not serialize institution store: {e}"))?;
-    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
-    let result = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&temp)
-            .map_err(|e| format!("could not create institution store temporary file: {e}"))?;
-        file.write_all(&bytes)
-            .map_err(|e| format!("could not write institution store: {e}"))?;
-        file.sync_all()
-            .map_err(|e| format!("could not flush institution store: {e}"))?;
-        drop(file);
-        let backup = PathBuf::from(format!("{}.bak", path.display()));
-        if path.exists() {
-            replace_file_with_backup(path, &temp, &backup)
-        } else {
-            fs::rename(&temp, path)
-                .map_err(|e| format!("could not finalize institution store: {e}"))
-        }
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
-}
-
-/// Load the governance document; returns the default document when absent or
-/// corrupt (validated JSON only — corrupt governance state is never surfaced
-/// as if it were real).
-fn load_institution_store_path(path: &Path) -> Result<String, String> {
-    if !path.exists() {
-        return Ok(empty_institution_store());
-    }
-    let contents =
-        fs::read_to_string(path).map_err(|e| format!("could not read institution store: {e}"))?;
-    match validate_institution_store(&contents) {
-        Ok(_) => Ok(contents),
-        Err(_) => Ok(empty_institution_store()),
-    }
-}
-
-/// Parse the currently-stored (admin-set) safety policy. Falls back to the
-/// default policy if the stored value cannot be parsed — the default is the
-/// STRICTER stance, so a corrupt policy never silently relaxes enforcement.
-fn stored_safety_policy(document: &str) -> SafetyPolicy {
-    serde_json::from_str::<serde_json::Value>(document)
-        .ok()
-        .and_then(|doc| doc.get("policy").cloned())
-        .and_then(|policy| serde_json::from_value::<SafetyPolicy>(policy).ok())
-        .unwrap_or_default()
-}
-
-fn parse_system_role(role: &str) -> Result<SystemRole, String> {
-    match role.to_ascii_lowercase().as_str() {
-        "operator" => Ok(SystemRole::Operator),
-        "engineer" => Ok(SystemRole::Engineer),
-        "administrator" => Ok(SystemRole::Administrator),
-        other => Err(format!("INSTITUTION_BAD_ROLE: unknown workshop role '{other}'")),
-    }
-}
-
-/// Pure authorization decision shaping (no Tauri state): evaluate the kernel
-/// policy and render `{allowed, violation?}` JSON. Tested directly.
-fn institution_authorize_decision(
-    role: &str,
-    request: &InstitutionActionRequest,
-    policy: &SafetyPolicy,
-) -> Result<String, String> {
-    let role = parse_system_role(role)?;
-    let value = match institution_authorize_action(role, request, policy) {
-        Ok(()) => serde_json::json!({ "allowed": true, "action": request.action }),
-        Err(violation) => serde_json::json!({ "allowed": false, "violation": violation }),
-    };
-    serde_json::to_string(&value).map_err(|e| e.to_string())
-}
-
-#[derive(serde::Deserialize)]
-struct InstitutionAuthorizeRequest {
-    role: String,
-    request: InstitutionActionRequest,
-}
-
-/// Evaluate a workshop action against the STORED safety policy (never a policy
-/// supplied by the caller), so authorization reflects the administrator's
-/// configuration and cannot be relaxed per-call.
-#[tauri::command]
-fn institution_authorize(app: AppHandle, request: serde_json::Value) -> Result<String, String> {
-    let parsed: InstitutionAuthorizeRequest =
-        serde_json::from_value(request).map_err(|e| format!("INSTITUTION_BAD_REQUEST: {e}"))?;
-    let document = load_institution_store_path(&institution_store_path(&app)?)?;
-    let policy = stored_safety_policy(&document);
-    institution_authorize_decision(&parsed.role, &parsed.request, &policy)
-}
-
-#[tauri::command]
-fn institution_store_save(app: AppHandle, state: String) -> Result<(), String> {
-    let path = institution_store_path(&app)?;
-    save_institution_store_path(&path, &state)
-}
-
-#[tauri::command]
-fn institution_store_load(app: AppHandle) -> Result<String, String> {
-    let path = institution_store_path(&app)?;
-    load_institution_store_path(&path)
-}
-
-/// Append a governed action to the tamper-evident audit chain. The kernel
-/// computes the payload and entry hashes (the renderer cannot mint them), the
-/// updated chain is persisted atomically, and the new record is returned.
-#[tauri::command]
-fn institution_audit_record(
-    app: AppHandle,
-    user_id: String,
-    role: String,
-    action: String,
-    payload: String,
-) -> Result<String, String> {
-    let path = institution_store_path(&app)?;
-    let document = load_institution_store_path(&path)?;
-    let mut doc: serde_json::Value = serde_json::from_str(&document)
-        .map_err(|_| "institution store is not valid JSON".to_string())?;
-    let records: Vec<AuditRecord> = doc
-        .get("audit")
-        .and_then(|audit| audit.get("records"))
-        .cloned()
-        .and_then(|records| serde_json::from_value(records).ok())
-        .unwrap_or_default();
-    let mut chain = AuditChain::from_records(records);
-    let timestamp = (unix_time_ms() / 1000) as u64;
-    // Bind the record with the institution key when one is available so forging it
-    // requires the key, not merely write access to the store file. Without a
-    // credential backend the record is still hash-chained; `institution_audit_verify`
-    // reports it as unauthenticated rather than implying protection it lacks.
-    let record = match institution_audit_key() {
-        Some(key) => chain
-            .append_authenticated(&key, &user_id, &role, &action, payload.as_bytes(), timestamp)
-            .map_err(|e| e.to_string())?,
-        None => chain.append(&user_id, &role, &action, payload.as_bytes(), timestamp),
-    };
-    doc["audit"] = serde_json::json!({ "records": chain.records });
-    let serialized =
-        serde_json::to_string(&doc).map_err(|e| format!("could not serialize governance doc: {e}"))?;
-    save_institution_store_path(&path, &serialized)?;
-    serde_json::to_string(&record).map_err(|e| e.to_string())
-}
-
-/// Credential-store identity for the institution's audit-signing key.
-const AUDIT_KEY_PROVIDER: &str = "institution";
-const AUDIT_KEY_PROFILE: &str = "audit-signing-key";
-
-/// Fetch the institution audit-signing key, provisioning one on first use.
-///
-/// The key lives in the OS credential store, NOT in the institution JSON store —
-/// that separation is the whole point. An actor who can write `institution.json`
-/// can already recompute the unkeyed hash chain; they must not also be able to
-/// read the key that would let them recompute the MACs.
-///
-/// Returns `None` when no credential backend is available (non-Windows builds).
-/// Callers then fall back to an unauthenticated append and must report that
-/// honestly rather than implying cryptographic protection that is not present.
-fn institution_audit_key() -> Option<Vec<u8>> {
-    if let Ok(Some(existing)) = credential::read_secret(AUDIT_KEY_PROVIDER, AUDIT_KEY_PROFILE) {
-        // A stored value we cannot decode is not silently replaced: overwriting it
-        // would orphan every record already signed with it.
-        return zylforge_kernel::institution::decode_audit_key(&existing);
-    }
-    let fresh = zylforge_kernel::institution::generate_audit_key().ok()?;
-    let encoded = zylforge_kernel::institution::encode_audit_key(&fresh);
-    match credential::set(AUDIT_KEY_PROVIDER, AUDIT_KEY_PROFILE, &encoded) {
-        Ok(_) => Some(fresh.to_vec()),
-        Err(_) => None,
-    }
-}
-
-/// Verify the persisted audit chain. Reports the structural check and the
-/// cryptographic check SEPARATELY, because they are different guarantees:
-/// structural integrity catches corruption and un-rehashed edits, while
-/// authenticity is what survives an actor holding the store file.
-#[tauri::command]
-fn institution_audit_verify(app: AppHandle) -> Result<String, String> {
-    let document = load_institution_store_path(&institution_store_path(&app)?)?;
-    let doc: serde_json::Value = serde_json::from_str(&document)
-        .map_err(|_| "institution store is not valid JSON".to_string())?;
-    let records: Vec<AuditRecord> = doc
-        .get("audit")
-        .and_then(|audit| audit.get("records"))
-        .cloned()
-        .and_then(|records| serde_json::from_value(records).ok())
-        .unwrap_or_default();
-    let chain = AuditChain::from_records(records);
-    let structural = chain.verify_integrity();
-
-    let (authenticity, key_available) = match institution_audit_key() {
-        Some(key) => (chain.verify_authenticity(&key).ok(), true),
-        None => (None, false),
-    };
-
-    serde_json::to_string(&serde_json::json!({
-        "structural_integrity": structural,
-        "key_available": key_available,
-        "total": authenticity.map(|r| r.total),
-        "authenticated": authenticity.map(|r| r.authenticated),
-        "unauthenticated": authenticity.map(|r| r.unauthenticated),
-        "forged": authenticity.map(|r| r.forged),
-        "fully_authentic": authenticity.map(|r| r.is_fully_authentic()),
-    }))
-    .map_err(|e| e.to_string())
-}
+// Engineering Decision & Release Authority (Phase 5)
 
 // ---------------------------------------------------------------------------
 // Engineering Decision & Release Authority (Phase 5)
@@ -3318,78 +1137,270 @@ fn decision_verify(app: AppHandle) -> Result<String, String> {
 // ---------------------------------------------------------------------------
 // Provenance-bound measurements (P1). Values are the kernel's own measured
 // facts (volume/area/bbox/edge length) plus deterministic vector math on real
-// coordinates (point distance, straight-edge angle). Every result carries its
-// kernel, method, unit, tolerance, and validation status. Radius/diameter and
-// true min-distance are intentionally absent — cadrum 0.8.16 exposes no
-// curve-type / BRepExtrema FFI, and a fabricated value is worse than none.
+// Measurement commands extracted to commands/measurement.rs
+
+// ---------------------------------------------------------------------------
+// FEA IPC Commands
 // ---------------------------------------------------------------------------
 
-/// All solid-level measurements for a loaded shape, each provenance-bound.
-fn solid_measurements(shape: &ShapeHandle) -> Vec<measurement::MeasurementResult> {
-    let mut out = vec![
-        measurement::solid_volume(shape.volume_mm3, None),
-        measurement::surface_area(shape.area_mm2, None),
-        measurement::bounding_dimensions(shape.bounding_box_mm, None),
-    ];
-    out.extend(shape.edges.iter().map(|edge| measurement::edge_length(edge, None)));
-    out.extend(
-        shape
-            .faces
-            .iter()
-            .map(|face| measurement::face_boundary_edges(face.id, face.edge_ids.len(), None)),
-    );
-    out
-}
-
-/// Look up a loaded edge by its string id (the renderer-facing identity).
-fn loaded_edge<'a>(shape: &'a ShapeHandle, id: &str) -> Result<&'a EdgeData, String> {
-    let parsed = id
-        .parse::<u64>()
-        .map_err(|_| format!("invalid edge id: {id}"))?;
-    shape
-        .edges
-        .iter()
-        .find(|edge| edge.id == parsed)
-        .ok_or_else(|| format!("edge {id} is not present in the loaded shape"))
-}
-
+/// Check if FEA is supported for a given geometry type.
 #[tauri::command]
-fn measure_loaded_solid(state: State<'_, AppState>) -> Result<String, String> {
-    let loaded = state.loaded_shape.lock().map_err(|e| e.to_string())?;
-    let shape = loaded
-        .as_ref()
-        .ok_or_else(|| "no STEP shape is loaded".to_string())?;
-    serde_json::to_string(&solid_measurements(shape)).map_err(|e| e.to_string())
+fn fea_supported_check(geometry_type: String) -> Result<String, String> {
+    let supported = zylforge_kernel::fea::fea_supported_for_geometry(&geometry_type);
+    let materials = zylforge_kernel::fea::standard_material_ids();
+    let result = serde_json::json!({
+        "supported": supported,
+        "geometry_type": geometry_type,
+        "available_materials": materials,
+    });
+    serde_json::to_string(&result).map_err(|e| e.to_string())
 }
 
-/// Distance between two model-space points (mm). Points come from renderer
-/// picks; the kernel computes the deterministic Euclidean distance.
+/// Generate a tetrahedral mesh for a box geometry.
 #[tauri::command]
-fn measure_point_distance(a: [f64; 3], b: [f64; 3]) -> Result<String, String> {
-    match measurement::point_to_point_distance(a, b) {
-        Ok(result) => serde_json::to_string(&result).map_err(|e| e.to_string()),
-        Err(error) => Err(serde_json::to_string(&error).unwrap_or(error.message)),
+fn fea_mesh_generate(
+    geometry_type: String,
+    dimensions: Vec<f64>,
+    divisions: Option<Vec<u32>>,
+) -> Result<String, String> {
+    if !zylforge_kernel::fea::fea_supported_for_geometry(&geometry_type) {
+        return Err(format!("FEA meshing not supported for geometry type: {}", geometry_type));
     }
+
+    if geometry_type != "box" {
+        return Err("Only box geometry is supported for FEA meshing in v1".into());
+    }
+
+    if dimensions.len() != 3 {
+        return Err("Box geometry requires 3 dimensions [dx, dy, dz] in mm".into());
+    }
+
+    let dx = dimensions[0] / 1000.0; // mm → meters
+    let dy = dimensions[1] / 1000.0;
+    let dz = dimensions[2] / 1000.0;
+
+    let mesh = match divisions {
+        Some(divs) if divs.len() == 3 => {
+            zylforge_kernel::fea::mesher::mesh_box(dx, dy, dz, divs[0] as usize, divs[1] as usize, divs[2] as usize)
+        }
+        _ => {
+            let (nx, ny, nz) = zylforge_kernel::fea::mesher::estimate_divisions(dx, dy, dz, 5.0);
+            zylforge_kernel::fea::mesher::mesh_box(dx, dy, dz, nx, ny, nz)
+        }
+    }
+    .map_err(|e| e.to_string())?;
+
+    serde_json::to_string(&mesh).map_err(|e| e.to_string())
 }
 
-/// Undirected angle between two loaded straight edges (deg). A curved/closed
-/// edge returns a typed error rather than a meaningless number.
+/// Run a linear elastic FEA analysis.
 #[tauri::command]
-fn measure_edge_angle(
+fn fea_run_analysis(
+    material_id: String,
+    mesh_json: String,
+    boundary_conditions: Vec<serde_json::Value>,
+) -> Result<String, String> {
+    let material = zylforge_kernel::fea::standard_material(&material_id)
+        .ok_or_else(|| format!("Unknown FEA material: {}", material_id))?;
+
+    let mesh: zylforge_kernel::fea::FeaMesh =
+        serde_json::from_str(&mesh_json).map_err(|e| format!("Invalid mesh JSON: {e}"))?;
+
+    let bcs: Vec<zylforge_kernel::fea::BoundaryCondition> = boundary_conditions
+        .iter()
+        .map(|v| {
+            serde_json::from_value(v.clone()).map_err(|e| format!("Invalid BC: {e}"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let setup = zylforge_kernel::fea::FeaSetup {
+        mesh,
+        material,
+        boundary_conditions: bcs,
+    };
+
+    let results = zylforge_kernel::fea::solver::solve(&setup).map_err(|e| e.to_string())?;
+    serde_json::to_string(&results).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// CAM IPC Commands
+// ---------------------------------------------------------------------------
+
+/// Look up feeds & speeds for a material/tool combination.
+#[tauri::command]
+fn cam_feeds_speeds_lookup(
+    material_family: String,
+    tool_material: String,
+) -> Result<String, String> {
+    let mat = match material_family.as_str() {
+        "steel" => zylforge_kernel::cam::MaterialFamily::Steel,
+        "stainless" => zylforge_kernel::cam::MaterialFamily::Stainless,
+        "aluminum" => zylforge_kernel::cam::MaterialFamily::Aluminum,
+        "titanium" => zylforge_kernel::cam::MaterialFamily::Titanium,
+        "copper" => zylforge_kernel::cam::MaterialFamily::Copper,
+        "plastic" => zylforge_kernel::cam::MaterialFamily::Plastic,
+        "magnesium" => zylforge_kernel::cam::MaterialFamily::Magnesium,
+        "tool-steel" => zylforge_kernel::cam::MaterialFamily::ToolSteel,
+        _ => return Err(format!("Unknown material family: {}", material_family)),
+    };
+
+    let tool_mat = match tool_material.as_str() {
+        "HSS" => zylforge_kernel::cam::ToolMaterial::HSS,
+        "carbide" => zylforge_kernel::cam::ToolMaterial::Carbide,
+        _ => return Err(format!("Unknown tool material: {}", tool_material)),
+    };
+
+    let params = zylforge_kernel::cam::lookup_cut_params(mat, tool_mat);
+    serde_json::to_string(&params).map_err(|e| e.to_string())
+}
+
+/// Generate toolpath and G-code for a CAM setup.
+#[tauri::command]
+fn cam_generate_toolpath(setup_json: String) -> Result<String, String> {
+    let setup: zylforge_kernel::cam::CamSetup =
+        serde_json::from_str(&setup_json).map_err(|e| format!("Invalid CAM setup: {e}"))?;
+
+    setup.validate().map_err(|e| e.to_string())?;
+
+    let tool_diameter = setup.tool.diameter_mm;
+    let mut all_points = Vec::new();
+
+    for op in &setup.operations {
+        let points = match &op.strategy {
+            zylforge_kernel::cam::toolpath::ToolpathStrategy::Contour { boundary } => {
+                zylforge_kernel::cam::toolpath::generate_contour(
+                    boundary,
+                    op.target_depth_mm,
+                    op.step_down_mm,
+                    op.safe_height_mm,
+                    op.feed_rate_mm_min,
+                    op.spindle_speed_rpm,
+                )
+            }
+            zylforge_kernel::cam::toolpath::ToolpathStrategy::Pocket {
+                boundary,
+                step_over,
+            } => zylforge_kernel::cam::toolpath::generate_pocket(
+                boundary,
+                op.target_depth_mm,
+                op.step_down_mm,
+                op.safe_height_mm,
+                *step_over,
+                tool_diameter,
+                op.feed_rate_mm_min,
+                op.spindle_speed_rpm,
+            ),
+            zylforge_kernel::cam::toolpath::ToolpathStrategy::Drill {
+                positions,
+                peck_depth_mm,
+                dwell_s,
+            } => zylforge_kernel::cam::toolpath::generate_drill(
+                positions,
+                op.target_depth_mm,
+                op.safe_height_mm,
+                *peck_depth_mm,
+                *dwell_s,
+                op.feed_rate_mm_min,
+                op.spindle_speed_rpm,
+            ),
+        }
+        .map_err(|e| e.to_string())?;
+        all_points.extend(points);
+    }
+
+    let gcode = zylforge_kernel::cam::gcode::generate_gcode(&all_points, setup.tool.tool_number, 1);
+    let (total_distance, estimated_time, rapid_count, cutting_count) =
+        zylforge_kernel::cam::gcode::compute_toolpath_stats(&all_points);
+
+    let results = zylforge_kernel::cam::CamResults {
+        toolpath: all_points,
+        gcode,
+        estimated_time_s: estimated_time,
+        total_distance_mm: total_distance,
+        rapid_count,
+        cutting_count,
+    };
+
+    serde_json::to_string(&results).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Engineering documentation IPC (idea → manufacture package)
+// ---------------------------------------------------------------------------
+
+/// Generate a bill of materials from a JSON array of parts.
+#[tauri::command]
+fn engdoc_generate_bom(parts: Vec<serde_json::Value>) -> Result<String, String> {
+    let parts: Vec<zylforge_kernel::engdoc::BomPart> = parts
+        .into_iter()
+        .map(|v| serde_json::from_value(v).map_err(|e| format!("BOM_PART_INVALID: {e}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let bom = zylforge_kernel::engdoc::generate_bom(&parts).map_err(|e| e.to_string())?;
+    serde_json::to_string(&bom).map_err(|e| e.to_string())
+}
+
+/// Generate a cut list from a JSON array of cut items plus a kerf width (mm).
+#[tauri::command]
+fn engdoc_generate_cut_list(items: Vec<serde_json::Value>, kerf_mm: f64) -> Result<String, String> {
+    let items: Vec<zylforge_kernel::engdoc::CutItem> = items
+        .into_iter()
+        .map(|v| serde_json::from_value(v).map_err(|e| format!("CUT_ITEM_INVALID: {e}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let cut = zylforge_kernel::engdoc::generate_cut_list(&items, kerf_mm).map_err(|e| e.to_string())?;
+    serde_json::to_string(&cut).map_err(|e| e.to_string())
+}
+
+/// Generate ordered assembly instructions from a title and JSON array of actions.
+#[tauri::command]
+fn engdoc_generate_assembly(title: String, actions: Vec<serde_json::Value>) -> Result<String, String> {
+    let actions: Vec<zylforge_kernel::engdoc::AssemblyInput> = actions
+        .into_iter()
+        .map(|v| serde_json::from_value(v).map_err(|e| format!("ASSEMBLY_ACTION_INVALID: {e}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let asm = zylforge_kernel::engdoc::generate_assembly(&title, &actions).map_err(|e| e.to_string())?;
+    serde_json::to_string(&asm).map_err(|e| e.to_string())
+}
+
+/// Generate a multi-view technical drawing from the currently loaded solid.
+/// Edges and bounding box come from the kernel-measured geometry, never the renderer.
+#[tauri::command]
+fn engdoc_generate_drawing(
     state: State<'_, AppState>,
-    edge_a: String,
-    edge_b: String,
+    part_name: String,
+    material: String,
+    drawn_by: String,
+    date: String,
 ) -> Result<String, String> {
     let loaded = state.loaded_shape.lock().map_err(|e| e.to_string())?;
     let shape = loaded
         .as_ref()
-        .ok_or_else(|| "no STEP shape is loaded".to_string())?;
-    let a = loaded_edge(shape, &edge_a)?;
-    let b = loaded_edge(shape, &edge_b)?;
-    match measurement::edge_angle(a, b, measurement::LINEAR_EDGE_TOLERANCE_MM) {
-        Ok(result) => serde_json::to_string(&result).map_err(|e| e.to_string()),
-        Err(error) => Err(serde_json::to_string(&error).unwrap_or(error.message)),
+        .ok_or_else(|| "no STEP shape is loaded to draw".to_string())?;
+
+    // Collect edge polylines (mm) and bounds from the kernel-measured shape data.
+    let edges: Vec<Vec<[f64; 3]>> = shape
+        .edges
+        .iter()
+        .map(|e| {
+            let mut poly = Vec::new();
+            poly.push([e.start_mm[0], e.start_mm[1], e.start_mm[2]]);
+            poly.push([e.end_mm[0], e.end_mm[1], e.end_mm[2]]);
+            poly
+        })
+        .collect();
+
+    if edges.is_empty() {
+        return Err("loaded shape has no edges to draw".to_string());
     }
+
+    let b = shape.bounding_box_mm;
+    let bbox = [b[0], b[1], b[2], b[3], b[4], b[5]];
+
+    let drawing = zylforge_kernel::engdoc::drawing::generate_drawing(
+        &part_name, &material, &edges, bbox, &drawn_by, &date,
+    )
+    .map_err(|e| e.to_string())?;
+    serde_json::to_string(&drawing).map_err(|e| e.to_string())
 }
 
 fn main() {
@@ -3443,6 +1454,7 @@ fn main() {
             export_geometry_operation,
             get_geometry_document,
             clear_geometry_document,
+            model_available_operations,
             get_session_model_fingerprint,
             ai_capabilities,
             debug_voice_log,
@@ -3488,7 +1500,16 @@ fn main() {
             decision_verify,
             measure_loaded_solid,
             measure_point_distance,
-            measure_edge_angle
+            measure_edge_angle,
+            fea_supported_check,
+            fea_mesh_generate,
+            fea_run_analysis,
+            cam_feeds_speeds_lookup,
+            cam_generate_toolpath,
+            engdoc_generate_bom,
+            engdoc_generate_cut_list,
+            engdoc_generate_assembly,
+            engdoc_generate_drawing
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -3497,20 +1518,35 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        ai_capability_report, atomic_create_project, classify_project_error,
-        decision_context_from_session, export_geometry_operation_inner, load_workspace_store_path,
-        materialize_sample, open_project_path, parse_approved_operation, read_recent_projects,
-        validate_modelling_operation,
-        read_recovery_entries, record_recent_project, sanitize_upload_name, save_project_path,
-        save_workspace_store_path, empty_institution_store, institution_authorize_decision,
-        load_education_store_path, load_institution_store_path, save_education_store_path,
-        save_institution_store_path, select_shape_entity, serialize_shape, serialize_shape_data,
-        sha256_file, solid_measurements, stage_upload, validate_recovery_snapshot,
-        validate_window_action, validated_existing_step_path, write_recent_projects,
-        write_recovery_snapshot_path, AppState, RecentProjectEntry, SessionProjectContext,
-        MAX_EDUCATION_STORE_BYTES, MAX_INSTITUTION_STORE_BYTES, MAX_RECOVERY_BYTES,
-        MAX_UPLOAD_BYTES, MAX_WORKSPACE_STORE_BYTES, SAMPLE_STEP,
+        ai_capability_report,
+        decision_context_from_session, export_geometry_operation_inner,
+        materialize_sample, parse_approved_operation,
+        validate_modelling_operation, sanitize_upload_name,
+        select_shape_entity, serialize_shape, serialize_shape_data,
+        stage_upload,
+        AppState, SessionProjectContext,
+        MAX_UPLOAD_BYTES, SAMPLE_STEP,
     };
+    use super::commands::institution::{
+        empty_institution_store, institution_authorize_decision,
+        load_institution_store_path, save_institution_store_path,
+        MAX_INSTITUTION_STORE_BYTES,
+    };
+    use super::commands::projects::{
+        atomic_create_project, classify_project_error, open_project_path,
+        read_recent_projects, record_recent_project, save_project_path,
+        read_recovery_entries, validate_recovery_snapshot,
+        write_recent_projects, write_recovery_snapshot_path,
+        sha256_file, validated_existing_step_path,
+        RecentProjectEntry, MAX_RECOVERY_BYTES,
+    };
+    use super::commands::store::{
+        load_workspace_store_path, save_workspace_store_path,
+        load_education_store_path, save_education_store_path,
+        MAX_EDUCATION_STORE_BYTES, MAX_WORKSPACE_STORE_BYTES,
+    };
+    use super::commands::measurement::solid_measurements;
+    use super::commands::window::validate_window_action;
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;

@@ -16,6 +16,20 @@
 import { create } from "zustand";
 import type { AttachmentDescriptor } from "./attachments";
 import { errorMessage, invokeCommand, isTauriRuntime, listenFor, newId } from "./runtime";
+import { loadSessionMessages as loadSessionMsgs, persistSessionMessages as persistSessionMsgs } from "./sessionStore";
+import { buildProjectContext, formatProjectContext } from "./projectContext";
+import type { AutoModeConfig, AutoModeLevel } from "./autoMode";
+import { DEFAULT_AUTO_MODE } from "./autoMode";
+
+function downloadFile(content: string, filename: string, mimeType: string): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export type ChatRole = "user" | "assistant" | "system";
 export type ChatMessageKind = "normal" | "error" | "notice";
@@ -151,6 +165,7 @@ export const EXTRUDE_PROFILE_TOOL: AiToolDefinition = {
           points_mm: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, description: "Polygon vertices as [x,y,z] in mm (for polygon profile)" },
           r_mm: { type: "number", description: "Circle radius in mm (for circle profile)", minimum: 0.01 },
           normal: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Circle plane normal [x,y,z] (for circle profile)" },
+          center_mm: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Circle center position [x,y,z] in mm (for circle profile, defaults to origin)" },
         },
         required: ["profile"],
       },
@@ -288,6 +303,294 @@ export const SWEEP_ACTIVE_TOOL: AiToolDefinition = {
   },
 };
 
+/** Revolve a profile around an axis. */
+export const REVOLVE_ACTIVE_TOOL: AiToolDefinition = {
+  name: "revolve_active",
+  description:
+    "Create a solid body by revolving a closed profile around an axis. Revolve is stateless — no existing body needed. Angle is in radians (use Math.PI for 180°, 2*Math.PI for full revolution).",
+  parameters: {
+    type: "object",
+    properties: {
+      profile: {
+        type: "object",
+        description: "The closed profile to revolve",
+        properties: {
+          profile: { type: "string", enum: ["polygon", "circle"], description: "Profile type" },
+          points_mm: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, description: "Polygon vertices as [x,y,z] in mm" },
+          r_mm: { type: "number", description: "Circle radius in mm", minimum: 0.01 },
+          normal: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Circle plane normal [x,y,z]" },
+          center_mm: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Circle center [x,y,z] in mm, defaults to origin" },
+        },
+        required: ["profile"],
+      },
+      axis_origin: {
+        type: "array",
+        description: "A point on the revolve axis [x,y,z] in mm",
+        items: { type: "number" },
+        minItems: 3,
+        maxItems: 3,
+      },
+      axis_direction: {
+        type: "array",
+        description: "Direction vector of the revolve axis [x,y,z] (will be normalized)",
+        items: { type: "number" },
+        minItems: 3,
+        maxItems: 3,
+      },
+      angle_rad: {
+        type: "number",
+        description: "Revolve angle in radians. Use Math.PI for half turn, 2*Math.PI for full revolution.",
+        minimum: 0.001,
+      },
+    },
+    required: ["profile", "axis_origin", "axis_direction", "angle_rad"],
+    additionalProperties: false,
+  },
+};
+
+/** Create a hole (cylindrical cut) in the active body. */
+export const HOLE_ACTIVE_TOOL: AiToolDefinition = {
+  name: "hole_active",
+  description:
+    "Create a cylindrical hole in the currently active solid body by boolean subtraction. Specify the hole center position, axis direction, radius, and depth. The body must already exist in the viewport.",
+  parameters: {
+    type: "object",
+    properties: {
+      position: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Hole center position [x,y,z] in mm" },
+      direction: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Hole axis direction [x,y,z] (will be normalized)" },
+      radius_mm: { type: "number", description: "Hole radius in mm (positive)", minimum: 0.01 },
+      depth_mm: { type: "number", description: "Hole depth in mm (positive)", minimum: 0.01 },
+    },
+    required: ["position", "direction", "radius_mm", "depth_mm"],
+    additionalProperties: false,
+  },
+};
+
+/** Shell (hollow out) the active body. */
+export const SHELL_ACTIVE_TOOL: AiToolDefinition = {
+  name: "shell_active",
+  description:
+    "Hollow out the currently active solid body by removing material from the inside, leaving walls of a uniform thickness. Open face IDs specify which faces are removed (left open). The body must already exist.",
+  parameters: {
+    type: "object",
+    properties: {
+      thickness_mm: { type: "number", description: "Wall thickness in mm (positive)", minimum: 0.01 },
+      open_face_ids: { type: "array", items: { type: "number" }, description: "IDs of faces to leave open (removed). Empty array for a fully closed shell." },
+    },
+    required: ["thickness_mm", "open_face_ids"],
+    additionalProperties: false,
+  },
+};
+
+/** Create a rectangular pattern of the active body. */
+export const RECT_PATTERN_ACTIVE_TOOL: AiToolDefinition = {
+  name: "rect_pattern_active",
+  description:
+    "Clone the currently active solid body in a rectangular grid pattern. Specify direction, count, and spacing for one or two axes. The body must already exist.",
+  parameters: {
+    type: "object",
+    properties: {
+      direction_1: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "First direction vector [x,y,z]" },
+      count_1: { type: "number", description: "Number of copies along direction 1 (integer >= 1)", minimum: 1 },
+      spacing_1_mm: { type: "number", description: "Spacing between copies along direction 1 in mm (positive)", minimum: 0.01 },
+      direction_2: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Optional second direction vector [x,y,z]" },
+      count_2: { type: "number", description: "Number of copies along direction 2 (integer >= 1)", minimum: 1 },
+      spacing_2_mm: { type: "number", description: "Spacing between copies along direction 2 in mm (positive)", minimum: 0.01 },
+    },
+    required: ["direction_1", "count_1", "spacing_1_mm"],
+    additionalProperties: false,
+  },
+};
+
+/** Create a circular pattern of the active body. */
+export const CIRC_PATTERN_ACTIVE_TOOL: AiToolDefinition = {
+  name: "circ_pattern_active",
+  description:
+    "Clone the currently active solid body in a circular pattern around an axis. Specify the axis, number of copies, and total angle. The body must already exist.",
+  parameters: {
+    type: "object",
+    properties: {
+      axis_origin: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "A point on the rotation axis [x,y,z] in mm" },
+      axis_direction: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Rotation axis direction [x,y,z] (will be normalized)" },
+      count: { type: "number", description: "Total number of copies including original (integer >= 1)", minimum: 1 },
+      angle_rad: { type: "number", description: "Total angle to distribute copies over in radians", minimum: 0.001 },
+    },
+    required: ["axis_origin", "axis_direction", "count", "angle_rad"],
+    additionalProperties: false,
+  },
+};
+
+/** Mirror the active body across a plane. */
+export const MIRROR_ACTIVE_TOOL: AiToolDefinition = {
+  name: "mirror_active",
+  description:
+    "Mirror (reflect) the currently active solid body across a plane defined by a point and a normal vector. The body must already exist.",
+  parameters: {
+    type: "object",
+    properties: {
+      plane_origin: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "A point on the mirror plane [x,y,z] in mm" },
+      plane_normal: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Mirror plane normal vector [x,y,z] (will be normalized)" },
+    },
+    required: ["plane_origin", "plane_normal"],
+    additionalProperties: false,
+  },
+};
+
+/** Create a reference work plane. */
+export const CREATE_WORK_PLANE_TOOL: AiToolDefinition = {
+  name: "create_work_plane",
+  description:
+    "Create a reference work plane defined by an origin point and a normal vector. Work planes are reference geometry — they produce no solid body but can be used as construction references for other operations.",
+  parameters: {
+    type: "object",
+    properties: {
+      origin: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Work plane origin [x,y,z] in mm" },
+      normal: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Work plane normal vector [x,y,z] (will be normalized)" },
+    },
+    required: ["origin", "normal"],
+    additionalProperties: false,
+  },
+};
+
+/** Create a reference work axis. */
+export const CREATE_WORK_AXIS_TOOL: AiToolDefinition = {
+  name: "create_work_axis",
+  description:
+    "Create a reference work axis defined by an origin point and a direction vector. Work axes are reference geometry — they produce no solid body but can be used as construction references for other operations.",
+  parameters: {
+    type: "object",
+    properties: {
+      origin: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Work axis origin [x,y,z] in mm" },
+      direction: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Work axis direction vector [x,y,z] (will be normalized)" },
+    },
+    required: ["origin", "direction"],
+    additionalProperties: false,
+  },
+};
+
+// Tier 2 modelling operations
+
+export const CREATE_SPHERE_TOOL: AiToolDefinition = {
+  name: "create_sphere",
+  description: "Create a sphere primitive centred at the origin. All dimensions in millimetres.",
+  parameters: {
+    type: "object",
+    properties: {
+      r_mm: { type: "number", description: "Sphere radius in mm" },
+    },
+    required: ["r_mm"],
+    additionalProperties: false,
+  },
+};
+
+export const CREATE_CONE_TOOL: AiToolDefinition = {
+  name: "create_cone",
+  description: "Create a cone primitive along the Z axis. Bottom radius r1, top radius r2 (either may be zero), height h. All dimensions in millimetres.",
+  parameters: {
+    type: "object",
+    properties: {
+      r1_mm: { type: "number", description: "Bottom radius in mm (may be 0 for a pointed cone)" },
+      r2_mm: { type: "number", description: "Top radius in mm (may be 0 for a pointed cone)" },
+      h_mm: { type: "number", description: "Height in mm along +Z" },
+    },
+    required: ["r1_mm", "r2_mm", "h_mm"],
+    additionalProperties: false,
+  },
+};
+
+export const CREATE_TORUS_TOOL: AiToolDefinition = {
+  name: "create_torus",
+  description: "Create a torus primitive centred at the origin with axis along +Z. Major radius must exceed minor radius. All dimensions in millimetres.",
+  parameters: {
+    type: "object",
+    properties: {
+      r_major_mm: { type: "number", description: "Major (ring) radius in mm" },
+      r_minor_mm: { type: "number", description: "Minor (tube) radius in mm" },
+    },
+    required: ["r_major_mm", "r_minor_mm"],
+    additionalProperties: false,
+  },
+};
+
+export const SCALE_ACTIVE_TOOL: AiToolDefinition = {
+  name: "scale_active",
+  description: "Scale the active body uniformly about the origin. Factor must be positive (e.g. 2.0 doubles size, 0.5 halves it).",
+  parameters: {
+    type: "object",
+    properties: {
+      factor: { type: "number", description: "Uniform scale factor (must be > 0)" },
+    },
+    required: ["factor"],
+    additionalProperties: false,
+  },
+};
+
+export const ROTATE_ACTIVE_TOOL: AiToolDefinition = {
+  name: "rotate_active",
+  description: "Rotate the active body around an arbitrary axis by a given angle. All dimensions in millimetres, angle in radians.",
+  parameters: {
+    type: "object",
+    properties: {
+      axis_origin: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Axis origin [x,y,z] in mm" },
+      axis_direction: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Axis direction vector [x,y,z]" },
+      angle_rad: { type: "number", description: "Rotation angle in radians" },
+    },
+    required: ["axis_origin", "axis_direction", "angle_rad"],
+    additionalProperties: false,
+  },
+};
+
+export const OFFSET_ACTIVE_TOOL: AiToolDefinition = {
+  name: "offset_active",
+  description: "Offset all faces of the active body. Positive grows the body, negative shrinks it. Useful for wall thickening or clearance. Distance in mm.",
+  parameters: {
+    type: "object",
+    properties: {
+      offset_mm: { type: "number", description: "Offset distance in mm (positive = grow, negative = shrink)" },
+    },
+    required: ["offset_mm"],
+    additionalProperties: false,
+  },
+};
+
+export const SEW_ACTIVE_TOOL: AiToolDefinition = {
+  name: "sew_active",
+  description: "Sew and heal topology gaps in the active body. Use tolerance to close small gaps between faces. Distance in mm.",
+  parameters: {
+    type: "object",
+    properties: {
+      tolerance_mm: { type: "number", description: "Sewing tolerance in mm (must be > 0)" },
+    },
+    required: ["tolerance_mm"],
+    additionalProperties: false,
+  },
+};
+
+export const CLEAN_ACTIVE_TOOL: AiToolDefinition = {
+  name: "clean_active",
+  description: "Clean degenerate topology (zero-length edges, null faces) from the active body. No parameters needed.",
+  parameters: {
+    type: "object",
+    properties: {},
+    additionalProperties: false,
+  },
+};
+
+export const DRAFT_ANGLE_TOOL: AiToolDefinition = {
+  name: "draft_angle",
+  description: "Apply a draft angle to selected faces for mold/die requirements. STUBBED — requires cadrum C++ extension not available in 0.8.16; will return an error.",
+  parameters: {
+    type: "object",
+    properties: {
+      face_ids: { type: "array", items: { type: "number" }, description: "IDs of faces to apply draft to" },
+      angle_rad: { type: "number", description: "Draft angle in radians (must be > 0)" },
+      pull_direction: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Pull/mold direction [x,y,z]" },
+    },
+    required: ["face_ids", "angle_rad", "pull_direction"],
+    additionalProperties: false,
+  },
+};
+
 export const ENGINEERING_TOOLS: AiToolDefinition[] = [
   CREATE_PRIMITIVE_BOX_TOOL,
   CREATE_PRIMITIVE_CYLINDER_TOOL,
@@ -298,6 +601,25 @@ export const ENGINEERING_TOOLS: AiToolDefinition[] = [
   CHAMFER_ACTIVE_TOOL,
   LOFT_ACTIVE_TOOL,
   SWEEP_ACTIVE_TOOL,
+  REVOLVE_ACTIVE_TOOL,
+  // Tier 1 modelling operations
+  HOLE_ACTIVE_TOOL,
+  SHELL_ACTIVE_TOOL,
+  RECT_PATTERN_ACTIVE_TOOL,
+  CIRC_PATTERN_ACTIVE_TOOL,
+  MIRROR_ACTIVE_TOOL,
+  CREATE_WORK_PLANE_TOOL,
+  CREATE_WORK_AXIS_TOOL,
+  // Tier 2 modelling operations
+  CREATE_SPHERE_TOOL,
+  CREATE_CONE_TOOL,
+  CREATE_TORUS_TOOL,
+  SCALE_ACTIVE_TOOL,
+  ROTATE_ACTIVE_TOOL,
+  OFFSET_ACTIVE_TOOL,
+  SEW_ACTIVE_TOOL,
+  CLEAN_ACTIVE_TOOL,
+  DRAFT_ANGLE_TOOL,
 ];
 
 export const CHAT_STORAGE_KEY = "zylforge-ai-chat";
@@ -315,8 +637,17 @@ export const SYSTEM_PROMPT =
   "- boolean_active(kind, tool_feature): boolean union/subtract/intersect between the active body and a named tool feature. E.g. \"subtract the hole from the plate\" → boolean_active({kind:\"subtract\",tool_feature:\"hole\"}).\n" +
   "- fillet_active(radius_mm, edges): round selected edges. Use edges:{edges:\"all\"} for all edges, or edges:{edges:\"at_z\",z_mm:20} for edges at a specific Z plane. E.g. \"fillet all edges with 2mm radius\" → fillet_active({radius_mm:2,edges:{edges:\"all\"}}).\n" +
   "- chamfer_active(distance_mm, edges): bevel selected edges. Same edge selection as fillet. E.g. \"chamfer the top edges with 1mm\" → chamfer_active({distance_mm:1,edges:{edges:\"at_z\",z_mm:20,tol_mm:0.001}}).\n" +
-  "- loft_active(sections, ruled): loft between2+ cross-section profiles. Each section is a closed profile at its3D position. Use ruled=true for linear, false for smooth. E.g. \"loft a square to a circle\" → loft_active({sections:[{profile:\"polygon\",points_mm:[...]},{profile:\"circle\",r_mm:25,normal:[0,0,1]}],ruled:false}). Loft is stateless — no existing body needed.\n" +
-  "- sweep_active(profile, spine_points_mm): sweep a closed profile along a polyline path. E.g. \"sweep a circle along a path\" → sweep_active({profile:{profile:\"circle\",r_mm:10,normal:[0,0,1]},spine_points_mm:[[0,0,0],[100,0,0],[100,100,0]]}). Sweep is stateless — no existing body needed.\n" +
+  "- loft_active(sections, ruled): loft between2+ cross-section profiles. Each section is a closed profile at its3D position. Use ruled=true for linear, false for smooth. E.g. \"loft a square to a circle\" → loft_active({sections:[{profile:\"polygon\",points_mm:[...]},{profile:\"circle\",r_mm:25,normal:[0,0,1],center_mm:[0,0,100]}],ruled:false}). Loft is stateless — no existing body needed.\n" +
+  "- sweep_active(profile, spine_points_mm): sweep a closed profile along a polyline path. E.g. \"sweep a circle along a path\" → sweep_active({profile:{profile:\"circle\",r_mm:10,normal:[0,0,1],center_mm:[0,0,0]},spine_points_mm:[[0,0,0],[100,0,0],[100,100,0]]}). Sweep is stateless — no existing body needed.\n" +
+  "- revolve_active(profile, axis_origin, axis_direction, angle_rad): revolve a closed profile around an axis. Angle in radians (Math.PI = 180°, 2*Math.PI = full turn). E.g. \"revolve a rectangle 360° around the Z axis\" → revolve_active({profile:{profile:\"polygon\",points_mm:[[10,0,0],[10,0,50],[20,0,50],[20,0,0]]},axis_origin:[0,0,0],axis_direction:[0,0,1],angle_rad:2*Math.PI}). Revolve is stateless — no existing body needed.\n" +
+  // Tier 1 modelling operations
+  "- hole_active(position, direction, radius_mm, depth_mm): drill a cylindrical hole in the active body. E.g. \"drill a 5mm radius hole 20mm deep at the center\" → hole_active({position:[50,50,0],direction:[0,0,1],radius_mm:5,depth_mm:20}). The body must already exist.\n" +
+  "- shell_active(thickness_mm, open_face_ids): hollow out the active body leaving walls of the given thickness. open_face_ids are the face IDs to leave open (e.g. top face). E.g. \"shell the box with 2mm walls, open on top\" → shell_active({thickness_mm:2,open_face_ids:[topFaceId]}). The body must already exist.\n" +
+  "- rect_pattern_active(direction_1, count_1, spacing_1_mm, direction_2?, count_2?, spacing_2_mm?): clone the active body in a rectangular grid. E.g. \"make a 3x3 grid of the bolt hole spaced 20mm apart\" → rect_pattern_active({direction_1:[1,0,0],count_1:3,spacing_1_mm:20,direction_2:[0,1,0],count_2:3,spacing_2_mm:20}). The body must already exist.\n" +
+  "- circ_pattern_active(axis_origin, axis_direction, count, angle_rad): clone the active body in a circular pattern. E.g. \"make6 copies of the spoke around the Z axis\" → circ_pattern_active({axis_origin:[0,0,0],axis_direction:[0,0,1],count:6,angle_rad:2*Math.PI}). The body must already exist.\n" +
+  "- mirror_active(plane_origin, plane_normal): mirror the active body across a plane. E.g. \"mirror the body across theYZ plane\" → mirror_active({plane_origin:[0,0,0],plane_normal:[1,0,0]}). The body must already exist.\n" +
+  "- create_work_plane(origin, normal): create a reference work plane (no geometry produced). E.g. \"create a work plane at z=50\" → create_work_plane({origin:[0,0,50],normal:[0,0,1]}).\n" +
+  "- create_work_axis(origin, direction): create a reference work axis (no geometry produced). E.g. \"create a work axis along the X direction\" → create_work_axis({origin:[0,0,0],direction:[1,0,0]}).\n" +
   "Request only ONE tool call per user request, and only request a tool when the user's intent is a concrete buildable geometry with all numeric parameters present. Always use millimetres. Never claim a shape was built — the user's approval and the kernel do that.\n\n" +
   "Multi-step design: when the user describes a compound part (e.g. 'a plate with rounded corners and four corner holes'), you may issue MULTIPLE tool calls across MULTIPLE turns. Break the design into the correct sequence: create the base body first, then apply features to it. Each tool call is approved and executed individually. Tell the user the sequence you plan before issuing the first call. Example: 'I'll build this in three steps: (1) create the plate as a box, (2) fillet the top edges, (3) subtract four corner holes.' Then issue the first tool call. After the user approves and it builds, issue the next one. Always explain which body is active before each operation."; 
 
@@ -340,7 +671,17 @@ export function buildChatRequest(
   temperature: number,
   tools: AiToolDefinition[] = ENGINEERING_TOOLS,
 ): AiChatRequest {
-  const out: AiChatRequestMessage[] = [{ role: "system", content: SYSTEM_PROMPT }];
+  // Build system prompt with project context
+  const systemParts = [SYSTEM_PROMPT];
+
+  // Note: project context is injected asynchronously via injectProjectContext
+  // before the request is sent. Here we use whatever context was cached.
+  const cachedContext = _cachedProjectContext;
+  if (cachedContext) {
+    systemParts.push("\n\n" + cachedContext);
+  }
+
+  const out: AiChatRequestMessage[] = [{ role: "system", content: systemParts.join("") }];
   for (const msg of messages) {
     if (msg.kind === "error" || msg.kind === "notice") continue;
     const body = msg.content.trim();
@@ -356,6 +697,19 @@ export function buildChatRequest(
   const request: AiChatRequest = { provider, model, messages: out, temperature };
   if (tools.length > 0) request.tools = tools;
   return request;
+}
+
+// Cached project context — refreshed before each send.
+let _cachedProjectContext: string | null = null;
+
+/** Refresh the project context cache from the kernel. */
+export async function refreshProjectContext(): Promise<void> {
+  try {
+    const ctx = await buildProjectContext();
+    _cachedProjectContext = ctx ? formatProjectContext(ctx) : null;
+  } catch {
+    _cachedProjectContext = null;
+  }
 }
 
 /** Defensive parse of `ai_chat_send`'s response (string or object). */
@@ -492,12 +846,23 @@ export type ChatStoreState = {
   temperature: number;
   previewMode: boolean;
   lastSendError: string | null;
+  /** Current active session ID — null means legacy single-session mode. */
+  activeSessionId: string | null;
+  /** AI auto-mode configuration. */
+  autoMode: AutoModeConfig;
   sendMessage: (text: string, options?: ChatSendOptions) => Promise<AiChatResponse | null>;
   sendStreaming: (text: string, options?: ChatSendOptions) => Promise<AiChatResponse | null>;
   resetSession: () => void;
+  /** Switch to a different session, saving current and loading target. */
+  switchSession: (sessionId: string) => void;
+  /** Copy the entire chat to clipboard as markdown. */
+  copyChat: () => void;
+  /** Export the chat as a downloadable file. */
+  exportChat: (format: "markdown" | "json") => void;
   setProvider: (provider: string | null) => void;
   setModel: (model: string | null) => void;
   setTemperature: (temperature: number) => void;
+  setAutoModeLevel: (level: AutoModeLevel) => void;
 };
 
 export const initialChatState = {
@@ -509,6 +874,8 @@ export const initialChatState = {
   temperature: DEFAULT_TEMPERATURE,
   previewMode: false,
   lastSendError: null,
+  activeSessionId: null,
+  autoMode: DEFAULT_AUTO_MODE,
 };
 
 /** Cleanup for the one active stream (unlisten + safety timer). */
@@ -536,6 +903,9 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
   sendMessage: async (text, options) => {
     const content = text.trim();
     if (!content) return null;
+
+    // Refresh project context (fire-and-forget; cached value is used if available)
+    void refreshProjectContext();
 
     const preview = !isTauriRuntime();
     const assistantId = newId();
@@ -575,6 +945,9 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
   sendStreaming: async (text, options) => {
     const content = text.trim();
     if (!content) return null;
+
+    // Refresh project context (fire-and-forget; cached value is used if available)
+    void refreshProjectContext();
 
     const preview = !isTauriRuntime();
     const assistantId = newId();
@@ -656,10 +1029,61 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     persistChatMessages([]);
   },
 
+  switchSession: (sessionId: string) => {
+    // Save current messages to current session (or legacy key)
+    const currentMessages = useChatStore.getState().messages;
+    const currentSessionId = useChatStore.getState().activeSessionId;
+    if (currentSessionId) {
+      persistSessionMsgs(currentSessionId, currentMessages);
+    } else {
+      persistChatMessages(currentMessages);
+    }
+    // Load target session messages
+    const raw = loadSessionMsgs(sessionId);
+    const messages: ChatMessage[] = [];
+    for (const entry of raw) {
+      const msg = normalizeChatMessage(entry);
+      if (msg) messages.push(msg);
+    }
+    set({ messages, streaming: false, streamId: null, lastSendError: null, activeSessionId: sessionId });
+  },
+
+  copyChat: () => {
+    const { messages } = useChatStore.getState();
+    let md = "";
+    for (const msg of messages) {
+      if (msg.kind === "notice") continue;
+      const role = msg.role === "user" ? "You" : msg.role === "assistant" ? "Assistant" : "System";
+      md += `**${role}:** ${msg.content}\n\n`;
+    }
+    void navigator.clipboard.writeText(md).catch(() => {
+      /* clipboard unavailable */
+    });
+  },
+
+  exportChat: (format) => {
+    const { messages, activeSessionId } = useChatStore.getState();
+    if (format === "json") {
+      const data = JSON.stringify({ version: 1, sessionId: activeSessionId, messages }, null, 2);
+      downloadFile(data, "zylforge-chat.json", "application/json");
+      return;
+    }
+    let md = "# ZylForge AI Chat\n\n";
+    for (const msg of messages) {
+      if (msg.kind === "notice") continue;
+      const role = msg.role === "user" ? "You" : msg.role === "assistant" ? "Assistant" : "System";
+      md += `## ${role}\n\n${msg.content}\n\n`;
+    }
+    md += "---\n*Exported from ZylForge*\n";
+    downloadFile(md, "zylforge-chat.md", "text/markdown");
+  },
+
   setProvider: (provider) => set({ provider }),
   setModel: (model) => set({ model }),
   setTemperature: (temperature) =>
     set({ temperature: Number.isFinite(temperature) ? temperature : DEFAULT_TEMPERATURE }),
+  setAutoModeLevel: (level) =>
+    set((state) => ({ autoMode: { ...state.autoMode, level } })),
 }));
 
 // ---------------------------------------------------------------------------

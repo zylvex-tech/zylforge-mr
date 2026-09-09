@@ -1,0 +1,88 @@
+.wrap {
+  position: relative;
+  overflow: hidden;
+}
+
+.panel {
+  position: relative;
+  padding: clamp(40px, 6vw, 72px) clamp(28px, 5vw, 64px);
+  border-radius: var(--zf-r-xl);
+  text-align: center;
+  overflow: hidden;
+  border: 1px solid rgba(0, 212, 200, 0.28);
+}
+.panelGrid {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image:
+    linear-gradient(rgba(63, 63, 70, 0.6) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(63, 63, 70, 0.6) 1px, transparent 1px);
+  background-size: 40px 40px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 80% at 50% 50%, #000 10%, transparent 72%);
+  mask-image: radial-gradient(ellipse 70% 80% at 50% 50%, #000 10%, transparent 72%);
+  opacity: 0.5;
+}
+.panelGlow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(60% 80% at 50% 0%, rgba(0, 212, 200, 0.18), transparent 60%);
+}
+
+.eyebrow {
+  justify-content: center;
+}
+.eyebrow::before {
+  display: none;
+}
+
+.title {
+  margin-top: 16px;
+  font-size: clamp(2rem, 4.6vw, 3.2rem);
+  font-weight: 700;
+}
+.title .accent {
+  background: linear-gradient(120deg, var(--zf-accent), var(--zf-accent-2) 50%, var(--zf-emerald));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.sub {
+  margin: 18px auto 0;
+  max-width: 56ch;
+  color: var(--zf-text-2);
+  font-size: clamp(1rem, 1.7vw, 1.16rem);
+}
+
+.ctas {
+  margin-top: 32px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  justify-content: center;
+}
+
+.meta {
+  margin-top: 26px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  justify-content: center;
+  font-family: var(--zf-font-mono);
+  font-size: 0.78rem;
+  color: var(--zf-text-3);
+}
+.meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.meta span::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--zf-teal);
+}

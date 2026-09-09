@@ -331,8 +331,6 @@ dependencies = [
 [[package]]
 name = "cadrum"
 version = "0.8.16"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2c05b46d25b34e8943d5b5d0987661f63368c366de4682582923009bcc2dd58"
 dependencies = [
  "cc",
  "cxx",

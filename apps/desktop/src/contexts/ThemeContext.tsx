@@ -67,6 +67,21 @@ function applyTheme(theme: ThemeId): void {
     "--ind-warn": tokens["--zf-status-warning"],
     "--ind-err": tokens["--zf-status-error"],
     "--ind-info": tokens["--zf-status-info"],
+    /* Glass (Zinc+teal glass system) */
+    "--ind-glass-bg": tokens["--zf-glass-bg"],
+    "--ind-glass-border": tokens["--zf-glass-border"],
+    "--ind-glass-blur": tokens["--zf-glass-blur"],
+    /* Glow */
+    "--ind-glow-accent": tokens["--zf-glow-accent"],
+    "--ind-glow-accent-sm": tokens["--zf-glow-accent-sm"],
+    "--ind-glow-accent-ring": tokens["--zf-glow-accent-ring"],
+    /* Motion */
+    "--ind-ease": tokens["--zf-ease"],
+    "--ind-dur-fast": tokens["--zf-dur-fast"],
+    "--ind-dur": tokens["--zf-dur"],
+    "--ind-dur-slow": tokens["--zf-dur-slow"],
+    /* Focus ring (box-shadow) */
+    "--ind-focus-ring-shadow": tokens["--zf-focus-ring-shadow"],
   };
   for (const [prop, value] of Object.entries(ind)) {
     root.style.setProperty(prop, value);

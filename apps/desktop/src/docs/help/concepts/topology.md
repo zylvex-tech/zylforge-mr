@@ -1,36 +1,358 @@
 # Topology
 
-OCCT represents shapes as a topological hierarchy: **Shape → Solid → Shell →
-Face → Edge → Vertex**.
+Understanding the topological hierarchy that underlies every ZylForge solid —
+from the Shape container down to individual vertices — and why topology is the
+foundation of geometry validation, selection, and operations.
 
-## The hierarchy
+## Overview
 
-| Level | Example | Notes |
-|---|---|---|
-| Solid | A closed volume | Composed of one or more shells |
-| Shell | The outer boundary | A closed set of faces |
-| Face | A region of a surface | Bounded by wire(s) of edges |
-| Edge | A curve segment or loop | Bounded by two vertices, or closed |
-| Vertex | A point | Bounds an edge |
+Topology is the mathematical study of shapes that are preserved under
+continuous deformation — stretching, bending, but not tearing or gluing. In
+CAD, topology describes **how geometric elements connect**: which faces share
+which edges, which edges meet at which vertices, and how the boundary of a
+solid is organized.
 
-## Why topology matters
+ZylForge's geometry kernel (OCCT 8.0.0) represents every solid as a
+topological hierarchy:
 
-- **Identity**: face and edge ids let the kernel and the interface agree on
-  *which* geometric element you selected — the identity chain
-  `ray → face_id → feature_id`.
-- **Validation**: shell checks (closed, watertight, manifold) run on the
-  topological structure, not on rendered triangles.
-- **Operations**: boolean, fillet, chamfer, and sweep operate on topology.
+```text
+Shape
+└── Solid (a closed volume)
+    └── Shell (the outer boundary — a closed set of faces)
+        ├── Face (a region of a surface, bounded by wires of edges)
+        │   └── Wire (a closed loop of edges bounding a face)
+        │       ├── Edge (a curve segment, bounded by vertices)
+        │       │   └── Vertex (a point in 3D space)
+        │       └── Edge
+        │           └── Vertex
+        └── Face
+            └── Wire
+                └── Edge
+                    └── Vertex
+```
+
+## The Hierarchy in Detail
+
+### Shape
+
+The top-level container. A Shape can be:
+
+- **Solid**: A closed volume (the most common)
+- **Shell**: An open or closed set of faces
+- **Face**: A single surface region
+- **Edge**: A single curve segment
+- **Vertex**: A single point
+
+In ZylForge, you almost always work with Solids — the kernel's operations
+(boolean, fillet, chamfer) produce Solids from Solids.
+
+### Solid
+
+A Solid is a closed volume bounded by one or more Shells. Properties:
+
+- **Volume**: The kernel measures the enclosed volume in mm³
+- **Surface area**: The total area of all faces in mm²
+- **Watertight**: All shells are closed with no gaps
+- **Manifold**: Every edge is shared by exactly 2 faces
+
+```text
+Example: A 100×50×20 mm box
+
+Solid
+└── Shell (closed)
+    ├── Face 1 (bottom, Z=0, plane)
+    ├── Face 2 (top, Z=20, plane)
+    ├── Face 3 (front, Y=0, plane)
+    ├── Face 4 (back, Y=50, plane)
+    ├── Face 5 (left, X=0, plane)
+    └── Face 6 (right, X=100, plane)
+
+Volume: 100,000 mm³
+Faces: 6
+Edges: 12
+Vertices: 8
+```
+
+### Shell
+
+A Shell is a connected set of Faces that form the boundary of a Solid. A
+Solid can have multiple shells (e.g., a hollow part has an outer shell and an
+inner shell), but ZylForge's current operations produce single-shell solids.
+
+A Shell is **closed** when its faces form a watertight boundary with no gaps.
+A Shell is **open** when it has boundary edges — edges shared by only one face.
+
+### Face
+
+A Face is a region of a geometric surface, bounded by one or more Wires. The
+surface type determines the face's geometry:
+
+| Surface type | Description | Example |
+|--------------|-------------|---------|
+| Plane | Flat surface | Box faces |
+| Cylinder | Curved surface | Cylinder lateral face |
+| Cone | Tapered surface | Cone lateral face |
+| Sphere | Spherical surface | Sphere faces |
+| Torus | Donut surface | Torus faces |
+| B-Spline | Freeform surface | Lofted/swept surfaces |
+
+Each face has:
+
+- **Normal vector**: The outward-facing direction at any point on the face
+- **Area**: The kernel-measured area in mm²
+- **Bounds**: The parametric domain (UV coordinates)
+- **Wires**: Closed loops of edges that bound the face
+
+### Wire
+
+A Wire is a closed loop of Edges that bounds a Face. Most faces have one
+wire (the outer boundary). Faces with holes have multiple wires:
+
+```text
+Face with a hole:
+├── Wire 1 (outer boundary) — 4 edges forming a rectangle
+└── Wire 2 (hole boundary) — 1 edge forming a circle
+```
+
+### Edge
+
+An Edge is a curve segment bounded by two Vertices (or closed, with no
+vertices). The curve type determines the edge's geometry:
+
+| Curve type | Description | Example |
+|------------|-------------|---------|
+| Line | Straight segment | Box edges |
+| Circle | Circular arc | Cylinder top/bottom edges |
+| Ellipse | Elliptic arc | Ellipse-based geometry |
+| B-Spline | Freeform curve | Lofted/swept edges |
+
+Each edge has:
+
+- **Length**: The kernel-measured length in mm
+- **Connected faces**: The 1 or 2 faces sharing this edge
+- **Vertices**: The start and end points (or none if closed)
+
+### Vertex
+
+A Vertex is a point in 3D space. It bounds an Edge and has:
+
+- **Coordinates**: (x, y, z) in world space
+- **Connected edges**: All edges that meet at this vertex
+
+## Why Topology Matters
+
+### Identity and Selection
+
+When you click a face or edge in the viewport, ZylForge maps the click to a
+topological entity using a ray-cast:
+
+```text
+Click → Ray cast → Hit face → face_id → feature_id → Model tree highlight
+```
+
+The face_id is a stable topological identifier — it persists across renders
+and camera movements. This is how the kernel and the UI agree on *which*
+geometric element you selected.
+
+### Validation
+
+Topology checks are the foundation of geometry validation:
+
+| Check | What it tests | Topology level |
+|-------|---------------|----------------|
+| Closed shell | All faces form a watertight boundary | Shell |
+| Boundary edges | Every edge is shared by exactly 2 faces | Edge |
+| Non-manifold | No edge is shared by 3+ faces | Edge |
+| Orientation | Face normals point outward consistently | Face |
+| Self-intersection | No faces overlap or intersect | Face |
+
+These checks run on the topological structure, not on rendered triangles.
+A mesh that *looks* closed may have topological gaps that break downstream
+operations.
+
+### Operations
+
+Every modelling operation operates on topology:
+
+| Operation | Topology effect |
+|-----------|----------------|
+| Boolean | Combines two solids' shells into one |
+| Fillet | Replaces edges with blend faces |
+| Chamfer | Replaces edges with bevel faces |
+| Loft | Creates new faces between section wires |
+| Sweep | Creates new faces along a sweep path |
+| Revolve | Creates new faces by revolving a profile |
+
+Understanding topology helps you predict what an operation will do:
+
+- **Fillet on a box edge**: Replaces 1 edge with 1 cylindrical blend face + 2 new edges
+- **Boolean subtract**: Removes the tool's volume and creates new faces where the tool intersects the base
+- **Loft between square and circle**: Creates 4+ blend faces transitioning from straight to curved edges
 
 ## Seams
 
 A closed surface like a cylinder has a lateral **seam** — the single edge where
-the surface meets itself. ZylForge distinguishes a seam (incidence-1 but
-internal, on a closed shell) from a genuine boundary edge (incidence-1 on an
-open shell), so cylinders validate as watertight while open boxes are reported
-as open.
+the surface meets itself. This is a topological artifact of how parametric
+surfaces are defined, not a geometric gap.
 
-## Next steps
+```text
+Cylinder topology:
 
-- [Validation basics](/help/concepts/validation-basics)
-- [Watertightness](/help/concepts/watertightness)
+Top face (circle)
+├── Wire: 1 circular edge
+Lateral face (cylinder surface)
+├── Wire 1: top circular edge (shared with top face)
+├── Wire 2: bottom circular edge (shared with bottom face)
+└── Seam: vertical edge where the surface wraps
+Bottom face (circle)
+├── Wire: 1 circular edge
+```
+
+ZylForge distinguishes a seam (incidence-1 but internal, on a closed shell)
+from a genuine boundary edge (incidence-1 on an open shell), so cylinders
+validate as watertight while open boxes are reported as open.
+
+## Topology Invariants
+
+Certain topological properties are invariant for common shapes:
+
+| Shape | Faces | Edges | Vertices | Euler characteristic |
+|-------|-------|-------|----------|---------------------|
+| Box | 6 | 12 | 8 | V - E + F = 2 |
+| Cylinder | 3 | 3 | 0 | V - E + F = 2 |
+| Sphere | 1 | 0 | 0 | V - E + F = 2 |
+| Torus | 1 | 0 | 0 | V - E + F = 0 |
+
+The **Euler characteristic** (V - E + F) is a topological invariant. For
+closed, orientable surfaces:
+
+- **Sphere-like**: χ = 2
+- **Torus-like (one hole)**: χ = 0
+- **Double torus (two holes)**: χ = -2
+
+This invariant helps verify that topology is consistent after operations.
+
+## Topology Digest
+
+After each operation, ZylForge computes a **topology digest** — a SHA-256 hash
+of the solid's topological structure:
+
+```typescript
+interface TopologyDigest {
+  face_count: number;
+  edge_count: number;
+  vertex_count: number;
+  shell_count: number;
+  is_closed: boolean;
+  is_manifold: boolean;
+  hash: string;  // SHA-256 of the topology
+}
+```
+
+The digest changes when topology changes (e.g., adding a fillet creates new
+faces) but stays the same for purely geometric changes (e.g., translation).
+
+## Common Patterns
+
+### Pattern: Predicting Fillet Results
+
+Before filleting, count the edges:
+
+```text
+Box: 12 edges
+Fillet all edges with radius r:
+  → 12 cylindrical blend faces added
+  → Each original edge replaced by 2 new edges + 1 blend face
+  → New face count: 6 + 12 = 18
+  → New edge count: 12 + 24 = 36 (approximate)
+```
+
+### Pattern: Boolean Topology Changes
+
+Boolean subtract creates new faces where the tool intersects the base:
+
+```text
+Base: Box (6 faces)
+Tool: Cylinder through the box (3 faces)
+After subtract:
+  → Base faces trimmed where tool intersects
+  → New cylindrical face created (the hole wall)
+  → Face count depends on how the tool intersects the base
+```
+
+### Pattern: Identifying Open Shells
+
+If a model fails the "closed shell" check:
+
+1. Look for edges with only 1 connected face (boundary edges)
+2. These edges indicate gaps in the boundary
+3. The gap may be a missing face, a misaligned edge, or a tiny crack
+
+## Troubleshooting
+
+### "Non-manifold edges detected"
+
+An edge is shared by 3 or more faces. This happens when:
+
+- Two bodies share an edge without being boolean-unioned
+- A face overlaps another face at an edge
+- The source CAD system exported non-manifold geometry
+
+### "Open shell: boundary edges found"
+
+The model has gaps. Check:
+
+- Missing faces (the shell doesn't fully close)
+- Misaligned edges (faces don't share edges properly)
+- Tiny gaps below the tolerance (increase import tolerance)
+
+### Face count doesn't match expectations
+
+After an operation, the face count may be higher or lower than expected:
+
+- **Higher**: Fillet/chamfer adds blend faces
+- **Lower**: Boolean union removes interior faces
+- **Different from hand calculation**: The kernel counts actual topology, not approximations
+
+## API Reference
+
+### get_topology_summary
+
+Returns the topology summary for the active body.
+
+```typescript
+invokeCommand("get_topology_summary", {})
+// Returns: TopologySummary
+```
+
+### TopologySummary
+
+```typescript
+interface TopologySummary {
+  face_count: number;
+  edge_count: number;
+  vertex_count: number;
+  shell_count: number;
+  is_closed: boolean;
+  is_manifold: boolean;
+  boundary_edge_count: number;
+  non_manifold_edge_count: number;
+}
+```
+
+## Related Articles
+
+- [Geometry Basics](/help/concepts/geometry-basics) — B-Rep fundamentals
+- [Watertightness](/help/concepts/watertightness) — Shell closure checks
+- [Validation Basics](/help/concepts/validation-basics) — How topology is validated
+- [CAD Operations](/help/user-guide/cad) — Operations that modify topology
+- [Inspecting Geometry](/help/tutorials/inspecting-geometry) — Topology inspection workflow
+
+## Media Placeholders
+
+- `topology-hierarchy.png` — The Shape→Solid→Shell→Face→Edge→Vertex hierarchy
+- `topology-box.png` — Box topology with labeled faces and edges
+- `topology-cylinder.png` — Cylinder topology showing the seam
+- `topology-fillet-before-after.png` — Topology change after fillet
+- `topology-boolean.png` — Topology change after boolean subtract
+- `topology-open-shell.png` — Example of an open shell with boundary edges

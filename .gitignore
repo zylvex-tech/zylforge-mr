@@ -68,4 +68,46 @@ dom-audit.html
 apps/desktop/src-tauri/binaries/*.exe
 usb-demo/*.exe
 
+# Agent tool state
+.zcode/
+.claude/
+.cline/
+.opencode/
+.deck-render/
+.audit/
+.cert-worktree/
+.measurement-recon/
+.recon-worktree/
+.ruff_cache/
+.pytest_cache/
+
+# Android / Gradle (separate project, not part of ZylForge)
+app/
+build.gradle.kts
+settings.gradle.kts
+gradle.properties
+local.properties
+gradle/
+
+# Pitch decks (binary, maintained separately)
+*.pptx
+build-pitch.js
+build-university-deck.js
+
+# Root-level screenshots / audit images
+*.png
+
+# Research / bootstrap notes
+zylforge_research.md
+ZYLFORGE_BOOTSTRAP_REPORT.md
+
+# Vendor (except OCCT which is covered above)
+vendor/cadrum-*/
+
+# Tasks / agent working files
+tasks/
+
+# Media assets (generated)
+media-assets/
+
 config.toml

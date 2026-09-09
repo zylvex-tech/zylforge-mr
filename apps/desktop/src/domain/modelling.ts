@@ -24,7 +24,7 @@ export type Point3 = [number, number, number];
 /** A closed planar sketch profile, matching the Rust `ProfileValue` wire shape. */
 export type ProfileValue =
   | { profile: "polygon"; points_mm: Point3[] }
-  | { profile: "circle"; r_mm: number; normal: Point3 };
+  | { profile: "circle"; r_mm: number; normal: Point3; center_mm: Point3 };
 
 /**
  * A durable edge selection, matching the Rust `EdgeSetValue`.
@@ -46,7 +46,32 @@ export type ModellingOperation =
   | { op: "fillet_active"; radius_mm: number; edges: EdgeSetValue }
   | { op: "chamfer_active"; distance_mm: number; edges: EdgeSetValue }
   | { op: "loft_active"; sections: ProfileValue[]; ruled: boolean }
-  | { op: "sweep_active"; profile: ProfileValue; spine_points_mm: Point3[] };
+  | { op: "sweep_active"; profile: ProfileValue; spine_points_mm: Point3[] }
+  | {
+      op: "revolve_active";
+      profile: ProfileValue;
+      axis_origin: Point3;
+      axis_direction: Point3;
+      angle_rad: number;
+    }
+  // Tier 1 modelling operations
+  | { op: "hole_active"; position: Point3; direction: Point3; radius_mm: number; depth_mm: number }
+  | { op: "shell_active"; thickness_mm: number; open_face_ids: number[] }
+  | { op: "rect_pattern_active"; direction_1: Point3; count_1: number; spacing_1_mm: number; direction_2?: Point3; count_2?: number; spacing_2_mm?: number }
+  | { op: "circ_pattern_active"; axis_origin: Point3; axis_direction: Point3; count: number; angle_rad: number }
+  | { op: "mirror_active"; plane_origin: Point3; plane_normal: Point3 }
+  | { op: "create_work_plane"; origin: Point3; normal: Point3 }
+  | { op: "create_work_axis"; origin: Point3; direction: Point3 }
+  // Tier 2 modelling operations
+  | { op: "create_sphere"; r_mm: number }
+  | { op: "create_cone"; r1_mm: number; r2_mm: number; h_mm: number }
+  | { op: "create_torus"; r_major_mm: number; r_minor_mm: number }
+  | { op: "scale_active"; factor: number }
+  | { op: "rotate_active"; axis_origin: Point3; axis_direction: Point3; angle_rad: number }
+  | { op: "offset_active"; offset_mm: number }
+  | { op: "sew_active"; tolerance_mm: number }
+  | { op: "clean_active" }
+  | { op: "draft_angle"; face_ids: number[]; angle_rad: number; pull_direction: Point3 };
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -117,6 +142,238 @@ export function validateModellingOperation(operation: ModellingOperation): strin
       }
       break;
     }
+    case "revolve_active": {
+      problems.push(...validateProfile(operation.profile));
+      if (!isPoint3(operation.axis_origin)) {
+        problems.push("The axis origin needs three finite coordinates.");
+      }
+      if (!isPoint3(operation.axis_direction)) {
+        problems.push("The axis direction needs three finite numbers.");
+      } else {
+        const [dx, dy, dz] = operation.axis_direction;
+        const length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (length < 0.01) {
+          problems.push("The axis direction must not be zero-length.");
+        }
+      }
+      if (!isFiniteNumber(operation.angle_rad) || operation.angle_rad <= 0) {
+        problems.push("The revolve angle must be a positive number (in radians).");
+      }
+      break;
+    }
+    // Tier 1 modelling operations validation
+    case "hole_active": {
+      if (!isPoint3(operation.position)) {
+        problems.push("The hole position needs three finite coordinates.");
+      }
+      if (!isPoint3(operation.direction)) {
+        problems.push("The hole direction needs three finite numbers.");
+      } else {
+        const [dx, dy, dz] = operation.direction;
+        if (Math.sqrt(dx * dx + dy * dy + dz * dz) < 0.01) {
+          problems.push("The hole direction must not be zero-length.");
+        }
+      }
+      if (!isFiniteNumber(operation.radius_mm) || operation.radius_mm <= 0) {
+        problems.push("The hole radius must be a positive number.");
+      }
+      if (!isFiniteNumber(operation.depth_mm) || operation.depth_mm <= 0) {
+        problems.push("The hole depth must be a positive number.");
+      }
+      break;
+    }
+    case "shell_active": {
+      if (!isFiniteNumber(operation.thickness_mm) || operation.thickness_mm <= 0) {
+        problems.push("The shell thickness must be a positive number.");
+      }
+      break;
+    }
+    case "rect_pattern_active": {
+      if (!isPoint3(operation.direction_1)) {
+        problems.push("Direction 1 needs three finite numbers.");
+      } else {
+        const [dx, dy, dz] = operation.direction_1;
+        if (Math.sqrt(dx * dx + dy * dy + dz * dz) < 0.01) {
+          problems.push("Direction 1 must not be zero-length.");
+        }
+      }
+      if (!Number.isInteger(operation.count_1) || operation.count_1 < 1) {
+        problems.push("Count 1 must be an integer of at least 1.");
+      }
+      if (!isFiniteNumber(operation.spacing_1_mm) || operation.spacing_1_mm <= 0) {
+        problems.push("Spacing 1 must be a positive number.");
+      }
+      if (operation.direction_2 !== undefined) {
+        if (!isPoint3(operation.direction_2)) {
+          problems.push("Direction 2 needs three finite numbers.");
+        } else {
+          const [dx, dy, dz] = operation.direction_2;
+          if (Math.sqrt(dx * dx + dy * dy + dz * dz) < 0.01) {
+            problems.push("Direction 2 must not be zero-length.");
+          }
+        }
+        if (operation.count_2 !== undefined && (!Number.isInteger(operation.count_2) || operation.count_2 < 1)) {
+          problems.push("Count 2 must be an integer of at least 1.");
+        }
+        if (operation.spacing_2_mm !== undefined && (!isFiniteNumber(operation.spacing_2_mm) || operation.spacing_2_mm <= 0)) {
+          problems.push("Spacing 2 must be a positive number.");
+        }
+      }
+      break;
+    }
+    case "circ_pattern_active": {
+      if (!isPoint3(operation.axis_origin)) {
+        problems.push("The axis origin needs three finite coordinates.");
+      }
+      if (!isPoint3(operation.axis_direction)) {
+        problems.push("The axis direction needs three finite numbers.");
+      } else {
+        const [dx, dy, dz] = operation.axis_direction;
+        if (Math.sqrt(dx * dx + dy * dy + dz * dz) < 0.01) {
+          problems.push("The axis direction must not be zero-length.");
+        }
+      }
+      if (!Number.isInteger(operation.count) || operation.count < 1) {
+        problems.push("The pattern count must be an integer of at least 1.");
+      }
+      if (!isFiniteNumber(operation.angle_rad) || operation.angle_rad <= 0) {
+        problems.push("The pattern angle must be a positive number (in radians).");
+      }
+      break;
+    }
+    case "mirror_active": {
+      if (!isPoint3(operation.plane_origin)) {
+        problems.push("The mirror plane origin needs three finite coordinates.");
+      }
+      if (!isPoint3(operation.plane_normal)) {
+        problems.push("The mirror plane normal needs three finite numbers.");
+      } else {
+        const [dx, dy, dz] = operation.plane_normal;
+        if (Math.sqrt(dx * dx + dy * dy + dz * dz) < 0.01) {
+          problems.push("The mirror plane normal must not be zero-length.");
+        }
+      }
+      break;
+    }
+    case "create_work_plane": {
+      if (!isPoint3(operation.origin)) {
+        problems.push("The work plane origin needs three finite coordinates.");
+      }
+      if (!isPoint3(operation.normal)) {
+        problems.push("The work plane normal needs three finite numbers.");
+      } else {
+        const [dx, dy, dz] = operation.normal;
+        if (Math.sqrt(dx * dx + dy * dy + dz * dz) < 0.01) {
+          problems.push("The work plane normal must not be zero-length.");
+        }
+      }
+      break;
+    }
+    case "create_work_axis": {
+      if (!isPoint3(operation.origin)) {
+        problems.push("The work axis origin needs three finite coordinates.");
+      }
+      if (!isPoint3(operation.direction)) {
+        problems.push("The work axis direction needs three finite numbers.");
+      } else {
+        const [dx, dy, dz] = operation.direction;
+        if (Math.sqrt(dx * dx + dy * dy + dz * dz) < 0.01) {
+          problems.push("The work axis direction must not be zero-length.");
+        }
+      }
+      break;
+    }
+    // Tier 2 modelling operations validation
+    case "create_sphere": {
+      if (!isFiniteNumber(operation.r_mm) || operation.r_mm < 0.01) {
+        problems.push("The sphere radius must be at least 0.01 mm.");
+      }
+      break;
+    }
+    case "create_cone": {
+      if (!isFiniteNumber(operation.r1_mm) || operation.r1_mm < 0) {
+        problems.push("The cone bottom radius must be a non-negative number.");
+      }
+      if (!isFiniteNumber(operation.r2_mm) || operation.r2_mm < 0) {
+        problems.push("The cone top radius must be a non-negative number.");
+      }
+      if (operation.r1_mm === 0 && operation.r2_mm === 0) {
+        problems.push("At least one cone radius must be positive.");
+      }
+      if (!isFiniteNumber(operation.h_mm) || operation.h_mm < 0.01) {
+        problems.push("The cone height must be at least 0.01 mm.");
+      }
+      break;
+    }
+    case "create_torus": {
+      if (!isFiniteNumber(operation.r_major_mm) || operation.r_major_mm < 0.01) {
+        problems.push("The torus major radius must be at least 0.01 mm.");
+      }
+      if (!isFiniteNumber(operation.r_minor_mm) || operation.r_minor_mm < 0.01) {
+        problems.push("The torus minor radius must be at least 0.01 mm.");
+      }
+      if (isFiniteNumber(operation.r_major_mm) && isFiniteNumber(operation.r_minor_mm) && operation.r_major_mm <= operation.r_minor_mm) {
+        problems.push("The torus major radius must exceed the minor radius.");
+      }
+      break;
+    }
+    case "scale_active": {
+      if (!isFiniteNumber(operation.factor) || operation.factor <= 0) {
+        problems.push("The scale factor must be a finite positive number.");
+      }
+      break;
+    }
+    case "rotate_active": {
+      if (!isPoint3(operation.axis_origin)) {
+        problems.push("The rotation axis origin needs three finite coordinates.");
+      }
+      if (!isPoint3(operation.axis_direction)) {
+        problems.push("The rotation axis direction needs three finite numbers.");
+      } else {
+        const [dx, dy, dz] = operation.axis_direction;
+        if (Math.sqrt(dx * dx + dy * dy + dz * dz) < 0.01) {
+          problems.push("The rotation axis direction must not be zero-length.");
+        }
+      }
+      if (!isFiniteNumber(operation.angle_rad)) {
+        problems.push("The rotation angle must be a finite number (in radians).");
+      }
+      break;
+    }
+    case "offset_active": {
+      if (!isFiniteNumber(operation.offset_mm)) {
+        problems.push("The offset distance must be a finite number.");
+      }
+      break;
+    }
+    case "sew_active": {
+      if (!isFiniteNumber(operation.tolerance_mm) || operation.tolerance_mm <= 0) {
+        problems.push("The sew tolerance must be a positive number.");
+      }
+      break;
+    }
+    case "clean_active": {
+      // No parameters to validate.
+      break;
+    }
+    case "draft_angle": {
+      if (operation.face_ids.length === 0) {
+        problems.push("Select at least one face to apply the draft angle to.");
+      }
+      if (!isFiniteNumber(operation.angle_rad) || operation.angle_rad <= 0) {
+        problems.push("The draft angle must be a positive number (in radians).");
+      }
+      if (!isPoint3(operation.pull_direction)) {
+        problems.push("The pull direction needs three finite numbers.");
+      } else {
+        const [dx, dy, dz] = operation.pull_direction;
+        if (Math.sqrt(dx * dx + dy * dy + dz * dz) < 0.01) {
+          problems.push("The pull direction must not be zero-length.");
+        }
+      }
+      problems.push("DraftAngle is stubbed — requires cadrum C++ extension not available in 0.8.16.");
+      break;
+    }
   }
 
   return problems;
@@ -157,6 +414,9 @@ export function validateProfile(profile: ProfileValue): string[] {
         problems.push("The circle plane normal cannot be a zero vector.");
       }
     }
+    if (!isPoint3(profile.center_mm)) {
+      problems.push("The circle center needs three finite coordinates.");
+    }
   }
   return problems;
 }
@@ -192,12 +452,62 @@ export function rectangleProfile(widthMm: number, heightMm: number): ProfileValu
   };
 }
 
-/** A circular profile in the plane whose normal is +Z. */
-export function circleProfile(radiusMm: number): ProfileValue {
-  return { profile: "circle", r_mm: radiusMm, normal: [0, 0, 1] };
+/** A circular profile in the plane whose normal is +Z, centred on the given point. */
+export function circleProfile(radiusMm: number, centerMm: Point3 = [0, 0, 0]): ProfileValue {
+  return { profile: "circle", r_mm: radiusMm, normal: [0, 0, 1], center_mm: centerMm };
 }
 
 /** "The edges lying on this Z plane" — how a top or bottom face is selected. */
 export function edgesAtZ(zMm: number, tolMm = 1e-6): EdgeSetValue {
   return { edges: "at_z", z_mm: zMm, tol_mm: tolMm };
+}
+
+/**
+ * Map human-readable operation names (from the kernel's `model_available_operations`
+ * IPC) to the `ModellingOperation["op"]` discriminator. Names the kernel doesn't
+ * recognise are silently dropped — the list is a filter, not a validator.
+ */
+const NAME_TO_OP: Record<string, ModellingOperation["op"]> = {
+  Box: "extrude_profile",
+  Cylinder: "extrude_profile",
+  Extrude: "extrude_profile",
+  Translate: "translate_active" as ModellingOperation["op"],
+  Boolean: "boolean_active",
+  Fillet: "fillet_active",
+  Chamfer: "chamfer_active",
+  Loft: "loft_active",
+  Sweep: "sweep_active",
+  Revolve: "revolve_active",
+  // Tier 1 modelling operations
+  Hole: "hole_active",
+  Shell: "shell_active",
+  "Rect Pattern": "rect_pattern_active",
+  "Circ Pattern": "circ_pattern_active",
+  Mirror: "mirror_active",
+  "Work Plane": "create_work_plane",
+  "Work Axis": "create_work_axis",
+  // Tier 2
+  Sphere: "create_sphere",
+  Cone: "create_cone",
+  Torus: "create_torus",
+  Scale: "scale_active",
+  Rotate: "rotate_active",
+  Offset: "offset_active",
+  Sew: "sew_active",
+  Clean: "clean_active",
+  Draft: "draft_angle",
+};
+
+/**
+ * Filter a list of operation names (from `model_available_operations`) to only
+ * those that map to valid `ModellingOperation` ops. Returns the set of available
+ * op strings for use in UI filtering.
+ */
+export function availableOpSet(names: string[]): Set<ModellingOperation["op"]> {
+  const ops = new Set<ModellingOperation["op"]>();
+  for (const name of names) {
+    const op = NAME_TO_OP[name];
+    if (op) ops.add(op);
+  }
+  return ops;
 }

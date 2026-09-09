@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 64" role="img" aria-labelledby="title desc">
+  <title id="title">ZylForge</title>
+  <desc id="desc">ZylForge wordmark: geometric Z mark followed by the brand name in industrial sans-serif.</desc>
+  <defs>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <!-- Mark: geometric Z in a rounded square -->
+  <rect x="0" y="0" width="64" height="64" rx="10" fill="url(#bg-grad)"/>
+  <path fill="#fff" d="M12 14h40v9L26 42h26v9H12V42l26-19H12z"/>
+  <path fill="none" stroke="#3b82f6" stroke-linecap="round" stroke-width="3" d="M20 19h24M20 45h24" opacity=".6"/>
+  <!-- Wordmark -->
+  <text x="80" y="47" font-family="'Inter','Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="36" font-weight="700" letter-spacing="2" fill="#e2e8f0">
+    ZYL<tspan fill="#3b82f6">FORGE</tspan>
+  </text>
+  <!-- Tagline -->
+  <text x="80" y="60" font-family="'Inter','Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="9" font-weight="400" letter-spacing="4" fill="#64748b" text-transform="uppercase">
+    ENGINEERING OPERATING SYSTEM
+  </text>
+</svg>

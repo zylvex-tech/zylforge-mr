@@ -1,0 +1,45 @@
+{
+  "name": "@zylforge/mcp",
+  "version": "0.1.0",
+  "description": "ZylForge Universal MCP server — exposes the ZylForge engineering kernel (OCCT 8.0.0 modelling, FEA, CAM, measurement, materials, Ed25519 release) as Model Context Protocol tools. Propose-only governance: AI clients plan; humans approve in-app.",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "zylforge-mcp": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/index.js",
+    "dev": "tsx watch src/index.ts",
+    "selftest": "node dist/index.js --selftest",
+    "clean": "rm -rf dist"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "zylforge",
+    "cad",
+    "occt",
+    "fea",
+    "cam",
+    "engineering"
+  ],
+  "license": "SEE LICENSE IN ../../docs/THIRD_PARTY_LICENSES.md",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.18.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3"
+  }
+}

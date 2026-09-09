@@ -8,19 +8,28 @@
 //! on regeneration (ratified X1).
 
 use crate::model::{
-    DerivedTopologySummary, EntityRef, Feature, FeatureId, FeatureKind, FeatureState, Model, ModelError,
-    ModelResult, Parameter, ParameterValue, ProjectId,
+    DerivedTopologySummary, EntityRef, EntityRefKind, EntityResolution, Feature, FeatureId,
+    FeatureKind, FeatureState, Model, ModelError, ModelResult, Origin, Parameter, ParameterValue,
+    ProjectId,
 };
 use serde_json::{json, Map, Value};
 
 /// Build the v3 document JSON for a single model under a project.
 pub fn to_v3_document(project_id: &ProjectId, model: &Model) -> Value {
     let fingerprint = crate::model::model_fingerprint(model);
+    let imports: Vec<Value> = model.imports.iter().map(|imp| {
+        json!({
+            "id": imp.id,
+            "path": imp.path,
+            "fingerprint": imp.fingerprint,
+        })
+    }).collect();
     json!({
         "schema_version": 3,
         "project_id": project_id.0,
         "model_id": model.id.0,
         "model_fingerprint": fingerprint,
+        "imports": imports,
         "parameters": model.parameters.iter().map(parameter_to_value).collect::<Vec<_>>(),
         "features": model.features.iter().map(|f| feature_to_value(f)).collect::<Vec<_>>(),
         "rollback": null,
@@ -111,6 +120,23 @@ fn feature_kind_to_value(k: &FeatureKind) -> Value {
         FeatureKind::ChamferEdges => json!({ "kind": "chamfer_edges" }),
         FeatureKind::LoftSections => json!({ "kind": "loft_sections" }),
         FeatureKind::SweepPath => json!({ "kind": "sweep_path" }),
+        FeatureKind::RevolvePath => json!({ "kind": "revolve_path" }),
+        FeatureKind::HoleBody => json!({ "kind": "hole_body" }),
+        FeatureKind::ShellBody => json!({ "kind": "shell_body" }),
+        FeatureKind::DraftAngle => json!({ "kind": "draft_angle" }),
+        FeatureKind::RectPattern => json!({ "kind": "rect_pattern" }),
+        FeatureKind::CircPattern => json!({ "kind": "circ_pattern" }),
+        FeatureKind::MirrorBody => json!({ "kind": "mirror_body" }),
+        FeatureKind::WorkPlane => json!({ "kind": "work_plane" }),
+        FeatureKind::WorkAxis => json!({ "kind": "work_axis" }),
+        FeatureKind::PrimitiveSphere => json!({ "kind": "primitive_sphere" }),
+        FeatureKind::PrimitiveCone => json!({ "kind": "primitive_cone" }),
+        FeatureKind::PrimitiveTorus => json!({ "kind": "primitive_torus" }),
+        FeatureKind::ScaleBody => json!({ "kind": "scale_body" }),
+        FeatureKind::RotateBody => json!({ "kind": "rotate_body" }),
+        FeatureKind::OffsetBody => json!({ "kind": "offset_body" }),
+        FeatureKind::SewBody => json!({ "kind": "sew_body" }),
+        FeatureKind::CleanBody => json!({ "kind": "clean_body" }),
     }
 }
 
@@ -145,6 +171,60 @@ fn entity_ref_to_value(r: &EntityRef) -> Value {
     })
 }
 
+fn entity_ref_from_value(v: &Value) -> ModelResult<EntityRef> {
+    let kind_str = v.get("kind").and_then(|x| x.as_str())
+        .ok_or_else(|| ModelError::V3Schema("entity ref missing kind".into()))?;
+    let kind = match kind_str {
+        "vertex" => EntityRefKind::Vertex,
+        "edge" => EntityRefKind::Edge,
+        "face" => EntityRefKind::Face,
+        "body" => EntityRefKind::Body,
+        "sketch" => EntityRefKind::Sketch,
+        other => return Err(ModelError::V3Schema(format!("unknown entity ref kind: {other}"))),
+    };
+    let origin_obj = v.get("origin").and_then(|x| x.as_object())
+        .ok_or_else(|| ModelError::V3Schema("entity ref missing origin object".into()))?;
+    let origin = match origin_obj.get("origin").and_then(|x| x.as_str()).unwrap_or("generated") {
+        "generated" => crate::model::Origin::Generated {
+            feature: crate::model::FeatureId::from_string(
+                origin_obj.get("feature").and_then(|x| x.as_str())
+                    .ok_or_else(|| ModelError::V3Schema("generated origin missing feature".into()))?
+                    .to_string(),
+            ),
+            role: origin_obj.get("role").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+            slot: origin_obj.get("slot").and_then(|x| x.as_u64()).unwrap_or(0) as usize,
+        },
+        "imported" => crate::model::Origin::Imported {
+            import: origin_obj.get("import").and_then(|x| x.as_str())
+                .ok_or_else(|| ModelError::V3Schema("imported origin missing import".into()))?
+                .to_string(),
+            slot: origin_obj.get("slot").and_then(|x| x.as_u64()).unwrap_or(0) as usize,
+        },
+        other => return Err(ModelError::V3Schema(format!("unknown origin type: {other}"))),
+    };
+    let descriptor = v.get("descriptor").and_then(|x| x.as_str())
+        .ok_or_else(|| ModelError::V3Schema("entity ref missing descriptor".into()))?
+        .to_string();
+    let resolution = match v.get("resolution") {
+        Some(r) if r.is_string() && r.as_str() == Some("resolved") => EntityResolution::Resolved,
+        Some(r) if r.is_object() => {
+            if let Some(reason) = r.get("reason").and_then(|x| x.as_str()) {
+                if r.get("resolution").and_then(|x| x.as_str()) == Some("invalidated") {
+                    EntityResolution::Invalidated { reason: reason.to_string() }
+                } else if r.get("resolution").and_then(|x| x.as_str()) == Some("ambiguous") {
+                    EntityResolution::Ambiguous { reason: reason.to_string() }
+                } else {
+                    EntityResolution::Resolved
+                }
+            } else {
+                EntityResolution::Resolved
+            }
+        }
+        _ => EntityResolution::Resolved,
+    };
+    Ok(EntityRef { kind, origin, descriptor, resolution })
+}
+
 /// Parse a v3 document back into a [`Model`] (definition only; verification is
 /// recomputed by the kernel on load).
 pub fn from_v3_document(doc: &Value) -> ModelResult<Model> {
@@ -163,6 +243,18 @@ pub fn from_v3_document(doc: &Value) -> ModelResult<Model> {
         .to_string();
     let mut model = Model::new(crate::model::ModelId::from_string(model_id));
 
+    if let Some(imports_val) = obj.get("imports") {
+        if let Some(imports) = imports_val.as_array() {
+            for imp in imports {
+                let id = imp.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let path = imp.get("path").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let fingerprint = imp.get("fingerprint").cloned();
+                model.imports.push(crate::model::ModelImport { id, path, fingerprint });
+            }
+        } else {
+            return Err(ModelError::V3Schema("imports must be an array".into()));
+        }
+    }
     if let Some(params) = obj.get("parameters").and_then(|v| v.as_array()) {
         for p in params {
             model.parameters.push(parameter_from_value(p)?);
@@ -317,6 +409,17 @@ fn feature_from_value(v: &Value) -> ModelResult<Feature> {
         .get("authored_index")
         .and_then(|x| x.as_u64())
         .unwrap_or(0) as usize;
+    if let Some(refs_val) = v.get("source_refs") {
+        if let Some(refs) = refs_val.as_array() {
+            for r in refs {
+                feature.source_refs.push(entity_ref_from_value(r)?);
+            }
+        } else {
+            return Err(ModelError::V3Schema(
+                "source_refs must be an array".into(),
+            ));
+        }
+    }
     if let Some(provenance) = v.get("provenance").and_then(|x| x.as_object()) {
         feature.provenance.origin = provenance
             .get("origin")
@@ -366,6 +469,23 @@ fn feature_kind_from_value(v: &Value) -> ModelResult<FeatureKind> {
         "chamfer_edges" => FeatureKind::ChamferEdges,
         "loft_sections" => FeatureKind::LoftSections,
         "sweep_path" => FeatureKind::SweepPath,
+        "revolve_path" => FeatureKind::RevolvePath,
+        "hole_body" => FeatureKind::HoleBody,
+        "shell_body" => FeatureKind::ShellBody,
+        "draft_angle" => FeatureKind::DraftAngle,
+        "rect_pattern" => FeatureKind::RectPattern,
+        "circ_pattern" => FeatureKind::CircPattern,
+        "mirror_body" => FeatureKind::MirrorBody,
+        "work_plane" => FeatureKind::WorkPlane,
+        "work_axis" => FeatureKind::WorkAxis,
+        "primitive_sphere" => FeatureKind::PrimitiveSphere,
+        "primitive_cone" => FeatureKind::PrimitiveCone,
+        "primitive_torus" => FeatureKind::PrimitiveTorus,
+        "scale_body" => FeatureKind::ScaleBody,
+        "rotate_body" => FeatureKind::RotateBody,
+        "offset_body" => FeatureKind::OffsetBody,
+        "sew_body" => FeatureKind::SewBody,
+        "clean_body" => FeatureKind::CleanBody,
         other => return Err(ModelError::V3Schema(format!("unknown feature kind {other:?}"))),
     };
     Ok(k)

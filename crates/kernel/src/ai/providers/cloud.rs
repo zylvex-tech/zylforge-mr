@@ -394,7 +394,7 @@ mod tests {
 
     fn cfg() -> CloudProviderConfig {
         CloudProviderConfig {
-            api_key: "test-fixture-not-a-real-key".into(),
+            api_key: "sk-test-fixture-placeholder".into(),
             base_url: "https://api.example.com/v1".into(),
             model: "test-model".into(),
             timeout_secs: 5,
@@ -432,7 +432,7 @@ mod tests {
         assert!(sent.url.ends_with("/chat/completions"));
         assert_eq!(
             sent.headers.get("authorization").map(String::as_str),
-            Some("Bearer test-fixture-not-a-real-key")
+            Some("Bearer sk-test-fixture-placeholder")
         );
         assert!(sent.body.contains("\"response_format\""));
         assert!(sent.body.contains("\"role\":\"system\""));
@@ -471,7 +471,7 @@ mod tests {
     fn provider_error_diagnostics_never_include_response_body_or_secret() {
         let mock = Arc::new(MockTransport::new().push_post(Ok(HttpResponse {
             status: 500,
-            body: "secret-response-body test-fixture-not-a-real-key".into(),
+            body: "secret-response-body sk-test-fixture-placeholder".into(),
         })));
         let p = OpenAiCompatibleProvider::new("openai", "OpenAI", cfg(), mock);
         let error = p.infer_intent(&IntentRequest::new("x", "s")).unwrap_err();
@@ -521,7 +521,7 @@ mod tests {
         assert!(sent.url.ends_with("/v1/messages"));
         assert_eq!(
             sent.headers.get("x-api-key").map(String::as_str),
-            Some("test-fixture-not-a-real-key")
+            Some("sk-test-fixture-placeholder")
         );
         assert_eq!(
             sent.headers.get("anthropic-version").map(String::as_str),

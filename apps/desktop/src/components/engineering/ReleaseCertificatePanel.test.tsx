@@ -34,13 +34,14 @@ describe("ReleaseCertificatePanel — issuing", () => {
   it("sends the typed request to the kernel and renders the issuance summary", async () => {
     const invoke = vi
       .fn()
+      .mockResolvedValueOnce(null) // get_session_model_fingerprint
       .mockResolvedValueOnce(JSON.stringify({ certificate: CERT, qr_payload: "ZFREL1\n…" }));
     render(<ReleaseCertificatePanel invoke={invoke} />);
     fillIssueForm();
     fireEvent.click(screen.getByTestId("issue"));
 
     await waitFor(() => expect(screen.getByTestId("issued-block")).toBeTruthy());
-    const [cmd, args] = invoke.mock.calls[0];
+    const [cmd, args] = invoke.mock.calls[1];
     expect(cmd).toBe("release_issue_certificate");
     const request = (args as { request: Record<string, unknown> }).request;
     expect(request.certificate_id).toBe("cert-0001");
@@ -51,6 +52,7 @@ describe("ReleaseCertificatePanel — issuing", () => {
   it("renders the QR payload when the kernel produced one", async () => {
     const invoke = vi
       .fn()
+      .mockResolvedValueOnce(null) // get_session_model_fingerprint
       .mockResolvedValueOnce(JSON.stringify({ certificate: CERT, qr_payload: "ZFREL1\ncert-0001" }));
     render(<ReleaseCertificatePanel invoke={invoke} />);
     fillIssueForm();
@@ -64,6 +66,7 @@ describe("ReleaseCertificatePanel — issuing", () => {
   it("says the QR form is unavailable and shows the JSON when qr_payload is null", async () => {
     const invoke = vi
       .fn()
+      .mockResolvedValueOnce(null) // get_session_model_fingerprint
       .mockResolvedValueOnce(JSON.stringify({ certificate: CERT, qr_payload: null }));
     render(<ReleaseCertificatePanel invoke={invoke} />);
     fillIssueForm();
@@ -79,7 +82,8 @@ describe("ReleaseCertificatePanel — issuing", () => {
   });
 
   it("disables signing until every required field is present", () => {
-    render(<ReleaseCertificatePanel invoke={vi.fn()} />);
+    const invoke = vi.fn().mockResolvedValueOnce(null); // get_session_model_fingerprint
+    render(<ReleaseCertificatePanel invoke={invoke} />);
     expect(screen.getByTestId("issue")).toHaveProperty("disabled", true);
     fillIssueForm();
     expect(screen.getByTestId("issue")).toHaveProperty("disabled", false);
@@ -88,6 +92,7 @@ describe("ReleaseCertificatePanel — issuing", () => {
   it("surfaces a kernel refusal verbatim", async () => {
     const invoke = vi
       .fn()
+      .mockResolvedValueOnce(null) // get_session_model_fingerprint
       .mockRejectedValueOnce(new Error("RELEASE_KEY_UNAVAILABLE: no credential backend"));
     render(<ReleaseCertificatePanel invoke={invoke} />);
     fillIssueForm();
@@ -100,7 +105,9 @@ describe("ReleaseCertificatePanel — issuing", () => {
 
 describe("ReleaseCertificatePanel — verifying", () => {
   it("shows the kernel's operator message, not a panel-composed label", async () => {
-    const invoke = vi.fn().mockResolvedValueOnce(
+    const invoke = vi.fn()
+      .mockResolvedValueOnce(null) // get_session_model_fingerprint
+      .mockResolvedValueOnce(
       JSON.stringify({
         verdict: "step_file_mismatch",
         may_manufacture: false,
@@ -118,7 +125,9 @@ describe("ReleaseCertificatePanel — verifying", () => {
   });
 
   it("styles a refusal as a failure and an approval as a pass", async () => {
-    const good = vi.fn().mockResolvedValueOnce(
+    const good = vi.fn()
+      .mockResolvedValueOnce(null) // get_session_model_fingerprint
+      .mockResolvedValueOnce(
       JSON.stringify({ verdict: "authentic", may_manufacture: true, operator_message: "APPROVED — safe to machine." }),
     );
     const { unmount } = render(<ReleaseCertificatePanel invoke={good} />);
@@ -128,7 +137,9 @@ describe("ReleaseCertificatePanel — verifying", () => {
     await waitFor(() => expect(screen.getByTestId("verdict").className).toContain("right"));
     unmount();
 
-    const bad = vi.fn().mockResolvedValueOnce(
+    const bad = vi.fn()
+      .mockResolvedValueOnce(null) // get_session_model_fingerprint
+      .mockResolvedValueOnce(
       JSON.stringify({ verdict: "untrusted_signer", may_manufacture: false, operator_message: "DO NOT MACHINE" }),
     );
     render(<ReleaseCertificatePanel invoke={bad} />);
@@ -143,6 +154,7 @@ describe("ReleaseCertificatePanel — the public key", () => {
   it("displays the distributable key when requested", async () => {
     const invoke = vi
       .fn()
+      .mockResolvedValueOnce(null) // get_session_model_fingerprint
       .mockResolvedValueOnce(JSON.stringify({ public_key: "a".repeat(64), note: "distribute" }));
     render(<ReleaseCertificatePanel invoke={invoke} />);
     fireEvent.click(screen.getByTestId("show-public-key"));
@@ -153,7 +165,9 @@ describe("ReleaseCertificatePanel — the public key", () => {
   });
 
   it("refuses to display a malformed key, saying so instead", async () => {
-    const invoke = vi.fn().mockResolvedValueOnce(JSON.stringify({ public_key: "zz", note: "" }));
+    const invoke = vi.fn()
+      .mockResolvedValueOnce(null) // get_session_model_fingerprint
+      .mockResolvedValueOnce(JSON.stringify({ public_key: "zz", note: "" }));
     render(<ReleaseCertificatePanel invoke={invoke} />);
     fireEvent.click(screen.getByTestId("show-public-key"));
     await waitFor(() =>

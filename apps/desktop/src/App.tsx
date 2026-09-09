@@ -54,6 +54,9 @@ import MaterialsScreen from "./components/engineering/MaterialsScreen";
 import MachinesScreen from "./components/engineering/MachinesScreen";
 import StandardsScreen from "./components/engineering/StandardsScreen";
 import ViewportScreen from "./components/viewport/ViewportScreen";
+import FeaScreen from "./components/engineering/FeaScreen";
+import CamScreen from "./components/engineering/CamScreen";
+import EngineeringPackageScreen from "./components/engineering/EngineeringPackageScreen";
 
 // Education product vertical (first-class) + Institution administration
 import EducationScreen from "./screens/education/EducationScreen";
@@ -197,8 +200,9 @@ function App() {
                       <Route path="engineering/cad" element={<EngineeringCommandCenter />} />
                       <Route path="engineering/geometry" element={<EngineeringCommandCenter />} />
                       <Route path="engineering/validation" element={<EngineeringCommandCenter />} />
-                      <Route path="engineering/analysis" element={<EngineeringCommandCenter />} />
-                      <Route path="engineering/manufacturing" element={<EngineeringCommandCenter />} />
+                      <Route path="engineering/analysis" element={<FeaScreen />} />
+                      <Route path="engineering/manufacturing" element={<CamScreen />} />
+                      <Route path="engineering/package" element={<EngineeringPackageScreen />} />
                       <Route path="engineering/materials" element={<MaterialsScreen />} />
                       <Route path="engineering/machines" element={<MachinesScreen />} />
                       <Route path="engineering/standards" element={<StandardsScreen />} />

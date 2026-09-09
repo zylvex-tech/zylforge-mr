@@ -80,12 +80,12 @@ describe("validateProfile", () => {
   });
 
   it("refuses a zero-vector circle normal", () => {
-    const problems = validateProfile({ profile: "circle", r_mm: 5, normal: [0, 0, 0] });
+    const problems = validateProfile({ profile: "circle", r_mm: 5, normal: [0, 0, 0], center_mm: [0, 0, 0] });
     expect(problems.join(" ")).toContain("zero vector");
   });
 
   it("refuses a sub-minimum radius", () => {
-    expect(validateProfile({ profile: "circle", r_mm: 0, normal: [0, 0, 1] }).join(" ")).toContain(
+    expect(validateProfile({ profile: "circle", r_mm: 0, normal: [0, 0, 1], center_mm: [0, 0, 0] }).join(" ")).toContain(
       "at least 0.01 mm",
     );
   });

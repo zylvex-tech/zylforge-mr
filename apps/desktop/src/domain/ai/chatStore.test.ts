@@ -17,6 +17,11 @@ vi.mock("./runtime", () => ({
   newId: () => `test-id-${++state.idSeq.n}`,
 }));
 
+vi.mock("./projectContext", () => ({
+  buildProjectContext: () => Promise.resolve(null),
+  formatProjectContext: () => "",
+}));
+
 import {
   CHAT_STORAGE_KEY,
   CHAT_STORAGE_LIMIT,
@@ -85,12 +90,35 @@ describe("chatStore pure helpers", () => {
     expect(request.messages.some((m) => m.role === "user" && m.content === "measure this")).toBe(true);
   });
 
-  it("ENGINEERING_TOOLS advertises the box, cylinder, and translate tools", () => {
+  it("ENGINEERING_TOOLS advertises all modelling tools", () => {
     const names = ENGINEERING_TOOLS.map((t) => t.name);
     expect(names).toEqual([
       "create_primitive_box",
       "create_primitive_cylinder",
       "translate_geometry",
+      "extrude_profile",
+      "boolean_active",
+      "fillet_active",
+      "chamfer_active",
+      "loft_active",
+      "sweep_active",
+      "revolve_active",
+      "hole_active",
+      "shell_active",
+      "rect_pattern_active",
+      "circ_pattern_active",
+      "mirror_active",
+      "create_work_plane",
+      "create_work_axis",
+      "create_sphere",
+      "create_cone",
+      "create_torus",
+      "scale_active",
+      "rotate_active",
+      "offset_active",
+      "sew_active",
+      "clean_active",
+      "draft_angle",
     ]);
     for (const tool of ENGINEERING_TOOLS) {
       expect(tool.description.length).toBeGreaterThan(20);
@@ -111,6 +139,29 @@ describe("chatStore pure helpers", () => {
       "create_primitive_box",
       "create_primitive_cylinder",
       "translate_geometry",
+      "extrude_profile",
+      "boolean_active",
+      "fillet_active",
+      "chamfer_active",
+      "loft_active",
+      "sweep_active",
+      "revolve_active",
+      "hole_active",
+      "shell_active",
+      "rect_pattern_active",
+      "circ_pattern_active",
+      "mirror_active",
+      "create_work_plane",
+      "create_work_axis",
+      "create_sphere",
+      "create_cone",
+      "create_torus",
+      "scale_active",
+      "rotate_active",
+      "offset_active",
+      "sew_active",
+      "clean_active",
+      "draft_angle",
     ]);
   });
 
@@ -119,6 +170,7 @@ describe("chatStore pure helpers", () => {
     expect(SYSTEM_PROMPT).toContain("create_primitive_cylinder");
     expect(SYSTEM_PROMPT).toContain("translate_geometry");
     expect(SYSTEM_PROMPT).toContain("millimetres");
+    expect(SYSTEM_PROMPT).toContain("revolve_active");
   });
 
   it("parseAiChatResponse parses object and string payloads and rejects malformed", () => {    const parsed = parseAiChatResponse({

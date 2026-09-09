@@ -3,6 +3,95 @@
 The capability-by-capability production matrix is maintained in
 [`docs/audit/PRODUCTION_COMPLETION_MATRIX.md`](audit/PRODUCTION_COMPLETION_MATRIX.md).
 
+## Capability Update (2026-09-08) — brand system, engineering package, expanded materials, universal MCP, university deck
+
+- **Brand system** — canonical [`docs/brand/BRAND.md`](brand/BRAND.md) defines the
+  ZylForge identity as a product under Zylvex Technologies. Reconciled to the
+  **live parent palette** extracted from `C:\Projects\zylvex-website`
+  (Zinc-950 `#09090B` base, teal `#00D4C8` accent, Inter + JetBrains Mono,
+  framer-motion, glass nav). Flags the parent's own teal mismatch
+  (`#00D4C8` live vs `#00B4D8` brand docs) for the brand owner to reconcile.
+- **Engineering package (idea → manufacture)** — new kernel module
+  `crates/kernel/src/engdoc/` produces the shop-floor outputs:
+  - **Technical drawings** — true orthographic projections (front/top/right) plus
+    isometric, title block, and overall dimensions, generated from the loaded
+    solid's measured edge polylines. Rendered as SVG in-app.
+  - **Bill of materials** — mass = volume × density (never guessed), material
+    rollup, per-line and total mass.
+  - **Cut list** — stock grouped by form/profile/material with kerf-corrected
+    purchase lengths.
+  - **Assembly instructions** — ordered, numbered build steps.
+  - IPC: `engdoc_generate_drawing/bom/cut_list/assembly`; frontend
+    `domain/engdoc.ts` + `EngineeringPackagePanel` at `/app/engineering/package`.
+  - 12 kernel tests + 4 frontend helper tests, all green.
+- **Expanded materials database** — grown from 24 to **68 materials across 13
+  groups** (added stainless steels, nickel superalloys, cast irons, cemented
+  carbide as first-class groups; more aluminum/titanium/copper/tool-steel/plastic/
+  composite grades). Every entry carries ASTM/ISO/SAE/MIL designations and passes
+  physical sanity-range checks.
+- **Universal MCP** — a real Model Context Protocol server at
+  `mcp/zylforge-mcp/` (31 tools: 13 read-only, 18 propose-only) exposing modelling,
+  FEA, CAM, materials, measurement, and release. Preserves the governance
+  invariant structurally: MCP clients can only PROPOSE — mutating tools return an
+  `approval_required` envelope with a provenance hash; execution and Ed25519
+  signing stay in-app behind human approval. Provenance hashing is a byte-exact
+  port of the kernel's `canonical_bytes`. Typechecks, builds, and passes a live
+  MCP handshake + selftest. Spec: [`docs/mcp/UNIVERSAL_MCP.md`](mcp/UNIVERSAL_MCP.md).
+  Roadmap: a local ZylForge daemon bridge (today it ships a mock bridge for
+  deterministic values).
+- **Nigeria university deck** — `build-university-deck.js` generates
+  `ZylForge_Nigeria_University_Deck.pptx` (18 slides, brand-correct, targeting
+  FUTs / flagship federals / NUC-TETFund / private engineering schools). Built
+  and structurally validated. **Visual acceptance pending** — no renderer
+  (LibreOffice) in the build environment to produce page images for the visual gate.
+- **Bug fixed** — the CAM `MaterialFamily`/`ToolMaterial` enums serialized as
+  PascalCase but the IPC layer and frontend used lowercase wire values; added
+  serde renames (`kebab-case` / explicit) so `cam_generate_toolpath` round-trips.
+  This was latent (unit tests construct enums directly); caught by a full
+  `tsc && vite build`.
+
+Baselines after this update: **kernel 441 tests green**, **frontend 542 tests
+green**, `tsc --noEmit` clean, `npm run build` clean, `cargo check --workspace`
+clean.
+
+Known gaps still open (next up): Tier 2 modelling ops (sphere/cone/torus/rotate/
+scale/offset/sew/clean — cadrum has the FFI, not yet wrapped); photorealistic
+rendering; FEA cylinder/prism meshing + sparse solver; CAM profile-from-geometry;
+sketch constraints; workshop capability graph; immersive in-app UI shell overhaul;
+website deployment.
+
+## Capability Update (2026-09-07) — FEA engine, CAM toolpath, education upgrades
+
+Following the modelling operations milestone, the following shipped:
+
+- **FEA (Finite Element Analysis)** — linear elastic tetrahedral solver for box
+  geometries. The kernel generates a structured tet mesh (Freudenthal subdivision),
+  assembles element stiffness matrices (B-matrix, C-matrix), applies boundary
+  conditions via penalty method, solves K·u = F with Gauss elimination, and
+  computes per-element von Mises stress and safety factor. Tauri IPC commands:
+  `fea_supported_check`, `fea_mesh_generate`, `fea_run_analysis`. Frontend
+  `FeaPanel` at `/app/engineering/analysis`. Material library: 5 standard
+  materials (A36, 6061-T6, 7075-T6, 304 Stainless, Ti-6Al-4V). Validated
+  against hand-calculated simple tension (σ = F/A) and safety factor (SF = yield/σ).
+  Kernel 429 tests passing.
+- **CAM toolpath generation** — 2.5D milling operations: contour (outline trace
+  at depth increments), pocket (zigzag fill within boundary), and drill (peck
+  drilling with dwell). G-code generator produces LinuxCNC/GRBL-compatible output
+  (G0/G1, M3/M5, F/S, T M6 tool change). Feeds & speeds computed from the
+  existing material/tool lookup table (SFM → RPM → feed rate). Tauri IPC
+  commands: `cam_feeds_speeds_lookup`, `cam_generate_toolpath`. Frontend
+  `CamPanel` at `/app/engineering/manufacturing`. Kernel 429 tests passing
+  (including 13 new FEA + CAM tests).
+- **Education screen upgrades** — EDU-006 Portfolio → live, EDU-010 Institution
+  Setup → live, EDU-011 User Management → live, EDU-016 FEA & Validation → live
+  (kernel FEA now real); EDU-005 Assignments, EDU-008 Course Management,
+  EDU-009 Lesson Creation, EDU-012 Licensing → coming-online. Screens live: 12/16.
+  Frontend 538 tests passing.
+
+Known gaps: FEA supports box geometry only (cylinder/prism v2); CAM supports
+2.5D milling (no 3+2 or simultaneous 5-axis); no sparse solver (dense Gauss
+for <1000 elements); no mesh visualization in viewport yet.
+
 ## Capability Update (2026-09-07) — loft, sweep, AI tools, native dialogs
 
 Since the packaging verification below, the following shipped and are covered by
@@ -67,7 +156,7 @@ A full runtime walkthrough of the installed Tauri desktop app confirmed:
 - **Governance form styling** — inputs, labels, and blocks use consistent
   spacing, focus rings, and theme-aware tokens.
 
-Known gaps, stated plainly: no FEA, no CAM/G-code, no workshop capability
+Known gaps, stated plainly: no workshop capability
 graph, no sketch constraints (profiles are numeric), AP242 export (ships
 AP214), cross-platform clients. Test-infrastructure note: the desktop Rust
 suite must run with `--test-threads=1` (OCCT worker startup contends under

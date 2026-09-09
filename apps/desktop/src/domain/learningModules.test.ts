@@ -16,11 +16,14 @@ const REQUIRED_ORDER = [
   "materials-selection",
   "machining-feeds-speeds",
   "intro-fea-static-stress",
+  "boolean-operations",
+  "export-collaboration",
+  "ai-assisted-engineering",
 ];
 
 describe("learning module catalog", () => {
-  it("contains exactly 6 modules with unique, well-formed metadata", () => {
-    expect(LEARNING_MODULES).toHaveLength(6);
+  it("contains exactly 9 modules with unique, well-formed metadata", () => {
+    expect(LEARNING_MODULES).toHaveLength(9);
 
     const ids = LEARNING_MODULES.map((module) => module.id);
     expect(new Set(ids).size).toBe(ids.length);

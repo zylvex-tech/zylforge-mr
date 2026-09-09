@@ -24,6 +24,8 @@ import {
   type AttachmentDescriptor,
 } from "../../domain/ai/attachments";
 import { useChatStore, type ChatMessage } from "../../domain/ai/chatStore";
+import { useSessionStore } from "../../domain/ai/sessionStore";
+import ChatSessionSidebar from "./ChatSessionSidebar";
 import {
   extractIntentProposal,
   fallbackProposal,
@@ -131,6 +133,8 @@ export default function AiEngineer() {
   const chat = useChatStore();
   const gate = useGateStore();
   const providers = useProviderConfigStore();
+  // Subscribe so the component re-renders on session changes (binding intentionally unused).
+  useSessionStore();
 
   const [composer, setComposer] = useState("");
   const [attachments, setAttachments] = useState<AttachmentDescriptor[]>([]);
@@ -140,6 +144,7 @@ export default function AiEngineer() {
   const [endpointDraft, setEndpointDraft] = useState("");
   const [modelDraft, setModelDraft] = useState("");
   const [secret, setSecret] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recognizerRef = useRef<RecognizerHandle | null>(null);
@@ -349,6 +354,38 @@ export default function AiEngineer() {
           <p className="aie-head-sub">Socratic gatekeeper · intent → gate → executable plan</p>
         </div>
         <div className="aie-head-tools">
+          <button
+            type="button"
+            className="aie-ghost-btn"
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            title={sidebarOpen ? "Hide chat sessions" : "Show chat sessions"}
+          >
+            {sidebarOpen ? "◀ Chats" : "▶ Chats"}
+          </button>
+          <button
+            type="button"
+            className="aie-ghost-btn"
+            onClick={() => chat.copyChat()}
+            title="Copy entire chat to clipboard"
+          >
+            📋 Copy
+          </button>
+          <button
+            type="button"
+            className="aie-ghost-btn"
+            onClick={() => chat.exportChat("markdown")}
+            title="Export chat as Markdown"
+          >
+            📄 Export MD
+          </button>
+          <button
+            type="button"
+            className="aie-ghost-btn"
+            onClick={() => chat.exportChat("json")}
+            title="Export chat as JSON"
+          >
+            {} Export JSON
+          </button>
           <label className="aie-provider-select-label" htmlFor="aie-provider-select">
             Provider
           </label>
@@ -393,6 +430,9 @@ export default function AiEngineer() {
       )}
 
       <div className="aie-body">
+        {sidebarOpen && (
+          <ChatSessionSidebar />
+        )}
         <section className="aie-thread" aria-label="Conversation">
           <div className="aie-messages" ref={threadRef} aria-live="polite">
             {chat.messages.length === 0 && (
@@ -450,6 +490,14 @@ export default function AiEngineer() {
 
                   {!isUser && !isSystem && (
                     <div className="aie-turn-actions">
+                      <button
+                        type="button"
+                        className="aie-ghost-btn aie-copy-msg-btn"
+                        onClick={() => void navigator.clipboard.writeText(msg.content).catch(() => {})}
+                        title="Copy message"
+                      >
+                        📋
+                      </button>
                       <button
                         type="button"
                         className="aie-gate-btn"
@@ -1029,8 +1077,32 @@ function parseSweepGoal(args: string): string | null {
   }
 }
 
+/** Parse `revolve_active` arguments into a goal string. */
+function parseRevolveGoal(args: string): string | null {
+  try {
+    const parsed = JSON.parse(args) as Record<string, unknown>;
+    const profile = parsed.profile as Record<string, unknown> | undefined;
+    if (!profile) return null;
+    const kind = profile.profile === "circle" ? `circle r=${profile.r_mm}mm` : "polygon";
+    const angle = typeof parsed.angle_rad === "number" ? parsed.angle_rad : 0;
+    const degrees = Math.round((angle * 180) / Math.PI);
+    return `revolve ${kind} ${degrees}°`;
+  } catch {
+    return null;
+  }
+}
+
 /** Names of tool calls that route through plan_modelling_operation (typed ops). */
-const MODELLING_TOOL_NAMES = new Set(["extrude_profile", "boolean_active", "fillet_active", "chamfer_active", "loft_active", "sweep_active"]);
+const MODELLING_TOOL_NAMES = new Set([
+  "extrude_profile", "boolean_active", "fillet_active", "chamfer_active",
+  "loft_active", "sweep_active", "revolve_active",
+  // Tier 1
+  "hole_active", "shell_active", "rect_pattern_active", "circ_pattern_active", "mirror_active",
+  "create_work_plane", "create_work_axis",
+  // Tier 2
+  "create_sphere", "create_cone", "create_torus",
+  "scale_active", "rotate_active", "offset_active", "sew_active", "clean_active", "draft_angle",
+]);
 
 function toolCallGoal(toolCall: { name: string; arguments: string }): string | null {
   switch (toolCall.name) {
@@ -1052,6 +1124,8 @@ function toolCallGoal(toolCall: { name: string; arguments: string }): string | n
       return parseLoftGoal(toolCall.arguments);
     case "sweep_active":
       return parseSweepGoal(toolCall.arguments);
+    case "revolve_active":
+      return parseRevolveGoal(toolCall.arguments);
     default:
       return null;
   }
@@ -1079,7 +1153,8 @@ function ToolCallCard({ toolCall }: ToolCallCardProps) {
           : toolCall.name === "fillet_active" ? "fillet_active"
           : toolCall.name === "chamfer_active" ? "chamfer_active"
           : toolCall.name === "loft_active" ? "loft_active"
-          : "sweep_active";
+          : toolCall.name === "sweep_active" ? "sweep_active"
+          : "revolve_active";
         outcome = await bridge.executeModelling(operation);
       } catch {
         outcome = { ok: false as const, stage: "parse", error: "Failed to parse tool call arguments." };

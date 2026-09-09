@@ -84,22 +84,47 @@ fn is_degenerate_edge(edge: &EdgeData) -> bool {
 pub fn stable_topology_descriptors(shape: &isolated_parser::ShapeData) -> Vec<String> {
     let edge_length: std::collections::HashMap<u64, f64> =
         shape.edges.iter().map(|e| (e.id, e.length_mm)).collect();
+    // Build a lookup from edge id to geometric key for face descriptor enrichment.
+    let edge_key_lookup: std::collections::HashMap<u64, String> = shape
+        .edges
+        .iter()
+        .map(|e| (e.id, geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm)))
+        .collect();
 
     let mut descriptors = Vec::with_capacity(shape.faces.len() + shape.edges.len());
 
     for face in &shape.faces {
-        let mut lengths: Vec<i64> = face
-            .edge_ids
-            .iter()
-            .map(|id| quantize(edge_length.get(id).copied().unwrap_or(f64::NAN)))
-            .collect();
-        lengths.sort_unstable();
-        let joined: Vec<String> = lengths.iter().map(|l| l.to_string()).collect();
-        descriptors.push(format!(
-            "face:edges={}:lengths={}",
-            face.edge_ids.len(),
-            joined.join(",")
-        ));
+        // Enriched face descriptor: use geometric edge keys when available
+        // (parallel to edge_keys field), falling back to quantized lengths
+        // for backward compatibility with payloads that lack edge_keys.
+        let mut parts: Vec<String> = Vec::with_capacity(face.edge_ids.len());
+        if face.edge_keys.len() == face.edge_ids.len() && !face.edge_keys.is_empty() {
+            // Use the pre-computed geometric edge keys (authoritative).
+            let mut sorted_keys = face.edge_keys.clone();
+            sorted_keys.sort();
+            for key in sorted_keys {
+                parts.push(key);
+            }
+        } else {
+            // Fallback: derive geometric keys from edge id lookup.
+            let mut keys: Vec<String> = face
+                .edge_ids
+                .iter()
+                .map(|id| {
+                    edge_key_lookup
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            format!("len={}", quantize(edge_length.get(id).copied().unwrap_or(f64::NAN)))
+                        })
+                })
+                .collect();
+            keys.sort();
+            for key in keys {
+                parts.push(key);
+            }
+        }
+        descriptors.push(format!("face:n={}:edges={}", face.edge_ids.len(), parts.join(",")));
     }
 
     for edge in &shape.edges {
@@ -115,6 +140,98 @@ pub fn stable_topology_descriptors(shape: &isolated_parser::ShapeData) -> Vec<St
     }
 
     descriptors
+}
+
+/// Compute a geometric face key from the face's boundary edge geometric keys.
+/// This key is stable across processes (no TShape ids), discriminating (uses
+/// full geometric edge keys, not just lengths), and sorted (order-independent).
+///
+/// Two faces with the same sorted set of geometric edge keys are geometrically
+/// identical — they have the same boundary edges in the same positions.
+pub fn face_geometric_key(face: &FaceData, edges: &[EdgeData]) -> String {
+    let edge_key_lookup: std::collections::HashMap<u64, String> = edges
+        .iter()
+        .map(|e| (e.id, geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm)))
+        .collect();
+
+    let mut keys: Vec<String> = if face.edge_keys.len() == face.edge_ids.len() && !face.edge_keys.is_empty() {
+        face.edge_keys.clone()
+    } else {
+        face.edge_ids
+            .iter()
+            .map(|id| {
+                edge_key_lookup
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_else(|| format!("unknown_edge_{}", id))
+            })
+            .collect()
+    };
+    keys.sort();
+    format!("face:n={}:edges={}", keys.len(), keys.join(","))
+}
+
+/// Resolve a face reference from an old shape to a new shape after a
+/// topology-changing operation (boolean, fillet, chamfer, shell, etc.).
+///
+/// Returns:
+/// - `Ok(index)` if exactly one face in `new_shape` matches the old face's geometric key
+/// - `Err("ambiguous")` if multiple faces match equally well
+/// - `Err("invalidated")` if no face matches (the face was destroyed or merged)
+///
+/// The critical safety property: **never silently resolve to the wrong face.**
+pub fn resolve_face_reference(
+    old_face: &FaceData,
+    old_edges: &[EdgeData],
+    new_shape: &isolated_parser::ShapeData,
+) -> Result<usize, String> {
+    let old_key = face_geometric_key(old_face, old_edges);
+    let new_edge_lookup: std::collections::HashMap<u64, String> = new_shape
+        .edges
+        .iter()
+        .map(|e| (e.id, geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm)))
+        .collect();
+
+    let mut matches: Vec<usize> = Vec::new();
+    for (i, new_face) in new_shape.faces.iter().enumerate() {
+        let new_key = if new_face.edge_keys.len() == new_face.edge_ids.len()
+            && !new_face.edge_keys.is_empty()
+        {
+            let mut sorted = new_face.edge_keys.clone();
+            sorted.sort();
+            format!("face:n={}:edges={}", sorted.len(), sorted.join(","))
+        } else {
+            let mut keys: Vec<String> = new_face
+                .edge_ids
+                .iter()
+                .map(|id| {
+                    new_edge_lookup
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| format!("unknown_edge_{}", id))
+                })
+                .collect();
+            keys.sort();
+            format!("face:n={}:edges={}", keys.len(), keys.join(","))
+        };
+
+        if new_key == old_key {
+            matches.push(i);
+        }
+    }
+
+    match matches.len() {
+        0 => Err(format!(
+            "invalidated: face with key '{}' not found in new topology (face was destroyed or merged)",
+            old_key
+        )),
+        1 => Ok(matches[0]),
+        _ => Err(format!(
+            "ambiguous: {} faces in new topology match key '{}' (symmetric geometry)",
+            matches.len(),
+            old_key
+        )),
+    }
 }
 
 /// The persisted topology summary for a measured shape: a count plus a digest over
@@ -552,6 +669,45 @@ pub fn export_box_isolated(dx: f64, dy: f64, dz: f64, out_path: &Path) -> Kernel
 /// count.
 pub fn export_cylinder_isolated(r_mm: f64, h_mm: f64, out_path: &Path) -> KernelResult<usize> {
     isolated_parser::export_cylinder_isolated(r_mm, h_mm, out_path)
+}
+
+/// Create a sphere primitive: radius `r_mm`, centred at the origin.
+pub fn create_sphere(r_mm: f64) -> KernelResult<ShapeHandle> {
+    let shape = occt_ffi::OcctShape::make_sphere(r_mm)?;
+    let data = measure_shape(&shape, "geometry:create_sphere")?;
+    Ok(ShapeHandle::from_shape_data(data))
+}
+
+/// Create a sphere and return raw plain-data shape.
+pub fn create_sphere_isolated(r_mm: f64) -> KernelResult<isolated_parser::ShapeData> {
+    let shape = occt_ffi::OcctShape::make_sphere(r_mm)?;
+    measure_shape(&shape, "geometry:create_sphere_isolated")
+}
+
+/// Create a cone primitive: bottom radius `r1_mm`, top radius `r2_mm`, height `h_mm` along +Z.
+pub fn create_cone(r1_mm: f64, r2_mm: f64, h_mm: f64) -> KernelResult<ShapeHandle> {
+    let shape = occt_ffi::OcctShape::make_cone(r1_mm, r2_mm, h_mm)?;
+    let data = measure_shape(&shape, "geometry:create_cone")?;
+    Ok(ShapeHandle::from_shape_data(data))
+}
+
+/// Create a cone and return raw plain-data shape.
+pub fn create_cone_isolated(r1_mm: f64, r2_mm: f64, h_mm: f64) -> KernelResult<isolated_parser::ShapeData> {
+    let shape = occt_ffi::OcctShape::make_cone(r1_mm, r2_mm, h_mm)?;
+    measure_shape(&shape, "geometry:create_cone_isolated")
+}
+
+/// Create a torus primitive: major radius `r_major_mm`, minor radius `r_minor_mm`, axis along +Z.
+pub fn create_torus(r_major_mm: f64, r_minor_mm: f64) -> KernelResult<ShapeHandle> {
+    let shape = occt_ffi::OcctShape::make_torus(r_major_mm, r_minor_mm)?;
+    let data = measure_shape(&shape, "geometry:create_torus")?;
+    Ok(ShapeHandle::from_shape_data(data))
+}
+
+/// Create a torus and return raw plain-data shape.
+pub fn create_torus_isolated(r_major_mm: f64, r_minor_mm: f64) -> KernelResult<isolated_parser::ShapeData> {
+    let shape = occt_ffi::OcctShape::make_torus(r_major_mm, r_minor_mm)?;
+    measure_shape(&shape, "geometry:create_torus_isolated")
 }
 
 /// Create a real cylinder primitive: radius `r_mm`, height `h_mm`, spanning the
@@ -1048,6 +1204,31 @@ mod tests {
         }
     }
 
+    fn shape_data(faces: Vec<FaceData>, edges: Vec<EdgeData>) -> isolated_parser::ShapeData {
+        isolated_parser::ShapeData {
+            volume_mm3: 0.0,
+            area_mm2: 0.0,
+            center_mm: [0.0, 0.0, 0.0],
+            bounding_box_mm: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            is_watertight: false,
+            face_count: faces.len(),
+            edge_count: edges.len(),
+            faces,
+            edges,
+            mesh: super::MeshData {
+                schema_version: 1,
+                vertices: Vec::new(),
+                normals: Vec::new(),
+                indices: Vec::new(),
+                face_ids: Vec::new(),
+                edges: Vec::new(),
+                bounds_mm: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            },
+            topology: None,
+            source_file: String::new(),
+        }
+    }
+
     /// DEFECT 1: OCCT shares one `TShape` between located copies of an edge, so on
     /// a prism built from a polygon profile two distinct vertical edges report the
     /// SAME id. Measured on a 100x50x20 extrusion: 12 real edges, 8 distinct ids,
@@ -1186,6 +1367,155 @@ mod tests {
         assert_ne!(
             forward, different,
             "a different measured length is a different edge"
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Stage 1: Face-level topology identity regression tests
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn face_geometric_key_is_stable_and_order_independent() {
+        let e1 = edge(1000, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(1001, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let e3 = edge(1002, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0, false);
+        let e4 = edge(1003, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0, false);
+        let edges = vec![e1.clone(), e2.clone(), e3.clone(), e4.clone()];
+
+        // Same face, different edge ordering → same key
+        let face_a = face(1, &[&e1, &e2, &e3, &e4]);
+        let face_b = FaceData {
+            id: 2,
+            edge_ids: vec![1003, 1002, 1001, 1000],
+            edge_keys: vec![
+                geometric_edge_key(&e4.start_mm, &e4.end_mm, e4.length_mm),
+                geometric_edge_key(&e3.start_mm, &e3.end_mm, e3.length_mm),
+                geometric_edge_key(&e2.start_mm, &e2.end_mm, e2.length_mm),
+                geometric_edge_key(&e1.start_mm, &e1.end_mm, e1.length_mm),
+            ],
+        };
+        let key_a = face_geometric_key(&face_a, &edges);
+        let key_b = face_geometric_key(&face_b, &edges);
+        assert_eq!(key_a, key_b, "face key must be order-independent");
+    }
+
+    #[test]
+    fn face_geometric_key_discriminates_different_faces() {
+        let e1 = edge(1100, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(1101, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let e3 = edge(1102, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0, false);
+        let e4 = edge(1103, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0, false);
+        // Different edge: longer
+        let e5 = edge(1104, [0.0, 0.0, 0.0], [20.0, 0.0, 0.0], 20.0, false);
+        let edges = vec![e1.clone(), e2.clone(), e3.clone(), e4.clone(), e5.clone()];
+
+        let face_4edge = face(1, &[&e1, &e2, &e3, &e4]);
+        let face_3edge = face(2, &[&e1, &e2, &e5]);
+
+        let key_4 = face_geometric_key(&face_4edge, &edges);
+        let key_3 = face_geometric_key(&face_3edge, &edges);
+        assert_ne!(key_4, key_3, "different edge sets must produce different keys");
+    }
+
+    #[test]
+    fn resolve_face_reference_finds_exact_match() {
+        let e1 = edge(1200, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(1201, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let e3 = edge(1202, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0, false);
+        let e4 = edge(1203, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0, false);
+        let old_edges = vec![e1.clone(), e2.clone(), e3.clone(), e4.clone()];
+        let old_face = face(1, &[&e1, &e2, &e3, &e4]);
+
+        // New shape: same face with different transient ids
+        let ne1 = edge(2200, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let ne2 = edge(2201, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let ne3 = edge(2202, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0, false);
+        let ne4 = edge(2203, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0, false);
+        let new_shape = shape_data(vec![face(50, &[&ne1, &ne2, &ne3, &ne4])], vec![ne1, ne2, ne3, ne4]);
+
+        let result = resolve_face_reference(&old_face, &old_edges, &new_shape);
+        assert_eq!(result, Ok(0), "must resolve to the matching face at index 0");
+    }
+
+    #[test]
+    fn resolve_face_reference_returns_invalidated_when_face_destroyed() {
+        let e1 = edge(1300, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(1301, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let old_edges = vec![e1.clone(), e2.clone()];
+        let old_face = face(1, &[&e1, &e2]);
+
+        // New shape: completely different geometry
+        let ne1 = edge(2300, [0.0, 0.0, 0.0], [5.0, 0.0, 0.0], 5.0, false);
+        let ne2 = edge(2301, [5.0, 0.0, 0.0], [5.0, 5.0, 0.0], 5.0, false);
+        let ne3 = edge(2302, [5.0, 5.0, 0.0], [0.0, 5.0, 0.0], 5.0, false);
+        let new_shape = shape_data(vec![face(50, &[&ne1, &ne2, &ne3])], vec![ne1, ne2, ne3]);
+
+        let result = resolve_face_reference(&old_face, &old_edges, &new_shape);
+        assert!(result.is_err(), "must return error when face is destroyed");
+        assert!(result.unwrap_err().contains("invalidated"));
+    }
+
+    #[test]
+    fn resolve_face_reference_returns_ambiguous_for_symmetric_geometry() {
+        let e1 = edge(1400, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(1401, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let old_edges = vec![e1.clone(), e2.clone()];
+        let old_face = face(1, &[&e1, &e2]);
+
+        // New shape: two faces with identical geometry (symmetric duplicate)
+        let ne1 = edge(2400, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let ne2 = edge(2401, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let ne3 = edge(2402, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let ne4 = edge(2403, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let new_shape = shape_data(
+            vec![face(50, &[&ne1, &ne2]), face(51, &[&ne3, &ne4])],
+            vec![ne1, ne2, ne3, ne4],
+        );
+
+        let result = resolve_face_reference(&old_face, &old_edges, &new_shape);
+        assert!(result.is_err(), "must return error for ambiguous match");
+        assert!(result.unwrap_err().contains("ambiguous"));
+    }
+
+    #[test]
+    fn enriched_face_descriptors_use_geometric_keys() {
+        let e1 = edge(1500, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(1501, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let f = face(1, &[&e1, &e2]);
+        let shape = shape_data(vec![f], vec![e1, e2]);
+
+        let descriptors = stable_topology_descriptors(&shape);
+        let face_desc = descriptors.iter().find(|d| d.starts_with("face:")).unwrap();
+
+        // Enriched descriptor uses geometric keys (contains pipe-separated endpoints),
+        // not just quantized lengths.
+        assert!(
+            face_desc.contains("edges="),
+            "enriched face descriptor must contain 'edges=' with geometric keys: {face_desc}"
+        );
+        // Must NOT be the old format "face:edges=2:lengths=..."
+        assert!(
+            !face_desc.contains("lengths="),
+            "enriched descriptor must not use the old lengths-only format: {face_desc}"
+        );
+    }
+
+    #[test]
+    fn topology_digest_changes_when_face_geometry_changes() {
+        let e1 = edge(1600, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(1601, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let shape_a = shape_data(vec![face(1, &[&e1, &e2])], vec![e1.clone(), e2.clone()]);
+
+        // Same edge count, same edge lengths, but different edge positions
+        let e3 = edge(1602, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e4 = edge(1603, [10.0, 0.0, 0.0], [10.0, 0.0, 10.0], 10.0, false); // different direction
+        let shape_b = shape_data(vec![face(2, &[&e3, &e4])], vec![e3, e4]);
+
+        let summary_a = topology_summary(&shape_a);
+        let summary_b = topology_summary(&shape_b);
+        assert_ne!(
+            summary_a.topology_digest, summary_b.topology_digest,
+            "different face geometry must produce different digests"
         );
     }
 }

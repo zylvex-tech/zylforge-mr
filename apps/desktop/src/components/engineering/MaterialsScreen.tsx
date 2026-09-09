@@ -6,20 +6,24 @@ import {
   type MaterialGroup,
 } from "../../domain/materials";
 
-// Material Library — a searchable/filterable catalog of 24 real engineering
+// Material Library — a searchable/filterable catalog of 68 real engineering
 // materials with a detail panel, side-by-side comparison, and source
-// citations. All values are static reference data (ASTM/ISO designations).
+// citations. All values are static reference data (ASTM/ISO/SAE/MIL designations).
 
 const GROUP_LABEL: Record<MaterialGroup, string> = {
   steel: "Steels",
+  stainless: "Stainless steels",
   aluminum: "Aluminum",
   titanium: "Titanium",
-  copper: "Copper",
-  plastic: "Plastics",
-  composite: "Composites",
+  nickel: "Nickel superalloys",
+  copper: "Copper alloys",
+  "cast-iron": "Cast irons",
   magnesium: "Magnesium",
   zinc: "Zinc",
   "tool-steel": "Tool steels",
+  carbide: "Cemented carbides",
+  plastic: "Plastics",
+  composite: "Composites",
 };
 
 function fmt(n: number, digits = 1): string {

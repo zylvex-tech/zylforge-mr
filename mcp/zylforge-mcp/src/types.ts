@@ -1,0 +1,452 @@
+/**
+ * TypeScript mirrors of the ZylForge kernel's serialized data shapes.
+ *
+ * These types are faithful to the Rust definitions so that any JSON the MCP emits
+ * (especially a `PlannedOperation`) deserializes verbatim on the native side:
+ *   - `PlannedOperation`  → `zylforge_kernel::plan::PlannedOperation`
+ *     (serde `#[serde(tag = "op", rename_all = "snake_case")]`)
+ *   - `ProfileValue`      → `zylforge_kernel::model::ProfileValue` (tag `profile`)
+ *   - `EdgeSetValue`      → `zylforge_kernel::model::EdgeSetValue` (tag `edges`)
+ *   - `BooleanKind`       → `zylforge_kernel::model::BooleanKind`
+ *   - FEA / CAM / measurement / release structs → their `crates/kernel` counterparts.
+ *
+ * Nothing here executes geometry. These are pure data contracts.
+ */
+
+/** A 3D vector / point in millimetres unless a field says otherwise. */
+export type Vec3 = [number, number, number];
+/** A 2D point in millimetres (CAM boundaries / drill positions). */
+export type Vec2 = [number, number];
+
+// ---------------------------------------------------------------------------
+// Modelling — sketch profiles, edge sets, boolean kinds
+// ---------------------------------------------------------------------------
+
+/** A closed planar sketch profile, as authored. Serde tag = "profile". */
+export type ProfileValue =
+  | { profile: "polygon"; points_mm: Vec3[] }
+  | { profile: "circle"; r_mm: number; normal: Vec3; center_mm: Vec3 };
+
+/** Which edges an operation applies to, as authored. Serde tag = "edges". */
+export type EdgeSetValue =
+  | { edges: "all" }
+  | { edges: "at_z"; z_mm: number; tol_mm: number };
+
+/** Which boolean an operation performs. */
+export type BooleanKind = "union" | "subtract" | "intersect";
+
+/**
+ * A concrete, executable kernel operation with fully resolved parameters.
+ *
+ * The `op` discriminant and every field name match `PlannedOperation`'s serde
+ * representation exactly. The MCP builds this object and hands it back to a human
+ * to approve in-app; the kernel re-validates and re-hashes it at the trust
+ * boundary. The MCP never executes it.
+ */
+export type PlannedOperation =
+  | { op: "create_box"; dx_mm: number; dy_mm: number; dz_mm: number }
+  | { op: "create_cylinder"; r_mm: number; h_mm: number }
+  | { op: "translate_active"; dx_mm: number; dy_mm: number; dz_mm: number }
+  | { op: "extrude_profile"; profile: ProfileValue; vector_mm: Vec3 }
+  | { op: "boolean_active"; kind: BooleanKind; tool_feature: string }
+  | { op: "fillet_active"; radius_mm: number; edges: EdgeSetValue }
+  | { op: "chamfer_active"; distance_mm: number; edges: EdgeSetValue }
+  | { op: "loft_active"; sections: ProfileValue[]; ruled: boolean }
+  | { op: "sweep_active"; profile: ProfileValue; spine_points_mm: Vec3[] }
+  | {
+      op: "revolve_active";
+      profile: ProfileValue;
+      axis_origin: Vec3;
+      axis_direction: Vec3;
+      angle_rad: number;
+    }
+  | {
+      op: "hole_active";
+      position: Vec3;
+      direction: Vec3;
+      radius_mm: number;
+      depth_mm: number;
+    }
+  | { op: "shell_active"; thickness_mm: number; open_face_ids: number[] }
+  | {
+      op: "rect_pattern_active";
+      direction_1: Vec3;
+      count_1: number;
+      spacing_1_mm: number;
+      direction_2: Vec3 | null;
+      count_2: number | null;
+      spacing_2_mm: number | null;
+    }
+  | {
+      op: "circ_pattern_active";
+      axis_origin: Vec3;
+      axis_direction: Vec3;
+      count: number;
+      angle_rad: number;
+    }
+  | { op: "mirror_active"; plane_origin: Vec3; plane_normal: Vec3 }
+  | { op: "create_work_plane"; origin: Vec3; normal: Vec3 }
+  | { op: "create_work_axis"; origin: Vec3; direction: Vec3 };
+
+/** Every kernel-executable `op` tag, in kernel order. */
+export const PLANNED_OPERATION_TAGS: readonly PlannedOperation["op"][] = [
+  "create_box",
+  "create_cylinder",
+  "translate_active",
+  "extrude_profile",
+  "boolean_active",
+  "fillet_active",
+  "chamfer_active",
+  "loft_active",
+  "sweep_active",
+  "revolve_active",
+  "hole_active",
+  "shell_active",
+  "rect_pattern_active",
+  "circ_pattern_active",
+  "mirror_active",
+  "create_work_plane",
+  "create_work_axis",
+] as const;
+
+/** A summary of one persisted body in the stateful geometry document. */
+export interface DocumentBodySummary {
+  id: string;
+  label: string;
+  feature_id: string | null;
+  topology_digest: string;
+}
+
+export interface GeometryDocumentSummary {
+  bodies: DocumentBodySummary[];
+  active_body_id: string | null;
+  /** Present when the summary came from the mock bridge, never from the kernel. */
+  note?: string;
+}
+
+// ---------------------------------------------------------------------------
+// FEA
+// ---------------------------------------------------------------------------
+
+export interface FeaMaterial {
+  name: string;
+  elastic_modulus_pa: number;
+  poisson_ratio: number;
+  density_kg_m3: number;
+  yield_strength_pa: number;
+}
+
+/** A material-library record: an FEA material plus its lookup id. */
+export interface MaterialRecord extends FeaMaterial {
+  id: string;
+}
+
+export interface FeaNode {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface FeaTetra4 {
+  id: number;
+  n0: number;
+  n1: number;
+  n2: number;
+  n3: number;
+}
+
+export interface FeaMesh {
+  nodes: FeaNode[];
+  elements: FeaTetra4[];
+}
+
+/** Boundary condition. Serde tag = "type" (fixed | force | pressure). */
+export type BoundaryCondition =
+  | { type: "fixed"; node_ids: number[] }
+  | { type: "force"; node_ids: number[]; fx: number; fy: number; fz: number }
+  | { type: "pressure"; face_nodes: [number, number, number][]; pressure_pa: number };
+
+export interface FeaSupportInfo {
+  supported: boolean;
+  geometry_type: string;
+  available_materials: string[];
+}
+
+export interface FeaMeshRequest {
+  geometry_type: string;
+  /** [dx, dy, dz] in millimetres. */
+  dimensions_mm: Vec3;
+  /** Optional [nx, ny, nz] element divisions. */
+  divisions?: [number, number, number];
+}
+
+export interface FeaAnalysisRequest {
+  material_id: string;
+  mesh: FeaMesh;
+  boundary_conditions: BoundaryCondition[];
+}
+
+export interface ElementStress {
+  element_id: number;
+  von_mises_pa: number;
+  principal_pa: Vec3;
+  safety_factor: number;
+}
+
+export interface NodeDisplacement {
+  node_id: number;
+  dx: number;
+  dy: number;
+  dz: number;
+  magnitude: number;
+}
+
+export interface FeaResults {
+  displacements: NodeDisplacement[];
+  stresses: ElementStress[];
+  max_displacement_m: number;
+  max_von_mises_pa: number;
+  min_safety_factor: number;
+  element_count: number;
+  node_count: number;
+  converged: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// CAM
+// ---------------------------------------------------------------------------
+
+export type MaterialFamily =
+  | "Steel"
+  | "Stainless"
+  | "Aluminum"
+  | "Titanium"
+  | "Copper"
+  | "Plastic"
+  | "Magnesium"
+  | "ToolSteel";
+
+export type ToolMaterial = "HSS" | "Carbide";
+export type ToolType = "FlatEndMill" | "BallEndMill" | "DrillBit" | "ChamferMill";
+
+export interface CutParams {
+  sfm: number;
+  feed_per_tooth_mm: number;
+  doc_range_mm: [number, number];
+  woc_range_mm: [number, number] | null;
+}
+
+export interface StockDefinition {
+  width_mm: number;
+  height_mm: number;
+  depth_mm: number;
+  origin_offset_mm: Vec3;
+}
+
+export interface ToolDefinition {
+  tool_number: number;
+  name: string;
+  tool_type: ToolType;
+  diameter_mm: number;
+  cutting_length_mm: number;
+  flutes: number;
+  tool_material: ToolMaterial;
+}
+
+/** Toolpath strategy. Externally tagged (serde default) — matches the kernel. */
+export type ToolpathStrategy =
+  | { Contour: { boundary: Vec2[] } }
+  | { Pocket: { boundary: Vec2[]; step_over: number } }
+  | { Drill: { positions: Vec2[]; peck_depth_mm: number; dwell_s: number } };
+
+export interface CamOperation {
+  id: string;
+  name: string;
+  strategy: ToolpathStrategy;
+  target_depth_mm: number;
+  step_down_mm: number;
+  safe_height_mm: number;
+  feed_rate_mm_min: number;
+  spindle_speed_rpm: number;
+}
+
+export interface CamSetup {
+  stock: StockDefinition;
+  tool: ToolDefinition;
+  material: MaterialFamily;
+  operations: CamOperation[];
+}
+
+export type MoveType = "Rapid" | "Linear" | "Plunge" | "Retract";
+
+export interface ToolpathPoint {
+  x: number;
+  y: number;
+  z: number;
+  move_type: MoveType;
+  feed_rate_mm_min: number;
+  spindle_speed_rpm: number;
+  comment: string | null;
+}
+
+export interface CamResults {
+  toolpath: ToolpathPoint[];
+  gcode: string[];
+  estimated_time_s: number;
+  total_distance_mm: number;
+  rapid_count: number;
+  cutting_count: number;
+}
+
+// ---------------------------------------------------------------------------
+// Measurement
+// ---------------------------------------------------------------------------
+
+export type MeasurementKind =
+  | "volume"
+  | "surface_area"
+  | "bounding_dimensions"
+  | "edge_length"
+  | "face_boundary_edges"
+  | "point_to_point_distance"
+  | "edge_angle";
+
+export type MeasurementValue =
+  | { shape: "scalar"; value: number }
+  | { shape: "vector3"; value: Vec3 }
+  | { shape: "count"; value: number };
+
+export type EntityRef =
+  | { entity: "solid" }
+  | { entity: "face"; id: string }
+  | { entity: "edge"; id: string }
+  | { entity: "point"; mm: Vec3 };
+
+/**
+ * A measurement plus provenance. The kernel emits a richer structure; this keeps
+ * the load-bearing fields and permits extra ones so a newer kernel stays readable.
+ */
+export interface MeasurementResult {
+  kind: MeasurementKind;
+  value: MeasurementValue;
+  entities: EntityRef[];
+  unit: string;
+  method: string;
+  kernel: string;
+  validated: boolean;
+  [extra: string]: unknown;
+}
+
+// ---------------------------------------------------------------------------
+// Release (Ed25519 certificates)
+// ---------------------------------------------------------------------------
+
+export interface ConstraintVerdict {
+  quantity: string;
+  verdict: string;
+  value?: number;
+  unit?: string;
+}
+
+/** Inputs for a release-certificate proposal (mirrors main.rs `ReleaseRequest`). */
+export interface ReleaseCertificateRequest {
+  certificate_id: string;
+  project_id: string;
+  model_fingerprint: string;
+  step_path: string;
+  approver_user_id: string;
+  approver_role: string;
+  constraints: ConstraintVerdict[];
+}
+
+export type ReleaseVerdict =
+  | "authentic"
+  | "untrusted_signer"
+  | "signature_invalid"
+  | "step_file_mismatch"
+  | "unsupported_version"
+  | "malformed"
+  // Mock-only, non-authoritative verdict (never emitted by the real kernel).
+  | "mock_unverified";
+
+export interface ReleaseVerifyResult {
+  verdict: ReleaseVerdict;
+  may_manufacture: boolean;
+  operator_message: string;
+  [extra: string]: unknown;
+}
+
+// ---------------------------------------------------------------------------
+// Governance envelope
+// ---------------------------------------------------------------------------
+
+/**
+ * The response every MUTATING tool returns. It carries the proposal a human must
+ * approve in the ZylForge app; it is NOT a confirmation that anything happened.
+ */
+export interface ApprovalRequired {
+  status: "approval_required";
+  kind: "modelling_operation" | "release_certificate";
+  /** Present for modelling proposals — the verbatim `PlannedOperation` JSON. */
+  operation?: PlannedOperation;
+  /** Present for release proposals. */
+  release_request?: ReleaseCertificateRequest;
+  /**
+   * SHA-256 over the kernel's canonical operation bytes (`zylforge.geometry.v1`).
+   * For modelling proposals this equals the kernel's `geometry_params_hash`, so a
+   * human can confirm the proposal in-app matches this exact hash. Absent for
+   * release proposals (their digest is computed from STEP bytes on the workstation).
+   */
+  provenance_hash?: string;
+  /** A synthetic id for correlating this proposal with an in-app approval. */
+  proposed_plan_id: string;
+  summary: string;
+  provenance: string;
+  next_step: string;
+  /** Which bridge produced this envelope. */
+  bridge: BridgeKind;
+}
+
+export type BridgeKind = "mock" | "http-daemon";
+
+/** Produce a one-line, side-effect-free summary for an approval surface. */
+export function summarizeOperation(op: PlannedOperation): string {
+  const n = (v: number): string => (Number.isInteger(v) ? v.toString() : v.toString());
+  switch (op.op) {
+    case "create_box":
+      return `Create an axis-aligned box ${n(op.dx_mm)}×${n(op.dy_mm)}×${n(op.dz_mm)} mm (origin-anchored).`;
+    case "create_cylinder":
+      return `Create a cylinder radius ${n(op.r_mm)} mm × height ${n(op.h_mm)} mm on the Z axis.`;
+    case "translate_active":
+      return `Translate the active body by (${n(op.dx_mm)}, ${n(op.dy_mm)}, ${n(op.dz_mm)}) mm.`;
+    case "extrude_profile":
+      return `Extrude a ${op.profile.profile} profile along (${op.vector_mm.join(", ")}) mm.`;
+    case "boolean_active":
+      return `${op.kind} the active body against the body from feature "${op.tool_feature}".`;
+    case "fillet_active":
+      return `Fillet ${op.edges.edges === "all" ? "every edge" : `edges at z=${op.edges.z_mm} mm`} with radius ${n(op.radius_mm)} mm.`;
+    case "chamfer_active":
+      return `Chamfer ${op.edges.edges === "all" ? "every edge" : `edges at z=${op.edges.z_mm} mm`} by ${n(op.distance_mm)} mm.`;
+    case "loft_active":
+      return `Loft between ${op.sections.length} cross-sections (${op.ruled ? "ruled" : "smooth"}).`;
+    case "sweep_active":
+      return `Sweep a ${op.profile.profile} profile along a ${op.spine_points_mm.length}-point spine.`;
+    case "revolve_active":
+      return `Revolve a ${op.profile.profile} profile by ${(op.angle_rad * 180) / Math.PI} deg about (${op.axis_direction.join(", ")}).`;
+    case "hole_active":
+      return `Drill a hole radius ${n(op.radius_mm)} mm × depth ${n(op.depth_mm)} mm at (${op.position.join(", ")}).`;
+    case "shell_active":
+      return `Hollow the active body to ${n(op.thickness_mm)} mm wall (${op.open_face_ids.length} open faces).`;
+    case "rect_pattern_active":
+      return `Rectangular pattern: ${op.count_1} instances at ${n(op.spacing_1_mm)} mm along (${op.direction_1.join(", ")}).`;
+    case "circ_pattern_active":
+      return `Circular pattern: ${op.count} instances over ${(op.angle_rad * 180) / Math.PI} deg about (${op.axis_direction.join(", ")}).`;
+    case "mirror_active":
+      return `Mirror the active body across plane origin (${op.plane_origin.join(", ")}) normal (${op.plane_normal.join(", ")}).`;
+    case "create_work_plane":
+      return `Create a reference work plane at (${op.origin.join(", ")}) normal (${op.normal.join(", ")}). No geometry produced.`;
+    case "create_work_axis":
+      return `Create a reference work axis at (${op.origin.join(", ")}) direction (${op.direction.join(", ")}). No geometry produced.`;
+  }
+}

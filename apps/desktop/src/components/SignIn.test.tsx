@@ -6,12 +6,14 @@ const signInMock = vi.fn(() => Promise.reject(new Error("identity service unavai
 
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigateMock }));
 
-const authState = { isAuthenticated: false };
+const authState = { isAuthenticated: false, isLocalMode: false };
 let hostedIdentityConfigured = false;
+const enterLocalModeMock = vi.fn();
 vi.mock("../contexts/AuthenticationContext", () => ({
   useAuthentication: () => ({
     authentication: authState,
     signIn: signInMock,
+    enterLocalMode: enterLocalModeMock,
     hostedIdentityConfigured,
   }),
 }));
@@ -23,7 +25,9 @@ describe("SignIn — local-first honesty + no dead-end", () => {
     cleanup();
     navigateMock.mockClear();
     signInMock.mockClear();
+    enterLocalModeMock.mockClear();
     authState.isAuthenticated = false;
+    authState.isLocalMode = false;
     hostedIdentityConfigured = false;
   });
 
@@ -38,6 +42,7 @@ describe("SignIn — local-first honesty + no dead-end", () => {
   it("offers a Local Engineering Mode escape so the user is never trapped", () => {
     render(<SignIn />);
     fireEvent.click(screen.getByRole("button", { name: /Continue in Local Engineering Mode/i }));
+    expect(enterLocalModeMock).toHaveBeenCalled();
     expect(navigateMock).toHaveBeenCalledWith("/app/engineering");
   });
 

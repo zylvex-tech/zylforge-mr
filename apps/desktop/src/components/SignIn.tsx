@@ -10,7 +10,7 @@ interface SignInProps {
 
 const SignIn: React.FC<SignInProps> = ({ onSignIn, onSocialSignIn }) => {
   const navigate = useNavigate();
-  const { authentication, signIn, hostedIdentityConfigured } = useAuthentication();
+  const { authentication, signIn, enterLocalMode, hostedIdentityConfigured } = useAuthentication();
   const hostedConfigured = hostedIdentityConfigured === true;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -19,8 +19,10 @@ const SignIn: React.FC<SignInProps> = ({ onSignIn, onSocialSignIn }) => {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (authentication.isAuthenticated) navigate('/app/engineering', { replace: true });
-  }, [authentication.isAuthenticated, navigate]);
+    if (authentication.isAuthenticated || authentication.isLocalMode) {
+      navigate('/app/engineering', { replace: true });
+    }
+  }, [authentication.isAuthenticated, authentication.isLocalMode, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,7 +145,10 @@ const SignIn: React.FC<SignInProps> = ({ onSignIn, onSocialSignIn }) => {
         <button
           type="button"
           className="sign-in-button local-mode-button"
-          onClick={() => navigate('/app/engineering')}
+          onClick={() => {
+            enterLocalMode();
+            navigate('/app/engineering');
+          }}
         >
           Continue in Local Engineering Mode
         </button>

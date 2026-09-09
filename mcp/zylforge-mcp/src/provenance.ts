@@ -1,0 +1,199 @@
+/**
+ * Provenance hashing — a byte-exact port of the kernel's approval binding.
+ *
+ * `zylforge_kernel::plan::PlannedOperation::canonical_bytes` produces a versioned,
+ * length-prefixed, big-endian byte encoding of an operation, and
+ * `geometry_params_hash` is its SHA-256. Re-implementing that encoding here lets the
+ * MCP attach a `provenance_hash` to every modelling proposal that is IDENTICAL to
+ * the hash the kernel will compute when the operation is planned and approved
+ * in-app. A human (or an audit tool) can therefore confirm that the thing approved
+ * is exactly the thing proposed — the MCP invents nothing.
+ *
+ * If this ever drifts from the Rust encoding the hashes stop matching, which is a
+ * loud, testable failure rather than a silent one. See UNIVERSAL_MCP.md.
+ */
+
+import { createHash } from "node:crypto";
+
+import { GEOMETRY_CANONICAL_TAG } from "./constants.js";
+import type { EdgeSetValue, PlannedOperation, ProfileValue, Vec3 } from "./types.js";
+
+// The kernel prefix is the tag followed by a NUL byte: b"zylforge.geometry.v1\0".
+const PREFIX = Buffer.from(`${GEOMETRY_CANONICAL_TAG}\0`, "utf8");
+
+function u8(n: number): Buffer {
+  return Buffer.from([n & 0xff]);
+}
+
+function u32be(n: number): Buffer {
+  const b = Buffer.allocUnsafe(4);
+  b.writeUInt32BE(n >>> 0, 0);
+  return b;
+}
+
+function u64be(n: number): Buffer {
+  const b = Buffer.allocUnsafe(8);
+  b.writeBigUInt64BE(BigInt(Math.trunc(n)), 0);
+  return b;
+}
+
+/** IEEE-754 f64, big-endian — identical to Rust `f64::to_bits().to_be_bytes()`. */
+function f64be(v: number): Buffer {
+  const b = Buffer.allocUnsafe(8);
+  b.writeDoubleBE(v, 0);
+  return b;
+}
+
+function lenPrefixed(bytes: Buffer): Buffer {
+  return Buffer.concat([u32be(bytes.length), bytes]);
+}
+
+function vec3(parts: Buffer[], v: Vec3): void {
+  parts.push(f64be(v[0]), f64be(v[1]), f64be(v[2]));
+}
+
+/** Canonical bytes for a profile (`append_profile`). */
+function appendProfile(parts: Buffer[], profile: ProfileValue): void {
+  if (profile.profile === "polygon") {
+    parts.push(u8(1), u32be(profile.points_mm.length));
+    for (const p of profile.points_mm) {
+      vec3(parts, p);
+    }
+  } else {
+    // Circle: tag 2, then r, normal (3), center (3).
+    parts.push(u8(2), f64be(profile.r_mm));
+    vec3(parts, profile.normal);
+    vec3(parts, profile.center_mm);
+  }
+}
+
+/** Canonical bytes for an edge selection (`append_edge_set`). */
+function appendEdgeSet(parts: Buffer[], edges: EdgeSetValue): void {
+  if (edges.edges === "all") {
+    parts.push(u8(1));
+  } else {
+    parts.push(u8(2), f64be(edges.z_mm), f64be(edges.tol_mm));
+  }
+}
+
+function booleanDiscriminant(kind: "union" | "subtract" | "intersect"): number {
+  switch (kind) {
+    case "union":
+      return 1;
+    case "subtract":
+      return 2;
+    case "intersect":
+      return 3;
+  }
+}
+
+/**
+ * The canonical, versioned bytes for a planned operation. Mirrors the Rust match
+ * arm-for-arm, including the numeric discriminants (1..=17) and field order.
+ */
+export function canonicalBytes(op: PlannedOperation): Buffer {
+  const parts: Buffer[] = [PREFIX];
+  switch (op.op) {
+    case "create_box":
+      parts.push(u8(1), f64be(op.dx_mm), f64be(op.dy_mm), f64be(op.dz_mm));
+      break;
+    case "create_cylinder":
+      parts.push(u8(2), f64be(op.r_mm), f64be(op.h_mm));
+      break;
+    case "translate_active":
+      parts.push(u8(3), f64be(op.dx_mm), f64be(op.dy_mm), f64be(op.dz_mm));
+      break;
+    case "extrude_profile":
+      parts.push(u8(4));
+      appendProfile(parts, op.profile);
+      vec3(parts, op.vector_mm);
+      break;
+    case "boolean_active":
+      parts.push(u8(5), u8(booleanDiscriminant(op.kind)), lenPrefixed(Buffer.from(op.tool_feature, "utf8")));
+      break;
+    case "fillet_active":
+      parts.push(u8(6), f64be(op.radius_mm));
+      appendEdgeSet(parts, op.edges);
+      break;
+    case "chamfer_active":
+      parts.push(u8(7), f64be(op.distance_mm));
+      appendEdgeSet(parts, op.edges);
+      break;
+    case "loft_active":
+      parts.push(u8(8), u32be(op.sections.length));
+      for (const section of op.sections) {
+        appendProfile(parts, section);
+      }
+      parts.push(u8(op.ruled ? 1 : 0));
+      break;
+    case "sweep_active":
+      parts.push(u8(9));
+      appendProfile(parts, op.profile);
+      parts.push(u32be(op.spine_points_mm.length));
+      for (const p of op.spine_points_mm) {
+        vec3(parts, p);
+      }
+      break;
+    case "revolve_active":
+      parts.push(u8(10));
+      appendProfile(parts, op.profile);
+      vec3(parts, op.axis_origin);
+      vec3(parts, op.axis_direction);
+      parts.push(f64be(op.angle_rad));
+      break;
+    case "hole_active":
+      parts.push(u8(11));
+      vec3(parts, op.position);
+      vec3(parts, op.direction);
+      parts.push(f64be(op.radius_mm), f64be(op.depth_mm));
+      break;
+    case "shell_active":
+      parts.push(u8(12), f64be(op.thickness_mm), u32be(op.open_face_ids.length));
+      for (const id of op.open_face_ids) {
+        parts.push(u64be(id));
+      }
+      break;
+    case "rect_pattern_active":
+      parts.push(u8(13));
+      vec3(parts, op.direction_1);
+      parts.push(u32be(op.count_1), f64be(op.spacing_1_mm));
+      if (op.direction_2 !== null) {
+        parts.push(u8(1));
+        vec3(parts, op.direction_2);
+        parts.push(u32be(op.count_2 ?? 1), f64be(op.spacing_2_mm ?? 0));
+      } else {
+        parts.push(u8(0));
+      }
+      break;
+    case "circ_pattern_active":
+      parts.push(u8(14));
+      vec3(parts, op.axis_origin);
+      vec3(parts, op.axis_direction);
+      parts.push(u32be(op.count), f64be(op.angle_rad));
+      break;
+    case "mirror_active":
+      parts.push(u8(15));
+      vec3(parts, op.plane_origin);
+      vec3(parts, op.plane_normal);
+      break;
+    case "create_work_plane":
+      parts.push(u8(16));
+      vec3(parts, op.origin);
+      vec3(parts, op.normal);
+      break;
+    case "create_work_axis":
+      parts.push(u8(17));
+      vec3(parts, op.origin);
+      vec3(parts, op.direction);
+      break;
+  }
+  return Buffer.concat(parts);
+}
+
+/**
+ * SHA-256 (lower-hex) of the canonical bytes. Equals the kernel's
+ * `PlannedOperation::geometry_params_hash()` for the same operation.
+ */
+export function geometryParamsHash(op: PlannedOperation): string {
+  return createHash("sha256").update(canonicalBytes(op)).digest("hex");
+}

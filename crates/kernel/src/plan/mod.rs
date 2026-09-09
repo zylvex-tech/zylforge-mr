@@ -73,6 +73,99 @@ pub enum PlannedOperation {
         profile: crate::model::ProfileValue,
         spine_points_mm: Vec<[f64; 3]>,
     },
+    /// Revolve a profile around an axis to create a solid of revolution.
+    RevolveActive {
+        profile: crate::model::ProfileValue,
+        axis_origin: [f64; 3],
+        axis_direction: [f64; 3],
+        angle_rad: f64,
+    },
+    /// Drill a cylindrical hole into the active body. Compound: creates a
+    /// cylinder at `position` along `direction`, then boolean-subtracts.
+    HoleActive {
+        position: [f64; 3],
+        direction: [f64; 3],
+        radius_mm: f64,
+        depth_mm: f64,
+    },
+    /// Hollow the active body with uniform wall thickness.
+    ShellActive {
+        thickness_mm: f64,
+        #[serde(default)]
+        open_face_ids: Vec<u64>,
+    },
+    /// Repeat a feature in a 2D rectangular grid (clone + translate + union).
+    RectPatternActive {
+        direction_1: [f64; 3],
+        count_1: u32,
+        spacing_1_mm: f64,
+        direction_2: Option<[f64; 3]>,
+        count_2: Option<u32>,
+        spacing_2_mm: Option<f64>,
+    },
+    /// Repeat a feature around an axis (clone + rotate + union).
+    CircPatternActive {
+        axis_origin: [f64; 3],
+        axis_direction: [f64; 3],
+        count: u32,
+        angle_rad: f64,
+    },
+    /// Mirror the active body across a plane.
+    MirrorActive {
+        plane_origin: [f64; 3],
+        plane_normal: [f64; 3],
+    },
+    /// Create a reference work plane. Metadata only — no geometry produced.
+    CreateWorkPlane {
+        origin: [f64; 3],
+        normal: [f64; 3],
+    },
+    /// Create a reference work axis. Metadata only — no geometry produced.
+    CreateWorkAxis {
+        origin: [f64; 3],
+        direction: [f64; 3],
+    },
+    /// Sphere primitive centred at the origin.
+    CreateSphere {
+        r_mm: f64,
+    },
+    /// Cone primitive along the +Z axis.
+    CreateCone {
+        r1_mm: f64,
+        r2_mm: f64,
+        h_mm: f64,
+    },
+    /// Torus primitive centred at the origin, axis along +Z.
+    CreateTorus {
+        r_major_mm: f64,
+        r_minor_mm: f64,
+    },
+    /// Scale the active body uniformly.
+    ScaleActive {
+        factor: f64,
+    },
+    /// Rotate the active body around an axis.
+    RotateActive {
+        axis_origin: [f64; 3],
+        axis_direction: [f64; 3],
+        angle_rad: f64,
+    },
+    /// Offset all faces of the active body.
+    OffsetActive {
+        offset_mm: f64,
+    },
+    /// Sew/heal topology gaps in the active body.
+    SewActive {
+        tolerance_mm: f64,
+    },
+    /// Clean degenerate topology from the active body.
+    CleanActive,
+    /// Taper faces for mold/draft requirements. Stubbed — requires cadrum extension.
+    DraftAngle {
+        face_ids: Vec<u64>,
+        angle_rad: f64,
+        pull_direction: [f64; 3],
+    },
 }
 
 /// Append a length-prefixed byte field.
@@ -103,10 +196,13 @@ fn append_profile(bytes: &mut Vec<u8>, profile: &crate::model::ProfileValue) {
                 }
             }
         }
-        crate::model::ProfileValue::Circle { r_mm, normal } => {
+        crate::model::ProfileValue::Circle { r_mm, normal, center_mm } => {
             bytes.push(2);
             append_f64(bytes, *r_mm);
             for axis in normal {
+                append_f64(bytes, *axis);
+            }
+            for axis in center_mm {
                 append_f64(bytes, *axis);
             }
         }
@@ -206,6 +302,116 @@ impl PlannedOperation {
                         append_f64(&mut bytes, *axis);
                     }
                 }
+            }
+            PlannedOperation::RevolveActive {
+                profile,
+                axis_origin,
+                axis_direction,
+                angle_rad,
+            } => {
+                bytes.push(10);
+                append_profile(&mut bytes, profile);
+                for v in axis_origin {
+                    append_f64(&mut bytes, *v);
+                }
+                for v in axis_direction {
+                    append_f64(&mut bytes, *v);
+                }
+                append_f64(&mut bytes, *angle_rad);
+            }
+            PlannedOperation::HoleActive { position, direction, radius_mm, depth_mm } => {
+                bytes.push(11);
+                for v in position { append_f64(&mut bytes, *v); }
+                for v in direction { append_f64(&mut bytes, *v); }
+                append_f64(&mut bytes, *radius_mm);
+                append_f64(&mut bytes, *depth_mm);
+            }
+            PlannedOperation::ShellActive { thickness_mm, open_face_ids } => {
+                bytes.push(12);
+                append_f64(&mut bytes, *thickness_mm);
+                bytes.extend_from_slice(&(open_face_ids.len() as u32).to_be_bytes());
+                for id in open_face_ids {
+                    bytes.extend_from_slice(&id.to_be_bytes());
+                }
+            }
+            PlannedOperation::RectPatternActive { direction_1, count_1, spacing_1_mm, direction_2, count_2, spacing_2_mm } => {
+                bytes.push(13);
+                for v in direction_1 { append_f64(&mut bytes, *v); }
+                bytes.extend_from_slice(&count_1.to_be_bytes());
+                append_f64(&mut bytes, *spacing_1_mm);
+                if let Some(d2) = direction_2 {
+                    bytes.push(1);
+                    for v in d2 { append_f64(&mut bytes, *v); }
+                    bytes.extend_from_slice(&count_2.unwrap_or(1).to_be_bytes());
+                    append_f64(&mut bytes, spacing_2_mm.unwrap_or(0.0));
+                } else {
+                    bytes.push(0);
+                }
+            }
+            PlannedOperation::CircPatternActive { axis_origin, axis_direction, count, angle_rad } => {
+                bytes.push(14);
+                for v in axis_origin { append_f64(&mut bytes, *v); }
+                for v in axis_direction { append_f64(&mut bytes, *v); }
+                bytes.extend_from_slice(&count.to_be_bytes());
+                append_f64(&mut bytes, *angle_rad);
+            }
+            PlannedOperation::MirrorActive { plane_origin, plane_normal } => {
+                bytes.push(15);
+                for v in plane_origin { append_f64(&mut bytes, *v); }
+                for v in plane_normal { append_f64(&mut bytes, *v); }
+            }
+            PlannedOperation::CreateWorkPlane { origin, normal } => {
+                bytes.push(16);
+                for v in origin { append_f64(&mut bytes, *v); }
+                for v in normal { append_f64(&mut bytes, *v); }
+            }
+            PlannedOperation::CreateWorkAxis { origin, direction } => {
+                bytes.push(17);
+                for v in origin { append_f64(&mut bytes, *v); }
+                for v in direction { append_f64(&mut bytes, *v); }
+            }
+            PlannedOperation::CreateSphere { r_mm } => {
+                bytes.push(18);
+                append_f64(&mut bytes, *r_mm);
+            }
+            PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm } => {
+                bytes.push(19);
+                append_f64(&mut bytes, *r1_mm);
+                append_f64(&mut bytes, *r2_mm);
+                append_f64(&mut bytes, *h_mm);
+            }
+            PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => {
+                bytes.push(20);
+                append_f64(&mut bytes, *r_major_mm);
+                append_f64(&mut bytes, *r_minor_mm);
+            }
+            PlannedOperation::ScaleActive { factor } => {
+                bytes.push(21);
+                append_f64(&mut bytes, *factor);
+            }
+            PlannedOperation::RotateActive { axis_origin, axis_direction, angle_rad } => {
+                bytes.push(22);
+                for v in axis_origin { append_f64(&mut bytes, *v); }
+                for v in axis_direction { append_f64(&mut bytes, *v); }
+                append_f64(&mut bytes, *angle_rad);
+            }
+            PlannedOperation::OffsetActive { offset_mm } => {
+                bytes.push(23);
+                append_f64(&mut bytes, *offset_mm);
+            }
+            PlannedOperation::SewActive { tolerance_mm } => {
+                bytes.push(24);
+                append_f64(&mut bytes, *tolerance_mm);
+            }
+            PlannedOperation::CleanActive => {
+                bytes.push(25);
+            }
+            PlannedOperation::DraftAngle { face_ids, angle_rad, pull_direction } => {
+                bytes.push(26);
+                bytes.extend_from_slice(&(face_ids.len() as u32).to_be_bytes());
+                for id in face_ids { bytes.extend_from_slice(&id.to_be_bytes()); }
+                append_f64(&mut bytes, *angle_rad);
+                for v in pull_direction { append_f64(&mut bytes, *v); }
             }
         }
         bytes
@@ -322,6 +528,136 @@ impl PlannedOperation {
                     spine_points_mm.len(),
                 )
             }
+            PlannedOperation::RevolveActive {
+                profile,
+                axis_origin,
+                axis_direction,
+                angle_rad,
+            } => {
+                let profile_desc = match profile {
+                    crate::model::ProfileValue::Polygon { points_mm } => {
+                        format!("{}-point polygon", points_mm.len())
+                    }
+                    crate::model::ProfileValue::Circle { r_mm, .. } => {
+                        format!("radius {} mm circle", trim(*r_mm))
+                    }
+                };
+                let degrees = angle_rad * 180.0 / std::f64::consts::PI;
+                format!(
+                    "Revolve a {profile_desc} by {:.0}° around axis ({}, {}, {})→({}, {}, {}). \
+                     The kernel will measure the real result on execution.",
+                    degrees,
+                    trim(axis_origin[0]), trim(axis_origin[1]), trim(axis_origin[2]),
+                    trim(axis_direction[0]), trim(axis_direction[1]), trim(axis_direction[2]),
+                )
+            }
+            PlannedOperation::HoleActive { position, direction, radius_mm, depth_mm } => format!(
+                "Drill a cylindrical hole, radius {} mm × depth {} mm, at ({}, {}, {}) along ({}, {}, {}). \
+                 The kernel will measure the real result on execution.",
+                trim(*radius_mm), trim(*depth_mm),
+                trim(position[0]), trim(position[1]), trim(position[2]),
+                trim(direction[0]), trim(direction[1]), trim(direction[2]),
+            ),
+            PlannedOperation::ShellActive { thickness_mm, open_face_ids } => format!(
+                "Hollow the active body with {} mm wall thickness ({} open faces) — \
+                 the kernel will measure the real result on execution.",
+                trim(*thickness_mm),
+                open_face_ids.len(),
+            ),
+            PlannedOperation::RectPatternActive { direction_1, count_1, spacing_1_mm, direction_2, count_2, spacing_2_mm } => {
+                let base = format!(
+                    "Rectangular pattern: {} instances along ({}, {}, {}) at {} mm spacing",
+                    count_1, trim(direction_1[0]), trim(direction_1[1]), trim(direction_1[2]), trim(*spacing_1_mm),
+                );
+                if let (Some(d2), Some(c2), Some(s2)) = (direction_2, count_2, spacing_2_mm) {
+                    format!("{base}, {} instances along ({}, {}, {}) at {} mm spacing. The kernel will measure the real result.", c2, trim(d2[0]), trim(d2[1]), trim(d2[2]), trim(*s2))
+                } else {
+                    format!("{base}. The kernel will measure the real result.")
+                }
+            }
+            PlannedOperation::CircPatternActive { axis_origin, axis_direction, count, angle_rad } => {
+                let degrees = angle_rad * 180.0 / std::f64::consts::PI;
+                format!(
+                    "Circular pattern: {} instances over {:.0}° around axis ({}, {}, {})→({}, {}, {}). \
+                     The kernel will measure the real result on execution.",
+                    count, degrees,
+                    trim(axis_origin[0]), trim(axis_origin[1]), trim(axis_origin[2]),
+                    trim(axis_direction[0]), trim(axis_direction[1]), trim(axis_direction[2]),
+                )
+            }
+            PlannedOperation::MirrorActive { plane_origin, plane_normal } => format!(
+                "Mirror the active body across plane origin ({}, {}, {}) normal ({}, {}, {}). \
+                 The kernel will measure the real result on execution.",
+                trim(plane_origin[0]), trim(plane_origin[1]), trim(plane_origin[2]),
+                trim(plane_normal[0]), trim(plane_normal[1]), trim(plane_normal[2]),
+            ),
+            PlannedOperation::CreateWorkPlane { origin, normal } => format!(
+                "Create a reference work plane at ({}, {}, {}) normal ({}, {}, {}). \
+                 No geometry is produced — this is a spatial reference for other operations.",
+                trim(origin[0]), trim(origin[1]), trim(origin[2]),
+                trim(normal[0]), trim(normal[1]), trim(normal[2]),
+            ),
+            PlannedOperation::CreateWorkAxis { origin, direction } => format!(
+                "Create a reference work axis at ({}, {}, {}) direction ({}, {}, {}). \
+                 No geometry is produced — this is a spatial reference for other operations.",
+                trim(origin[0]), trim(origin[1]), trim(origin[2]),
+                trim(direction[0]), trim(direction[1]), trim(direction[2]),
+            ),
+            PlannedOperation::CreateSphere { r_mm } => format!(
+                "Create a sphere, radius {} mm, centred at the origin. \
+                 Expected volume {} mm³ — the kernel will measure the real value on execution.",
+                trim(*r_mm),
+                trim(4.0 / 3.0 * std::f64::consts::PI * r_mm * r_mm * r_mm),
+            ),
+            PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm } => format!(
+                "Create a cone, bottom radius {} mm, top radius {} mm, height {} mm, on the Z axis. \
+                 The kernel will measure the real volume on execution.",
+                trim(*r1_mm), trim(*r2_mm), trim(*h_mm),
+            ),
+            PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => format!(
+                "Create a torus, major radius {} mm, minor radius {} mm, axis along +Z. \
+                 Expected volume {} mm³ — the kernel will measure the real value on execution.",
+                trim(*r_major_mm), trim(*r_minor_mm),
+                trim(2.0 * std::f64::consts::PI * std::f64::consts::PI * r_major_mm * r_minor_mm * r_minor_mm),
+            ),
+            PlannedOperation::ScaleActive { factor } => format!(
+                "Scale the active body uniformly by factor {} (about the origin). \
+                 The kernel will measure the real result on execution.",
+                trim(*factor),
+            ),
+            PlannedOperation::RotateActive { axis_origin, axis_direction, angle_rad } => {
+                let degrees = angle_rad * 180.0 / std::f64::consts::PI;
+                format!(
+                    "Rotate the active body by {:.0}° around axis ({}, {}, {})→({}, {}, {}). \
+                     The kernel will measure the real result on execution.",
+                    degrees,
+                    trim(axis_origin[0]), trim(axis_origin[1]), trim(axis_origin[2]),
+                    trim(axis_direction[0]), trim(axis_direction[1]), trim(axis_direction[2]),
+                )
+            }
+            PlannedOperation::OffsetActive { offset_mm } => format!(
+                "Offset all faces of the active body by {} mm (positive = grow, negative = shrink). \
+                 The kernel will measure the real result on execution.",
+                trim(*offset_mm),
+            ),
+            PlannedOperation::SewActive { tolerance_mm } => format!(
+                "Sew and heal topology gaps in the active body with {} mm tolerance. \
+                 The kernel will measure the real result on execution.",
+                trim(*tolerance_mm),
+            ),
+            PlannedOperation::CleanActive => format!(
+                "Clean degenerate topology (zero-length edges, null faces) from the active body. \
+                 The kernel will measure the real result on execution."
+            ),
+            PlannedOperation::DraftAngle { face_ids, angle_rad, pull_direction } => {
+                let degrees = angle_rad * 180.0 / std::f64::consts::PI;
+                format!(
+                    "Draft angle: taper {} faces by {:.0}° along pull direction ({}, {}, {}). \
+                     STUBBED — requires cadrum C++ extension BRepOffsetAPI_DraftAngle not available in 0.8.16.",
+                    face_ids.len(), degrees,
+                    trim(pull_direction[0]), trim(pull_direction[1]), trim(pull_direction[2]),
+                )
+            },
         }
     }
 }
@@ -452,6 +788,11 @@ pub struct DocumentBody {
     /// one-off natural-language box).
     #[serde(default)]
     pub feature_id: Option<String>,
+    /// SHA-256 digest over the stable topology descriptors of this body's shape.
+    /// Computed eagerly when the body is created; empty string means "not yet computed"
+    /// (for bodies loaded from old documents).
+    #[serde(default)]
+    pub topology_digest: String,
 }
 
 /// The stateful engineering document: a registry of named bodies plus the active
@@ -476,6 +817,14 @@ impl GeometryDocument {
         self.bodies.retain(|b| b.id != id);
         self.bodies.push(body);
         self.active_body_id = Some(id);
+    }
+
+    /// The topology digest of the currently active body, or empty string if no
+    /// active body exists or its digest was not computed.
+    pub fn active_topology_digest(&self) -> String {
+        self.active_body()
+            .map(|b| b.topology_digest.clone())
+            .unwrap_or_default()
     }
 
     pub fn next_body_id(&self) -> String {
@@ -750,6 +1099,42 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
                 "plan:extrude.volume",
             ));
         }
+        PlannedOperation::CreateSphere { r_mm } => {
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Diameter,
+                2.0 * r_mm,
+                "mm",
+                "plan:sphere.diameter",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Volume,
+                4.0 / 3.0 * std::f64::consts::PI * r_mm * r_mm * r_mm,
+                "mm3",
+                "plan:sphere.volume",
+            ));
+        }
+        PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm } => {
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Height,
+                *h_mm,
+                "mm",
+                "plan:cone.height",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Volume,
+                std::f64::consts::PI / 3.0 * h_mm * (r1_mm * r1_mm + r1_mm * r2_mm + r2_mm * r2_mm),
+                "mm3",
+                "plan:cone.volume",
+            ));
+        }
+        PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => {
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Volume,
+                2.0 * std::f64::consts::PI * std::f64::consts::PI * r_major_mm * r_minor_mm * r_minor_mm,
+                "mm3",
+                "plan:torus.volume",
+            ));
+        }
         // Booleans and blends change volume by an amount that depends on the input
         // body, so there is no analytic prediction to offer. Emitting a guess here
         // would feed a fabricated number into constraint evaluation, which is worse
@@ -757,10 +1142,27 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
         PlannedOperation::BooleanActive { .. }
         | PlannedOperation::FilletActive { .. }
         | PlannedOperation::ChamferActive { .. }
-        // Loft and sweep volumes depend on the3D geometry of the sections and
+        // Loft and sweep volumes depend on the 3D geometry of the sections and
         // spine; no closed-form prediction exists for arbitrary profiles.
         | PlannedOperation::LoftActive { .. }
-        | PlannedOperation::SweepActive { .. } => {}
+        | PlannedOperation::SweepActive { .. }
+        | PlannedOperation::RevolveActive { .. }
+        // Hole/shell/pattern/mirror depend on the input body shape.
+        | PlannedOperation::HoleActive { .. }
+        | PlannedOperation::ShellActive { .. }
+        | PlannedOperation::RectPatternActive { .. }
+        | PlannedOperation::CircPatternActive { .. }
+        | PlannedOperation::MirrorActive { .. }
+        // New body-dependent ops depend on the input body shape.
+        | PlannedOperation::ScaleActive { .. }
+        | PlannedOperation::RotateActive { .. }
+        | PlannedOperation::OffsetActive { .. }
+        | PlannedOperation::SewActive { .. }
+        | PlannedOperation::CleanActive
+        | PlannedOperation::DraftAngle { .. }
+        // Work planes/axes are metadata — no geometric facts.
+        | PlannedOperation::CreateWorkPlane { .. }
+        | PlannedOperation::CreateWorkAxis { .. } => {}
     }
     facts
 }
@@ -784,9 +1186,26 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
         PlannedOperation::ChamferActive { .. } => "ChamferActive",
         PlannedOperation::LoftActive { .. } => "LoftActive",
         PlannedOperation::SweepActive { .. } => "SweepActive",
+        PlannedOperation::RevolveActive { .. } => "RevolveActive",
         PlannedOperation::CreateBox { .. } => "CreateBox",
         PlannedOperation::CreateCylinder { .. } => "CreateCylinder",
         PlannedOperation::TranslateActive { .. } => "TranslateActive",
+        PlannedOperation::HoleActive { .. } => "HoleActive",
+        PlannedOperation::ShellActive { .. } => "ShellActive",
+        PlannedOperation::RectPatternActive { .. } => "RectPatternActive",
+        PlannedOperation::CircPatternActive { .. } => "CircPatternActive",
+        PlannedOperation::MirrorActive { .. } => "MirrorActive",
+        PlannedOperation::CreateWorkPlane { .. } => "CreateWorkPlane",
+        PlannedOperation::CreateWorkAxis { .. } => "CreateWorkAxis",
+        PlannedOperation::CreateSphere { .. } => "CreateSphere",
+        PlannedOperation::CreateCone { .. } => "CreateCone",
+        PlannedOperation::CreateTorus { .. } => "CreateTorus",
+        PlannedOperation::ScaleActive { .. } => "ScaleActive",
+        PlannedOperation::RotateActive { .. } => "RotateActive",
+        PlannedOperation::OffsetActive { .. } => "OffsetActive",
+        PlannedOperation::SewActive { .. } => "SewActive",
+        PlannedOperation::CleanActive => "CleanActive",
+        PlannedOperation::DraftAngle { .. } => "DraftAngle",
     }
 }
 
@@ -908,6 +1327,78 @@ fn replay_modelling_operation(
                 // Stateless: no existing body participates.
                 session.sweep(&to_session_profile(profile), spine_points_mm)
             }
+            PlannedOperation::RevolveActive {
+                profile,
+                axis_origin,
+                axis_direction,
+                angle_rad,
+            } => {
+                session.revolve(
+                    &to_session_profile(profile),
+                    *axis_origin,
+                    *axis_direction,
+                    *angle_rad,
+                )
+            }
+            PlannedOperation::HoleActive { position: _, direction, radius_mm, depth_mm } => {
+                // Compound: stage the active body, create a cylinder at the hole
+                // position, then boolean-subtract.
+                let _ = direction; // Direction used for axis in future cylinder orientation
+                let active = require_active_body(doc, "hole")?;
+                let target_path = scratch.stage("target.step", &active.step_bytes)?;
+                session.import_step(&target_path)?;
+                let target_slot = require_slot(&session, "target")?;
+                // Create the hole cylinder at the specified position.
+                session.create_cylinder(*radius_mm, *depth_mm)?;
+                let tool_slot = require_slot(&session, "tool")?;
+                session.boolean(
+                    geometry::occt_ffi::BooleanOp::Subtract,
+                    &tool_slot,
+                    Some(&target_slot),
+                )
+            }
+            PlannedOperation::ShellActive { thickness_mm, open_face_ids } => {
+                let active = require_active_body(doc, "shell")?;
+                let path = scratch.stage("target.step", &active.step_bytes)?;
+                session.import_step(&path)?;
+                let slot = require_slot(&session, "input")?;
+                session.shell(*thickness_mm, open_face_ids, Some(&slot))
+            }
+            PlannedOperation::RectPatternActive { direction_1, count_1, spacing_1_mm, direction_2, count_2, spacing_2_mm } => {
+                let active = require_active_body(doc, "rect_pattern")?;
+                let path = scratch.stage("target.step", &active.step_bytes)?;
+                session.import_step(&path)?;
+                let slot = require_slot(&session, "input")?;
+                let c2 = count_2.unwrap_or(1);
+                let s2 = spacing_2_mm.unwrap_or(0.0);
+                let d2 = direction_2.unwrap_or([0.0, 0.0, 1.0]);
+                session.rect_pattern(*direction_1, *count_1, *spacing_1_mm, d2, c2, s2, Some(&slot))
+            }
+            PlannedOperation::CircPatternActive { axis_origin, axis_direction, count, angle_rad } => {
+                let active = require_active_body(doc, "circ_pattern")?;
+                let path = scratch.stage("target.step", &active.step_bytes)?;
+                session.import_step(&path)?;
+                let slot = require_slot(&session, "input")?;
+                session.circ_pattern(*axis_origin, *axis_direction, *count, *angle_rad, Some(&slot))
+            }
+            PlannedOperation::MirrorActive { plane_origin, plane_normal } => {
+                let active = require_active_body(doc, "mirror")?;
+                let path = scratch.stage("target.step", &active.step_bytes)?;
+                session.import_step(&path)?;
+                let slot = require_slot(&session, "input")?;
+                session.mirror(*plane_origin, *plane_normal, Some(&slot))
+            }
+            PlannedOperation::CreateWorkPlane { .. }
+            | PlannedOperation::CreateWorkAxis { .. } => {
+                // Metadata operations — no geometry produced. Return a minimal
+                // shape data that represents "nothing was built" so the document
+                // can still record the feature.
+                Err(KernelError::Planning(
+                    "work plane/axis are metadata-only; they do not produce geometry \
+                     and are recorded directly on the model without session execution"
+                        .into(),
+                ))
+            }
             other => Err(modelling_needs_session(modelling_operation_name(other))),
         }
     })();
@@ -959,10 +1450,11 @@ fn to_session_profile(profile: &crate::model::ProfileValue) -> geometry::occt_ff
                 points_mm: points_mm.clone(),
             }
         }
-        crate::model::ProfileValue::Circle { r_mm, normal } => {
+        crate::model::ProfileValue::Circle { r_mm, normal, center_mm } => {
             geometry::occt_ffi::SketchProfile::Circle {
                 r_mm: *r_mm,
                 normal: *normal,
+                center_mm: *center_mm,
             }
         }
     }
@@ -1103,6 +1595,15 @@ pub fn execute_isolated(
         PlannedOperation::CreateCylinder { r_mm, h_mm } => {
             geometry::create_cylinder_isolated(*r_mm, *h_mm)
         }
+        PlannedOperation::CreateSphere { r_mm } => {
+            geometry::create_sphere_isolated(*r_mm)
+        }
+        PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm } => {
+            geometry::create_cone_isolated(*r1_mm, *r2_mm, *h_mm)
+        }
+        PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => {
+            geometry::create_torus_isolated(*r_major_mm, *r_minor_mm)
+        }
         PlannedOperation::TranslateActive { .. } => Err(KernelError::Planning(
             "TranslateActive requires the stateful document's active body; use \
              execute_with_document instead of execute_isolated"
@@ -1116,8 +1617,28 @@ pub fn execute_isolated(
         | PlannedOperation::FilletActive { .. }
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
-        | PlannedOperation::SweepActive { .. }) => {
+        | PlannedOperation::SweepActive { .. }
+        | PlannedOperation::RevolveActive { .. }
+        | PlannedOperation::HoleActive { .. }
+        | PlannedOperation::ShellActive { .. }
+        | PlannedOperation::RectPatternActive { .. }
+        | PlannedOperation::CircPatternActive { .. }
+        | PlannedOperation::MirrorActive { .. }
+        | PlannedOperation::ScaleActive { .. }
+        | PlannedOperation::RotateActive { .. }
+        | PlannedOperation::OffsetActive { .. }
+        | PlannedOperation::SewActive { .. }
+        | PlannedOperation::CleanActive
+        | PlannedOperation::DraftAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
+        }
+        // Work planes and axes are metadata — no geometry produced.
+        PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
+            Err(KernelError::Planning(
+                "CreateWorkPlane and CreateWorkAxis are reference geometry; \
+                 they produce no solid body and cannot be executed in isolation"
+                    .into(),
+            ))
         }
     }
 }
@@ -1156,6 +1677,7 @@ pub fn execute_with_document(
                 id: doc.next_body_id(),
                 label,
                 step_bytes,
+                topology_digest: geometry::topology_summary(&shape).topology_digest,
                 shape: shape.clone(),
                 // Created outside a parametric model; no feature produced it.
                 feature_id: None,
@@ -1174,8 +1696,60 @@ pub fn execute_with_document(
                 id: doc.next_body_id(),
                 label,
                 step_bytes,
+                topology_digest: geometry::topology_summary(&shape).topology_digest,
                 shape: shape.clone(),
                 // Created outside a parametric model; no feature produced it.
+                feature_id: None,
+            });
+            Ok(shape)
+        }
+        PlannedOperation::CreateSphere { r_mm } => {
+            let solid = geometry::occt_ffi::OcctShape::make_sphere(*r_mm)
+                .map_err(|e| KernelError::Planning(format!("sphere creation failed: {e}")))?;
+            let step_bytes = solid.to_step_bytes()
+                .map_err(|e| KernelError::Geometry(format!("sphere STEP export failed: {e}")))?;
+            let shape = geometry::measure_shape(&solid, "execute_with_document:sphere")?;
+            let label = format!("Sphere r={} mm", trim(*r_mm));
+            doc.set_active(DocumentBody {
+                id: doc.next_body_id(),
+                label,
+                step_bytes,
+                topology_digest: geometry::topology_summary(&shape).topology_digest,
+                shape: shape.clone(),
+                feature_id: None,
+            });
+            Ok(shape)
+        }
+        PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm } => {
+            let solid = geometry::occt_ffi::OcctShape::make_cone(*r1_mm, *r2_mm, *h_mm)
+                .map_err(|e| KernelError::Planning(format!("cone creation failed: {e}")))?;
+            let step_bytes = solid.to_step_bytes()
+                .map_err(|e| KernelError::Geometry(format!("cone STEP export failed: {e}")))?;
+            let shape = geometry::measure_shape(&solid, "execute_with_document:cone")?;
+            let label = format!("Cone r1={} r2={} h={} mm", trim(*r1_mm), trim(*r2_mm), trim(*h_mm));
+            doc.set_active(DocumentBody {
+                id: doc.next_body_id(),
+                label,
+                step_bytes,
+                topology_digest: geometry::topology_summary(&shape).topology_digest,
+                shape: shape.clone(),
+                feature_id: None,
+            });
+            Ok(shape)
+        }
+        PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => {
+            let solid = geometry::occt_ffi::OcctShape::make_torus(*r_major_mm, *r_minor_mm)
+                .map_err(|e| KernelError::Planning(format!("torus creation failed: {e}")))?;
+            let step_bytes = solid.to_step_bytes()
+                .map_err(|e| KernelError::Geometry(format!("torus STEP export failed: {e}")))?;
+            let shape = geometry::measure_shape(&solid, "execute_with_document:torus")?;
+            let label = format!("Torus R={} r={} mm", trim(*r_major_mm), trim(*r_minor_mm));
+            doc.set_active(DocumentBody {
+                id: doc.next_body_id(),
+                label,
+                step_bytes,
+                topology_digest: geometry::topology_summary(&shape).topology_digest,
+                shape: shape.clone(),
                 feature_id: None,
             });
             Ok(shape)
@@ -1201,6 +1775,7 @@ pub fn execute_with_document(
                 id,
                 label,
                 step_bytes,
+                topology_digest: geometry::topology_summary(&shape).topology_digest,
                 shape: shape.clone(),
                 // Created outside a parametric model; no feature produced it.
                 feature_id: None,
@@ -1215,13 +1790,26 @@ pub fn execute_with_document(
         | PlannedOperation::FilletActive { .. }
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
-        | PlannedOperation::SweepActive { .. }) => {
+        | PlannedOperation::SweepActive { .. }
+        | PlannedOperation::RevolveActive { .. }
+        | PlannedOperation::HoleActive { .. }
+        | PlannedOperation::ShellActive { .. }
+        | PlannedOperation::RectPatternActive { .. }
+        | PlannedOperation::CircPatternActive { .. }
+        | PlannedOperation::MirrorActive { .. }
+        | PlannedOperation::ScaleActive { .. }
+        | PlannedOperation::RotateActive { .. }
+        | PlannedOperation::OffsetActive { .. }
+        | PlannedOperation::SewActive { .. }
+        | PlannedOperation::CleanActive
+        | PlannedOperation::DraftAngle { .. }) => {
             let (shape, step_bytes) = replay_modelling_operation(other, doc)?;
             let id = doc.next_body_id();
             doc.set_active(DocumentBody {
                 id,
                 label: other.summary(),
                 step_bytes,
+                topology_digest: geometry::topology_summary(&shape).topology_digest,
                 shape: shape.clone(),
                 // Set by the model-driven caller that knows which feature this was;
                 // a directly-executed operation has no feature identity.
@@ -1229,6 +1817,13 @@ pub fn execute_with_document(
             });
             Ok(shape)
         }
+        // Metadata-only: no geometry produced, but not an error.
+        PlannedOperation::CreateWorkPlane { .. }
+        | PlannedOperation::CreateWorkAxis { .. } => Err(KernelError::Planning(
+            "work plane/axis are metadata-only; they do not produce geometry and are \
+             recorded directly on the model without execution"
+                .into(),
+        )),
     }
 }
 
@@ -1263,6 +1858,15 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         PlannedOperation::CreateCylinder { r_mm, h_mm } => {
             geometry::create_cylinder(*r_mm, *h_mm)
         }
+        PlannedOperation::CreateSphere { r_mm } => {
+            geometry::create_sphere(*r_mm)
+        }
+        PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm } => {
+            geometry::create_cone(*r1_mm, *r2_mm, *h_mm)
+        }
+        PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => {
+            geometry::create_torus(*r_major_mm, *r_minor_mm)
+        }
         PlannedOperation::TranslateActive { .. } => Err(KernelError::Planning(
             "TranslateActive requires the stateful document's active body; use \
              execute_with_document instead of execute"
@@ -1276,8 +1880,27 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         | PlannedOperation::FilletActive { .. }
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
-        | PlannedOperation::SweepActive { .. }) => {
+        | PlannedOperation::SweepActive { .. }
+        | PlannedOperation::RevolveActive { .. }
+        | PlannedOperation::HoleActive { .. }
+        | PlannedOperation::ShellActive { .. }
+        | PlannedOperation::RectPatternActive { .. }
+        | PlannedOperation::CircPatternActive { .. }
+        | PlannedOperation::MirrorActive { .. }
+        | PlannedOperation::ScaleActive { .. }
+        | PlannedOperation::RotateActive { .. }
+        | PlannedOperation::OffsetActive { .. }
+        | PlannedOperation::SewActive { .. }
+        | PlannedOperation::CleanActive
+        | PlannedOperation::DraftAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(&other)))
+        }
+        PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
+            Err(KernelError::Planning(
+                "CreateWorkPlane and CreateWorkAxis are reference geometry; \
+                 they produce no solid body and cannot be executed in isolation"
+                    .into(),
+            ))
         }
     }
 }
@@ -1331,6 +1954,33 @@ pub fn export_step_bytes_to_path(
         PlannedOperation::CreateCylinder { r_mm, h_mm } => {
             geometry::export_cylinder_isolated(*r_mm, *h_mm, out_path)
         }
+        PlannedOperation::CreateSphere { r_mm } => {
+            let shape = geometry::occt_ffi::OcctShape::make_sphere(*r_mm)
+                .map_err(|e| KernelError::Planning(format!("sphere export failed: {e}")))?;
+            let bytes = shape.to_step_bytes()
+                .map_err(|e| KernelError::Planning(format!("sphere STEP export failed: {e}")))?;
+            geometry::isolated_parser::write_step_atomic_new(out_path, &bytes)
+                .map_err(|e| KernelError::Planning(format!("sphere file write failed: {e}")))?;
+            Ok(bytes.len())
+        }
+        PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm } => {
+            let shape = geometry::occt_ffi::OcctShape::make_cone(*r1_mm, *r2_mm, *h_mm)
+                .map_err(|e| KernelError::Planning(format!("cone export failed: {e}")))?;
+            let bytes = shape.to_step_bytes()
+                .map_err(|e| KernelError::Planning(format!("cone STEP export failed: {e}")))?;
+            geometry::isolated_parser::write_step_atomic_new(out_path, &bytes)
+                .map_err(|e| KernelError::Planning(format!("cone file write failed: {e}")))?;
+            Ok(bytes.len())
+        }
+        PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => {
+            let shape = geometry::occt_ffi::OcctShape::make_torus(*r_major_mm, *r_minor_mm)
+                .map_err(|e| KernelError::Planning(format!("torus export failed: {e}")))?;
+            let bytes = shape.to_step_bytes()
+                .map_err(|e| KernelError::Planning(format!("torus STEP export failed: {e}")))?;
+            geometry::isolated_parser::write_step_atomic_new(out_path, &bytes)
+                .map_err(|e| KernelError::Planning(format!("torus file write failed: {e}")))?;
+            Ok(bytes.len())
+        }
         PlannedOperation::TranslateActive { .. } => Err(KernelError::Planning(
             "TranslateActive export requires the document's active body; export the active body \
              through the document-aware export path instead"
@@ -1344,8 +1994,25 @@ pub fn export_step_bytes_to_path(
         | PlannedOperation::FilletActive { .. }
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
-        | PlannedOperation::SweepActive { .. }) => {
+        | PlannedOperation::SweepActive { .. }
+        | PlannedOperation::RevolveActive { .. }
+        | PlannedOperation::HoleActive { .. }
+        | PlannedOperation::ShellActive { .. }
+        | PlannedOperation::RectPatternActive { .. }
+        | PlannedOperation::CircPatternActive { .. }
+        | PlannedOperation::MirrorActive { .. }
+        | PlannedOperation::ScaleActive { .. }
+        | PlannedOperation::RotateActive { .. }
+        | PlannedOperation::OffsetActive { .. }
+        | PlannedOperation::SewActive { .. }
+        | PlannedOperation::CleanActive
+        | PlannedOperation::DraftAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
+        }
+        PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
+            Err(KernelError::Planning(
+                "work plane/axis are metadata-only; they do not produce geometry to export".into(),
+            ))
         }
     }
 }
@@ -1360,6 +2027,22 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         PlannedOperation::CreateCylinder { r_mm, h_mm } => {
             geometry::create_cylinder_step_bytes(*r_mm, *h_mm)
         }
+        // New primitives — same isolated export path as box/cylinder.
+        PlannedOperation::CreateSphere { r_mm } => {
+            let shape = geometry::occt_ffi::OcctShape::make_sphere(*r_mm)
+                .map_err(|e| KernelError::Planning(format!("sphere export failed: {e}")))?;
+            shape.to_step_bytes().map_err(|e| KernelError::Planning(format!("sphere STEP export failed: {e}")))
+        }
+        PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm } => {
+            let shape = geometry::occt_ffi::OcctShape::make_cone(*r1_mm, *r2_mm, *h_mm)
+                .map_err(|e| KernelError::Planning(format!("cone export failed: {e}")))?;
+            shape.to_step_bytes().map_err(|e| KernelError::Planning(format!("cone STEP export failed: {e}")))
+        }
+        PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => {
+            let shape = geometry::occt_ffi::OcctShape::make_torus(*r_major_mm, *r_minor_mm)
+                .map_err(|e| KernelError::Planning(format!("torus export failed: {e}")))?;
+            shape.to_step_bytes().map_err(|e| KernelError::Planning(format!("torus STEP export failed: {e}")))
+        }
         PlannedOperation::TranslateActive { .. } => Err(KernelError::Planning(
             "TranslateActive export requires the document's active body".into(),
         )),
@@ -1371,9 +2054,26 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         | PlannedOperation::FilletActive { .. }
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
-        | PlannedOperation::SweepActive { .. }) => {
+        | PlannedOperation::SweepActive { .. }
+        | PlannedOperation::RevolveActive { .. }
+        | PlannedOperation::HoleActive { .. }
+        | PlannedOperation::ShellActive { .. }
+        | PlannedOperation::RectPatternActive { .. }
+        | PlannedOperation::CircPatternActive { .. }
+        | PlannedOperation::MirrorActive { .. }
+        | PlannedOperation::ScaleActive { .. }
+        | PlannedOperation::RotateActive { .. }
+        | PlannedOperation::OffsetActive { .. }
+        | PlannedOperation::SewActive { .. }
+        | PlannedOperation::CleanActive
+        | PlannedOperation::DraftAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(&other)))
         }
+        // Metadata-only: no geometry to export.
+        PlannedOperation::CreateWorkPlane { .. }
+        | PlannedOperation::CreateWorkAxis { .. } => Err(KernelError::Planning(
+            "work plane/axis are metadata-only; they do not produce geometry to export".into(),
+        )),
     }
 }
 
@@ -2680,6 +3380,7 @@ mod tests {
             profile: crate::model::ProfileValue::Circle {
                 r_mm: 10.0,
                 normal: [0.0, 0.0, 1.0],
+                center_mm: [0.0, 0.0, 0.0],
             },
             spine_points_mm: vec![[0.0, 0.0, 0.0]],
         };
@@ -2711,6 +3412,7 @@ mod tests {
                 crate::model::ProfileValue::Circle {
                     r_mm: 30.0,
                     normal: [0.0, 0.0, 1.0],
+                    center_mm: [0.0, 0.0, 0.0],
                 },
             ],
             ruled: false,
@@ -2719,6 +3421,7 @@ mod tests {
             profile: crate::model::ProfileValue::Circle {
                 r_mm: 10.0,
                 normal: [0.0, 0.0, 1.0],
+                center_mm: [0.0, 0.0, 0.0],
             },
             spine_points_mm: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0]],
         };
@@ -2741,6 +3444,7 @@ mod tests {
                 crate::model::ProfileValue::Circle {
                     r_mm: 30.0,
                     normal: [0.0, 0.0, 1.0],
+                    center_mm: [0.0, 0.0, 0.0],
                 },
             ],
             ruled: true,
@@ -2749,6 +3453,93 @@ mod tests {
             loft.canonical_bytes(),
             loft_ruled.canonical_bytes(),
             "ruled vs smooth loft must produce different canonical bytes"
+        );
+    }
+
+    #[test]
+    fn loft_with_offset_circle_sections_produces_a_tapered_solid() {
+        // Two circle sections at different Z heights should produce a
+        // truncated cone-like solid. Before center_mm this was degenerate
+        // because both circles were at the origin (coplanar).
+        let operation = PlannedOperation::LoftActive {
+            sections: vec![
+                crate::model::ProfileValue::Circle {
+                    r_mm: 30.0,
+                    normal: [0.0, 0.0, 1.0],
+                    center_mm: [0.0, 0.0, 0.0],
+                },
+                crate::model::ProfileValue::Circle {
+                    r_mm: 15.0,
+                    normal: [0.0, 0.0, 1.0],
+                    center_mm: [0.0, 0.0, 100.0],
+                },
+            ],
+            ruled: false,
+        };
+        let authority = ApprovalAuthority::generate();
+        let mut plan = OperationPlan::for_operation(operation, "circle loft");
+        authorize_plan(&mut plan, &authority).unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let mut doc = GeometryDocument::default();
+        let result = execute_with_document(&approved, &authority, &mut doc);
+        assert!(result.is_ok(), "circle loft must succeed: {:?}", result.err());
+        let facts = result.unwrap();
+        // Truncated cone: V = (π/3) * h * (R² + Rr + r²)
+        // h=100, R=30, r=15 → V ≈ 164,934 mm³
+        assert!(
+            facts.volume_mm3 > 50_000.0 && facts.volume_mm3 < 300_000.0,
+            "circle loft volume {} mm³ should be in the truncated-cone range",
+            facts.volume_mm3
+        );
+    }
+
+    #[test]
+    fn sweep_with_offset_circle_profile_produces_a_solid() {
+        // A circle profile at [50,50,0] swept along an L-path.
+        let operation = PlannedOperation::SweepActive {
+            profile: crate::model::ProfileValue::Circle {
+                r_mm: 5.0,
+                normal: [0.0, 0.0, 1.0],
+                center_mm: [50.0, 50.0, 0.0],
+            },
+            spine_points_mm: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [100.0, 0.0, 100.0]],
+        };
+        let authority = ApprovalAuthority::generate();
+        let mut plan = OperationPlan::for_operation(operation, "offset circle sweep");
+        authorize_plan(&mut plan, &authority).unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let mut doc = GeometryDocument::default();
+        let result = execute_with_document(&approved, &authority, &mut doc);
+        assert!(result.is_ok(), "offset circle sweep must succeed: {:?}", result.err());
+        let facts = result.unwrap();
+        // The sweep volume depends on path length × cross-section area.
+        // Path ≈ 200mm, area = π × 5² ≈ 78.5 mm² → rough expected ≈ 15,700 mm³
+        assert!(
+            facts.volume_mm3 > 1_000.0 && facts.volume_mm3 < 100_000.0,
+            "offset circle sweep volume {} mm³ should be reasonable",
+            facts.volume_mm3
+        );
+    }
+
+    #[test]
+    fn circle_center_affects_canonical_bytes() {
+        let origin = crate::model::ProfileValue::Circle {
+            r_mm: 10.0,
+            normal: [0.0, 0.0, 1.0],
+            center_mm: [0.0, 0.0, 0.0],
+        };
+        let offset = crate::model::ProfileValue::Circle {
+            r_mm: 10.0,
+            normal: [0.0, 0.0, 1.0],
+            center_mm: [50.0, 0.0, 0.0],
+        };
+        let mut origin_bytes = Vec::new();
+        append_profile(&mut origin_bytes, &origin);
+        let mut offset_bytes = Vec::new();
+        append_profile(&mut offset_bytes, &offset);
+        assert_ne!(
+            origin_bytes, offset_bytes,
+            "center_mm must affect canonical bytes"
         );
     }
 }

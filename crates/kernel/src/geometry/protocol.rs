@@ -56,8 +56,22 @@ pub const CAP_FILLET: &str = "fillet";
 pub const CAP_CHAMFER: &str = "chamfer";
 pub const CAP_LOFT: &str = "loft";
 pub const CAP_SWEEP: &str = "sweep";
+pub const CAP_REVOLVE: &str = "revolve";
 pub const CAP_IMPORT_STEP: &str = "import_step";
 pub const CAP_SERIALIZE: &str = "serialize";
+pub const CAP_HOLE: &str = "hole";
+pub const CAP_SHELL: &str = "shell";
+pub const CAP_RECT_PATTERN: &str = "rect_pattern";
+pub const CAP_CIRC_PATTERN: &str = "circ_pattern";
+pub const CAP_MIRROR: &str = "mirror";
+pub const CAP_SPHERE: &str = "sphere";
+pub const CAP_CONE: &str = "cone";
+pub const CAP_TORUS: &str = "torus";
+pub const CAP_SCALE: &str = "scale";
+pub const CAP_ROTATE: &str = "rotate";
+pub const CAP_OFFSET: &str = "offset";
+pub const CAP_SEW: &str = "sew";
+pub const CAP_CLEAN: &str = "clean";
 
 /// Operations this worker advertises. Keep in sync with `execute_op` in
 /// `session.rs`; an advertised-but-unimplemented op is a protocol bug.
@@ -72,8 +86,22 @@ pub fn supported_capabilities() -> Vec<String> {
         CAP_CHAMFER.to_string(),
         CAP_LOFT.to_string(),
         CAP_SWEEP.to_string(),
+        CAP_REVOLVE.to_string(),
         CAP_IMPORT_STEP.to_string(),
         CAP_SERIALIZE.to_string(),
+        CAP_HOLE.to_string(),
+        CAP_SHELL.to_string(),
+        CAP_RECT_PATTERN.to_string(),
+        CAP_CIRC_PATTERN.to_string(),
+        CAP_MIRROR.to_string(),
+        CAP_SPHERE.to_string(),
+        CAP_CONE.to_string(),
+        CAP_TORUS.to_string(),
+        CAP_SCALE.to_string(),
+        CAP_ROTATE.to_string(),
+        CAP_OFFSET.to_string(),
+        CAP_SEW.to_string(),
+        CAP_CLEAN.to_string(),
     ]
 }
 
@@ -196,6 +224,74 @@ pub struct SweepParams {
     pub spine_points_mm: Vec<[f64; 3]>,
 }
 
+/// Revolve a profile around an axis by a given angle.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RevolveParams {
+    pub profile: super::occt_ffi::SketchProfile,
+    pub axis_origin: [f64; 3],
+    pub axis_direction: [f64; 3],
+    pub angle_rad: f64,
+}
+
+/// Drill a cylindrical hole into the active body. Compound: creates a cylinder
+/// at `position` along `direction`, then boolean-subtracts from `input_slot`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct HoleParams {
+    pub position: [f64; 3],
+    pub direction: [f64; 3],
+    pub radius_mm: f64,
+    pub depth_mm: f64,
+    #[serde(default)]
+    pub input_slot: Option<String>,
+}
+
+/// Hollow the active body with uniform wall thickness. `open_face_ids` selects
+/// which faces become the shell opening; when empty, the body is sealed.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ShellParams {
+    pub thickness_mm: f64,
+    #[serde(default)]
+    pub open_face_ids: Vec<u64>,
+    #[serde(default)]
+    pub input_slot: Option<String>,
+}
+
+/// Repeat a feature in a 2D rectangular grid (clone + translate + union).
+#[derive(Debug, Clone, Deserialize)]
+pub struct RectPatternParams {
+    pub direction_1: [f64; 3],
+    pub count_1: u32,
+    pub spacing_1_mm: f64,
+    #[serde(default)]
+    pub direction_2: Option<[f64; 3]>,
+    #[serde(default)]
+    pub count_2: Option<u32>,
+    #[serde(default)]
+    pub spacing_2_mm: Option<f64>,
+    #[serde(default)]
+    pub input_slot: Option<String>,
+}
+
+/// Repeat a feature around an axis (clone + rotate + union).
+#[derive(Debug, Clone, Deserialize)]
+pub struct CircPatternParams {
+    pub axis_origin: [f64; 3],
+    pub axis_direction: [f64; 3],
+    pub count: u32,
+    pub angle_rad: f64,
+    #[serde(default)]
+    pub input_slot: Option<String>,
+}
+
+/// Mirror the active body across a plane defined by origin + normal.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MirrorParams {
+    pub plane_origin: [f64; 3],
+    pub plane_normal: [f64; 3],
+    #[serde(default)]
+    pub input_slot: Option<String>,
+}
+
 /// Load an existing STEP file into a session slot.
 ///
 /// This is what lets a persisted document body re-enter a session: the parent
@@ -215,6 +311,60 @@ pub struct ImportStepParams {
 #[derive(Debug, Clone, Deserialize)]
 pub struct SerializeParams {
     pub path: String,
+    #[serde(default)]
+    pub input_slot: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SphereParams {
+    pub r_mm: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ConeParams {
+    pub r1_mm: f64,
+    pub r2_mm: f64,
+    pub h_mm: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct TorusParams {
+    pub r_major_mm: f64,
+    pub r_minor_mm: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ScaleParams {
+    pub factor: f64,
+    #[serde(default)]
+    pub input_slot: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RotateParams {
+    pub axis_origin: [f64; 3],
+    pub axis_direction: [f64; 3],
+    pub angle_rad: f64,
+    #[serde(default)]
+    pub input_slot: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct OffsetParams {
+    pub offset_mm: f64,
+    #[serde(default)]
+    pub input_slot: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SewParams {
+    pub tolerance_mm: f64,
+    #[serde(default)]
+    pub input_slot: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CleanParams {
     #[serde(default)]
     pub input_slot: Option<String>,
 }

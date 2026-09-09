@@ -1,0 +1,790 @@
+//! Project persistence: save/open, recovery snapshots, recent projects.
+//! Extracted from main.rs to reduce monolith size.
+
+use sha2::{Digest, Sha256};
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Manager, State};
+
+use crate::{AppState, SessionProjectContext};
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+pub const MAX_PROJECT_BYTES: usize = 10 * 1024 * 1024;
+const PROJECT_SCHEMA_V1: u64 = 1;
+const PROJECT_SCHEMA_CURRENT: u64 = 2;
+const MAX_RECENT_PROJECTS: usize = 20;
+const RECENT_PROJECTS_SCHEMA: u64 = 1;
+pub const MAX_RECOVERY_BYTES: usize = 5 * 1024 * 1024;
+const RECOVERY_SCHEMA: u64 = 1;
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+fn project_error(code: &str, message: impl Into<String>) -> String {
+    serde_json::json!({ "code": code, "message": message.into() }).to_string()
+}
+
+pub fn classify_project_error(message: String) -> String {
+    let code = if message.contains("source STEP file does not exist") {
+        "MODEL_NOT_FOUND"
+    } else if message.contains("does not exist") || message.contains("could not read project file")
+    {
+        "PROJECT_NOT_FOUND"
+    } else if message.contains("not valid JSON") {
+        "PROJECT_CORRUPT"
+    } else if message.contains("unsupported project schema")
+        || message.contains("schema 2 is missing")
+    {
+        "PROJECT_UNSUPPORTED_VERSION"
+    } else if message.contains("permission") || message.contains("Access is denied") {
+        "PROJECT_PERMISSION_DENIED"
+    } else if message.contains("already exists") {
+        "PROJECT_OVERWRITE_REJECTED"
+    } else if message.contains("source") || message.contains("project path") {
+        "PROJECT_INVALID"
+    } else {
+        "PROJECT_OPERATION_FAILED"
+    };
+    project_error(code, message)
+}
+
+fn has_project_extension(path: &Path) -> bool {
+    path.to_string_lossy()
+        .to_ascii_lowercase()
+        .ends_with(".zylforge.json")
+}
+
+fn has_step_extension(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("step" | "stp")
+    )
+}
+
+pub fn validated_existing_step_path(path: &Path) -> Result<PathBuf, String> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|e| format!("could not resolve working directory: {e}"))?
+            .join(path)
+    };
+    if !has_step_extension(&absolute) {
+        return Err("STEP path must end with .step or .stp".to_string());
+    }
+    let resolved = absolute
+        .canonicalize()
+        .map_err(|e| format!("could not resolve STEP path: {e}"))?;
+    if !resolved.is_file() {
+        return Err("STEP path is not a regular file".to_string());
+    }
+    Ok(resolved)
+}
+
+pub fn sha256_file(path: &Path) -> Result<String, String> {
+    let file = File::open(path).map_err(|e| format!("could not open source STEP file: {e}"))?;
+    let mut reader = BufReader::new(file);
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|e| format!("could not fingerprint source STEP file: {e}"))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn validated_source_path(project_path: &Path, source_path: &str) -> Result<PathBuf, String> {
+    let source = PathBuf::from(source_path);
+    let resolved = if source.is_absolute() {
+        source
+    } else {
+        project_path
+            .parent()
+            .ok_or_else(|| "project path has no parent directory".to_string())?
+            .join(source)
+    };
+    if !has_step_extension(&resolved) {
+        return Err("project source_path must reference a .step or .stp file".to_string());
+    }
+    if !resolved.is_file() {
+        return Err("source STEP file does not exist or is not a regular file".to_string());
+    }
+    Ok(resolved)
+}
+
+fn unix_time_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+}
+
+fn supported_project_schema(parsed: &serde_json::Value) -> Result<u64, String> {
+    let schema_version = parsed
+        .get("schema_version")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| "project document is missing schema_version".to_string())?;
+    match schema_version {
+        PROJECT_SCHEMA_V1 => Ok(PROJECT_SCHEMA_V1),
+        PROJECT_SCHEMA_CURRENT => {
+            for field in ["project_id", "project_name", "created_at", "modified_at"] {
+                if parsed
+                    .get(field)
+                    .and_then(serde_json::Value::as_str)
+                    .is_none_or(str::is_empty)
+                {
+                    return Err(format!("project schema 2 is missing {field}"));
+                }
+            }
+            Ok(PROJECT_SCHEMA_CURRENT)
+        }
+        _ => Err("unsupported project schema version".to_string()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Recovery snapshots
+// ---------------------------------------------------------------------------
+
+fn recovery_project_id(parsed: &serde_json::Value) -> Result<&str, String> {
+    parsed
+        .get("project_id")
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| {
+            !value.is_empty()
+                && value.len() <= 128
+                && value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
+        .ok_or_else(|| "recovery snapshot has an invalid project_id".to_string())
+}
+
+pub fn validate_recovery_snapshot(document: &str) -> Result<serde_json::Value, String> {
+    if document.len() > MAX_RECOVERY_BYTES {
+        return Err("recovery snapshot exceeds the 5 MiB limit".to_string());
+    }
+    let parsed: serde_json::Value = serde_json::from_str(document)
+        .map_err(|_| "recovery snapshot is not valid JSON".to_string())?;
+    if parsed
+        .get("schema_version")
+        .and_then(serde_json::Value::as_u64)
+        != Some(RECOVERY_SCHEMA)
+    {
+        return Err("unsupported recovery schema version".to_string());
+    }
+    recovery_project_id(&parsed)?;
+    for field in [
+        "source_path",
+        "saved_at",
+        "application_version",
+        "dirty_state",
+    ] {
+        if parsed
+            .get(field)
+            .and_then(serde_json::Value::as_str)
+            .is_none_or(str::is_empty)
+        {
+            return Err(format!("recovery snapshot is missing {field}"));
+        }
+    }
+    if !matches!(
+        parsed
+            .get("dirty_state")
+            .and_then(serde_json::Value::as_str),
+        Some("DIRTY" | "RECOVERABLE")
+    ) {
+        return Err("recovery snapshot has an invalid dirty_state".to_string());
+    }
+    Ok(parsed)
+}
+
+fn recovery_directory(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|path| path.join("recovery"))
+        .map_err(|e| format!("could not resolve recovery directory: {e}"))
+}
+
+fn recovery_path(directory: &Path, project_id: &str) -> PathBuf {
+    directory.join(format!("{project_id}.recovery.json"))
+}
+
+pub fn read_recovery_entries(directory: &Path) -> Vec<serde_json::Value> {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    let mut snapshots = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().extension().and_then(|value| value.to_str()) == Some("json"))
+        .filter_map(|entry| fs::read_to_string(entry.path()).ok())
+        .filter_map(|contents| validate_recovery_snapshot(&contents).ok())
+        .collect::<Vec<_>>();
+    snapshots.sort_by(|a, b| {
+        b.get("saved_at")
+            .and_then(serde_json::Value::as_str)
+            .cmp(&a.get("saved_at").and_then(serde_json::Value::as_str))
+    });
+    snapshots.truncate(MAX_RECENT_PROJECTS);
+    snapshots
+}
+
+fn corrupt_recovery_count(directory: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return 0;
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().extension().and_then(|value| value.to_str()) == Some("json"))
+        .filter(|entry| {
+            fs::read_to_string(entry.path())
+                .ok()
+                .and_then(|contents| validate_recovery_snapshot(&contents).ok())
+                .is_none()
+        })
+        .count()
+}
+
+pub fn write_recovery_snapshot_path(
+    directory: &Path,
+    parsed: &serde_json::Value,
+) -> Result<(), String> {
+    fs::create_dir_all(directory)
+        .map_err(|e| format!("could not create recovery directory: {e}"))?;
+    let project_id = recovery_project_id(parsed)?;
+    let path = recovery_path(directory, project_id);
+    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
+    let bytes = serde_json::to_vec_pretty(parsed)
+        .map_err(|e| format!("could not serialize recovery snapshot: {e}"))?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&temp)
+        .map_err(|e| format!("could not create recovery temporary file: {e}"))?;
+    file.write_all(&bytes)
+        .map_err(|e| format!("could not write recovery snapshot: {e}"))?;
+    file.sync_all()
+        .map_err(|e| format!("could not flush recovery snapshot: {e}"))?;
+    drop(file);
+    let backup = PathBuf::from(format!("{}.bak", path.display()));
+    let result = if path.exists() {
+        crate::replace_file_with_backup(&path, &temp, &backup)
+    } else {
+        fs::rename(&temp, &path).map_err(|e| format!("could not finalize recovery snapshot: {e}"))
+    };
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+// ---------------------------------------------------------------------------
+// Recent projects
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+pub struct RecentProjectEntry {
+    pub project_id: String,
+    pub display_name: String,
+    pub path: String,
+    pub last_opened_unix_ms: u128,
+    pub schema_version: u64,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+struct RecentProjectStore {
+    schema_version: u64,
+    entries: Vec<RecentProjectEntry>,
+}
+
+pub fn read_recent_projects(path: &Path) -> Vec<RecentProjectEntry> {
+    let Ok(contents) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(store) = serde_json::from_str::<RecentProjectStore>(&contents) else {
+        return Vec::new();
+    };
+    if store.schema_version != RECENT_PROJECTS_SCHEMA {
+        return Vec::new();
+    }
+    store
+        .entries
+        .into_iter()
+        .filter(|entry| {
+            !entry.project_id.is_empty()
+                && !entry.display_name.is_empty()
+                && has_project_extension(Path::new(&entry.path))
+                && Path::new(&entry.path).is_file()
+        })
+        .take(MAX_RECENT_PROJECTS)
+        .collect()
+}
+
+pub fn write_recent_projects(path: &Path, entries: &[RecentProjectEntry]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "recent-project store has no parent directory".to_string())?;
+    fs::create_dir_all(parent)
+        .map_err(|e| format!("could not create recent-project directory: {e}"))?;
+    let store = RecentProjectStore {
+        schema_version: RECENT_PROJECTS_SCHEMA,
+        entries: entries.iter().take(MAX_RECENT_PROJECTS).cloned().collect(),
+    };
+    let bytes = serde_json::to_vec_pretty(&store)
+        .map_err(|e| format!("could not serialize recent projects: {e}"))?;
+    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&temp)
+        .map_err(|e| format!("could not create recent-project temporary file: {e}"))?;
+    file.write_all(&bytes)
+        .map_err(|e| format!("could not write recent projects: {e}"))?;
+    file.sync_all()
+        .map_err(|e| format!("could not flush recent projects: {e}"))?;
+    drop(file);
+    let backup = PathBuf::from(format!("{}.bak", path.display()));
+    let result = if path.exists() {
+        crate::replace_file_with_backup(path, &temp, &backup)
+    } else {
+        fs::rename(&temp, path).map_err(|e| format!("could not finalize recent projects: {e}"))
+    };
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+pub fn record_recent_project(
+    store_path: &Path,
+    project_path: &Path,
+    document: &serde_json::Value,
+) -> Result<(), String> {
+    let canonical = project_path
+        .canonicalize()
+        .map_err(|e| format!("could not resolve saved project path: {e}"))?;
+    let project_id = document
+        .get("project_id")
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "project document is missing project_id".to_string())?;
+    let display_name = document
+        .get("project_name")
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "project document is missing project_name".to_string())?;
+    let schema_version = supported_project_schema(document)?;
+    let canonical_text = canonical.to_string_lossy().into_owned();
+    let mut entries = read_recent_projects(store_path);
+    entries.retain(|entry| entry.project_id != project_id && entry.path != canonical_text);
+    entries.insert(
+        0,
+        RecentProjectEntry {
+            project_id: project_id.to_string(),
+            display_name: display_name.to_string(),
+            path: canonical_text,
+            last_opened_unix_ms: unix_time_ms(),
+            schema_version,
+        },
+    );
+    write_recent_projects(store_path, &entries)
+}
+
+fn recent_projects_path(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|path| path.join("recent-projects.json"))
+        .map_err(|e| format!("could not resolve application data directory: {e}"))
+}
+
+// ---------------------------------------------------------------------------
+// Project save/open
+// ---------------------------------------------------------------------------
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn atomic_create_project(path: &Path, document: &str) -> Result<(), String> {
+    if !has_project_extension(path) {
+        return Err("project path must end with .zylforge.json".to_string());
+    }
+    if document.len() > MAX_PROJECT_BYTES {
+        return Err("project document exceeds the 10 MiB limit".to_string());
+    }
+    let parsed: serde_json::Value = serde_json::from_str(document)
+        .map_err(|_| "project document is not valid JSON".to_string())?;
+    supported_project_schema(&parsed)?;
+    let source_path = parsed
+        .get("source_path")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    if source_path.is_empty() {
+        return Err("project document is missing source_path".to_string());
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| "project path has no parent directory".to_string())?;
+    if !parent.is_dir() {
+        return Err("project parent directory does not exist".to_string());
+    }
+    if path.exists() {
+        return Err(
+            "project already exists; overwrite is disabled for this first save path".to_string(),
+        );
+    }
+    let persisted = document.to_string();
+    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
+    let result = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+            .map_err(|e| format!("could not create temporary project file: {e}"))?;
+        file.write_all(persisted.as_bytes())
+            .map_err(|e| format!("could not write project file: {e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("could not flush project file: {e}"))?;
+        fs::rename(&temp, path).map_err(|e| format!("could not finalize project file: {e}"))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+fn atomic_replace_project(path: &Path, document: &str) -> Result<(), String> {
+    if !has_project_extension(path) {
+        return Err("project path must end with .zylforge.json".to_string());
+    }
+    if document.len() > MAX_PROJECT_BYTES {
+        return Err("project document exceeds the 10 MiB limit".to_string());
+    }
+    let parsed: serde_json::Value = serde_json::from_str(document)
+        .map_err(|_| "project document is not valid JSON".to_string())?;
+    supported_project_schema(&parsed)?;
+    if parsed
+        .get("source_path")
+        .and_then(serde_json::Value::as_str)
+        .is_none_or(str::is_empty)
+    {
+        return Err("project document is missing source_path".to_string());
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| "project path has no parent directory".to_string())?;
+    if !parent.is_dir() {
+        return Err("project parent directory does not exist".to_string());
+    }
+
+    let temp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
+    let backup = PathBuf::from(format!("{}.bak", path.display()));
+    let result = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+            .map_err(|e| format!("could not create temporary project file: {e}"))?;
+        file.write_all(document.as_bytes())
+            .map_err(|e| format!("could not write project file: {e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("could not flush project file: {e}"))?;
+
+        if path.exists() {
+            fs::copy(path, &backup).map_err(|e| format!("could not create project backup: {e}"))?;
+            fs::remove_file(path)
+                .map_err(|e| format!("could not prepare project replacement: {e}"))?;
+        }
+        fs::rename(&temp, path).map_err(|e| {
+            if backup.exists() && !path.exists() {
+                let _ = fs::copy(&backup, path);
+            }
+            format!("could not finalize project file: {e}")
+        })
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct ProjectOpenResult {
+    pub schema_version: u64,
+    pub project_path: String,
+    pub source_path: String,
+    pub source_file: String,
+    pub source_status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved_fingerprint: Option<String>,
+    pub current_fingerprint: String,
+    pub project_document: serde_json::Value,
+}
+
+pub fn open_project_path(path: &Path) -> Result<ProjectOpenResult, String> {
+    if !has_project_extension(path) {
+        return Err("project path must end with .zylforge.json".to_string());
+    }
+    let metadata =
+        fs::metadata(path).map_err(|e| format!("could not read project file metadata: {e}"))?;
+    if !metadata.is_file() {
+        return Err("project path is not a regular file".to_string());
+    }
+    if metadata.len() > MAX_PROJECT_BYTES as u64 {
+        return Err("project document exceeds the 10 MiB limit".to_string());
+    }
+    let document =
+        fs::read_to_string(path).map_err(|e| format!("could not read project file: {e}"))?;
+    let parsed: serde_json::Value = serde_json::from_str(&document)
+        .map_err(|_| "project document is not valid JSON".to_string())?;
+    let schema_version = supported_project_schema(&parsed)?;
+    let source_path = parsed
+        .get("source_path")
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "project document is missing source_path".to_string())?;
+    let saved_fingerprint = match parsed.get("source_fingerprint") {
+        None => None,
+        Some(value) => {
+            let fingerprint = value
+                .as_object()
+                .ok_or_else(|| "project source_fingerprint must be an object".to_string())?;
+            if fingerprint
+                .get("algorithm")
+                .and_then(serde_json::Value::as_str)
+                != Some("sha256")
+            {
+                return Err("project fingerprint algorithm must be sha256".to_string());
+            }
+            Some(
+                fingerprint
+                    .get("digest")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|digest| {
+                        digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    })
+                    .ok_or_else(|| "project source fingerprint is invalid".to_string())?,
+            )
+        }
+    };
+    let source = validated_source_path(path, source_path)?;
+    let current_fingerprint = sha256_file(&source)?;
+    let source_file = parsed
+        .get("source_file")
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            source
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "source.step".to_string());
+
+    Ok(ProjectOpenResult {
+        schema_version,
+        project_path: path.to_string_lossy().into_owned(),
+        source_path: source.to_string_lossy().into_owned(),
+        source_file,
+        source_status: match saved_fingerprint {
+            Some(saved) if saved.eq_ignore_ascii_case(&current_fingerprint) => "verified",
+            Some(_) => "changed",
+            None => "unverified",
+        },
+        saved_fingerprint: saved_fingerprint.map(str::to_ascii_lowercase),
+        current_fingerprint,
+        project_document: parsed,
+    })
+}
+
+fn set_session_project_from_document(state: &AppState, document: &serde_json::Value) {
+    let project_id = document
+        .get("project_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .filter(|id| !id.is_empty());
+    let mut session = state.session_project.lock().expect("session project lock");
+    *session = project_id.map(|project_id| SessionProjectContext { project_id });
+}
+
+pub fn save_project_path(project_path: &Path, document: &str) -> Result<(), String> {
+    let mut parsed: serde_json::Value = serde_json::from_str(document)
+        .map_err(|_| "project document is not valid JSON".to_string())?;
+    let source_path = parsed
+        .get("source_path")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    let source = validated_source_path(project_path, source_path)?;
+    let digest = sha256_file(&source)?;
+    parsed["source_fingerprint"] = serde_json::json!({
+        "algorithm": "sha256",
+        "digest": digest,
+    });
+    for record in parsed
+        .get_mut("measurements")
+        .and_then(serde_json::Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        if let Some(evidence) = record.get_mut("kernelEvidence") {
+            evidence["sourceFingerprint"] = serde_json::Value::String(digest.clone());
+        }
+    }
+    for record in parsed
+        .get_mut("validation")
+        .and_then(serde_json::Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        record["sourceFingerprint"] = serde_json::Value::String(digest.clone());
+    }
+    let enriched = serde_json::to_string_pretty(&parsed)
+        .map_err(|e| format!("could not serialize project document: {e}"))?;
+    atomic_replace_project(project_path, &enriched)
+}
+
+// ---------------------------------------------------------------------------
+// Tauri commands
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn save_project_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    document: String,
+) -> Result<(), String> {
+    save_project_path(Path::new(&path), &document).map_err(classify_project_error)?;
+    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&document) {
+        set_session_project_from_document(state.inner(), &parsed);
+        if let Ok(recent_path) = recent_projects_path(&app) {
+            let _ = record_recent_project(&recent_path, Path::new(&path), &parsed);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn open_project_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<String, String> {
+    let result = open_project_path(Path::new(&path)).map_err(classify_project_error)?;
+    set_session_project_from_document(state.inner(), &result.project_document);
+    if let Ok(recent_path) = recent_projects_path(&app) {
+        let _ = record_recent_project(&recent_path, Path::new(&path), &result.project_document);
+    }
+    serde_json::to_string(&result)
+        .map_err(|e| project_error("PROJECT_OPERATION_FAILED", e.to_string()))
+}
+
+#[tauri::command]
+pub fn list_recent_projects(app: AppHandle) -> Result<String, String> {
+    let path = recent_projects_path(&app)?;
+    let entries = read_recent_projects(&path);
+    write_recent_projects(&path, &entries)?;
+    serde_json::to_string(&entries)
+        .map_err(|e| project_error("PROJECT_OPERATION_FAILED", e.to_string()))
+}
+
+#[tauri::command]
+pub fn remove_recent_project(app: AppHandle, project_id: String) -> Result<(), String> {
+    let path = recent_projects_path(&app)?;
+    let mut entries = read_recent_projects(&path);
+    entries.retain(|entry| entry.project_id != project_id);
+    write_recent_projects(&path, &entries)
+}
+
+#[tauri::command]
+pub fn clear_recent_projects(app: AppHandle) -> Result<(), String> {
+    let path = recent_projects_path(&app)?;
+    if path.exists() {
+        fs::remove_file(path).map_err(|e| format!("could not clear recent projects: {e}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn write_recovery_snapshot(app: AppHandle, document: String) -> Result<(), String> {
+    let mut parsed =
+        validate_recovery_snapshot(&document).map_err(|e| project_error("RECOVERY_INVALID", e))?;
+    let source_path = parsed
+        .get("source_path")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| {
+            project_error(
+                "RECOVERY_INVALID",
+                "recovery snapshot is missing source_path",
+            )
+        })?;
+    let source = validated_existing_step_path(Path::new(source_path))
+        .map_err(|e| project_error("RECOVERY_MODEL_INVALID", e))?;
+    parsed["source_fingerprint"] = serde_json::json!({
+        "algorithm": "sha256",
+        "digest": sha256_file(&source).map_err(|e| project_error("RECOVERY_MODEL_INVALID", e))?,
+    });
+    write_recovery_snapshot_path(&recovery_directory(&app)?, &parsed)
+        .map_err(|e| project_error("RECOVERY_WRITE_FAILED", e))
+}
+
+#[tauri::command]
+pub fn list_recovery_snapshots(app: AppHandle) -> Result<String, String> {
+    let directory = recovery_directory(&app)?;
+    serde_json::to_string(&serde_json::json!({
+        "snapshots": read_recovery_entries(&directory),
+        "corrupt_count": corrupt_recovery_count(&directory),
+    }))
+    .map_err(|e| project_error("RECOVERY_READ_FAILED", e.to_string()))
+}
+
+#[tauri::command]
+pub fn discard_recovery_snapshot(app: AppHandle, project_id: String) -> Result<(), String> {
+    let path = recovery_path(&recovery_directory(&app)?, &project_id);
+    if path.exists() {
+        fs::remove_file(path)
+            .map_err(|e| project_error("RECOVERY_DISCARD_FAILED", e.to_string()))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn clear_recovery_snapshot(app: AppHandle, project_id: String) -> Result<(), String> {
+    discard_recovery_snapshot(app, project_id)
+}
+
+#[tauri::command]
+pub fn discard_corrupt_recovery_snapshots(app: AppHandle) -> Result<(), String> {
+    let directory = recovery_directory(&app)?;
+    let Ok(entries) = fs::read_dir(&directory) else {
+        return Ok(());
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        if path.extension().and_then(|value| value.to_str()) != Some("json") {
+            continue;
+        }
+        let valid = fs::read_to_string(&path)
+            .ok()
+            .and_then(|contents| validate_recovery_snapshot(&contents).ok())
+            .is_some();
+        if !valid {
+            fs::remove_file(path)
+                .map_err(|e| project_error("RECOVERY_DISCARD_FAILED", e.to_string()))?;
+        }
+    }
+    Ok(())
+}

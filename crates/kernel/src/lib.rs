@@ -3,10 +3,13 @@
 
 pub mod ai;
 pub mod approval;
+pub mod cam;
 pub mod constraint;
 pub mod decision;
 pub mod eim;
+pub mod engdoc;
 pub mod error;
+pub mod fea;
 pub mod gate;
 pub mod geometry;
 pub mod institution;

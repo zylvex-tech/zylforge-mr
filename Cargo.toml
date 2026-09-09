@@ -24,3 +24,6 @@ automerge = "0.5"
 uuid = { version = "1.8", features = ["v4", "serde"] }
 log = "0.4"
 env_logger = "0.11"
+
+[patch.crates-io]
+cadrum = { path = "vendor/cadrum-0.8.16" }

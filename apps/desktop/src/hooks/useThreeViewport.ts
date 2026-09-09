@@ -16,6 +16,19 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { MeshData } from "../components/engineering/geometry-contract";
 import {
+  buildEdgeHighlight,
+  buildFaceHighlight,
+  configureRendererPBR,
+  createGroundPlane,
+  createLightRig,
+  createSolidMaterial,
+  createViewportEnvironment,
+  frameGroundPlane,
+  frameKeyLight,
+  VIEWPORT_BRAND,
+  type ViewportEnvironment,
+} from "../components/viewport/pbrMaterials";
+import {
   adaptiveGrid,
   boundsSummary,
   framingCamera,
@@ -46,15 +59,19 @@ export type ThreeViewportHandle = {
   zoomToFit: () => void;
   toggleGrid: () => void;
   gridVisible: boolean;
+  /** Opt-in idle auto-orbit (off by default, forced off under reduced motion). */
+  autoRotate: boolean;
+  toggleAutoRotate: () => void;
+  /** True when the OS requests reduced motion; auto-orbit is unavailable. */
+  reducedMotion: boolean;
   ready: boolean;
   /** Diagnostics surfaced in the UI status strip. */
   stats: { triangles: number; edgeSegments: number; drawCalls: number };
 };
 
-const SOLID_COLOR = 0x9fb3c8;
-const SELECTED_COLOR = 0x22d3ee;
-const EDGE_COLOR = 0x1b2733;
-const GHOST_COLOR = 0x22d3ee;
+const SELECTED_COLOR = VIEWPORT_BRAND.teal;
+const EDGE_COLOR = VIEWPORT_BRAND.edge;
+const GHOST_COLOR = VIEWPORT_BRAND.teal;
 
 export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHandle {
   const { mesh, ghost, selection, onPick, showGrid = true } = options;
@@ -73,6 +90,11 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
   const edgesRef = useRef<THREE.LineSegments | null>(null);
   const ghostGroupRef = useRef<THREE.Group | null>(null);
   const gridRef = useRef<THREE.GridHelper | null>(null);
+  const groundRef = useRef<THREE.Mesh | null>(null);
+  const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const environmentRef = useRef<ViewportEnvironment | null>(null);
+  const faceHighlightRef = useRef<THREE.Mesh | null>(null);
+  const edgeHighlightRef = useRef<THREE.LineSegments | null>(null);
   const triangleFaceIdsRef = useRef<string[]>([]);
   const segmentEdgeIdsRef = useRef<string[]>([]);
   const onPickRef = useRef(onPick);
@@ -80,6 +102,8 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
 
   const [ready, setReady] = useState(false);
   const [gridVisible, setGridVisible] = useState(showGrid);
+  const [autoRotate, setAutoRotate] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
   const [stats, setStats] = useState({ triangles: 0, edgeSegments: 0, drawCalls: 0 });
 
   const invalidate = useCallback(() => {
@@ -110,31 +134,43 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x06090f);
+    scene.background = null; // Graphite radial vignette lives in CSS behind the canvas.
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 10000);
     camera.up.set(0, 0, 1); // Z-up: CAD convention, matches kernel millimetre space.
     camera.position.set(200, 200, 200);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setClearColor(0x000000, 0); // Transparent — the CSS vignette shows through.
     renderer.setSize(container.clientWidth || 1, container.clientHeight || 1);
+    configureRendererPBR(renderer);
     container.appendChild(renderer.domElement);
+
+    // Procedural IBL: reflections baked on the GPU from three's bundled
+    // RoomEnvironment — no external HDR/EXR files, works fully offline.
+    const environment = createViewportEnvironment(renderer);
+    scene.environment = environment.texture;
+    environmentRef.current = environment;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
+    controls.autoRotateSpeed = 0.8;
     controls.addEventListener("change", invalidate);
 
-    // Light rig: key + fill + rim, plus ambient so unlit faces stay readable.
-    const ambient = new THREE.AmbientLight(0xffffff, 0.55);
-    const key = new THREE.DirectionalLight(0xffffff, 1.6);
-    key.position.set(1, 1, 1.4);
-    const fill = new THREE.DirectionalLight(0x9ec5ff, 0.5);
-    fill.position.set(-1, -0.6, 0.5);
-    const rim = new THREE.DirectionalLight(0x22d3ee, 0.35);
-    rim.position.set(-0.4, 1, -1);
-    scene.add(ambient, key, fill, rim);
+    // PBR light rig: hemisphere ambient + key (shadow caster) + fill + teal rim.
+    const lights = createLightRig();
+    lights.key.position.set(1, 1, 1.4);
+    lights.fill.position.set(-1.4, -0.8, 0.6);
+    lights.rim.position.set(-0.5, 1.4, -1.2);
+    scene.add(lights.hemi, lights.key, lights.key.target, lights.fill, lights.rim);
+    keyLightRef.current = lights.key;
+
+    // Shadow-catching ground stage (invisible until a solid is framed).
+    const ground = createGroundPlane();
+    scene.add(ground);
+    groundRef.current = ground;
 
     // Coordinate triad (X red, Y green, Z blue) — CAD orientation reference.
     const triad = new THREE.AxesHelper(1);
@@ -201,8 +237,15 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
       disposeObject(solidRef.current);
       disposeObject(edgesRef.current);
       disposeObject(ghostGroupRef.current);
+      disposeObject(faceHighlightRef.current);
+      disposeObject(edgeHighlightRef.current);
       gridRef.current?.geometry.dispose();
       (gridRef.current?.material as THREE.Material | undefined)?.dispose();
+      groundRef.current?.geometry.dispose();
+      (groundRef.current?.material as THREE.Material | undefined)?.dispose();
+      environmentRef.current?.dispose();
+      environmentRef.current = null;
+      scene.environment = null;
       triad.dispose();
       scene.clear();
       renderer.dispose();
@@ -216,6 +259,10 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
       edgesRef.current = null;
       ghostGroupRef.current = null;
       gridRef.current = null;
+      groundRef.current = null;
+      keyLightRef.current = null;
+      faceHighlightRef.current = null;
+      edgeHighlightRef.current = null;
     };
   }, [ready, invalidate, disposeObject]);
 
@@ -226,12 +273,17 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
 
     disposeObject(solidRef.current);
     disposeObject(edgesRef.current);
+    disposeObject(faceHighlightRef.current);
+    disposeObject(edgeHighlightRef.current);
     solidRef.current = null;
     edgesRef.current = null;
+    faceHighlightRef.current = null;
+    edgeHighlightRef.current = null;
     triangleFaceIdsRef.current = [];
     segmentEdgeIdsRef.current = [];
 
     if (!mesh) {
+      if (groundRef.current) groundRef.current.visible = false;
       setStats((prev) => ({ ...prev, triangles: 0, edgeSegments: 0 }));
       invalidate();
       return;

@@ -41,6 +41,9 @@ const MODULE_BADGES: Record<string, string> = {
   "materials-selection": "materials-selector",
   "machining-feeds-speeds": "machinist",
   "intro-fea-static-stress": "fea-foundations",
+  "boolean-operations": "boolean-specialist",
+  "export-collaboration": "export-specialist",
+  "ai-assisted-engineering": "ai-engineer",
 };
 
 export const BADGE_LABELS: Record<string, string> = {
@@ -51,6 +54,9 @@ export const BADGE_LABELS: Record<string, string> = {
   machinist: "Machinist",
   "fea-foundations": "FEA Foundations",
   "kernel-operator": "Kernel Operator",
+  "boolean-specialist": "Boolean Specialist",
+  "export-specialist": "Export Specialist",
+  "ai-engineer": "AI Engineer",
 };
 
 /**

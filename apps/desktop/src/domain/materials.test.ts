@@ -3,11 +3,14 @@ import { MATERIALS, materialById, materialsByGroup, searchMaterials } from "./ma
 
 const KEBAB_CASE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const STANDARD_TOKEN = /(?:ASTM|ISO|SAE|MIL)/;
-const ALL_GROUPS = ["steel", "aluminum", "titanium", "copper", "plastic", "composite", "magnesium", "zinc", "tool-steel"] as const;
+const ALL_GROUPS = [
+  "steel", "stainless", "aluminum", "titanium", "nickel", "copper",
+  "cast-iron", "magnesium", "zinc", "tool-steel", "carbide", "plastic", "composite",
+] as const;
 
 describe("engineering material library", () => {
-  it("contains exactly 24 materials with unique kebab-case ids and non-empty names", () => {
-    expect(MATERIALS).toHaveLength(24);
+  it("contains exactly 68 materials with unique kebab-case ids and non-empty names", () => {
+    expect(MATERIALS).toHaveLength(68);
     const ids = MATERIALS.map((material) => material.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const material of MATERIALS) {
@@ -30,7 +33,8 @@ describe("engineering material library", () => {
 
       expect(Number.isFinite(material.elastic_modulus_gpa)).toBe(true);
       expect(material.elastic_modulus_gpa).toBeGreaterThanOrEqual(0.2);
-      expect(material.elastic_modulus_gpa).toBeLessThanOrEqual(400);
+      // Cemented carbides genuinely reach ~600 GPa, so the ceiling accommodates them.
+      expect(material.elastic_modulus_gpa).toBeLessThanOrEqual(650);
 
       expect(Number.isFinite(material.poisson_ratio)).toBe(true);
       expect(material.poisson_ratio).toBeGreaterThanOrEqual(0.2);

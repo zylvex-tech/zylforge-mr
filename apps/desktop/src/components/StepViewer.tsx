@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { parseShapeResult, type ShapeResult } from "./engineering/geometry-contract";
 import EngineeringViewport, { type ViewportHandle, type ViewportState } from "./engineering/EngineeringViewport";
+import ModellingPanel from "./engineering/ModellingPanel";
 import RecentProjects from "./RecentProjects";
 import { onCommand } from "../domain/commandBus";
 import { buildNativeRecoverySnapshot, parseNativeRecoverySnapshots, type NativeRecoverySnapshot } from "../domain/nativeRecovery";
@@ -1583,6 +1584,15 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
 
           <p id="geometry-detail" className="detail-line mono">&nbsp;</p>
           <p id="topology-detail" className="detail-line mono">&nbsp;</p>
+
+          <details className="modelling-panel-section" open>
+            <summary className="load-divider" role="separator" style={{ cursor: "pointer" }}>
+              23 Modelling Operations
+            </summary>
+            <div style={{ padding: "4px 0" }}>
+              <ModellingPanel invoke={invoke} />
+            </div>
+          </details>
 
           <div className="load-divider" role="separator" aria-label="Load a different model">Load a model</div>
 

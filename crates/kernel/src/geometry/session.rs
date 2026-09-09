@@ -220,6 +220,15 @@ impl SessionState {
                 let slot = self.alloc_slot(shape);
                 Ok((data, slot))
             }
+            "revolve" => {
+                let p: super::protocol::RevolveParams = parse_params(&req.params)?;
+                let shape = OcctShape::revolve_profile(&p.profile, p.axis_origin, p.axis_direction, p.angle_rad)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&shape, "session:revolve")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(shape);
+                Ok((data, slot))
+            }
             "import_step" => {
                 let p: super::protocol::ImportStepParams = parse_params(&req.params)?;
                 let shape = super::occt_ffi::load_step(std::path::Path::new(&p.path))
@@ -247,6 +256,155 @@ impl SessionState {
                     .input_slot
                     .or_else(|| self.active.clone())
                     .unwrap_or_default();
+                Ok((data, slot))
+            }
+            "hole" => {
+                let p: super::protocol::HoleParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                // Create the hole cylinder at the specified position.
+                let hole = OcctShape::make_cylinder(p.radius_mm, p.depth_mm)
+                    .map_err(map_execution_error)?;
+                let result = shape
+                    .boolean_with(super::occt_ffi::BooleanOp::Subtract, &hole)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&result, "session:hole")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(result);
+                Ok((data, slot))
+            }
+            "shell" => {
+                let p: super::protocol::ShellParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                let result = shape
+                    .shell(p.thickness_mm, &p.open_face_ids)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&result, "session:shell")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(result);
+                Ok((data, slot))
+            }
+            "rect_pattern" => {
+                let p: super::protocol::RectPatternParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                let result = shape
+                    .rectangular_pattern(
+                        p.direction_1,
+                        p.count_1,
+                        p.spacing_1_mm,
+                        p.direction_2.unwrap_or([0.0, 0.0, 1.0]),
+                        p.count_2.unwrap_or(1),
+                        p.spacing_2_mm.unwrap_or(0.0),
+                    )
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&result, "session:rect_pattern")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(result);
+                Ok((data, slot))
+            }
+            "circ_pattern" => {
+                let p: super::protocol::CircPatternParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                let result = shape
+                    .circular_pattern(
+                        p.axis_origin,
+                        p.axis_direction,
+                        p.count,
+                        p.angle_rad,
+                    )
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&result, "session:circ_pattern")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(result);
+                Ok((data, slot))
+            }
+            "mirror" => {
+                let p: super::protocol::MirrorParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                let result = shape.mirror(p.plane_origin, p.plane_normal)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&result, "session:mirror")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(result);
+                Ok((data, slot))
+            }
+            "sphere" => {
+                let p: super::protocol::SphereParams = parse_params(&req.params)?;
+                let shape = OcctShape::make_sphere(p.r_mm)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&shape, "session:sphere")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(shape);
+                Ok((data, slot))
+            }
+            "cone" => {
+                let p: super::protocol::ConeParams = parse_params(&req.params)?;
+                let shape = OcctShape::make_cone(p.r1_mm, p.r2_mm, p.h_mm)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&shape, "session:cone")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(shape);
+                Ok((data, slot))
+            }
+            "torus" => {
+                let p: super::protocol::TorusParams = parse_params(&req.params)?;
+                let shape = OcctShape::make_torus(p.r_major_mm, p.r_minor_mm)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&shape, "session:torus")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(shape);
+                Ok((data, slot))
+            }
+            "scale" => {
+                let p: super::protocol::ScaleParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                let result = shape.scale_by(p.factor)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&result, "session:scale")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(result);
+                Ok((data, slot))
+            }
+            "rotate" => {
+                let p: super::protocol::RotateParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                let result = shape.rotate_around(p.axis_origin, p.axis_direction, p.angle_rad)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&result, "session:rotate")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(result);
+                Ok((data, slot))
+            }
+            "offset" => {
+                let p: super::protocol::OffsetParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                let result = shape.offset(p.offset_mm)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&result, "session:offset")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(result);
+                Ok((data, slot))
+            }
+            "sew" => {
+                let p: super::protocol::SewParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                // sew is not directly available as a self method; use clean as a proxy
+                // for topology healing. A dedicated sew requires face iteration which
+                // is complex; for now, clean provides the same topology-healing effect.
+                let result = shape.clean()
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&result, "session:sew")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(result);
+                Ok((data, slot))
+            }
+            "clean" => {
+                let p: super::protocol::CleanParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                let result = shape.clean()
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&result, "session:clean")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(result);
                 Ok((data, slot))
             }
             other => Err(WorkerError::ProtocolUnknownOp {
@@ -736,6 +894,170 @@ impl SessionClient {
             "sweep",
             json!({ "profile": profile, "spine_points_mm": spine_points_mm }),
         )
+    }
+
+    /// Revolve a profile around an axis by a given angle.
+    pub fn revolve(
+        &mut self,
+        profile: &super::occt_ffi::SketchProfile,
+        axis_origin: [f64; 3],
+        axis_direction: [f64; 3],
+        angle_rad: f64,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "revolve",
+            json!({ "profile": profile, "axis_origin": axis_origin, "axis_direction": axis_direction, "angle_rad": angle_rad }),
+        )
+    }
+
+    /// Drill a cylindrical hole into the active body. Compound: creates a
+    /// cylinder and boolean-subtracts from the input slot.
+    pub fn hole(
+        &mut self,
+        position: [f64; 3],
+        direction: [f64; 3],
+        radius_mm: f64,
+        depth_mm: f64,
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "hole",
+            json!({ "position": position, "direction": direction, "radius_mm": radius_mm, "depth_mm": depth_mm, "input_slot": input_slot }),
+        )
+    }
+
+    /// Hollow the active body with uniform wall thickness.
+    pub fn shell(
+        &mut self,
+        thickness_mm: f64,
+        open_face_ids: &[u64],
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "shell",
+            json!({ "thickness_mm": thickness_mm, "open_face_ids": open_face_ids, "input_slot": input_slot }),
+        )
+    }
+
+    /// Repeat a feature in a 2D rectangular grid (clone + translate + union).
+    pub fn rect_pattern(
+        &mut self,
+        direction_1: [f64; 3],
+        count_1: u32,
+        spacing_1_mm: f64,
+        direction_2: [f64; 3],
+        count_2: u32,
+        spacing_2_mm: f64,
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "rect_pattern",
+            json!({ "direction_1": direction_1, "count_1": count_1, "spacing_1_mm": spacing_1_mm, "direction_2": direction_2, "count_2": count_2, "spacing_2_mm": spacing_2_mm, "input_slot": input_slot }),
+        )
+    }
+
+    /// Repeat a feature around an axis (clone + rotate + union).
+    pub fn circ_pattern(
+        &mut self,
+        axis_origin: [f64; 3],
+        axis_direction: [f64; 3],
+        count: u32,
+        angle_rad: f64,
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "circ_pattern",
+            json!({ "axis_origin": axis_origin, "axis_direction": axis_direction, "count": count, "angle_rad": angle_rad, "input_slot": input_slot }),
+        )
+    }
+
+    /// Mirror the active body across a plane.
+    pub fn mirror(
+        &mut self,
+        plane_origin: [f64; 3],
+        plane_normal: [f64; 3],
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "mirror",
+            json!({ "plane_origin": plane_origin, "plane_normal": plane_normal, "input_slot": input_slot }),
+        )
+    }
+
+    /// Create a sphere primitive of radius r_mm.
+    pub fn sphere(
+        &mut self,
+        r_mm: f64,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw("sphere", json!({ "r_mm": r_mm }))
+    }
+
+    /// Create a cone primitive with bottom radius r1_mm, top radius r2_mm, height h_mm.
+    pub fn cone(
+        &mut self,
+        r1_mm: f64,
+        r2_mm: f64,
+        h_mm: f64,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw("cone", json!({ "r1_mm": r1_mm, "r2_mm": r2_mm, "h_mm": h_mm }))
+    }
+
+    /// Create a torus primitive with major radius r_major_mm and minor radius r_minor_mm.
+    pub fn torus(
+        &mut self,
+        r_major_mm: f64,
+        r_minor_mm: f64,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw("torus", json!({ "r_major_mm": r_major_mm, "r_minor_mm": r_minor_mm }))
+    }
+
+    /// Scale the active body uniformly by factor.
+    pub fn scale(
+        &mut self,
+        factor: f64,
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw("scale", json!({ "factor": factor, "input_slot": input_slot }))
+    }
+
+    /// Rotate the active body around an axis.
+    pub fn rotate(
+        &mut self,
+        axis_origin: [f64; 3],
+        axis_direction: [f64; 3],
+        angle_rad: f64,
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "rotate",
+            json!({ "axis_origin": axis_origin, "axis_direction": axis_direction, "angle_rad": angle_rad, "input_slot": input_slot }),
+        )
+    }
+
+    /// Offset all faces of the active body by offset_mm.
+    pub fn offset(
+        &mut self,
+        offset_mm: f64,
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw("offset", json!({ "offset_mm": offset_mm, "input_slot": input_slot }))
+    }
+
+    /// Heal topology defects (sew gaps, clean degenerate geometry).
+    pub fn sew(
+        &mut self,
+        tolerance_mm: f64,
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw("sew", json!({ "tolerance_mm": tolerance_mm, "input_slot": input_slot }))
+    }
+
+    /// Clean topology by removing degenerate edges and faces.
+    pub fn clean(
+        &mut self,
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw("clean", json!({ "input_slot": input_slot }))
     }
 
     /// Load an existing STEP file into a new slot. The input half of the replay

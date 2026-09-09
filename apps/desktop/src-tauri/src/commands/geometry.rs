@@ -1,0 +1,285 @@
+//! Geometry pipeline: entity selection, NL intent, plan/validate modelling operations.
+
+use tauri::State;
+use zylforge_kernel::geometry::{EdgeData, FaceData, ShapeHandle};
+
+use crate::AppState;
+
+// ---------------------------------------------------------------------------
+// Entity selection
+// ---------------------------------------------------------------------------
+
+#[derive(serde::Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum SelectedEntity {
+    Face { id: String, entity: FaceData },
+    Edge { id: String, entity: EdgeData },
+}
+
+pub fn select_shape_entity(
+    shape: Option<&ShapeHandle>,
+    kind: &str,
+    id: &str,
+) -> Result<String, String> {
+    let entity_id = id
+        .parse::<u64>()
+        .map_err(|_| format!("invalid {kind} entity id: {id}"))?;
+    let shape = shape.ok_or_else(|| "no STEP shape is loaded".to_string())?;
+
+    let selected = match kind.to_ascii_lowercase().as_str() {
+        "face" => shape
+            .faces
+            .iter()
+            .find(|face| face.id == entity_id)
+            .cloned()
+            .map(|entity| SelectedEntity::Face {
+                id: id.to_string(),
+                entity,
+            }),
+        "edge" => shape
+            .edges
+            .iter()
+            .find(|edge| edge.id == entity_id)
+            .cloned()
+            .map(|entity| SelectedEntity::Edge {
+                id: id.to_string(),
+                entity,
+            }),
+        other => return Err(format!("unsupported entity kind: {other}")),
+    }
+    .ok_or_else(|| format!("{kind} entity {id} is not present in the loaded shape"))?;
+
+    serde_json::to_string(&selected).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn select_entity(state: State<'_, AppState>, kind: String, id: String) -> Result<String, String> {
+    let loaded_shape = state.loaded_shape.lock().map_err(|e| e.to_string())?;
+    select_shape_entity(loaded_shape.as_ref(), &kind, &id)
+}
+
+// ---------------------------------------------------------------------------
+// NL intent
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn nl_to_intent(state: State<'_, AppState>, prompt: String) -> Result<String, String> {
+    let ai = state.ai.lock().map_err(|e| e.to_string())?;
+    ai.nl_to_eim(&prompt).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Geometry operation pipeline
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn plan_geometry_operation(state: State<'_, AppState>, prompt: String) -> Result<String, String> {
+    let plan = zylforge_kernel::plan::plan_geometry_operation(&prompt, &state.approval_authority)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&plan).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn plan_modelling_operation(
+    state: State<'_, AppState>,
+    operation: Option<serde_json::Value>,
+) -> Result<String, String> {
+    let value = operation.ok_or_else(|| "a modelling operation is required".to_string())?;
+    let operation: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(value)
+        .map_err(|e| format!("MODELLING_OPERATION_INVALID: {e}"))?;
+
+    validate_modelling_operation(&operation)?;
+
+    let mut plan = zylforge_kernel::plan::OperationPlan::for_operation(
+        operation,
+        "modelling operation authored in the workspace",
+    );
+    zylforge_kernel::plan::authorize_plan(&mut plan, &state.approval_authority)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&plan).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Modelling operation validation
+// ---------------------------------------------------------------------------
+
+pub fn validate_modelling_operation(
+    operation: &zylforge_kernel::plan::PlannedOperation,
+) -> Result<(), String> {
+    use zylforge_kernel::plan::PlannedOperation as Op;
+    match operation {
+        Op::ExtrudeProfile { profile, .. } => profile.validate().map_err(|e| e.to_string()),
+        Op::FilletActive { edges, .. } | Op::ChamferActive { edges, .. } => {
+            edges.validate().map_err(|e| e.to_string())
+        }
+        Op::BooleanActive { tool_feature, .. } => {
+            if tool_feature.trim().is_empty() {
+                return Err("BOOLEAN_TOOL_MISSING: a boolean must name the feature supplying its tool body".into());
+            }
+            Ok(())
+        }
+        Op::LoftActive { sections, .. } => {
+            if sections.len() < 2 {
+                return Err("LOFT_REQUIRES_SECTIONS: a loft needs at least 2 cross-sections".into());
+            }
+            for (i, profile) in sections.iter().enumerate() {
+                profile.validate().map_err(|e| format!("section {}: {}", i + 1, e))?;
+            }
+            Ok(())
+        }
+        Op::SweepActive { profile, spine_points_mm, .. } => {
+            profile.validate().map_err(|e| e.to_string())?;
+            if spine_points_mm.len() < 2 {
+                return Err("SWEEP_REQUIRES_SPINE: a sweep needs at least 2 spine points".into());
+            }
+            Ok(())
+        }
+        Op::RevolveActive { profile, axis_direction, angle_rad, .. } => {
+            profile.validate().map_err(|e| e.to_string())?;
+            let len_sq = axis_direction[0] * axis_direction[0]
+                + axis_direction[1] * axis_direction[1]
+                + axis_direction[2] * axis_direction[2];
+            if len_sq < 1e-6 {
+                return Err("REVOLVE_DEGENERATE_AXIS: axis direction must not be zero-length".into());
+            }
+            if !angle_rad.is_finite() || *angle_rad <= 0.0 {
+                return Err("REVOLVE_INVALID_ANGLE: angle must be a positive number in radians".into());
+            }
+            Ok(())
+        }
+        Op::CreateBox { .. } | Op::CreateCylinder { .. } | Op::TranslateActive { .. } => Ok(()),
+        Op::HoleActive { radius_mm, depth_mm, .. } => {
+            if !radius_mm.is_finite() || *radius_mm <= 0.0 {
+                return Err("HOLE_INVALID_RADIUS: radius must be a positive number".into());
+            }
+            if !depth_mm.is_finite() || *depth_mm <= 0.0 {
+                return Err("HOLE_INVALID_DEPTH: depth must be a positive number".into());
+            }
+            Ok(())
+        }
+        Op::ShellActive { thickness_mm, .. } => {
+            if !thickness_mm.is_finite() || *thickness_mm <= 0.0 {
+                return Err("SHELL_INVALID_THICKNESS: thickness must be a positive number".into());
+            }
+            Ok(())
+        }
+        Op::RectPatternActive { count_1, spacing_1_mm, .. } => {
+            if *count_1 < 1 {
+                return Err("PATTERN_INVALID_COUNT: count must be at least 1".into());
+            }
+            if !spacing_1_mm.is_finite() || *spacing_1_mm <= 0.0 {
+                return Err("PATTERN_INVALID_SPACING: spacing must be a positive number".into());
+            }
+            Ok(())
+        }
+        Op::CircPatternActive { count, angle_rad, .. } => {
+            if *count < 1 {
+                return Err("PATTERN_INVALID_COUNT: count must be at least 1".into());
+            }
+            if !angle_rad.is_finite() || *angle_rad <= 0.0 {
+                return Err("PATTERN_INVALID_ANGLE: angle must be a positive number in radians".into());
+            }
+            Ok(())
+        }
+        Op::MirrorActive { plane_normal, .. } => {
+            let len_sq = plane_normal[0] * plane_normal[0]
+                + plane_normal[1] * plane_normal[1]
+                + plane_normal[2] * plane_normal[2];
+            if len_sq < 1e-6 {
+                return Err("MIRROR_DEGENERATE_NORMAL: plane normal must not be zero-length".into());
+            }
+            Ok(())
+        }
+        Op::CreateWorkPlane { normal, .. } => {
+            let len_sq = normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2];
+            if len_sq < 1e-6 {
+                return Err("WORKPLANE_DEGENERATE_NORMAL: normal must not be zero-length".into());
+            }
+            Ok(())
+        }
+        Op::CreateWorkAxis { direction, .. } => {
+            let len_sq = direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2];
+            if len_sq < 1e-6 {
+                return Err("WORKAXIS_DEGENERATE_DIRECTION: direction must not be zero-length".into());
+            }
+            Ok(())
+        }
+        // Tier 2
+        Op::CreateSphere { r_mm } => {
+            if !r_mm.is_finite() || *r_mm < 0.01 {
+                return Err("SPHERE_INVALID_RADIUS: radius must be at least 0.01 mm".into());
+            }
+            Ok(())
+        }
+        Op::CreateCone { r1_mm, r2_mm, h_mm } => {
+            if !r1_mm.is_finite() || *r1_mm < 0.0 {
+                return Err("CONE_INVALID_R1: bottom radius must be non-negative".into());
+            }
+            if !r2_mm.is_finite() || *r2_mm < 0.0 {
+                return Err("CONE_INVALID_R2: top radius must be non-negative".into());
+            }
+            if *r1_mm == 0.0 && *r2_mm == 0.0 {
+                return Err("CONE_BOTH_RADII_ZERO: at least one radius must be positive".into());
+            }
+            if !h_mm.is_finite() || *h_mm < 0.01 {
+                return Err("CONE_INVALID_HEIGHT: height must be at least 0.01 mm".into());
+            }
+            Ok(())
+        }
+        Op::CreateTorus { r_major_mm, r_minor_mm } => {
+            if !r_major_mm.is_finite() || *r_major_mm < 0.01 {
+                return Err("TORUS_INVALID_MAJOR: major radius must be at least 0.01 mm".into());
+            }
+            if !r_minor_mm.is_finite() || *r_minor_mm < 0.01 {
+                return Err("TORUS_INVALID_MINOR: minor radius must be at least 0.01 mm".into());
+            }
+            if *r_major_mm <= *r_minor_mm {
+                return Err("TORUS_MAJOR_NOT_GREATER: major radius must exceed minor radius".into());
+            }
+            Ok(())
+        }
+        Op::ScaleActive { factor } => {
+            if !factor.is_finite() || *factor <= 0.0 {
+                return Err("SCALE_INVALID_FACTOR: factor must be a finite positive number".into());
+            }
+            Ok(())
+        }
+        Op::RotateActive { axis_direction, angle_rad, .. } => {
+            let len_sq = axis_direction[0] * axis_direction[0]
+                + axis_direction[1] * axis_direction[1]
+                + axis_direction[2] * axis_direction[2];
+            if len_sq < 1e-6 {
+                return Err("ROTATE_DEGENERATE_AXIS: axis direction must not be zero-length".into());
+            }
+            if !angle_rad.is_finite() {
+                return Err("ROTATE_INVALID_ANGLE: angle must be finite".into());
+            }
+            Ok(())
+        }
+        Op::OffsetActive { offset_mm } => {
+            if !offset_mm.is_finite() {
+                return Err("OFFSET_INVALID: offset must be finite".into());
+            }
+            Ok(())
+        }
+        Op::SewActive { tolerance_mm } => {
+            if !tolerance_mm.is_finite() || *tolerance_mm <= 0.0 {
+                return Err("SEW_INVALID_TOLERANCE: tolerance must be a positive number".into());
+            }
+            Ok(())
+        }
+        Op::CleanActive => Ok(()),
+        Op::DraftAngle { angle_rad, pull_direction, .. } => {
+            if !angle_rad.is_finite() || *angle_rad <= 0.0 {
+                return Err("DRAFT_INVALID_ANGLE: angle must be a positive number".into());
+            }
+            let len_sq = pull_direction[0] * pull_direction[0]
+                + pull_direction[1] * pull_direction[1]
+                + pull_direction[2] * pull_direction[2];
+            if len_sq < 1e-6 {
+                return Err("DRAFT_DEGENERATE_DIRECTION: pull direction must not be zero-length".into());
+            }
+            Ok(())
+        }
+    }
+}

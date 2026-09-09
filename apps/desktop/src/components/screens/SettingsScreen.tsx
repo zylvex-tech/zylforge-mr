@@ -7,6 +7,8 @@ import {
   type ProviderConfig,
 } from "../../domain/ai/providerConfig";
 import { isTauriRuntime } from "../../domain/ai/runtime";
+import { useChatStore } from "../../domain/ai/chatStore";
+import { AUTO_MODE_LABELS, AUTO_MODE_DESCRIPTIONS, type AutoModeLevel } from "../../domain/ai/autoMode";
 
 export default function SettingsScreen() {
   const { theme, themes, setTheme } = useTheme();
@@ -123,6 +125,23 @@ export default function SettingsScreen() {
           <h2>Reset local preferences</h2>
           <p>Reset appearance and engineering preferences stored on this device.</p>
           <button type="button" onClick={() => { setSettings({ ...DEFAULT_LOCAL_SETTINGS }); setTheme("core"); }}>Reset preferences</button>
+        </section>
+        <section className="domain-card">
+          <h2>AI Auto-Mode</h2>
+          <p>Control how much autonomy the AI engineer has when proposing and executing operations.</p>
+          <label>Autonomy level
+            <select
+              value={useChatStore.getState().autoMode.level}
+              onChange={(event) => useChatStore.getState().setAutoModeLevel(Number(event.target.value) as AutoModeLevel)}
+            >
+              {(Object.keys(AUTO_MODE_LABELS) as unknown as AutoModeLevel[]).map((level) => (
+                <option key={level} value={level}>{AUTO_MODE_LABELS[level]} — {AUTO_MODE_DESCRIPTIONS[level]}</option>
+              ))}
+            </select>
+          </label>
+          <p className="settings-status">
+            {AUTO_MODE_DESCRIPTIONS[useChatStore.getState().autoMode.level]}
+          </p>
         </section>
       </div>
     </main>

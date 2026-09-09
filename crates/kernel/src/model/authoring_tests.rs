@@ -12,6 +12,23 @@ fn new_model() -> Model {
     Model::new(ModelId::from_string("m-student"))
 }
 
+#[test]
+fn definition_integrity_authoring_records_the_explicit_boolean_tool_input() {
+    let mut model = new_model();
+    author_feature(&mut model, "tool", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "cut", AuthoredParameters::Boolean {
+        kind: crate::model::BooleanKind::Subtract,
+        tool_feature: "tool".into(),
+    }, OriginWitness::HumanAuthored).unwrap();
+    assert_eq!(model.features[1].inputs, vec![crate::model::FeatureInput {
+        source_feature: crate::model::FeatureId::from_string("tool"),
+        slot: "tool".into(),
+    }]);
+    model.features[0].suppressed = true;
+    let plan = crate::model::regenerate::build_plan(&model).unwrap();
+    assert_eq!(plan.blocked, vec![crate::model::FeatureId::from_string("cut")]);
+}
+
 fn plate() -> AuthoredParameters {
     AuthoredParameters::Extrude {
         profile: ProfileValue::Polygon {
@@ -113,6 +130,7 @@ fn an_operation_round_trips_through_the_parameter_bridge_without_loss() {
         profile: ProfileValue::Circle {
             r_mm: 4.0,
             normal: [0.0, 0.0, 1.0],
+            center_mm: [0.0, 0.0, 0.0],
         },
         vector_mm: [0.0, 0.0, 30.0],
     };

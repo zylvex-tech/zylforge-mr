@@ -55,6 +55,21 @@ export const REQUIRED_THEME_TOKENS = [
   "--zf-engineering-coming-online",
   "--zf-engineering-planned",
   "--zf-engineering-future",
+  /* Glass (website Zinc+teal glass system) */
+  "--zf-glass-bg",
+  "--zf-glass-border",
+  "--zf-glass-blur",
+  /* Glow */
+  "--zf-glow-accent",
+  "--zf-glow-accent-sm",
+  "--zf-glow-accent-ring",
+  /* Motion */
+  "--zf-ease",
+  "--zf-dur-fast",
+  "--zf-dur",
+  "--zf-dur-slow",
+  /* Focus ring (box-shadow form) */
+  "--zf-focus-ring-shadow",
 ] as const;
 
 export type ThemeToken = (typeof REQUIRED_THEME_TOKENS)[number];
@@ -77,46 +92,142 @@ const COMMON_STATUS = {
   "--zf-engineering-future": "#38bdf8",
 } satisfies Partial<ThemeTokens>;
 
+type GlassGlowMotion = {
+  "--zf-glass-bg": string;
+  "--zf-glass-border": string;
+  "--zf-glass-blur": string;
+  "--zf-glow-accent": string;
+  "--zf-glow-accent-sm": string;
+  "--zf-glow-accent-ring": string;
+  "--zf-ease": string;
+  "--zf-dur-fast": string;
+  "--zf-dur": string;
+  "--zf-dur-slow": string;
+  "--zf-focus-ring-shadow": string;
+};
+
+const GLASS_GLOW_MOTION: Record<ThemeId, GlassGlowMotion> = {
+  core: {
+    "--zf-glass-bg": "rgba(9, 9, 11, 0.85)",
+    "--zf-glass-border": "rgba(63, 63, 70, 0.5)",
+    "--zf-glass-blur": "blur(20px) saturate(180%)",
+    "--zf-glow-accent": "0 0 80px rgba(0, 212, 200, 0.12)",
+    "--zf-glow-accent-sm": "0 0 30px rgba(0, 212, 200, 0.15)",
+    "--zf-glow-accent-ring": "0 0 0 1px rgba(0, 212, 200, 0.4), 0 0 30px rgba(0, 212, 200, 0.15)",
+    "--zf-ease": "cubic-bezier(0.16, 1, 0.3, 1)",
+    "--zf-dur-fast": "150ms",
+    "--zf-dur": "250ms",
+    "--zf-dur-slow": "400ms",
+    "--zf-focus-ring-shadow": "0 0 0 3px rgba(0, 212, 200, 0.3)",
+  },
+  arctic: {
+    "--zf-glass-bg": "rgba(9, 27, 43, 0.86)",
+    "--zf-glass-border": "rgba(28, 73, 100, 0.5)",
+    "--zf-glass-blur": "blur(20px) saturate(180%)",
+    "--zf-glow-accent": "0 0 80px rgba(103, 232, 249, 0.12)",
+    "--zf-glow-accent-sm": "0 0 30px rgba(103, 232, 249, 0.15)",
+    "--zf-glow-accent-ring": "0 0 0 1px rgba(103, 232, 249, 0.4), 0 0 30px rgba(103, 232, 249, 0.15)",
+    "--zf-ease": "cubic-bezier(0.16, 1, 0.3, 1)",
+    "--zf-dur-fast": "150ms",
+    "--zf-dur": "250ms",
+    "--zf-dur-slow": "400ms",
+    "--zf-focus-ring-shadow": "0 0 0 3px rgba(103, 232, 249, 0.3)",
+  },
+  blueprint: {
+    "--zf-glass-bg": "rgba(8, 29, 56, 0.88)",
+    "--zf-glass-border": "rgba(29, 75, 124, 0.5)",
+    "--zf-glass-blur": "blur(20px) saturate(180%)",
+    "--zf-glow-accent": "0 0 80px rgba(96, 165, 250, 0.12)",
+    "--zf-glow-accent-sm": "0 0 30px rgba(96, 165, 250, 0.15)",
+    "--zf-glow-accent-ring": "0 0 0 1px rgba(96, 165, 250, 0.4), 0 0 30px rgba(96, 165, 250, 0.15)",
+    "--zf-ease": "cubic-bezier(0.16, 1, 0.3, 1)",
+    "--zf-dur-fast": "150ms",
+    "--zf-dur": "250ms",
+    "--zf-dur-slow": "400ms",
+    "--zf-focus-ring-shadow": "0 0 0 3px rgba(96, 165, 250, 0.3)",
+  },
+  graphite: {
+    "--zf-glass-bg": "rgba(28, 32, 35, 0.9)",
+    "--zf-glass-border": "rgba(68, 64, 60, 0.5)",
+    "--zf-glass-blur": "blur(20px) saturate(180%)",
+    "--zf-glow-accent": "0 0 80px rgba(251, 191, 36, 0.12)",
+    "--zf-glow-accent-sm": "0 0 30px rgba(251, 191, 36, 0.15)",
+    "--zf-glow-accent-ring": "0 0 0 1px rgba(251, 191, 36, 0.4), 0 0 30px rgba(251, 191, 36, 0.15)",
+    "--zf-ease": "cubic-bezier(0.16, 1, 0.3, 1)",
+    "--zf-dur-fast": "150ms",
+    "--zf-dur": "250ms",
+    "--zf-dur-slow": "400ms",
+    "--zf-focus-ring-shadow": "0 0 0 3px rgba(251, 191, 36, 0.3)",
+  },
+  aurora: {
+    "--zf-glass-bg": "rgba(27, 22, 48, 0.87)",
+    "--zf-glass-border": "rgba(73, 59, 112, 0.5)",
+    "--zf-glass-blur": "blur(20px) saturate(180%)",
+    "--zf-glow-accent": "0 0 80px rgba(34, 211, 238, 0.12)",
+    "--zf-glow-accent-sm": "0 0 30px rgba(34, 211, 238, 0.15)",
+    "--zf-glow-accent-ring": "0 0 0 1px rgba(34, 211, 238, 0.4), 0 0 30px rgba(34, 211, 238, 0.15)",
+    "--zf-ease": "cubic-bezier(0.16, 1, 0.3, 1)",
+    "--zf-dur-fast": "150ms",
+    "--zf-dur": "250ms",
+    "--zf-dur-slow": "400ms",
+    "--zf-focus-ring-shadow": "0 0 0 3px rgba(34, 211, 238, 0.3)",
+  },
+  light: {
+    "--zf-glass-bg": "rgba(255, 255, 255, 0.9)",
+    "--zf-glass-border": "rgba(203, 213, 225, 0.5)",
+    "--zf-glass-blur": "blur(20px) saturate(180%)",
+    "--zf-glow-accent": "0 0 80px rgba(8, 145, 178, 0.12)",
+    "--zf-glow-accent-sm": "0 0 30px rgba(8, 145, 178, 0.15)",
+    "--zf-glow-accent-ring": "0 0 0 1px rgba(8, 145, 178, 0.4), 0 0 30px rgba(8, 145, 178, 0.15)",
+    "--zf-ease": "cubic-bezier(0.16, 1, 0.3, 1)",
+    "--zf-dur-fast": "150ms",
+    "--zf-dur": "250ms",
+    "--zf-dur-slow": "400ms",
+    "--zf-focus-ring-shadow": "0 0 0 3px rgba(8, 145, 178, 0.3)",
+  },
+};
+
 function createTheme(
-  values: Omit<ThemeTokens, keyof typeof COMMON_STATUS>,
+  values: Omit<ThemeTokens, keyof typeof COMMON_STATUS | keyof GlassGlowMotion>,
+  id: ThemeId,
 ): ThemeTokens {
-  return { ...values, ...COMMON_STATUS } as ThemeTokens;
+  return { ...values, ...COMMON_STATUS, ...GLASS_GLOW_MOTION[id] } as ThemeTokens;
 }
 
 export const THEME_TOKENS: Record<ThemeId, ThemeTokens> = {
   core: createTheme({
-    "--zf-surface-app": "#0b0e14",
-    "--zf-surface-panel": "#151a21",
-    "--zf-surface-panel-raised": "#1a202c",
-    "--zf-surface-panel-sunken": "#070a0f",
-    "--zf-surface-overlay": "#10151dcc",
-    "--zf-surface-input": "#0f172a",
-    "--zf-surface-glass": "rgba(21, 26, 33, 0.88)",
-    "--zf-app-background": "radial-gradient(circle at 72% -10%, rgba(0, 180, 216, 0.12), transparent 32%), linear-gradient(145deg, #080b10 0%, #0b0e14 58%, #0a131a 100%)",
-    "--zf-panel-highlight": "linear-gradient(135deg, rgba(255, 255, 255, 0.045), transparent 42%)",
-    "--zf-grid-line": "rgba(0, 180, 216, 0.055)",
-    "--zf-shadow-overlay": "0 18px 54px rgba(0, 0, 0, 0.52)",
-    "--zf-accent-glow": "0 0 24px rgba(0, 180, 216, 0.22)",
-    "--zf-text-primary": "#ffffff",
-    "--zf-text-secondary": "#cbd5e1",
-    "--zf-text-muted": "#94a3b8",
-    "--zf-text-disabled": "#64748b",
-    "--zf-text-inverse": "#082f49",
-    "--zf-border-subtle": "#1e293b",
-    "--zf-border-default": "#2d3748",
-    "--zf-border-strong": "#4a5568",
-    "--zf-border-focus": "#00b4d8",
-    "--zf-accent": "#00b4d8",
-    "--zf-accent-hover": "#38bdf8",
-    "--zf-accent-active": "#0891b2",
-    "--zf-accent-muted": "#0c4a6e",
-    "--zf-accent-contrast": "#082f49",
-    "--zf-focus-ring": "#00b4d8",
-    "--zf-selection": "#0c4a6e",
-    "--zf-hover": "#1a202c",
-    "--zf-active": "#164e63",
-    "--zf-disabled": "#1e293b",
-  }),
+    "--zf-surface-app": "#09090b",
+    "--zf-surface-panel": "#18181b",
+    "--zf-surface-panel-raised": "#27272a",
+    "--zf-surface-panel-sunken": "#050506",
+    "--zf-surface-overlay": "#0b0b0dcc",
+    "--zf-surface-input": "#111113",
+    "--zf-surface-glass": "rgba(9, 9, 11, 0.85)",
+    "--zf-app-background": "radial-gradient(ellipse 100% 60% at 50% -10%, rgba(0, 212, 200, 0.06), transparent 70%), linear-gradient(145deg, #060608 0%, #09090b 58%, #0a0f0e 100%)",
+    "--zf-panel-highlight": "linear-gradient(135deg, rgba(255, 255, 255, 0.04), transparent 42%)",
+    "--zf-grid-line": "rgba(0, 212, 200, 0.06)",
+    "--zf-shadow-overlay": "0 18px 54px rgba(0, 0, 0, 0.55)",
+    "--zf-accent-glow": "0 0 30px rgba(0, 212, 200, 0.15)",
+    "--zf-text-primary": "#fafafa",
+    "--zf-text-secondary": "#a1a1aa",
+    "--zf-text-muted": "#71717a",
+    "--zf-text-disabled": "#52525b",
+    "--zf-text-inverse": "#09090b",
+    "--zf-border-subtle": "#27272a",
+    "--zf-border-default": "#3f3f46",
+    "--zf-border-strong": "#52525b",
+    "--zf-border-focus": "#00d4c8",
+    "--zf-accent": "#00d4c8",
+    "--zf-accent-hover": "#22d3ee",
+    "--zf-accent-active": "#00b4a0",
+    "--zf-accent-muted": "#0f3f3b",
+    "--zf-accent-contrast": "#09090b",
+    "--zf-focus-ring": "#00d4c8",
+    "--zf-selection": "#134e4a",
+    "--zf-hover": "#27272a",
+    "--zf-active": "#0f3f3b",
+    "--zf-disabled": "#27272a",
+  }, "core"),
   arctic: createTheme({
     "--zf-surface-app": "#07131f",
     "--zf-surface-panel": "#0d2233",
@@ -149,7 +260,7 @@ export const THEME_TOKENS: Record<ThemeId, ThemeTokens> = {
     "--zf-hover": "#123049",
     "--zf-active": "#155e75",
     "--zf-disabled": "#123047",
-  }),
+  }, "arctic"),
   blueprint: createTheme({
     "--zf-surface-app": "#07182e",
     "--zf-surface-panel": "#0b2343",
@@ -182,7 +293,7 @@ export const THEME_TOKENS: Record<ThemeId, ThemeTokens> = {
     "--zf-hover": "#10325b",
     "--zf-active": "#1e3a8a",
     "--zf-disabled": "#12345c",
-  }),
+  }, "blueprint"),
   graphite: createTheme({
     "--zf-surface-app": "#111315",
     "--zf-surface-panel": "#1c2023",
@@ -215,7 +326,7 @@ export const THEME_TOKENS: Record<ThemeId, ThemeTokens> = {
     "--zf-hover": "#282d31",
     "--zf-active": "#334155",
     "--zf-disabled": "#292524",
-  }),
+  }, "graphite"),
   aurora: createTheme({
     "--zf-surface-app": "#100d1c",
     "--zf-surface-panel": "#1b1630",
@@ -248,7 +359,7 @@ export const THEME_TOKENS: Record<ThemeId, ThemeTokens> = {
     "--zf-hover": "#282044",
     "--zf-active": "#3730a3",
     "--zf-disabled": "#292044",
-  }),
+  }, "aurora"),
   light: createTheme({
     "--zf-surface-app": "#eef3f7",
     "--zf-surface-panel": "#ffffff",
@@ -281,7 +392,7 @@ export const THEME_TOKENS: Record<ThemeId, ThemeTokens> = {
     "--zf-hover": "#f8fafc",
     "--zf-active": "#e0f2fe",
     "--zf-disabled": "#e2e8f0",
-  }),
+  }, "light"),
 };
 
 export type ThemeMetadata = {
@@ -296,7 +407,7 @@ export const THEME_METADATA: Record<ThemeId, ThemeMetadata> = {
     label: "Forge Night",
     shortLabel: "Core",
     description: "Signature charcoal and cyan command-center environment",
-    preview: ["#0b0e14", "#1a202c", "#00b4d8"],
+    preview: ["#09090b", "#27272a", "#00d4c8"],
   },
   arctic: {
     label: "Cryogenic",

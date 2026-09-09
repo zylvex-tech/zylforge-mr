@@ -1,0 +1,114 @@
+.head {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: clamp(24px, 5vw, 56px);
+  align-items: end;
+}
+.headText {
+  max-width: 620px;
+}
+.flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: var(--zf-r-pill);
+  border: 1px solid var(--zf-line);
+  background: rgba(17, 17, 19, 0.6);
+  font-family: var(--zf-font-mono);
+  font-size: 0.78rem;
+  color: var(--zf-text-2);
+  align-self: end;
+  justify-self: start;
+}
+.flagStripe {
+  display: inline-flex;
+  border-radius: 3px;
+  overflow: hidden;
+  border: 1px solid var(--zf-line);
+}
+.flagStripe i {
+  display: block;
+  width: 8px;
+  height: 14px;
+}
+
+.grid {
+  margin-top: clamp(36px, 5vw, 52px);
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+
+.card {
+  display: flex;
+  gap: 18px;
+  padding: 24px;
+  border-radius: var(--zf-r-lg);
+  transition: transform var(--zf-dur) var(--zf-ease), border-color var(--zf-dur) var(--zf-ease), box-shadow var(--zf-dur) var(--zf-ease);
+}
+.card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(0, 212, 200, 0.32);
+  box-shadow: var(--zf-shadow-2), 0 0 34px -16px rgba(0, 212, 200, 0.7);
+}
+.icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 50px;
+  height: 50px;
+  border-radius: var(--zf-r-md);
+  color: var(--zf-accent);
+  background: radial-gradient(circle at 30% 25%, rgba(0, 212, 200, 0.16), rgba(17, 17, 19, 0.4));
+  border: 1px solid rgba(0, 212, 200, 0.26);
+}
+.cardTitle {
+  font-size: 1.08rem;
+  font-weight: 600;
+}
+.cardBody {
+  margin-top: 8px;
+  font-size: 0.92rem;
+  color: var(--zf-text-2);
+  line-height: 1.56;
+}
+
+.banner {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 26px 28px;
+  border-radius: var(--zf-r-lg);
+  border: 1px solid rgba(0, 212, 200, 0.28);
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(0, 212, 200, 0.12), transparent 55%),
+    linear-gradient(90deg, rgba(0, 212, 200, 0.06), rgba(17, 17, 19, 0.5));
+}
+.bannerText {
+  max-width: 60ch;
+}
+.bannerTitle {
+  font-family: var(--zf-font-display);
+  font-weight: 600;
+  font-size: 1.2rem;
+}
+.bannerSub {
+  margin-top: 8px;
+  color: var(--zf-text-2);
+  font-size: 0.95rem;
+}
+
+@media (max-width: 900px) {
+  .head,
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  .flag {
+    justify-self: start;
+  }
+}

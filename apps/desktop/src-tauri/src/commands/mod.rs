@@ -6,10 +6,12 @@ pub mod measurement;
 pub mod projects;
 pub mod startup;
 pub mod store;
+pub mod util;
 pub mod window;
 
 use std::fs;
 use std::path::PathBuf;
+use tauri::Manager;
 
 pub use ai::*;
 pub use gate::*;
@@ -19,6 +21,7 @@ pub use measurement::*;
 pub use projects::*;
 pub use startup::*;
 pub use store::*;
+pub use util::*;
 pub use window::*;
 
 pub const VALIDATION_VERSION: &str = "1.0";

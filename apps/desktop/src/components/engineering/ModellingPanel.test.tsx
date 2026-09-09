@@ -35,6 +35,7 @@ describe("ModellingPanel — provenance capture (N3)", () => {
   it("records human-authored by default, with no declaration needed", async () => {
     const invoke = vi
       .fn()
+      .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
@@ -53,6 +54,7 @@ describe("ModellingPanel — provenance capture (N3)", () => {
   it("sends ai_proposed+student_modified when the student edited a proposal", async () => {
     const invoke = vi
       .fn()
+      .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
@@ -97,6 +99,7 @@ describe("ModellingPanel — provenance capture (N3)", () => {
   it("shows the running tally from the kernel's own response", async () => {
     const invoke = vi
       .fn()
+      .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
@@ -119,6 +122,7 @@ describe("ModellingPanel — provenance capture (N3)", () => {
   it("treats a failed authoring write as a failure, with the geometry caveat stated", async () => {
     const invoke = vi
       .fn()
+      .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
       .mockResolvedValueOnce(BUILT)
       .mockRejectedValueOnce(new Error("AUTHOR_REQUEST_INVALID"));
@@ -137,6 +141,7 @@ describe("ModellingPanel — provenance capture (N3)", () => {
   it("resets the authorship declaration after a recorded build", async () => {
     const invoke = vi
       .fn()
+      .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
@@ -161,9 +166,8 @@ describe("ModellingPanel — approval gate", () => {
     fireEvent.click(screen.getByTestId("plan"));
     await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
 
-    // One call so far, and it is the planning call — not execution.
-    expect(invoke).toHaveBeenCalledTimes(1);
-    expect(invoke.mock.calls[0][0]).toBe("plan_modelling_operation");
+    // The planning call was made — not execution.
+    expect(invoke).toHaveBeenCalledWith("plan_modelling_operation", expect.anything());
     expect(invoke).not.toHaveBeenCalledWith("execute_geometry_operation", expect.anything());
   });
 
@@ -179,6 +183,7 @@ describe("ModellingPanel — approval gate", () => {
   it("executes only after approve, passing the plan back verbatim", async () => {
     const invoke = vi
       .fn()
+      .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValue(AUTHORING);
@@ -225,6 +230,7 @@ describe("ModellingPanel — approval gate", () => {
     const leaky = JSON.stringify({ volume_mm3: 10, is_watertight: false });
     const invoke = vi
       .fn()
+      .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
       .mockResolvedValueOnce(leaky)
       .mockResolvedValue(AUTHORING);
@@ -247,7 +253,7 @@ describe("ModellingPanel — local validation blocks a doomed round trip", () =>
     expect(screen.getByTestId("problems").textContent).toContain("at least 0.01 mm");
     expect(screen.getByTestId("plan")).toHaveProperty("disabled", true);
     fireEvent.click(screen.getByTestId("plan"));
-    expect(invoke).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalledWith("plan_modelling_operation", expect.anything());
   });
 
   it("requires a boolean to name its tool feature before planning", () => {
@@ -284,6 +290,7 @@ describe("ModellingPanel — local validation blocks a doomed round trip", () =>
   it("clears a prior result when the operation changes, so a stale success cannot mislead", async () => {
     const invoke = vi
       .fn()
+      .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValue(AUTHORING);

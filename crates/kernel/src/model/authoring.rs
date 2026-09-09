@@ -114,6 +114,75 @@ pub enum AuthoredParameters {
         profile: ProfileValue,
         spine_points_mm: Vec<[f64; 3]>,
     },
+    Revolve {
+        profile: ProfileValue,
+        axis_origin: [f64; 3],
+        axis_direction: [f64; 3],
+        angle_rad: f64,
+    },
+    Hole {
+        position: [f64; 3],
+        direction: [f64; 3],
+        radius_mm: f64,
+        depth_mm: f64,
+    },
+    Shell {
+        thickness_mm: f64,
+        open_face_ids: Vec<u64>,
+    },
+    RectPattern {
+        direction_1: [f64; 3],
+        count_1: u32,
+        spacing_1_mm: f64,
+        direction_2: Option<[f64; 3]>,
+        count_2: Option<u32>,
+        spacing_2_mm: Option<f64>,
+    },
+    CircPattern {
+        axis_origin: [f64; 3],
+        axis_direction: [f64; 3],
+        count: u32,
+        angle_rad: f64,
+    },
+    Mirror {
+        plane_origin: [f64; 3],
+        plane_normal: [f64; 3],
+    },
+    WorkPlane {
+        origin: [f64; 3],
+        normal: [f64; 3],
+    },
+    WorkAxis {
+        origin: [f64; 3],
+        direction: [f64; 3],
+    },
+    Sphere {
+        r_mm: f64,
+    },
+    Cone {
+        r1_mm: f64,
+        r2_mm: f64,
+        h_mm: f64,
+    },
+    Torus {
+        r_major_mm: f64,
+        r_minor_mm: f64,
+    },
+    Scale {
+        factor: f64,
+    },
+    Rotate {
+        axis_origin: [f64; 3],
+        axis_direction: [f64; 3],
+        angle_rad: f64,
+    },
+    Offset {
+        offset_mm: f64,
+    },
+    Sew {
+        tolerance_mm: f64,
+    },
+    Clean,
 }
 
 impl AuthoredParameters {
@@ -129,6 +198,22 @@ impl AuthoredParameters {
             AuthoredParameters::Chamfer { .. } => FeatureKind::ChamferEdges,
             AuthoredParameters::Loft { .. } => FeatureKind::LoftSections,
             AuthoredParameters::Sweep { .. } => FeatureKind::SweepPath,
+            AuthoredParameters::Revolve { .. } => FeatureKind::RevolvePath,
+            AuthoredParameters::Hole { .. } => FeatureKind::HoleBody,
+            AuthoredParameters::Shell { .. } => FeatureKind::ShellBody,
+            AuthoredParameters::RectPattern { .. } => FeatureKind::RectPattern,
+            AuthoredParameters::CircPattern { .. } => FeatureKind::CircPattern,
+            AuthoredParameters::Mirror { .. } => FeatureKind::MirrorBody,
+            AuthoredParameters::WorkPlane { .. } => FeatureKind::WorkPlane,
+            AuthoredParameters::WorkAxis { .. } => FeatureKind::WorkAxis,
+            AuthoredParameters::Sphere { .. } => FeatureKind::PrimitiveSphere,
+            AuthoredParameters::Cone { .. } => FeatureKind::PrimitiveCone,
+            AuthoredParameters::Torus { .. } => FeatureKind::PrimitiveTorus,
+            AuthoredParameters::Scale { .. } => FeatureKind::ScaleBody,
+            AuthoredParameters::Rotate { .. } => FeatureKind::RotateBody,
+            AuthoredParameters::Offset { .. } => FeatureKind::OffsetBody,
+            AuthoredParameters::Sew { .. } => FeatureKind::SewBody,
+            AuthoredParameters::Clean => FeatureKind::CleanBody,
         }
     }
 
@@ -204,6 +289,120 @@ impl AuthoredParameters {
                 }
                 params
             }
+            AuthoredParameters::Revolve {
+                profile,
+                axis_origin,
+                axis_direction,
+                angle_rad,
+            } => vec![
+                ("profile".into(), ParameterValue::profile(profile)),
+                ("axis_ox".into(), lit(axis_origin[0])),
+                ("axis_oy".into(), lit(axis_origin[1])),
+                ("axis_oz".into(), lit(axis_origin[2])),
+                ("axis_dx".into(), lit(axis_direction[0])),
+                ("axis_dy".into(), lit(axis_direction[1])),
+                ("axis_dz".into(), lit(axis_direction[2])),
+                ("angle_rad".into(), lit(angle_rad)),
+            ],
+            AuthoredParameters::Hole { position, direction, radius_mm, depth_mm } => vec![
+                ("pos_x".into(), lit(position[0])),
+                ("pos_y".into(), lit(position[1])),
+                ("pos_z".into(), lit(position[2])),
+                ("dir_x".into(), lit(direction[0])),
+                ("dir_y".into(), lit(direction[1])),
+                ("dir_z".into(), lit(direction[2])),
+                ("radius_mm".into(), lit(radius_mm)),
+                ("depth_mm".into(), lit(depth_mm)),
+            ],
+            AuthoredParameters::Shell { thickness_mm, open_face_ids } => {
+                let mut params = vec![("thickness_mm".into(), lit(thickness_mm))];
+                for (i, id) in open_face_ids.iter().enumerate() {
+                    params.push((format!("face_{i}"), lit(*id as f64)));
+                }
+                params
+            }
+            AuthoredParameters::RectPattern { direction_1, count_1, spacing_1_mm, direction_2, count_2, spacing_2_mm } => {
+                let mut params = vec![
+                    ("dir1_x".into(), lit(direction_1[0])),
+                    ("dir1_y".into(), lit(direction_1[1])),
+                    ("dir1_z".into(), lit(direction_1[2])),
+                    ("count_1".into(), lit(count_1 as f64)),
+                    ("spacing_1".into(), lit(spacing_1_mm)),
+                ];
+                if let Some(d2) = direction_2 {
+                    params.push(("dir2_x".into(), lit(d2[0])));
+                    params.push(("dir2_y".into(), lit(d2[1])));
+                    params.push(("dir2_z".into(), lit(d2[2])));
+                    params.push(("count_2".into(), lit(count_2.unwrap_or(1) as f64)));
+                    params.push(("spacing_2".into(), lit(spacing_2_mm.unwrap_or(0.0))));
+                }
+                params
+            }
+            AuthoredParameters::CircPattern { axis_origin, axis_direction, count, angle_rad } => vec![
+                ("origin_x".into(), lit(axis_origin[0])),
+                ("origin_y".into(), lit(axis_origin[1])),
+                ("origin_z".into(), lit(axis_origin[2])),
+                ("axis_dx".into(), lit(axis_direction[0])),
+                ("axis_dy".into(), lit(axis_direction[1])),
+                ("axis_dz".into(), lit(axis_direction[2])),
+                ("count".into(), lit(count as f64)),
+                ("angle_rad".into(), lit(angle_rad)),
+            ],
+            AuthoredParameters::Mirror { plane_origin, plane_normal } => vec![
+                ("origin_x".into(), lit(plane_origin[0])),
+                ("origin_y".into(), lit(plane_origin[1])),
+                ("origin_z".into(), lit(plane_origin[2])),
+                ("normal_x".into(), lit(plane_normal[0])),
+                ("normal_y".into(), lit(plane_normal[1])),
+                ("normal_z".into(), lit(plane_normal[2])),
+            ],
+            AuthoredParameters::WorkPlane { origin, normal } => vec![
+                ("origin_x".into(), lit(origin[0])),
+                ("origin_y".into(), lit(origin[1])),
+                ("origin_z".into(), lit(origin[2])),
+                ("normal_x".into(), lit(normal[0])),
+                ("normal_y".into(), lit(normal[1])),
+                ("normal_z".into(), lit(normal[2])),
+            ],
+            AuthoredParameters::WorkAxis { origin, direction } => vec![
+                ("origin_x".into(), lit(origin[0])),
+                ("origin_y".into(), lit(origin[1])),
+                ("origin_z".into(), lit(origin[2])),
+                ("dir_dx".into(), lit(direction[0])),
+                ("dir_dy".into(), lit(direction[1])),
+                ("dir_dz".into(), lit(direction[2])),
+            ],
+            AuthoredParameters::Sphere { r_mm } => vec![
+                ("r_mm".into(), lit(r_mm)),
+            ],
+            AuthoredParameters::Cone { r1_mm, r2_mm, h_mm } => vec![
+                ("r1_mm".into(), lit(r1_mm)),
+                ("r2_mm".into(), lit(r2_mm)),
+                ("h_mm".into(), lit(h_mm)),
+            ],
+            AuthoredParameters::Torus { r_major_mm, r_minor_mm } => vec![
+                ("r_major_mm".into(), lit(r_major_mm)),
+                ("r_minor_mm".into(), lit(r_minor_mm)),
+            ],
+            AuthoredParameters::Scale { factor } => vec![
+                ("factor".into(), lit(factor)),
+            ],
+            AuthoredParameters::Rotate { axis_origin, axis_direction, angle_rad } => vec![
+                ("origin_x".into(), lit(axis_origin[0])),
+                ("origin_y".into(), lit(axis_origin[1])),
+                ("origin_z".into(), lit(axis_origin[2])),
+                ("axis_dx".into(), lit(axis_direction[0])),
+                ("axis_dy".into(), lit(axis_direction[1])),
+                ("axis_dz".into(), lit(axis_direction[2])),
+                ("angle_rad".into(), lit(angle_rad)),
+            ],
+            AuthoredParameters::Offset { offset_mm } => vec![
+                ("offset_mm".into(), lit(offset_mm)),
+            ],
+            AuthoredParameters::Sew { tolerance_mm } => vec![
+                ("tolerance_mm".into(), lit(tolerance_mm)),
+            ],
+            AuthoredParameters::Clean => vec![],
         }
     }
 
@@ -269,6 +468,46 @@ impl AuthoredParameters {
                 };
                 format!("Sweep {desc} along {}-point path", spine_points_mm.len())
             }
+            AuthoredParameters::Revolve {
+                profile, angle_rad, ..
+            } => {
+                let desc = match profile {
+                    ProfileValue::Polygon { points_mm } => {
+                        format!("{}-point polygon", points_mm.len())
+                    }
+                    ProfileValue::Circle { r_mm, .. } => format!("r={r_mm}mm circle"),
+                };
+                let degrees = angle_rad * 180.0 / std::f64::consts::PI;
+                format!("Revolve {desc} {degrees:.0}°")
+            }
+            AuthoredParameters::Hole { radius_mm, depth_mm, .. } => {
+                format!("Hole r{radius_mm} × {depth_mm} mm")
+            }
+            AuthoredParameters::Shell { thickness_mm, open_face_ids } => {
+                format!("Shell {thickness_mm} mm wall ({} open faces)", open_face_ids.len())
+            }
+            AuthoredParameters::RectPattern { count_1, count_2, .. } => {
+                let c2 = count_2.unwrap_or(1);
+                format!("Rect Pattern {count_1}×{c2}")
+            }
+            AuthoredParameters::CircPattern { count, angle_rad, .. } => {
+                let degrees = angle_rad * 180.0 / std::f64::consts::PI;
+                format!("Circ Pattern {count}×{degrees:.0}°")
+            }
+            AuthoredParameters::Mirror { .. } => "Mirror".to_string(),
+            AuthoredParameters::WorkPlane { .. } => "Work Plane".to_string(),
+            AuthoredParameters::WorkAxis { .. } => "Work Axis".to_string(),
+            AuthoredParameters::Sphere { r_mm } => format!("Sphere r{r_mm} mm"),
+            AuthoredParameters::Cone { r1_mm, r2_mm, h_mm } => format!("Cone r{r1_mm}→{r2_mm} × {h_mm} mm"),
+            AuthoredParameters::Torus { r_major_mm, r_minor_mm } => format!("Torus R{r_major_mm} r{r_minor_mm} mm"),
+            AuthoredParameters::Scale { factor } => format!("Scale ×{factor}"),
+            AuthoredParameters::Rotate { angle_rad, .. } => {
+                let degrees = angle_rad * 180.0 / std::f64::consts::PI;
+                format!("Rotate {degrees:.0}°")
+            }
+            AuthoredParameters::Offset { offset_mm } => format!("Offset {offset_mm} mm"),
+            AuthoredParameters::Sew { tolerance_mm } => format!("Sew tol={tolerance_mm} mm"),
+            AuthoredParameters::Clean => "Clean topology".to_string(),
         }
     }
 }
@@ -398,6 +637,97 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
             profile: profile.clone(),
             spine_points_mm: spine_points_mm.clone(),
         }),
+        PlannedOperation::RevolveActive {
+            profile,
+            axis_origin,
+            axis_direction,
+            angle_rad,
+        } => Some(AuthoredParameters::Revolve {
+            profile: profile.clone(),
+            axis_origin: *axis_origin,
+            axis_direction: *axis_direction,
+            angle_rad: *angle_rad,
+        }),
+        PlannedOperation::HoleActive { position, direction, radius_mm, depth_mm } => {
+            Some(AuthoredParameters::Hole {
+                position: *position,
+                direction: *direction,
+                radius_mm: *radius_mm,
+                depth_mm: *depth_mm,
+            })
+        }
+        PlannedOperation::ShellActive { thickness_mm, open_face_ids } => {
+            Some(AuthoredParameters::Shell {
+                thickness_mm: *thickness_mm,
+                open_face_ids: open_face_ids.clone(),
+            })
+        }
+        PlannedOperation::RectPatternActive { direction_1, count_1, spacing_1_mm, direction_2, count_2, spacing_2_mm } => {
+            Some(AuthoredParameters::RectPattern {
+                direction_1: *direction_1,
+                count_1: *count_1,
+                spacing_1_mm: *spacing_1_mm,
+                direction_2: *direction_2,
+                count_2: *count_2,
+                spacing_2_mm: *spacing_2_mm,
+            })
+        }
+        PlannedOperation::CircPatternActive { axis_origin, axis_direction, count, angle_rad } => {
+            Some(AuthoredParameters::CircPattern {
+                axis_origin: *axis_origin,
+                axis_direction: *axis_direction,
+                count: *count,
+                angle_rad: *angle_rad,
+            })
+        }
+        PlannedOperation::MirrorActive { plane_origin, plane_normal } => {
+            Some(AuthoredParameters::Mirror {
+                plane_origin: *plane_origin,
+                plane_normal: *plane_normal,
+            })
+        }
+        PlannedOperation::CreateWorkPlane { origin, normal } => {
+            Some(AuthoredParameters::WorkPlane {
+                origin: *origin,
+                normal: *normal,
+            })
+        }
+        PlannedOperation::CreateWorkAxis { origin, direction } => {
+            Some(AuthoredParameters::WorkAxis {
+                origin: *origin,
+                direction: *direction,
+            })
+        }
+        PlannedOperation::CreateSphere { r_mm } => Some(AuthoredParameters::Sphere {
+            r_mm: *r_mm,
+        }),
+        PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm } => Some(AuthoredParameters::Cone {
+            r1_mm: *r1_mm,
+            r2_mm: *r2_mm,
+            h_mm: *h_mm,
+        }),
+        PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => Some(AuthoredParameters::Torus {
+            r_major_mm: *r_major_mm,
+            r_minor_mm: *r_minor_mm,
+        }),
+        PlannedOperation::ScaleActive { factor } => Some(AuthoredParameters::Scale {
+            factor: *factor,
+        }),
+        PlannedOperation::RotateActive { axis_origin, axis_direction, angle_rad } => {
+            Some(AuthoredParameters::Rotate {
+                axis_origin: *axis_origin,
+                axis_direction: *axis_direction,
+                angle_rad: *angle_rad,
+            })
+        }
+        PlannedOperation::OffsetActive { offset_mm } => Some(AuthoredParameters::Offset {
+            offset_mm: *offset_mm,
+        }),
+        PlannedOperation::SewActive { tolerance_mm } => Some(AuthoredParameters::Sew {
+            tolerance_mm: *tolerance_mm,
+        }),
+        PlannedOperation::CleanActive => Some(AuthoredParameters::Clean),
+        PlannedOperation::DraftAngle { .. } => None, // stubbed — no authored parameters
     }
 }
 

@@ -763,6 +763,323 @@ export const LEARNING_MODULES: readonly LearningModule[] = [
       },
     ],
   },
+  // ---------------------------------------------------------------------------
+  // 7. Boolean Operations & Feature History (intermediate)
+  // ---------------------------------------------------------------------------
+  {
+    id: "boolean-operations",
+    title: "Boolean Operations & Feature History",
+    description:
+      "Understand union, subtract, and intersect booleans, how tool bodies work, and how the feature history tree records every operation for replay.",
+    minutes: 14,
+    level: "intermediate",
+    steps: [
+      {
+        id: "boolean-concept",
+        title: "What Is a Boolean Operation?",
+        concept:
+          "A boolean operation combines two solids — the active body and a tool body — into one using set theory: union adds the tool's volume, subtract removes it, and intersect keeps only the overlap. The result is a single solid that carries the combined topology of both inputs. Booleans are the primary way to add or remove material from an existing body without sketching new profiles.",
+      },
+      {
+        id: "active-vs-tool",
+        title: "Active Body vs. Tool Body",
+        concept:
+          "Every boolean needs two bodies: the active body (the one you're building) and the tool body (the one being combined with it). The active body stays as the result; the tool body is consumed by the operation. In ZylForge, you name the tool feature and the kernel finds it in the model tree. The order matters — union(A,B) and union(B,A) produce the same shape, but subtract(A,B) and subtract(B,A) are very different.",
+      },
+      {
+        id: "union",
+        title: "Boolean Union",
+        concept:
+          "Union merges two overlapping solids into one, filling any shared volume and keeping all exterior faces. Use union when you want to add material — for example, welding a bracket to a plate or adding a boss to a housing. The result's volume is less than the sum of the two inputs' volumes because the overlapping region is counted only once.",
+        example:
+          "A 100×50×20 mm box (V = 100,000 mm³) unioned with a Ø30×20 mm cylinder (V ≈ 14,137 mm³) placed on top: if the cylinder sits entirely above the box, total V = 114,137 mm³. If it overlaps by 10 mm, the overlap volume (π × 15² × 10 ≈ 7,069 mm³) is subtracted once, giving V ≈ 107,069 mm³.",
+        verification: {
+          prompt:
+            "A box is 100 × 50 × 20 mm (V = 100,000 mm³). A cylinder Ø30 × 20 mm (V ≈ 14,137 mm³) is unioned with it, overlapping by 10 mm (overlap V ≈ 7,069 mm³). Compute the resulting volume.",
+          answer: 107068,
+          tolerance: 10,
+          unit: "mm³",
+          hint: "V = 100,000 + 14,137 − 7,069 = 107,068 mm³",
+        },
+      },
+      {
+        id: "subtract",
+        title: "Boolean Subtract",
+        concept:
+          "Subtract removes the tool body's volume from the active body, creating holes, pockets, and cutouts. The tool body does not need to penetrate fully — a partial overlap creates a pocket, while a full penetration creates a through-hole. Subtract is the most common boolean for machining features: drilled holes, milled slots, and counterbores are all subtract operations.",
+        example:
+          "A 100×50×20 mm box with a Ø10 mm through-hole drilled vertically: the hole removes π × 5² × 20 ≈ 1,571 mm³, leaving V ≈ 98,429 mm³.",
+        verification: {
+          prompt:
+            "A 100 × 50 × 20 mm box has a Ø10 mm through-hole. Compute the remaining volume.",
+          answer: 98429,
+          tolerance: 1,
+          unit: "mm³",
+          hint: "V = 100,000 − π × 5² × 20 = 100,000 − 1,571 = 98,429 mm³",
+        },
+      },
+      {
+        id: "intersect",
+        title: "Boolean Intersect",
+        concept:
+          "Intersect keeps only the volume shared by both bodies, discarding everything outside the overlap. Use intersect when you want to trim one body to another's shape — for example, cutting a dome to fit inside a cylindrical housing. Intersect is the least common boolean but invaluable for complex trimming operations.",
+      },
+      {
+        id: "feature-history",
+        title: "Feature History Tree",
+        concept:
+          "Every modelling operation — primitive creation, extrusion, boolean, fillet, chamfer — is recorded in the feature history tree as a node with its parameters, inputs, and outputs. The tree is the authoritative record of how the part was built, and replaying it from the start regenerates the final geometry. Changing an early parameter and replaying updates the entire downstream model — this is parametric associativity.",
+      },
+      {
+        id: "replay",
+        title: "Replay & Regeneration",
+        concept:
+          "When you modify a feature's parameters, the kernel replays the history from that point forward, re-executing every downstream operation on the updated geometry. This is why the order matters: a fillet applied before a boolean will be re-applied to the new boolean result during replay. ZylForge stores the complete operation sequence in the document so any saved model can be faithfully regenerated.",
+      },
+    ],
+    quiz: [
+      {
+        id: "q1",
+        prompt: "In a boolean subtract, which body is consumed?",
+        options: [
+          "The tool body",
+          "The active body",
+          "Both bodies",
+          "Neither body",
+        ],
+        correctIndex: 0,
+        explanation:
+          "The tool body is consumed — its volume is removed from the active body, which remains as the result.",
+      },
+      {
+        id: "q2",
+        prompt:
+          "A 100,000 mm³ box is unioned with a 14,137 mm³ cylinder that overlaps by 7,069 mm³. The result volume is:",
+        options: [
+          "107,068 mm³",
+          "114,137 mm³",
+          "100,000 mm³",
+          "92,931 mm³",
+        ],
+        correctIndex: 0,
+        explanation:
+          "V = 100,000 + 14,137 − 7,069 = 107,068 mm³. The overlap is counted only once.",
+      },
+      {
+        id: "q3",
+        prompt: "What does the feature history tree enable?",
+        options: [
+          "Parametric replay: changing an early parameter regenerates all downstream features",
+          "Faster rendering of the 3D model",
+          "Smaller file sizes for saved models",
+          "Better AI suggestions",
+        ],
+        correctIndex: 0,
+        explanation:
+          "The history tree records every operation so that changing a parameter and replaying updates the entire model — this is parametric associativity.",
+      },
+      {
+        id: "q4",
+        prompt: "Boolean intersect keeps:",
+        options: [
+          "Only the volume shared by both bodies",
+          "All volume from both bodies",
+          "Only the active body's volume",
+          "Only the tool body's volume",
+        ],
+        correctIndex: 0,
+        explanation:
+          "Intersect discards everything outside the overlap, keeping only the shared volume.",
+      },
+    ],
+  },
+
+  // ---------------------------------------------------------------------------
+  // 8. Export & Collaboration (beginner)
+  // ---------------------------------------------------------------------------
+  {
+    id: "export-collaboration",
+    title: "Export & Collaboration",
+    description:
+      "Export geometry as STEP or STL, share models with collaborators, and understand export formats and their limitations.",
+    minutes: 10,
+    level: "beginner",
+    steps: [
+      {
+        id: "export-formats",
+        title: "Export Formats",
+        concept:
+          "ZylForge exports geometry as STEP (ISO 10303-21) for full BREP solids that other CAD systems can edit, and as STL for mesh-based workflows like 3D printing and visualization. STEP preserves exact geometry, units, and topology; STL approximates surfaces with triangles and loses exact geometry. Choose STEP for engineering exchange and STL for printing or visualization.",
+      },
+      {
+        id: "step-export",
+        title: "STEP Export",
+        concept:
+          "STEP export writes the kernel's BREP solid to a vendor-neutral text file that any STEP-compliant reader can import. The exported file carries the same volume, face count, and edge count as the in-memory model — ZylForge does not approximate or tessellate during STEP export. The file header declares the application protocol (AP214) and unit system.",
+      },
+      {
+        id: "stl-export",
+        title: "STL Export",
+        concept:
+          "STL export tessellates the BREP surfaces into a mesh of triangles — the standard format for 3D printing and rapid prototyping. The tessellation tolerance controls how finely curved surfaces are approximated: finer tolerances produce more triangles and smoother prints but larger files. Flat faces need no triangles; cylindrical and spherical faces need many.",
+      },
+      {
+        id: "sharing-models",
+        title: "Sharing Models",
+        concept:
+          "Share models by exporting STEP files and sending them to collaborators who use any CAD system. The STEP file is self-contained — it carries geometry, units, and topology without referencing external files. For quick visual review, export STL and share with viewers that don't need CAD software. ZylForge's export is deterministic: the same model always produces the same file.",
+      },
+      {
+        id: "export-evidence",
+        title: "Export Evidence",
+        concept:
+          "Every ZylForge export records the source model fingerprint and the export timestamp in the file's metadata. This lets recipients verify that the file came from a specific model version and was not tampered with. Export evidence is part of ZylForge's provenance chain — every output is traceable to its source.",
+        verification: {
+          prompt:
+            "A STEP file is exported from a model with volume 288,000 mm³. The recipient imports it and measures 288,000 mm³. Does the volume match within a tolerance of 1 mm³?",
+          answer: 288000,
+          tolerance: 1,
+          unit: "mm³",
+          hint: "The exported STEP preserves exact BREP geometry — the volume should match exactly (within floating-point tolerance of 1 mm³).",
+        },
+      },
+    ],
+    quiz: [
+      {
+        id: "q1",
+        prompt: "Which format preserves exact BREP geometry for CAD exchange?",
+        options: ["STEP", "STL", "OBJ", "FBX"],
+        correctIndex: 0,
+        explanation:
+          "STEP (ISO 10303-21) preserves exact BREP solids; STL, OBJ, and FBX are mesh-based and lose exact geometry.",
+      },
+      {
+        id: "q2",
+        prompt: "What does STL export do to the geometry?",
+        options: [
+          "Tessellates surfaces into triangles",
+          "Preserves exact BREP solids",
+          "Converts to a parametric model",
+          "Removes all topology",
+        ],
+        correctIndex: 0,
+        explanation:
+          "STL approximates surfaces with a mesh of triangles — the standard for 3D printing but not for exact engineering exchange.",
+      },
+      {
+        id: "q3",
+        prompt: "Why is STEP preferred over STL for engineering collaboration?",
+        options: [
+          "STEP preserves exact geometry that other CAD systems can edit",
+          "STL files are always smaller",
+          "STEP supports 3D printing directly",
+          "STL preserves units and topology",
+        ],
+        correctIndex: 0,
+        explanation:
+          "STEP carries exact BREP solids with units and topology; STL is a mesh approximation that loses editability.",
+      },
+    ],
+  },
+
+  // ---------------------------------------------------------------------------
+  // 9. AI-Assisted Engineering (beginner)
+  // ---------------------------------------------------------------------------
+  {
+    id: "ai-assisted-engineering",
+    title: "AI-Assisted Engineering",
+    description:
+      "Use the ZylForge AI engineer to describe geometry intents, get tool-call suggestions, and understand the boundary between AI interpretation and authoritative kernel results.",
+    minutes: 12,
+    level: "beginner",
+    steps: [
+      {
+        id: "ai-role",
+        title: "What the AI Engineer Does",
+        concept:
+          "The ZylForge AI engineer is a Socratic gatekeeper: it helps you turn an engineering goal into a precise, measurable intent by asking clarifying questions and surfacing missing parameters. It can also request real geometry through kernel-executable tools — but the user always approves the tool call before the kernel builds anything. The AI never claims a shape was built; the kernel does that.",
+      },
+      {
+        id: "provider-setup",
+        title: "Provider Setup",
+        concept:
+          "The AI engineer connects to external providers (OpenAI, Anthropic, etc.) through your own API keys, stored locally in the app's credential vault. You configure which provider and model to use in Settings → AI Provider. The app never sends your keys to ZylForge servers — they stay on your machine. If no provider is configured, the AI operates in offline template mode.",
+      },
+      {
+        id: "tool-calls",
+        title: "Kernel Tool Calls",
+        concept:
+          "When you describe a concrete geometry with all numeric parameters, the AI requests a kernel tool call instead of just describing the shape. For example, 'create a 100×50×20mm box' triggers the create_primitive_box tool. You see the tool call in the chat and approve it — only then does the kernel build the real OCCT geometry. One tool call per request, one approval per build.",
+      },
+      {
+        id: "project-context",
+        title: "Project Context in AI",
+        concept:
+          "The AI engineer receives your current project context — available operations, model fingerprint, and constraints — as part of its system prompt. This means it knows what geometry you've already built and can suggest appropriate next steps. The context is refreshed before each message so the AI always sees the current state.",
+      },
+      {
+        id: "ai-boundary",
+        title: "AI vs. Kernel Authority",
+        concept:
+          "The AI interprets your intent and suggests operations, but the kernel is always authoritative. If the AI suggests a 100mm box but the kernel builds a 99.999mm box due to floating-point precision, the kernel's measurement wins. Never trust the AI's numeric claims — always verify against the kernel's measured results. This boundary is fundamental to ZylForge's integrity model.",
+      },
+      {
+        id: "chat-sessions",
+        title: "Chat Sessions",
+        concept:
+          "The AI engineer supports multiple chat sessions: create a new session for each design conversation, switch between sessions, and export or copy any session's messages. Sessions are persisted locally so you can resume a conversation after restarting the app. Each session carries its own message history and project context.",
+        verification: {
+          prompt:
+            "If you send 3 messages in a chat session (1 user + 1 assistant + 1 user), how many messages are in the session?",
+          answer: 3,
+          tolerance: 0.5,
+          unit: "messages",
+          hint: "Each message — whether from you or the assistant — counts as one message in the session. 1 + 1 + 1 = 3 messages total.",
+        },
+      },
+    ],
+    quiz: [
+      {
+        id: "q1",
+        prompt: "What is the AI engineer's primary role in ZylForge?",
+        options: [
+          "A Socratic gatekeeper that clarifies intent and suggests tool calls",
+          "An autonomous designer that builds geometry without user input",
+          "A file manager for STEP and STL files",
+          "A rendering engine for 3D visualization",
+        ],
+        correctIndex: 0,
+        explanation:
+          "The AI clarifies intent, asks questions, and suggests tool calls — but the user always approves and the kernel is authoritative.",
+      },
+      {
+        id: "q2",
+        prompt: "Where are your AI provider API keys stored?",
+        options: [
+          "Locally on your machine in the credential vault",
+          "On ZylForge's cloud servers",
+          "In the project file",
+          "In the browser's local storage",
+        ],
+        correctIndex: 0,
+        explanation:
+          "Keys stay on your machine in the app's credential vault — ZylForge never sends them to external servers.",
+      },
+      {
+        id: "q3",
+        prompt: "If the AI says a box is 100mm but the kernel measures 99.999mm, which is correct?",
+        options: [
+          "The kernel's measurement (99.999mm)",
+          "The AI's claim (100mm)",
+          "Neither — both are wrong",
+          "The average of both",
+        ],
+        correctIndex: 0,
+        explanation:
+          "The kernel is always authoritative. The AI interprets intent; the kernel builds and measures real geometry.",
+      },
+    ],
+  },
 ] as const satisfies readonly LearningModule[];
 
 const moduleByIdMap: ReadonlyMap<string, LearningModule> = new Map(

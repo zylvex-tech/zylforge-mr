@@ -21,6 +21,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 pub mod authoring;
+pub mod capability;
 pub mod canonical;
 pub mod geometry_value;
 pub mod graph;
@@ -220,6 +221,50 @@ pub enum FeatureKind {
     LoftSections,
     /// Sweep a profile along a spine polyline.
     SweepPath,
+    /// Revolve a profile around an axis by a given angle.
+    RevolvePath,
+    /// Drill a cylindrical hole through or into a body. Implemented as a
+    /// positioned cylinder boolean-subtracted from the active body.
+    HoleBody,
+    /// Hollow a solid body with a uniform wall thickness. Uses OCCT's
+    /// `BRepOffsetAPI_MakeThickSolid`; open faces define the shell opening.
+    ShellBody,
+    /// Taper faces for mold/draft requirements. Requires a new cadrum C++
+    /// wrapper (`BRepOffsetAPI_DraftAngle`) that does not exist in 0.8.16;
+    /// stubbed with a clear error until the vendor crate is extended.
+    DraftAngle,
+    /// Repeat a feature in a 2D rectangular grid. Implemented as clone +
+    /// translate + boolean union per instance.
+    RectPattern,
+    /// Repeat a feature around an axis. Implemented as clone + rotate +
+    /// boolean union per instance.
+    CircPattern,
+    /// Mirror a body across a plane. Delegates to cadrum's `Solid::mirror`
+    /// which uses `BRepBuilderAPI_Transform` + `gp_Trsf::SetMirror`.
+    MirrorBody,
+    /// A reference work plane defined by origin + normal. Metadata only —
+    /// no session worker operation, no geometry produced. Used by other
+    /// operations (hole, mirror, pattern) as a spatial reference.
+    WorkPlane,
+    /// A reference work axis defined by origin + direction. Metadata only —
+    /// no session worker operation, no geometry produced.
+    WorkAxis,
+    /// Sphere primitive centred at the origin.
+    PrimitiveSphere,
+    /// Cone primitive along the +Z axis.
+    PrimitiveCone,
+    /// Torus primitive centred at the origin, axis along +Z.
+    PrimitiveTorus,
+    /// Uniform scale of the active body.
+    ScaleBody,
+    /// Rotation of the active body around an axis.
+    RotateBody,
+    /// Offset all faces of the active body.
+    OffsetBody,
+    /// Sew/heal topology gaps in the active body.
+    SewBody,
+    /// Clean degenerate topology from the active body.
+    CleanBody,
 }
 
 impl FeatureKind {
@@ -240,6 +285,23 @@ impl FeatureKind {
             FeatureKind::ChamferEdges => Some("chamfer"),
             FeatureKind::LoftSections => Some("loft"),
             FeatureKind::SweepPath => Some("sweep"),
+            FeatureKind::RevolvePath => Some("revolve"),
+            FeatureKind::HoleBody => Some("hole"),
+            FeatureKind::ShellBody => Some("shell"),
+            FeatureKind::DraftAngle => None, // requires cadrum extension, no session op
+            FeatureKind::RectPattern => Some("rect_pattern"),
+            FeatureKind::CircPattern => Some("circ_pattern"),
+            FeatureKind::MirrorBody => Some("mirror"),
+            FeatureKind::WorkPlane => None,
+            FeatureKind::WorkAxis => None,
+            FeatureKind::PrimitiveSphere => Some("sphere"),
+            FeatureKind::PrimitiveCone => Some("cone"),
+            FeatureKind::PrimitiveTorus => Some("torus"),
+            FeatureKind::ScaleBody => Some("scale"),
+            FeatureKind::RotateBody => Some("rotate"),
+            FeatureKind::OffsetBody => Some("offset"),
+            FeatureKind::SewBody => Some("sew"),
+            FeatureKind::CleanBody => Some("clean"),
         }
     }
 
@@ -258,6 +320,23 @@ impl FeatureKind {
             FeatureKind::ChamferEdges,
             FeatureKind::LoftSections,
             FeatureKind::SweepPath,
+            FeatureKind::RevolvePath,
+            FeatureKind::HoleBody,
+            FeatureKind::ShellBody,
+            FeatureKind::DraftAngle,
+            FeatureKind::RectPattern,
+            FeatureKind::CircPattern,
+            FeatureKind::MirrorBody,
+            FeatureKind::WorkPlane,
+            FeatureKind::WorkAxis,
+            FeatureKind::PrimitiveSphere,
+            FeatureKind::PrimitiveCone,
+            FeatureKind::PrimitiveTorus,
+            FeatureKind::ScaleBody,
+            FeatureKind::RotateBody,
+            FeatureKind::OffsetBody,
+            FeatureKind::SewBody,
+            FeatureKind::CleanBody,
         ]
     }
 }
