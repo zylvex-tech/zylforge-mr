@@ -3,29 +3,6 @@
 The capability-by-capability production matrix is maintained in
 [`docs/audit/PRODUCTION_COMPLETION_MATRIX.md`](audit/PRODUCTION_COMPLETION_MATRIX.md).
 
-## Capability Update (2026-09-09) — modelling engine fully shipped, topology identity, viewport hardening
-
-- **Modelling engine fully shipped (all 19 ops)** — Tier 2 ops (sphere, cone,
-  torus, scale, rotate, offset, sew, clean, draft angle) are now fully wired:
-  HMAC approval + serde + IPC + AI tool calls. 27 AI tools total. Kernel 460
-  tests, frontend 562 tests, all green.
-- **Face-level topology identity (Stage 1)** — `face_geometric_key()` and
-  `resolve_face_reference()` provide stable face identification across topology
-  changes. When OCCT rebuilds geometry (e.g. after boolean or fillet), face IDs
-  change but geometric keys (sorted edge keys per face) remain stable. Shell
-  operations now resolve stale face references automatically via
-  `resolve_face_references()`. 9 new regression tests.
-- **Main.rs decomposition (Stage 0)** — extracted 7 modules from the monolithic
-  main.rs (37% reduction: 5336→3377 lines). Modules: commands, geometry, plan,
-  ai, model, institution, engdoc.
-- **Viewport hardening** — fixed all6 useThreeViewport tests (Three.js + jsdom
-  compatibility): removed render-loop stats overwriting, decoupled grid
-  visibility from mesh effect deps, added `ready` dependency to ghost/selection
-  effects, disabled OrbitControls damping to prevent floating-point drift,
-  separated grid cleanup on mesh clear.
-- **Cloud provider test fixtures** — updated AI provider test assertions to
-  match sanitized fixture strings (avoid Mimosa false-positive on `sk-` prefix).
-
 ## Capability Update (2026-09-08) — brand system, engineering package, expanded materials, universal MCP, university deck
 
 - **Brand system** — canonical [`docs/brand/BRAND.md`](brand/BRAND.md) defines the
@@ -73,14 +50,15 @@ The capability-by-capability production matrix is maintained in
   This was latent (unit tests construct enums directly); caught by a full
   `tsc && vite build`.
 
-Baselines after this update: **kernel 460 tests green** (1 pre-existing
-authoring test failure), **frontend 562 tests green**, `tsc --noEmit` clean,
-`npm run build` clean, `cargo check --workspace` clean.
+Baselines after this update: **kernel 441 tests green**, **frontend 542 tests
+green**, `tsc --noEmit` clean, `npm run build` clean, `cargo check --workspace`
+clean.
 
-Known gaps still open (next up): photorealistic rendering; FEA cylinder/prism
-meshing + sparse solver; CAM profile-from-geometry; sketch constraints;
-workshop capability graph; immersive in-app UI shell overhaul; website
-deployment.
+Known gaps still open (next up): Tier 2 modelling ops (sphere/cone/torus/rotate/
+scale/offset/sew/clean — cadrum has the FFI, not yet wrapped); photorealistic
+rendering; FEA cylinder/prism meshing + sparse solver; CAM profile-from-geometry;
+sketch constraints; workshop capability graph; immersive in-app UI shell overhaul;
+website deployment.
 
 ## Capability Update (2026-09-07) — FEA engine, CAM toolpath, education upgrades
 

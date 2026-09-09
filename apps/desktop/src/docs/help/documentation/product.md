@@ -70,12 +70,13 @@ The frontend is a React application:
 
 ### Geometry Operations
 
-- Primitives: Box, Cylinder, Sphere, Cone, Torus.
-- Profile-based: Extrude, Loft, Sweep, Revolve.
-- Body operations: Boolean (subtract/union/intersect), Fillet, Chamfer, Hole,
-  Shell, Draft Angle, Rect Pattern, Circ Pattern, Mirror, Scale, Rotate,
-  Offset, Sew, Clean.
-- Work geometry: Work Plane, Work Axis.
+- Extrude (rectangle, circle profiles).
+- Boolean (subtract, union, intersect).
+- Fillet (all edges, edges at Z).
+- Chamfer (all edges, edges at Z).
+- Loft (multi-section).
+- Sweep (profile along spine).
+- Revolve (profile around axis).
 - Translate (move body).
 - Import STEP.
 
@@ -90,7 +91,7 @@ The frontend is a React application:
 ### AI Integration
 
 - Natural language to geometry.
-- 27 engineering tools.
+- 10 engineering tools.
 - Approval workflow.
 - Multi-provider support (OpenAI, Anthropic, Google).
 

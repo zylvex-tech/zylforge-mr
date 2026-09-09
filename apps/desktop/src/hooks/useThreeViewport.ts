@@ -21,7 +21,10 @@ import {
   configureRendererPBR,
   createGroundPlane,
   createLightRig,
+  createSolidMaterial,
   createViewportEnvironment,
+  frameGroundPlane,
+  frameKeyLight,
   VIEWPORT_BRAND,
   type ViewportEnvironment,
 } from "../components/viewport/pbrMaterials";
@@ -67,6 +70,7 @@ export type ThreeViewportHandle = {
 };
 
 const SOLID_COLOR = VIEWPORT_BRAND.steel;
+const SELECTED_COLOR = VIEWPORT_BRAND.teal;
 const EDGE_COLOR = VIEWPORT_BRAND.edge;
 const GHOST_COLOR = VIEWPORT_BRAND.teal;
 
@@ -94,7 +98,6 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
   const edgeHighlightRef = useRef<THREE.LineSegments | null>(null);
   const triangleFaceIdsRef = useRef<string[]>([]);
   const segmentEdgeIdsRef = useRef<string[]>([]);
-  const edgePositionsRef = useRef<Float32Array | null>(null);
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
 
@@ -152,7 +155,8 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
     environmentRef.current = environment;
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = false;
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
     controls.autoRotateSpeed = 0.8;
     controls.addEventListener("change", invalidate);
 
@@ -208,18 +212,19 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
     const loop = () => {
       frameRef.current = requestAnimationFrame(loop);
       if (!visibleRef.current) return;
-      // Only run controls.update() when auto-rotate is active or the scene
-      // has been explicitly invalidated (control events, geometry changes, etc.).
-      // Unnecessary updates cause floating-point drift via spherical round-trips.
-      const autoRotating = controlsRef.current?.autoRotate ?? false;
-      if (!needsRenderRef.current && !autoRotating) return;
-      controlsRef.current?.update();
+      const damping = controlsRef.current?.update() ?? false;
+      if (!needsRenderRef.current && !damping) return;
       needsRenderRef.current = false;
       const r = rendererRef.current;
       const s = sceneRef.current;
       const c = cameraRef.current;
       if (!r || !s || !c) return;
       r.render(s, c);
+      setStats((prev) =>
+        prev.drawCalls === r.info.render.calls && prev.triangles === r.info.render.triangles
+          ? prev
+          : { ...prev, drawCalls: r.info.render.calls, triangles: r.info.render.triangles },
+      );
     };
     loop();
 
@@ -265,7 +270,7 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
   // ---- Real kernel geometry ------------------------------------------------
   useEffect(() => {
     const scene = sceneRef.current;
-    if (!scene || !ready) return;
+    if (!scene) return;
 
     disposeObject(solidRef.current);
     disposeObject(edgesRef.current);
@@ -277,16 +282,9 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
     edgeHighlightRef.current = null;
     triangleFaceIdsRef.current = [];
     segmentEdgeIdsRef.current = [];
-    edgePositionsRef.current = null;
 
     if (!mesh) {
       if (groundRef.current) groundRef.current.visible = false;
-      if (gridRef.current) {
-        gridRef.current.geometry.dispose();
-        (gridRef.current.material as THREE.Material).dispose();
-        gridRef.current.removeFromParent();
-        gridRef.current = null;
-      }
       setStats((prev) => ({ ...prev, triangles: 0, edgeSegments: 0 }));
       invalidate();
       return;
@@ -319,7 +317,6 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
 
     const solid = new THREE.Mesh(geometry, material);
     solid.name = "zf-solid";
-    solid.castShadow = true;
     scene.add(solid);
     solidRef.current = solid;
     triangleFaceIdsRef.current = buffers.triangleFaceIds;
@@ -333,7 +330,6 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
       scene.add(lines);
       edgesRef.current = lines;
       segmentEdgeIdsRef.current = edgeBuffers.segmentEdgeIds;
-      edgePositionsRef.current = edgeBuffers.positions;
     }
 
     // Grid + triad scaled to the model.
@@ -357,9 +353,6 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
 
     setStats((prev) => ({ ...prev, triangles: buffers.triangleCount, edgeSegments: edgeBuffers.segmentCount }));
 
-    // Show the ground plane when we have a solid model.
-    if (groundRef.current) groundRef.current.visible = true;
-
     // Frame the new model.
     const camera = cameraRef.current;
     const controls = controlsRef.current;
@@ -371,9 +364,10 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
       camera.far = framing.far;
       camera.updateProjectionMatrix();
       controls.target.set(...framing.target);
+      controls.update();
     }
     invalidate();
-  }, [mesh, ready, invalidate, disposeObject]);
+  }, [mesh, gridVisible, invalidate, disposeObject]);
 
   // ---- Socratic proposal ghost --------------------------------------------
   useEffect(() => {
@@ -442,61 +436,38 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
         camera.far = framing.far;
         camera.updateProjectionMatrix();
         controls.target.set(...framing.target);
+        controls.update();
       }
     }
     invalidate();
-  }, [ghost, ready, invalidate, disposeObject]);
+  }, [ghost, invalidate, disposeObject]);
 
   // ---- Selection highlight -------------------------------------------------
   useEffect(() => {
-    const scene = sceneRef.current;
     const solid = solidRef.current;
-    if (!scene) return;
-
-    // Dispose previous highlights.
-    disposeObject(faceHighlightRef.current);
-    disposeObject(edgeHighlightRef.current);
-    faceHighlightRef.current = null;
-    edgeHighlightRef.current = null;
-
-    if (!solid || !selection) {
-      invalidate();
-      return;
-    }
-
+    if (!solid) return;
     const geometry = solid.geometry;
-    const position = geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
+    const colorAttr = geometry.getAttribute("color") as THREE.BufferAttribute | undefined;
     const index = geometry.getIndex();
-    if (!position || !index) return;
+    if (!colorAttr || !index) return;
 
-    if (selection.kind === "face") {
-      const highlight = buildFaceHighlight(
-        position,
-        index,
-        triangleFaceIdsRef.current,
-        selection.id,
-      );
-      if (highlight) {
-        scene.add(highlight);
-        faceHighlightRef.current = highlight;
-      }
-    } else if (selection.kind === "edge") {
-      const edgePositions = edgePositionsRef.current;
-      if (edgePositions) {
-        const highlight = buildEdgeHighlight(
-          edgePositions,
-          segmentEdgeIdsRef.current,
-          selection.id,
-        );
-        if (highlight) {
-          scene.add(highlight);
-          edgeHighlightRef.current = highlight;
+    const base = new THREE.Color(1, 1, 1);
+    const highlight = new THREE.Color(SELECTED_COLOR).multiplyScalar(1.6);
+    for (let i = 0; i < colorAttr.count; i += 1) colorAttr.setXYZ(i, base.r, base.g, base.b);
+
+    if (selection?.kind === "face") {
+      const faceIds = triangleFaceIdsRef.current;
+      for (let tri = 0; tri < faceIds.length; tri += 1) {
+        if (faceIds[tri] !== selection.id) continue;
+        for (let corner = 0; corner < 3; corner += 1) {
+          const vertexIndex = index.getX(tri * 3 + corner);
+          colorAttr.setXYZ(vertexIndex, highlight.r, highlight.g, highlight.b);
         }
       }
     }
-
+    colorAttr.needsUpdate = true;
     invalidate();
-  }, [selection, mesh, ready, invalidate, disposeObject]);
+  }, [selection, mesh, invalidate]);
 
   // ---- Raycast picking -----------------------------------------------------
   useEffect(() => {
@@ -574,6 +545,7 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
     camera.far = framing.far;
     camera.updateProjectionMatrix();
     controls.target.set(...framing.target);
+    controls.update();
     invalidate();
   }, [mesh, ghost, invalidate]);
 
@@ -583,47 +555,10 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
     setGridVisible((visible) => {
       const next = !visible;
       if (gridRef.current) gridRef.current.visible = next;
-      return next;
-    });
-  }, []);
-
-  const toggleAutoRotate = useCallback(() => {
-    setAutoRotate((prev) => {
-      if (reducedMotion) return false;
-      const next = !prev;
-      if (controlsRef.current) controlsRef.current.autoRotate = next;
       invalidate();
       return next;
     });
-  }, [reducedMotion, invalidate]);
-
-  // ---- Reduced motion listener -----------------------------------------------
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const handler = () => {
-      const matches = media.matches;
-      setReducedMotion(matches);
-      if (matches) {
-        setAutoRotate(false);
-        if (controlsRef.current) controlsRef.current.autoRotate = false;
-        invalidate();
-      }
-    };
-    handler();
-    media.addEventListener("change", handler);
-    return () => media.removeEventListener("change", handler);
   }, [invalidate]);
 
-  return {
-    containerRef,
-    resetCamera,
-    zoomToFit,
-    toggleGrid,
-    gridVisible,
-    autoRotate,
-    toggleAutoRotate,
-    reducedMotion,
-    ready,
-    stats,
-  };
+  return { containerRef, resetCamera, zoomToFit, toggleGrid, gridVisible, ready, stats };
 }

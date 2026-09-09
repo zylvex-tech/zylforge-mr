@@ -9,7 +9,7 @@ The AI system consists of:
 
 - **Chat Store** (`chatStore.ts`): Manages conversation state and message history.
 - **AI Engineer** (`AiEngineer.tsx`): Renders the chat interface.
-- **Tool Definitions**: 27 engineering tools registered with the AI.
+- **Tool Definitions**: 10 engineering tools registered with the AI.
 - **System Prompt**: Instructs the AI on its role and capabilities.
 
 ## Provider Integration
@@ -110,7 +110,7 @@ The system prompt instructs the AI on its role:
 You are ZylForge's AI engineering assistant. You help users create, modify,
 and validate 3D geometry using ZylForge's modelling operations.
 
-You have access to 27 engineering tools. When a user describes geometry in
+You have access to 10 engineering tools. When a user describes geometry in
 natural language, propose the appropriate tool calls. Always wait for
 approval before executing.
 

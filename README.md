@@ -14,17 +14,13 @@ ZylForge is an AI-native Engineering Operating System. AI proposes — the deter
 
 The verified engineering vertical is available in the Tauri desktop app:
 
-- **Parametric modelling** — 19 validated operations: sketch profiles
-  (polygon/circle), extrude, boolean union/subtract/intersect, fillet, chamfer,
-  loft (smooth/ruled blending between 2+ cross-sections), sweep (profile along
-  a polyline spine), hole, shell, draft angle, rectangular/circular pattern,
-  mirror, work planes, sphere, cone, torus, scale, rotate, offset, sew, and
-  clean — all executed on the real OCCT 8.0.0 kernel in an isolated worker
-  process. Loft and sweep are validated with end-to-end geometry tests. 27 AI
-  tool calls. Face-level topology identity (geometric key matching) resolves
-  stale face references across topology changes. Known limitation: circle
-  profiles in loft/sweep need a center position field — use polygon sections
-  for now.
+- **Parametric modelling** — sketch profiles (polygon/circle), extrude, boolean
+  union/subtract/intersect, fillet, chamfer, loft (smooth/ruled blending between
+  2+ cross-sections), and sweep (profile along a polyline spine), all executed on
+  the real OCCT 8.0.0 kernel in an isolated worker process. Loft and sweep are
+  validated with end-to-end geometry tests. 11 session capabilities, 9 AI tool
+  calls. Known limitation: circle profiles in loft/sweep need a center position
+  field — use polygon sections for now.
 - **The document loop** — a saved model reopens and re-plans identically: the
   definition fingerprint AND the approval parameter hash survive. Approval
   tokens are HMAC-bound to every parameter, including profiles and edge
@@ -111,14 +107,11 @@ verdict. Key fixes applied during the walkthrough:
 zylforge-mr/
 ├── crates/
 │   ├── kernel/               # Rust core: geometry + modelling, constraints, decisions,
-│   │                         #   provenance/authoring, release certificates, AI, institution,
-│   │                         #   FEA, CAM, engineering package (drawings/BOM/cut-list/assembly)
+│   │                         #   provenance/authoring, release certificates, AI, institution
 │   ├── step-parser/          # Isolated geometry worker (v1 CLI + v2 NDJSON session)
 │   └── release-verifier/     # Shop-floor release certificate verifier (offline CLI)
 ├── apps/
 │   └── desktop/              # Tauri desktop app (the shipped client)
-├── mcp/
-│   └── zylforge-mcp/         # Universal MCP server (31 tools: 13 read, 18 propose-only)
 ├── assets/models/            # Sample STEP fixtures
 ├── docs/                     # Architecture, capability matrix, production status
 ├── vendor/occt-8.0.0/        # Vendored OCCT headers/libs
@@ -132,7 +125,7 @@ zylforge-mr/
 # Build first: geometry tests spawn the zylforge-step-parser binary
 cargo build --workspace
 
-# Kernel tests (460: geometry, modelling, provenance, release certificates, AI, FEA, CAM, engdoc)
+# Kernel tests (380: geometry, modelling, provenance, release certificates)
 cargo test -p zylforge-kernel --lib
 
 # Subprocess session tests (PR1–PR11, real worker). Slow (~12 min debug):
@@ -145,7 +138,7 @@ cargo test -p zylforge-desktop -- --test-threads=1
 # Release verifier
 cargo test -p zylforge-verify
 
-# Frontend (562 tests). tsc is part of the build.
+# Frontend (538 tests). tsc is part of the build.
 cd apps/desktop && npm test
 ```
 

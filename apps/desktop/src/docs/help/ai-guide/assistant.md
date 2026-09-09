@@ -54,8 +54,7 @@ What does the boolean subtract operation do?
   engineering facts (volume, topology).
 - **No parametric constraints**: Cannot define relationships between parameters.
 - **No assembly mates**: Cannot define how parts fit together.
-- **FEA and CAM**: The AI can invoke FEA analysis and CAM toolpath generation
-  as tool calls. CFD is not yet available.
+- **No simulation**: Cannot run FEA or CFD.
 - **Context window**: Long conversations may lose earlier context.
 
 ## Socratic Gatekeeper Role
@@ -73,7 +72,7 @@ Press `Ctrl+Space` or click the AI icon in the bottom-right corner.
 
 ## Tool Calling
 
-The AI has 27 engineering tools. Each tool call requires your approval.
+The AI has 10 engineering tools. Each tool call requires your approval.
 
 ## Best Practices
 
