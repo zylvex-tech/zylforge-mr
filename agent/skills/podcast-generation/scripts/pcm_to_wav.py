@@ -68,6 +68,12 @@ if __name__ == "__main__":
 
     if len(sys.argv) > 1:
         input_path = Path(sys.argv[1]).resolve()
+        # Security: ensure the resolved path doesn't traverse outside cwd
+        try:
+            input_path.relative_to(Path.cwd())
+        except ValueError:
+            print(f"Error: input path must be within current working directory", file=sys.stderr)
+            sys.exit(1)
         with open(input_path, 'rb') as f:
             pcm_data = f.read()
         wav_data = pcm_to_wav(pcm_data)

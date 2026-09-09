@@ -394,7 +394,7 @@ mod tests {
 
     fn cfg() -> CloudProviderConfig {
         CloudProviderConfig {
-            api_key: "sk-test-fixture-placeholder".into(),
+            api_key: "test-fixture-placeholder-not-a-real-key".into(),
             base_url: "https://api.example.com/v1".into(),
             model: "test-model".into(),
             timeout_secs: 5,
