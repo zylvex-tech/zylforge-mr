@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   feaSupportedCheck,
   feaMeshGenerate,
@@ -35,6 +35,8 @@ export default function FeaPanel() {
   const [forceX, setForceX] = useState(10000);
   const [phase, setPhase] = useState<Phase>({ step: "idle" });
   const [support, setSupport] = useState<FeaSupportCheck | null>(null);
+  const generationRef = useRef(0);
+  const meshRef = useRef<FeaMesh | null>(null);
 
   // Check kernel FEA support whenever the geometry type changes.
   const checkSupport = async () => {
@@ -52,17 +54,22 @@ export default function FeaPanel() {
   }, [geometryType]);
 
   const handleMesh = async () => {
+    const gen = ++generationRef.current;
     setPhase({ step: "meshing" });
     try {
       const mesh = await feaMeshGenerate(geometryType, [dims.dx, dims.dy, dims.dz]);
+      if (gen !== generationRef.current) return;
+      meshRef.current = mesh;
       setPhase({ step: "meshed", mesh });
     } catch (e) {
+      if (gen !== generationRef.current) return;
       setPhase({ step: "error", message: String(e) });
     }
   };
 
   const handleSolve = async () => {
     if (phase.step !== "meshed") return;
+    const gen = ++generationRef.current;
     setPhase({ step: "solving" });
     try {
       // Find fixed nodes (x ≈ 0 face)
@@ -82,13 +89,25 @@ export default function FeaPanel() {
       ];
 
       const results = await feaRunAnalysis(materialId, phase.mesh, bcs);
+      if (gen !== generationRef.current) return;
       setPhase({ step: "solved", results });
     } catch (e) {
+      if (gen !== generationRef.current) return;
       setPhase({ step: "error", message: String(e) });
     }
   };
 
-  const reset = () => setPhase({ step: "idle" });
+  const reset = () => {
+    ++generationRef.current;
+    setPhase({ step: "idle" });
+  };
+
+  /** Invalidate mesh/results when inputs change. */
+  const invalidateOnInput = (clearTo: "idle" | "meshed") => {
+    ++generationRef.current;
+    if (clearTo === "idle") setPhase({ step: "idle" });
+    else if (phase.step === "solved" && meshRef.current) setPhase({ step: "meshed", mesh: meshRef.current });
+  };
 
   return (
     <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
@@ -100,6 +119,11 @@ export default function FeaPanel() {
             : `Kernel FEA does not yet support "${support.geometry_type}"`}
         </div>
       )}
+
+      {/* Assumptions */}
+      <div style={{ fontSize: 12, color: "var(--zf-text-muted)" }}>
+        Standalone box analysis · fixed at X = 0, force applied at max X face
+      </div>
 
       {/* Geometry type */}
       <label>
@@ -122,7 +146,7 @@ export default function FeaPanel() {
           <input
             type="number"
             value={dims.dx}
-            onChange={(e) => setDims({ ...dims, dx: +e.target.value })}
+            onChange={(e) => { setDims({ ...dims, dx: +e.target.value }); invalidateOnInput("idle"); }}
             style={{ width: 60, marginLeft: 4 }}
           />
         </label>
@@ -131,7 +155,7 @@ export default function FeaPanel() {
           <input
             type="number"
             value={dims.dy}
-            onChange={(e) => setDims({ ...dims, dy: +e.target.value })}
+            onChange={(e) => { setDims({ ...dims, dy: +e.target.value }); invalidateOnInput("idle"); }}
             style={{ width: 60, marginLeft: 4 }}
           />
         </label>
@@ -140,7 +164,7 @@ export default function FeaPanel() {
           <input
             type="number"
             value={dims.dz}
-            onChange={(e) => setDims({ ...dims, dz: +e.target.value })}
+            onChange={(e) => { setDims({ ...dims, dz: +e.target.value }); invalidateOnInput("idle"); }}
             style={{ width: 60, marginLeft: 4 }}
           />
         </label>
@@ -151,7 +175,7 @@ export default function FeaPanel() {
         Material:
         <select
           value={materialId}
-          onChange={(e) => setMaterialId(e.target.value)}
+          onChange={(e) => { setMaterialId(e.target.value); invalidateOnInput("meshed"); }}
           style={{ marginLeft: 8 }}
         >
           {MATERIALS.map((m) => (
@@ -168,7 +192,7 @@ export default function FeaPanel() {
         <input
           type="number"
           value={forceX}
-          onChange={(e) => setForceX(+e.target.value)}
+            onChange={(e) => { setForceX(+e.target.value); invalidateOnInput("meshed"); }}
           style={{ width: 80, marginLeft: 8 }}
         />
       </label>

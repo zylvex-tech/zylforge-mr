@@ -69,6 +69,7 @@ export type ThreeViewportHandle = {
   stats: { triangles: number; edgeSegments: number; drawCalls: number };
 };
 
+const SOLID_COLOR = VIEWPORT_BRAND.steel;
 const SELECTED_COLOR = VIEWPORT_BRAND.teal;
 const EDGE_COLOR = VIEWPORT_BRAND.edge;
 const GHOST_COLOR = VIEWPORT_BRAND.teal;

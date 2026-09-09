@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   camFeedsSpeedsLookup,
   camGenerateToolpath,
@@ -38,22 +38,28 @@ export default function CamPanel() {
   const [strategy, setStrategy] = useState<"contour" | "pocket" | "drill">("contour");
   const [phase, setPhase] = useState<Phase>({ step: "idle" });
   const [cutParams, setCutParams] = useState<CutParams | null>(null);
+  const generationRef = useRef(0);
 
   // Lookup feeds & speeds
   const handleLookup = async () => {
+    const gen = ++generationRef.current;
     try {
       const params = await camFeedsSpeedsLookup(materialFamily, toolMaterial);
+      if (gen !== generationRef.current) return;
       setCutParams(params);
     } catch (e) {
+      if (gen !== generationRef.current) return;
       setPhase({ step: "error", message: String(e) });
     }
   };
 
   const handleGenerate = async () => {
+    const gen = ++generationRef.current;
     setPhase({ step: "generating" });
     try {
       // Compute feeds & speeds
       const params = cutParams ?? (await camFeedsSpeedsLookup(materialFamily, toolMaterial));
+      if (gen !== generationRef.current) return;
       if (!cutParams) setCutParams(params);
 
       const rpm = computeRpm(params.sfm, toolDiameter);
@@ -115,24 +121,41 @@ export default function CamPanel() {
       };
 
       const results = await camGenerateToolpath(setup);
+      if (gen !== generationRef.current) return;
       setPhase({ step: "done", results });
     } catch (e) {
+      if (gen !== generationRef.current) return;
       setPhase({ step: "error", message: String(e) });
     }
   };
 
-  const reset = () => setPhase({ step: "idle" });
+  const reset = () => {
+    ++generationRef.current;
+    setPhase({ step: "idle" });
+  };
+
+  /** Invalidate lookup/toolpath when inputs change. */
+  const invalidateOnInput = () => {
+    ++generationRef.current;
+    setCutParams(null);
+    if (phase.step === "done") setPhase({ step: "idle" });
+  };
 
   return (
     <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
       <h3 style={{ margin: 0 }}>⚙️ CAM Toolpath</h3>
+
+      {/* Assumptions */}
+      <div style={{ fontSize: 12, color: "var(--zf-text-muted)" }}>
+        Standalone CAM example · 100 × 50 × 20 mm stock
+      </div>
 
       {/* Material */}
       <label>
         Material:
         <select
           value={materialFamily}
-          onChange={(e) => setMaterialFamily(e.target.value as MaterialFamilyId)}
+          onChange={(e) => { setMaterialFamily(e.target.value as MaterialFamilyId); invalidateOnInput(); }}
           style={{ marginLeft: 8 }}
         >
           {MATERIAL_FAMILIES.map((m) => (
@@ -147,7 +170,7 @@ export default function CamPanel() {
           Tool:
           <select
             value={toolMaterial}
-            onChange={(e) => setToolMaterial(e.target.value as ToolMaterialId)}
+            onChange={(e) => { setToolMaterial(e.target.value as ToolMaterialId); invalidateOnInput(); }}
             style={{ marginLeft: 4 }}
           >
             <option value="HSS">HSS</option>
@@ -195,7 +218,7 @@ export default function CamPanel() {
           <input
             type="number"
             value={targetDepth}
-            onChange={(e) => setTargetDepth(+e.target.value)}
+            onChange={(e) => { setTargetDepth(+e.target.value); invalidateOnInput(); }}
             style={{ width: 60, marginLeft: 4 }}
           />
         </label>
