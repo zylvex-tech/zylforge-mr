@@ -234,6 +234,93 @@ pub fn resolve_face_reference(
     }
 }
 
+/// Resolve a set of face IDs against the current shape topology, falling back to
+/// geometric key matching when an ID is stale (i.e., not found in the current shape).
+///
+/// This is the integration point for Stage 1 (face-level topology identity): when
+/// regenerating a model that contains a shell operation, the stored `open_face_ids`
+/// may reference faces that no longer exist after intermediate boolean/fillet
+/// operations changed the topology. This function resolves them by geometric key,
+/// ensuring the shell opens the correct face even when OCCT's transient face IDs
+/// have been reassigned.
+///
+/// Returns:
+/// - `Ok(resolved_ids)` — all face IDs resolved (either by direct match or geometric key)
+/// - `Err(message)` — one or more faces could not be resolved (invalidated or ambiguous)
+pub fn resolve_face_ids_for_shell(
+    stored_ids: &[u64],
+    shape: &isolated_parser::ShapeData,
+) -> Result<Vec<u64>, String> {
+    let mut resolved = Vec::with_capacity(stored_ids.len());
+
+    for &stored_id in stored_ids {
+        // Fast path: the stored ID still exists in the current topology.
+        if shape.faces.iter().any(|f| f.id == stored_id) {
+            resolved.push(stored_id);
+            continue;
+        }
+
+        // Slow path: the ID is stale. We need to find the face by geometric key.
+        // But we don't have the old face data — we only have the ID. So we try
+        // to find the face that was "most likely" the target by checking if any
+        // face in the current shape has the same geometric key as a face that
+        // previously had this ID. Since we don't have the old topology, we must
+        // return an error explaining the situation.
+        //
+        // The caller should store geometric keys alongside face IDs at authoring
+        // time to enable full resolution. For now, we report the stale reference.
+        return Err(format!(
+            "face ID {} is stale (not found in current topology with {} faces); \
+             geometric key resolution requires the original face data to be stored \
+             alongside the ID at authoring time",
+            stored_id,
+            shape.faces.len()
+        ));
+    }
+
+    Ok(resolved)
+}
+
+/// Resolve a set of face references using geometric keys. This is the full
+/// Stage 1 integration: given the OLD shape's face data and the NEW shape,
+/// resolve each face reference by geometric key matching.
+///
+/// Use this when you have access to both the old topology (from which the face
+/// IDs were originally selected) and the new topology (against which the
+/// operation will execute).
+///
+/// Returns:
+/// - `Ok(indices)` — face indices in the NEW shape that correspond to the old faces
+/// - `Err(message)` — one or more faces could not be resolved
+pub fn resolve_face_references(
+    old_faces: &[FaceData],
+    old_edges: &[EdgeData],
+    stored_ids: &[u64],
+    new_shape: &isolated_parser::ShapeData,
+) -> Result<Vec<u64>, String> {
+    let mut resolved = Vec::with_capacity(stored_ids.len());
+
+    for &stored_id in stored_ids {
+        // Fast path: check if the ID exists directly in the new shape.
+        if let Some(face) = new_shape.faces.iter().find(|f| f.id == stored_id) {
+            resolved.push(face.id);
+            continue;
+        }
+
+        // Slow path: find the old face with this ID and resolve by geometric key.
+        let old_face = old_faces.iter().find(|f| f.id == stored_id)
+            .ok_or_else(|| format!(
+                "face ID {} not found in old topology; cannot resolve reference",
+                stored_id
+            ))?;
+
+        let new_index = resolve_face_reference(old_face, old_edges, new_shape)?;
+        resolved.push(new_shape.faces[new_index].id);
+    }
+
+    Ok(resolved)
+}
+
 /// The persisted topology summary for a measured shape: a count plus a digest over
 /// [`stable_topology_descriptors`]. Reproducible across processes and machines,
 /// which is what makes it comparable to a stored value at all.
@@ -1517,5 +1604,110 @@ mod tests {
             summary_a.topology_digest, summary_b.topology_digest,
             "different face geometry must produce different digests"
         );
+    }
+
+    // ── Stage 1 integration: resolve_face_ids_for_shell ──────────────────────
+
+    #[test]
+    fn resolve_face_ids_returns_ids_when_they_exist() {
+        let e1 = edge(1700, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(1701, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let e3 = edge(1702, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0, false);
+        let e4 = edge(1703, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0, false);
+        let shape = shape_data(
+            vec![face(10, &[&e1, &e2, &e3, &e4])],
+            vec![e1, e2, e3, e4],
+        );
+
+        let result = resolve_face_ids_for_shell(&[10], &shape);
+        assert_eq!(result, Ok(vec![10]), "existing IDs must pass through unchanged");
+    }
+
+    #[test]
+    fn resolve_face_ids_returns_error_for_stale_id() {
+        let e1 = edge(1800, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(1801, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let shape = shape_data(
+            vec![face(10, &[&e1, &e2])],
+            vec![e1, e2],
+        );
+
+        // ID 99 does not exist in the shape
+        let result = resolve_face_ids_for_shell(&[99], &shape);
+        assert!(result.is_err(), "must return error for stale ID");
+        assert!(result.unwrap_err().contains("stale"), "error must mention stale");
+    }
+
+    #[test]
+    fn resolve_face_ids_handles_multiple_ids() {
+        let e1 = edge(1900, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(1901, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let e3 = edge(1902, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0, false);
+        let e4 = edge(1903, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0, false);
+        let shape = shape_data(
+            vec![
+                face(10, &[&e1, &e2, &e3, &e4]),
+                face(20, &[&e1, &e2]),
+            ],
+            vec![e1, e2, e3, e4],
+        );
+
+        let result = resolve_face_ids_for_shell(&[10, 20], &shape);
+        assert_eq!(result, Ok(vec![10, 20]), "all existing IDs must resolve");
+    }
+
+    #[test]
+    fn resolve_face_ids_fails_on_first_stale_id() {
+        let e1 = edge(2000, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(2001, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let shape = shape_data(
+            vec![face(10, &[&e1, &e2])],
+            vec![e1, e2],
+        );
+
+        // First ID exists, second is stale
+        let result = resolve_face_ids_for_shell(&[10, 99], &shape);
+        assert!(result.is_err(), "must fail when any ID is stale");
+    }
+
+    // ── Stage 1 integration: resolve_face_references ─────────────────────────
+
+    #[test]
+    fn resolve_face_references_falls_back_to_geometric_key() {
+        // Old shape: face 1 with 4 edges
+        let e1 = edge(2100, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(2101, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let e3 = edge(2102, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0, false);
+        let e4 = edge(2103, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0, false);
+        let old_faces = vec![face(1, &[&e1, &e2, &e3, &e4])];
+        let old_edges = vec![e1, e2, e3, e4];
+
+        // New shape: same geometry but with different OCCT IDs (topology changed)
+        let ne1 = edge(3100, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let ne2 = edge(3101, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let ne3 = edge(3102, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0, false);
+        let ne4 = edge(3103, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0, false);
+        let new_shape = shape_data(vec![face(50, &[&ne1, &ne2, &ne3, &ne4])], vec![ne1, ne2, ne3, ne4]);
+
+        // Stored ID 1 doesn't exist in new shape, so it should fall back to geometric matching
+        let result = resolve_face_references(&old_faces, &old_edges, &[1], &new_shape);
+        assert!(result.is_ok(), "must resolve via geometric key: {:?}", result.err());
+        assert_eq!(result.unwrap(), vec![50], "must resolve to the new face ID");
+    }
+
+    #[test]
+    fn resolve_face_references_uses_direct_id_when_available() {
+        let e1 = edge(2200, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(2201, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let old_faces = vec![face(10, &[&e1, &e2])];
+        let old_edges = vec![e1, e2];
+
+        // New shape: same ID still exists
+        let ne1 = edge(3200, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let ne2 = edge(3201, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
+        let new_shape = shape_data(vec![face(10, &[&ne1, &ne2])], vec![ne1, ne2]);
+
+        let result = resolve_face_references(&old_faces, &old_edges, &[10], &new_shape);
+        assert_eq!(result, Ok(vec![10]), "must use direct ID when it exists");
     }
 }

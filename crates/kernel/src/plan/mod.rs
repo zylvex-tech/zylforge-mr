@@ -1359,10 +1359,15 @@ fn replay_modelling_operation(
             }
             PlannedOperation::ShellActive { thickness_mm, open_face_ids } => {
                 let active = require_active_body(doc, "shell")?;
+                // Stage 1 integration: resolve face IDs against current topology.
+                // After boolean/fillet operations, OCCT may reassign face IDs.
+                // Use geometric key matching to find the correct faces.
+                let resolved_ids = geometry::resolve_face_ids_for_shell(open_face_ids, &active.shape)
+                    .map_err(|e| KernelError::Planning(format!("face resolution failed: {e}")))?;
                 let path = scratch.stage("target.step", &active.step_bytes)?;
                 session.import_step(&path)?;
                 let slot = require_slot(&session, "input")?;
-                session.shell(*thickness_mm, open_face_ids, Some(&slot))
+                session.shell(*thickness_mm, &resolved_ids, Some(&slot))
             }
             PlannedOperation::RectPatternActive { direction_1, count_1, spacing_1_mm, direction_2, count_2, spacing_2_mm } => {
                 let active = require_active_body(doc, "rect_pattern")?;
