@@ -21,7 +21,7 @@
 use crate::model::geometry_value::{BooleanKind, EdgeSetValue, ProfileValue};
 use crate::model::provenance::FeatureOrigin;
 use crate::model::{
-    Feature, FeatureId, FeatureKind, Model, ModelError, ModelResult, ParameterValue,
+    Feature, FeatureId, FeatureInput, FeatureKind, Model, ModelError, ModelResult, ParameterValue,
 };
 use crate::plan::PlannedOperation;
 
@@ -563,6 +563,15 @@ pub fn author_feature(
 
     let mut feature = Feature::new(FeatureId::from_string(feature_id.clone()), parameters.kind());
     feature.authored_index = next_index;
+
+    // Record explicit input dependencies for operations that consume another feature.
+    if let AuthoredParameters::Boolean { ref tool_feature, .. } = parameters {
+        feature.inputs.push(FeatureInput {
+            source_feature: FeatureId::from_string(tool_feature.clone()),
+            slot: "tool".into(),
+        });
+    }
+
     for (role, value) in parameters.parameters() {
         feature.parameters.insert(role, value);
     }

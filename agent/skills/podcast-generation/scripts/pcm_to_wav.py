@@ -67,10 +67,11 @@ if __name__ == "__main__":
     from pathlib import Path
 
     if len(sys.argv) > 1:
+        cwd = Path.cwd().resolve()
         input_path = Path(sys.argv[1]).resolve()
         # Security: ensure the resolved path doesn't traverse outside cwd
         try:
-            input_path.relative_to(Path.cwd())
+            input_path.relative_to(cwd)
         except ValueError:
             print(f"Error: input path must be within current working directory", file=sys.stderr)
             sys.exit(1)
