@@ -1,0 +1,113 @@
+name: Windows Production Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+jobs:
+  build-windows:
+    name: Windows (x64)
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Rust cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: OCCT cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/x86_64-pc-windows-msvc/release/build/
+          key: ${{ runner.os }}-occt-${{ hashFiles('vendor/cadrum-0.8.16/build.rs') }}
+          restore-keys: ${{ runner.os }}-occt-
+
+      - name: Check Rust workspace
+        run: cargo check --workspace --release
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Rust tests
+        run: cargo test --workspace
+
+      - name: Frontend lint
+        working-directory: apps/desktop
+        run: npm run lint
+
+      - name: Frontend tests
+        working-directory: apps/desktop
+        run: npm run test
+
+      - name: Frontend build
+        working-directory: apps/desktop
+        run: npm run build
+
+      - name: Tauri production build
+        working-directory: apps/desktop
+        run: npx tauri build --target x86_64-pc-windows-msvc
+        env:
+          TAURI_ENV_WIDTH: 1400
+          TAURI_ENV_HEIGHT: 900
+
+      - name: Locate installer artifacts
+        id: artifacts
+        shell: bash
+        run: |
+          echo "=== Searching for build artifacts ==="
+          find apps/desktop/src-tauri/target -name "*.msi" -o -name "*.exe" -o -name "*.nsis" 2>/dev/null | head -20
+          echo "=== Bundle directory ==="
+          ls -la apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/ 2>/dev/null || echo "Bundle dir not found"
+          ls -la apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/ 2>/dev/null || echo "NSIS dir not found"
+          ls -la apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/ 2>/dev/null || echo "MSI dir not found"
+
+      - name: Upload NSIS installer
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zylforge-windows-x64-installer
+          path: |
+            apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload MSI installer
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zylforge-windows-x64-msi
+          path: |
+            apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
+          retention-days: 30
+          if-no-files-found: warn
