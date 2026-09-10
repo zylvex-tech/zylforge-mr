@@ -1,7 +1,9 @@
 # ZylForge Education — macOS Build Commissioning
 
-**Version:** 1.0 (2026-09-10)
+**Version:** 1.1 (2026-09-10)
 **Status:** Procedure — NOT YET EXECUTED
+
+**Current classification:** SOURCE IMPLEMENTATION — NOT YET COMPILED/VERIFIED ON iOS
 
 ---
 
@@ -17,11 +19,11 @@ This document provides the exact steps to set up a macOS build environment for t
 
 | Option | Cost | Notes |
 |---|---|---|
-| Mac mini (M2) | ~$599 | Recommended. Dedicated build machine. |
-| MacBook Air (M2) | ~$999 | Portable development. |
-| Mac Studio (M2 Max) | ~$1,999 | Overkill for this project. |
-| Cloud Mac (MacStadium, AWS) | ~$50-100/month | Good for CI/CD, less for daily dev. |
-| GitHub Actions macOS runner | Free for public repos, ~$0.08/min for private | Good for CI only. |
+| Mac mini (M2) | ~$599 | Illustrative. Check current pricing. |
+| MacBook Air (M2) | ~$999 | Illustrative. Check current pricing. |
+| Mac Studio (M2 Max) | ~$1,999 | Illustrative. Overkill for this project. |
+| Cloud Mac (MacStadium, AWS) | Varies | Check current provider pricing. |
+| GitHub Actions macOS runner | Varies | First diagnostic run is cheapest option. Check current GitHub pricing. |
 
 ### Software
 
@@ -59,7 +61,7 @@ cd zylforge-mr
 open ios/ZylForgeEducation/ZylForgeEducation.xcodeproj
 ```
 
-If the project file needs regeneration (it was authored on Windows without Xcode):
+If the project file needs regeneration (it was authored on Windows without Xcode and is the highest-risk artifact):
 
 1. Open Xcode
 2. File → New → Project
@@ -73,6 +75,7 @@ If the project file needs regeneration (it was authored on Windows without Xcode
 10. Minimum Deployment: iOS16.0
 11. Save to `ios/ZylForgeEducation/`
 12. Replace the generated files with the authored Swift files
+13. **Commit the regenerated `.xcodeproj` to Git** — it must build reproducibly on another Mac/CI
 
 ### Step 3: Configure Signing
 
@@ -183,48 +186,76 @@ The content JSON files need to be added to the Xcode project:
 
 ## 5. CI/CD Setup (GitHub Actions)
 
-### macOS Runner
+### Diagnostic-First Approach
+
+The first CI run should be **diagnostic only** — discover the runner environment before attempting compilation. Do NOT pin Xcode paths or simulator versions until the runner proves they exist.
+
+### Step 1: Diagnostic Workflow
 
 ```yaml
-name: iOS Build
+name: iOS Commissioning — Diagnostic
 
 on:
-  push:
-    branches: [main]
-    paths: ['ios/**']
-  pull_request:
-    paths: ['ios/**']
+  workflow_dispatch:
 
 jobs:
-  build:
-    runs-on: macos-14  # or macos-13
+  diagnose:
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Select Xcode version
-        run: sudo xcode-select -s /Applications/Xcode_15.0.app
-      - name: Build
+
+      - name: Runner environment
         run: |
-          xcodebuild build \
-            -project ios/ZylForgeEducation/ZylForgeEducation.xcodeproj \
-            -scheme ZylForgeEducation \
-            -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=17.0' \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO
-      - name: Test
+          echo "=== macOS version ==="
+          sw_vers
+          echo ""
+          echo "=== Xcode version ==="
+          xcodebuild -version
+          echo ""
+          echo "=== Xcode path ==="
+          xcode-select -p
+          echo ""
+          echo "=== Available Xcode installations ==="
+          ls /Applications/Xcode*.app 2>/dev/null || echo "None found"
+          echo ""
+          echo "=== Available simulators ==="
+          xcrun simctl list devices available
+          echo ""
+          echo "=== Available SDKs ==="
+          xcodebuild -showsdks
+          echo ""
+          echo "=== Project structure ==="
+          find ios/ -name "*.swift" | head -30
+          echo ""
+          echo "=== Project file check ==="
+          ls -la ios/ZylForgeEducation/ZylForgeEducation.xcodeproj/ 2>/dev/null || echo "No .xcodeproj found"
+
+      - name: Attempt project listing
         run: |
-          xcodebuild test \
+          xcodebuild -list \
             -project ios/ZylForgeEducation/ZylForgeEducation.xcodeproj \
-            -scheme ZylForgeEducation \
-            -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=17.0' \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO
+            2>&1 || echo "Project listing failed — may need regeneration"
 ```
 
-### Cost
+### Step 2: Build Workflow (after diagnostic confirms environment)
 
-- GitHub Actions macOS runners: ~$0.08/min (private repos)
-- Free tier:2,000 minutes/month (private), unlimited (public)
+**Do not activate until diagnostic run completes and returns evidence.**
+
+The build workflow must be constructed from the diagnostic output. The `xcodebuild -destination` string must use verified values from `xcrun simctl list devices available` — specifically the device `id` (UDID), not a guessed name. Raw `simctl` output is NOT a valid destination string.
+
+Construction rules (from diagnostic evidence, not assumption):
+1. Parse `xcrun simctl list devices available` to find an available iPhone simulator
+2. Use `id=<UDID>` in the destination string, not `name=<guessed name>`
+3. Use the Xcode path confirmed by `xcode-select -p`
+4. Use the SDK version confirmed by `xcodebuild -showsdks`
+
+**Do not write or activate this workflow until the diagnostic run provides the exact values.**
+
+### Cost (illustrative, not authoritative)
+
+- GitHub Actions macOS runners: pricing varies by repo visibility and plan
 - A typical build + test takes ~5-10 minutes
+- Check current GitHub pricing before relying on free tier
 
 ---
 
