@@ -1,13 +1,13 @@
 # ZylForge Professional Modeller Roadmap
 
-> **Authority:** Evidence-backed by forensic source inspection, 475 kernel tests, 562 frontend tests, 50 desktop tests, and three independent audits on 2026-09-10.
+> **Authority:** Evidence-backed by forensic source inspection, 481 kernel tests, 562 frontend tests, 50 desktop tests, and three independent audits on 2026-09-10.
 > Every claim references source code or test results.
 
 ---
 
 ## Executive Summary
 
-ZylForge has a working solid modelling kernel with 14 VERIFIED operations, a genuine HMAC-gated AI→kernel pipeline, and persistent topology identity that survives boolean and fillet operations (P0-1 fixed today). The gap to a professional modeller is **not** a rewrite — it is a sequence of targeted additions that each build on the existing architecture.
+ZylForge has a working solid modelling kernel with 18 VERIFIED operations, a genuine HMAC-gated AI→kernel pipeline, and persistent topology identity that survives boolean and fillet operations (P0-1 fixed). The gap to a professional modeller is **not** a rewrite — it is a sequence of targeted additions that each build on the existing architecture.
 
 **Biggest risk:** Undo/redo absence. Professional modellers require undo. No geometry history stack exists.
 
@@ -115,20 +115,43 @@ sketch → extrude → pocket → fillet → pattern → save → reopen → edi
 | **P1-6** | **Multi-body STEP loading** | Medium | — | Assembly |
 | **P1-7** | **Geometry regeneration E2E test** | Small | — | Confidence |
 | **P1-8** | **Hole direction parameter** | Small | — | Correctness |
-| **P1-9** | **FEA: remove false cylinder/prism claims** | Trivial | — | Trust |
+| **P1-9** | **FEA: remove false cylinder/prism claims** ✅ DONE | Trivial | — | Trust |
 | **P1-10** | **FEA: 1 NAFEMS benchmark** | Medium | — | Validation |
 | **P1-11** | **CAM: connect to kernel geometry** | Medium | P1-6 | CAM value |
 
 #### P1-1: Undo/Redo Geometry Stack
 
-**Design:** Operation history with snapshot-based rollback.
+**Design:** Two-stack state-history architecture with whole-document canonical snapshots.
 
-- Store a snapshot (STEP bytes + document metadata) before each mutating operation.
+**Architecture:** See `docs/architecture/UNDO_REDO_ARCHITECTURE_DECISION.md` (revised 2026-09-10).
+
+**Core concept:** Undo and Redo are **state navigation** — they restore previously
+accepted snapshots. They do NOT invoke OCCT or require re-approval. Only new
+modelling operations (including Repeat/Reapply) go through plan → approve → execute.
+
+```
+UNDO  = pop undo stack → push current to redo stack → restore popped frame
+REDO  = pop redo stack → push current to undo stack → restore popped frame
+NEW   = push current to undo stack → clear redo stack → plan → approve → execute
+```
+
+**Snapshot contents (authoritative):**
+- `GeometryDocument` (bodies with STEP bytes + ShapeData + topology_digest, active_body_id)
+- `Model` (parameters, features with full dependency graph, imports)
+
+**Excluded from snapshots (derived or session-local):**
+- Mesh tessellation → reparse from STEP bytes on demand
+- Topology evidence → recompute from faces/edges
+- Approval tokens → process-local HMAC key, expire
+- Verification state → recompute from geometry
+- Revision context → extend, don't restore
+
+**Constraints:**
 - Maximum history depth: configurable (default 50 operations).
-- Undo: restore previous snapshot, remove last history entry.
-- Redo: restore the undone snapshot.
-- Memory bound: STEP file sizes are typically 10–500 KB. 50 snapshots × 500 KB = 25 MB worst case. Acceptable.
-- Alternative (inverse operations): Would require implementing an inverse for every operation. Not all OCCT operations have clean inverses (boolean subtract cannot be "unsubtracted"). Snapshot is safer.
+- New operation after undo clears the redo branch (standard CAD behaviour).
+- Durable provenance (audit trail) is a separate subsystem (`decision::log::AuditChain`).
+- Volatile undo history is session-scoped; application restart clears it.
+- Memory bound: 50 snapshots × 500 KB = 25 MB worst case. Acceptable.
 
 **Why this blocks sketching:** Sketch operations (add constraint, delete constraint, drag point) are the most undo-intensive workflow. Without undo, sketching is unusable.
 
@@ -229,14 +252,14 @@ FEA and CAM are self-contained modules with no CAD kernel integration. They do n
 
 ## ONE Recommended Next Implementation Slice
 
-**P1-1: Undo/Redo geometry stack (snapshot-based)**
+**P1-1: Undo/Redo architecture investigation → implementation**
 
 **Why this first:**
 1. It unblocks sketching (P1-2/P1-3), which is the #1 UX gap.
-2. It is self-contained — no dependency on other P1 items.
-3. The snapshot approach is safe (no inverse-operation bugs).
+2. STEP geometry alone is insufficient — `GeometryDocument` carries approval tokens, provenance, feature graph, and derived topology that must also survive undo.
+3. The architecture investigation is in progress; see `docs/architecture/UNDO_REDO_ARCHITECTURE_DECISION.md`.
 4. It benefits every existing operation immediately (users can undo booleans, fillets, etc.).
-5. Estimated effort: 1 week for a senior Rust developer.
+5. Once the architecture is chosen, implementation is estimated at 1 week for a senior Rust developer.
 
 **Implementation sketch:**
 ```rust
@@ -265,8 +288,8 @@ See [MODELLING_CAPABILITY_MATRIX.md](./MODELLING_CAPABILITY_MATRIX.md) for the c
 
 | Status | Count | Operations |
 |--------|-------|------------|
-| **VERIFIED** | 14 | Box, Cylinder, Extrude, Sweep, Loft, Union, Subtract, Intersect, Fillet, Chamfer, Shell, Translate, WorkPlane, WorkAxis |
-| **PARTIAL** | 15 | Sphere, Cone, Torus, Revolve, Offset, Rotate, Scale, Mirror, RectPattern, CircPattern, Sew, Clean, Hole |
+| **VERIFIED** | 18 | Box, Cylinder, Extrude, Sweep, Loft, Union, Subtract, Intersect, Fillet, Chamfer, Shell, Translate, WorkPlane, WorkAxis, Scale, Rotate, Offset, Clean |
+| **PARTIAL** | 11 | Sphere, Cone, Torus, Revolve, Mirror, RectPattern, CircPattern, Sew, Hole |
 | **STUB** | 1 | DraftAngle (blocked on cadrum) |
 | **MISSING** | 4 | SplitBody, SplitFace, Trim, Section |
 
@@ -287,7 +310,7 @@ See [MODELLING_CAPABILITY_MATRIX.md](./MODELLING_CAPABILITY_MATRIX.md) for the c
 
 ### AI/Kernel Integration
 
-**Verdict: REAL.** All 26 AI tool calls reach real OCCT geometry through the plan→approve→execute pipeline. The MCP server is propose-only (mock bridge). The approval gate is genuine Ed25519, verified at both plan and execute time. No fake modelling paths exist in the desktop app.
+**Verdict: REAL.** All 26 AI tool calls reach real OCCT geometry through the plan→approve→execute pipeline. The MCP server is propose-only (mock bridge). The approval gate is genuine HMAC-SHA256, verified at both plan and execute time. No fake modelling paths exist in the desktop app.
 
 ### FEA Claim Audit
 

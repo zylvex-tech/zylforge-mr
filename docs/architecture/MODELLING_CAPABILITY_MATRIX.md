@@ -127,7 +127,7 @@ The 11 PARTIAL operations all have complete OCCT FFI → session worker → IPC 
 | **Persistent face identity** | ✅ VERIFIED | `face_geometric_key()` uses sorted boundary edge keys; `resolve_face_references()` handles post-boolean/fillet | — | — |
 | **Face refs after boolean/fillet** | ✅ VERIFIED | `resolve_face_references()` 3-strategy matching: direct ID → geometric key → edge overlap heuristic. P0-1 regression test proves Box→SubCyl→Shell with original face IDs succeeds. Shell handler now searches document bodies for old face data. | — | — |
 | **Undo/Redo** | ❌ MISSING | `edit:undo`/`edit:redo` in command bus only do `document.execCommand("undo")` for text fields. No geometry history stack, no snapshots, no operation replay. | Implement geometry-level undo/redo | **P1** |
-| **2D Sketch System** | ❌ MISSING | `SketchProfile` has Polygon/Circle variants only. No constraint solver, no sketch plane, no 2D canvas. cadrum has no sketcher API. | Build sketch system (P3, depends on topology) | **P3** |
+| **2D Sketch System** | ❌ MISSING | `SketchProfile` has Polygon/Circle variants only. No constraint solver, no sketch plane, no 2D canvas. cadrum has no sketcher API. | Build sketch system (P1, after undo/redo) | **P1** |
 | **Assembly Model** | ❌ MISSING | `load_step()` rejects multi-solid files. No multi-body, no mates, no component tree. `generate_assembly()` is text-only documentation. | Build assembly model (P1, depends on topology) | **P1** |
 | **Feature suppression** | ✅ VERIFIED | `suppressed: bool` + blocked transitive exclusion in regeneration planner | — | — |
 | **Model fingerprinting** | ✅ VERIFIED | SHA-256 of definition only (provenance excluded) | — | — |

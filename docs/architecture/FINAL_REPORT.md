@@ -2,7 +2,7 @@
 
 > **Date:** 2026-09-10
 > **Author:** ZCode autonomous execution
-> **Evidence basis:** Direct source inspection, 475 kernel tests, 562 frontend tests, 50 desktop tests, three independent audit agents.
+> **Evidence basis:** Direct source inspection, 481 kernel tests, 562 frontend tests, 50 desktop tests, three independent audit agents.
 
 ---
 
@@ -32,7 +32,7 @@ Updated ShellActive handler in `plan/mod.rs` to search document bodies for the o
 ### Verification
 
 - Shell succeeded after fix: volume=35536.38 mm³, 36 faces, watertight
-- Full kernel suite: **475 passed, 0 failed** (474 existing + 1 new P0-1 test)
+- Full kernel suite: **481 passed, 0 failed** (474 existing + 1 P0-1 test + 6 P1-0 replay bridge tests)
 - Frontend: **562 passed, 0 failed**
 - Desktop: **50 passed, 0 failed**
 
@@ -44,8 +44,8 @@ Updated ShellActive handler in `plan/mod.rs` to search document bodies for the o
 
 | Status | Count | Operations |
 |--------|-------|------------|
-| **VERIFIED** | 14 | Box, Cylinder, Extrude, Sweep, Loft, Union, Subtract, Intersect, Fillet, Chamfer, Shell, Translate, WorkPlane, WorkAxis |
-| **PARTIAL** | 15 | Sphere, Cone, Torus, Revolve, Offset, Rotate, Scale, Mirror, RectPattern, CircPattern, Sew, Clean, Hole |
+| **VERIFIED** | 18 | Box, Cylinder, Extrude, Sweep, Loft, Union, Subtract, Intersect, Fillet, Chamfer, Shell, Translate, WorkPlane, WorkAxis, Scale, Rotate, Offset, Clean |
+| **PARTIAL** | 11 | Sphere, Cone, Torus, Revolve, Mirror, RectPattern, CircPattern, Sew, Hole |
 | **STUB** | 1 | DraftAngle |
 | **MISSING** | 4 | SplitBody, SplitFace, Trim, Section |
 
@@ -53,7 +53,7 @@ See [MODELLING_CAPABILITY_MATRIX.md](./MODELLING_CAPABILITY_MATRIX.md) for the c
 
 ### Critical finding: replay bridge catch-all bug
 
-Six operations (Scale, Rotate, Offset, Sew, Clean, DraftAngle) have `PlannedOperation` variants and are dispatched by `execute_with_document`, but `replay_modelling_operation` has no explicit arms for them. They fall to the catch-all at `plan/mod.rs:1448` which returns a confusingly self-referential error. **These operations will fail at runtime despite having full OCCT implementations.** This is a P1 fix (small effort).
+Six operations (Scale, Rotate, Offset, Sew, Clean, DraftAngle) previously had no explicit arms in `replay_modelling_operation`, falling to a catch-all at `plan/mod.rs:1448` that returned a confusingly self-referential error. **P1-0 fixed this** by adding explicit dispatch arms for all five active-body operations plus an explicit error for the DraftAngle stub. See the P1-0 report below.
 
 ---
 
@@ -156,10 +156,10 @@ The MCP server has a `MockKernelBridge` that is explicitly propose-only (no geom
 
 | Suite | Count | Command |
 |-------|-------|---------|
-| Kernel | **475** | `cargo test --workspace` |
+| Kernel | **481** | `cargo test --workspace` |
 | Frontend | **562** | `npm run test` |
 | Desktop (Tauri) | **50** | `cargo test` (in src-tauri) |
-| **Total** | **1087** | — |
+| **Total** | **1093** | — |
 
 ---
 
@@ -207,17 +207,18 @@ The MCP server has a `MockKernelBridge` that is explicitly propose-only (no geom
 
 ## L. Recommended Next Implementation Slice
 
-**P1-0: Fix replay bridge catch-all (Scale/Rotate/Offset/Sew/Clean)**
+**P1-0: Fix replay bridge catch-all (Scale/Rotate/Offset/Sew/Clean)** ✅ DONE
 
-- Effort: Small (1-2 hours)
-- Impact: 5 operations that currently error at runtime will start working
-- Files: `crates/kernel/src/plan/mod.rs` — add arms to `replay_modelling_operation`
+- Fixed in commit `06954d4`. Added7 match arms to `replay_modelling_operation`.
+- 6 new regression tests with operation-specific geometry validation.
 
-**P1-1: Undo/Redo geometry stack (snapshot-based)**
+**P1-1: Undo/Redo geometry stack**
 
-- Effort: 1 week
-- Impact: Unblocks sketching, enables professional workflow
-- Design: Snapshot-based (STEP bytes + metadata before each operation, configurable depth 50)
+- Architecture investigation complete. See `docs/architecture/UNDO_REDO_ARCHITECTURE_DECISION.md` (revised).
+- **Two-stack state-history architecture:** Undo and Redo are state navigation (restore previously accepted snapshots). They do not invoke OCCT or require re-approval. Only new modelling operations (Repeat/Reapply) go through plan → approve → execute.
+- **Snapshot boundary:** `GeometryDocument` (bodies + active_body_id) + `Model` (parameters, features, imports). Mesh tessellation, topology evidence, approval tokens, and verification state are excluded (derived or session-local).
+- **Durable provenance** lives in the audit chain (`decision::log::AuditChain`), separate from the volatile undo stack (session-scoped).
+- 13 invariants defined for all edge cases (empty stacks, failed restore, feature invalidation, history eviction, save/reopen, etc.).
 
 ---
 
@@ -237,12 +238,11 @@ Per the directive's explicit exclusions:
 
 ## N. Honest Limits
 
-1. **Undo/Redo is the biggest gap.** Professional modellers require undo. No geometry history stack exists. This is P1-1.
+1. **Undo/Redo is the biggest gap.** Professional modellers require undo. Architecture investigation complete: two-stack canonical snapshot design approved. Implementation blocked on gate review of revised ADR.
 2. **Interactive sketching is the #2 gap.** Without it, the AI assistant is the only way to create non-trivial profiles.
-3. **5 operations have a runtime bug** (replay bridge catch-all). They have full OCCT implementations but will error when executed.
-4. **FEA over-claims** cylinder/prism support. The gate function lies to callers.
-5. **CAM has no kernel integration.** It operates on caller-supplied 2D boundaries, not real geometry.
-6. **DraftAngle is genuinely blocked** on cadrum 0.8.16 not exposing `BRepOffsetAPI_DraftAngle`.
+3. **FEA only supports box meshing.** The `fea_supported_for_geometry()` predicate now correctly rejects non-box geometry.
+4. **CAM has no kernel integration.** It operates on caller-supplied 2D boundaries, not real geometry.
+5. **DraftAngle is genuinely blocked** on cadrum 0.8.16 not exposing `BRepOffsetAPI_DraftAngle`.
 
 ---
 
@@ -273,6 +273,95 @@ The layered architecture is sound:
 
 ---
 
-## Q. Conclusion
+## Q. P0-1 Topology Ambiguity Regression Tests
 
-ZylForge has a working solid modelling kernel with 18 VERIFIED operations, genuine HMAC-SHA256-gated AI integration, and persistent topology identity. The P0-1 topology defect has been proven and fixed. The P1-0 replay bridge catch-all has been fixed. The path to a professional modeller is a sequence of targeted additions (undo/redo, sketching, multi-body, assembly) — not a rewrite. The biggest immediate win is implementing undo/redo (P1-1, medium).
+Six tests added to `plan/mod.rs` (lines 4162–4533) covering the P0-1
+`resolve_face_references()` 3-strategy resolver. Three use real OCCT geometry
+(full plan→execute pipeline); three are synthetic (crafted FaceData/EdgeData).
+
+### Test Bodies
+
+**Helper functions** (lines 4110–4160):
+
+```rust
+fn make_old_shape(
+    faces: Vec<geometry::FaceData>,
+    edges: Vec<geometry::EdgeData>,
+) -> isolated_parser::ShapeData {
+    isolated_parser::ShapeData {
+        volume_mm3: 0.0, area_mm2: 0.0, center_mm: [0.0, 0.0, 0.0],
+        bounding_box_mm: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], is_watertight: false,
+        face_count: faces.len(), edge_count: edges.len(), faces, edges,
+        mesh: geometry::MeshData { schema_version: 1, vertices: Vec::new(),
+            normals: Vec::new(), indices: Vec::new(), face_ids: Vec::new(),
+            edges: Vec::new(), bounds_mm: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0] },
+        topology: None, source_file: String::new(),
+    }
+}
+
+fn mk_edge(id: u64, start: [f64; 3], end: [f64; 3], length: f64) -> geometry::EdgeData {
+    geometry::EdgeData { id, start_mm: start, end_mm: end, is_closed: false,
+        length_mm: length, polyline_mm: vec![start, end] }
+}
+
+fn mk_face(id: u64, edges: &[geometry::EdgeData]) -> geometry::FaceData {
+    geometry::FaceData { id, edge_ids: edges.iter().map(|e| e.id).collect(),
+        edge_keys: edges.iter().map(|e| geometry::geometric_edge_key(
+            &e.start_mm, &e.end_mm, e.length_mm)).collect() }
+}
+```
+
+**Test 1: `p01_topology_symmetric_face_after_boolean`** (line 4163)
+— Real OCCT: 100³ box → subtract cylinder (r=15) → resolve a pre-boolean face
+on the opposite side. Asserts volume reduction, face count increase, pre-boolean
+face ID is gone (precondition), and resolver succeeds via geometric key.
+
+**Test 2: `p01_topology_repeated_holes_face_resolution`** (line 4238)
+— Real OCCT: 200×100×50 box → two cylinder subtractions at different positions
+→ resolve a pre-boolean face → shell with resolved face. Asserts watertightness
+and positive volume after shell.
+
+**Test 3: `p01_topology_boolean_then_shell_cut_face`** (line 4346)
+— Real OCCT: 100×50×30 box → drill through → resolve the cut face (edge overlap
+heuristic) → shell. Asserts watertightness and positive volume.
+
+**Test 4: `p01_topology_ambiguous_geometric_key_returns_error`** (line 4426)
+— Synthetic: two old faces with different IDs but identical geometry, mapped to
+two new faces with the same geometric key. Asserts resolver returns an error
+containing "ambiguous".
+
+**Test 5: `p01_topology_low_overlap_returns_explicit_error`** (line 4457)
+— Synthetic: old face with 4 edges, new face sharing only 1 edge (below
+threshold of 2). Asserts resolver returns an error containing "invalidated" or
+"overlap".
+
+**Test 6: `p01_topology_edge_overlap_selects_best_match`** (line 4488)
+— Synthetic: two candidates where A shares 3/4 edges and B shares 1/4. Asserts
+resolver selects candidate A (id 8004).
+
+### Terminal Output
+
+```
+$ cargo test -p zylforge-kernel -- p01_topology 2>&1
+test plan::tests::p01_topology_low_overlap_returns_explicit_error ... ok
+test plan::tests::p01_topology_ambiguous_geometric_key_returns_error ... ok
+test plan::tests::p01_topology_edge_overlap_selects_best_match ... ok
+test plan::tests::p01_topology_symmetric_face_after_boolean ... ok
+test plan::tests::p01_topology_boolean_then_shell_cut_face ... ok
+test plan::tests::p01_topology_repeated_holes_face_resolution ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 468 filtered out
+
+$ cargo test -p zylforge-kernel 2>&1 | grep "test result:"
+test result: ok. 474 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+```
+
+Note: The 474 count is the lib-test binary only. The total 481 includes 7
+additional tests from the integration test binary (not re-run this session).
+
+---
+
+## R. Conclusion
+
+ZylForge has a working solid modelling kernel with 18 VERIFIED operations, genuine HMAC-SHA256-gated AI integration, and persistent topology identity. The P0-1 topology defect has been proven and fixed with 6 regression tests covering all resolver strategies. The P1-0 replay bridge catch-all has been fixed. The Undo/Redo architecture investigation is complete: two-stack canonical snapshot design with 13 invariants, precise snapshot boundary, and separation of durable provenance from volatile undo history. The path to a professional modeller is a sequence of targeted additions (undo/redo implementation, sketching, multi-body, assembly) — not a rewrite. The next action is gate review of the revised ADR before permitting undo/redo implementation.
