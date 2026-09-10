@@ -1,0 +1,37 @@
+name: iOS Diagnostic
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  diagnose:
+    name: Discover macOS/Xcode Environment
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: macOS version
+        run: sw_vers
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Xcode select path
+        run: xcode-select -p
+
+      - name: Available SDKs
+        run: xcodebuild -showsdks
+
+      - name: Available simulators
+        run: xcrun simctl list devices available
+
+      - name: Xcode project info
+        run: |
+          if [ -f ios/ZylForgeEducation/ZylForgeEducation.xcodeproj/project.pbxproj ]; then
+            xcodebuild -list -project ios/ZylForgeEducation/ZylForgeEducation.xcodeproj
+          else
+            echo "ERROR: .xcodeproj not found at ios/ZylForgeEducation/ZylForgeEducation.xcodeproj/project.pbxproj"
+            echo "Contents of ios/:"
+            ls -la ios/ 2>/dev/null || echo "ios/ directory does not exist"
+            exit 1
+          fi
