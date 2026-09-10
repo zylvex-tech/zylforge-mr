@@ -1,0 +1,91 @@
+{
+  "id": "lesson-design-intent",
+  "contentVersion": "1.0.0",
+  "schemaVersion": 1,
+  "moduleId": "design-intent",
+  "title": "Design Intent in CAD",
+  "description": "Understanding why CAD models carry engineering meaning, not just shape.",
+  "domain": "mechanical",
+  "level": "BEGINNER",
+  "estimatedMinutes": 30,
+  "prerequisites": ["lesson-primitives"],
+  "learningObjectives": [
+    "Define design intent in the context of CAD",
+    "Explain how dimensions encode engineering requirements",
+    "Choose appropriate primitives for common engineering shapes",
+    "Understand that CAD models are not just shapes — they carry meaning"
+  ],
+  "sections": [
+    {
+      "type": "text",
+      "id": "design-intent-intro",
+      "title": "What is Design Intent?",
+      "content": "# What is Design Intent?\n\n**Design intent** means that your CAD model should capture not just the shape of a part, but **why** it has that shape.\n\n## Example: A Bearing Housing\n\nConsider a simple bearing housing:\n\n- The bore diameter is 62 mm — because that's the standard bearing size (6206 bearing)\n- The wall thickness is 8 mm — for structural strength\n- The bolt holes are on a 100 mm bolt circle — to match the standard mounting pattern\n\nIf you just model these as arbitrary numbers, someone reading the model later won't understand **why** these dimensions were chosen.\n\n## Why It Matters\n\n1. **Manufacturing**: The machinist needs to know tolerances and fits\n2. **Assembly**: Other parts must mate with this one\n3. **Maintenance**: Future engineers must understand the design choices\n4. **Design changes**: If the bearing size changes, which dimensions must update?"
+    },
+    {
+      "type": "text",
+      "id": "dimensions-and-meaning",
+      "title": "Dimensions Carry Meaning",
+      "content": "# Dimensions Carry Meaning\n\nEvery dimension in a CAD model represents an **engineering decision**:\n\n## Functional Dimensions\n\nThese are dimensions that directly affect how the part works:\n- **Bore diameter**: Must match the bearing size\n- **Shaft diameter**: Must fit through the bore with correct clearance\n- **Bolt hole spacing**: Must match the mating part\n\n## Non-Functional Dimensions\n\nThese can vary without affecting function:\n- **Cosmetic fillet radius**: Appearance only\n- **Rib thickness**: As long as it's strong enough\n- **Draft angles**: For manufacturing, not function\n\n## The Right Primitive for the Job\n\nChoosing a primitive is also a design decision:\n\n| Shape Needed | Primitive | Why |\n|-------------|-----------|-----|\n| Block-shaped part | Box | Simple, clear dimensions |\n| Cylindrical feature | Cylinder | Matches real-world geometry |\n| Spherical surface | Sphere | For rounded features |\n| Tapered feature | Cone | For alignment or clearance |\n| Rounded edge | Torus | For smooth transitions |"
+    },
+    {
+      "type": "demonstration",
+      "id": "design-intent-demo",
+      "title": "Primitive Selection Demo",
+      "description": "See how different primitives represent different engineering features. A cylinder for a shaft, a box for a base plate — each choice carries meaning.",
+      "operationName": "Cylinder",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW"
+    },
+    {
+      "type": "quiz",
+      "id": "design-intent-quiz",
+      "title": "Check Your Understanding",
+      "questions": [
+        {
+          "id": "di-q1",
+          "text": "What does 'design intent' mean in CAD?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Making the model look pretty"},
+            {"id": "b", "text": "Capturing the engineering reason behind dimensions and features"},
+            {"id": "c", "text": "Using the most complex modelling technique"},
+            {"id": "d", "text": "Following the latest design trends"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Design intent means your model captures the engineering reasoning behind each dimension and feature, not just the final shape.",
+          "points": 1
+        },
+        {
+          "id": "di-q2",
+          "text": "A bore diameter of 62mm is specified because it matches a standard bearing size. Is this a functional or non-functional dimension?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Functional — it directly affects how the part works"},
+            {"id": "b", "text": "Non-functional — it could be any size"},
+            {"id": "c", "text": "Cosmetic — it only affects appearance"},
+            {"id": "d", "text": "Arbitrary — the designer picked a round number"}
+          ],
+          "correctAnswer": "a",
+          "explanation": "This is a functional dimension because the bore must match the standard bearing size for the part to work correctly.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "design-intent-exercise",
+      "title": "Identify Design Intent",
+      "description": "Look at the following scenarios and identify which dimensions are functional.",
+      "instructions": [
+        "A shaft support has a bore of 30mm, wall thickness of 6mm, and a cosmetic fillet of 2mm. Which dimensions are functional?",
+        "A mounting plate has bolt holes at 80mm spacing, plate thickness of 10mm, and rounded corners with 5mm radius. Which dimensions encode design intent?",
+        "Explain why choosing a Cylinder primitive for a shaft feature is better than using a Box primitive"
+      ],
+      "validationCriteria": [
+        "Bore (30mm) and wall thickness (6mm) are functional; fillet (2mm) is cosmetic",
+        "Bolt spacing (80mm) and plate thickness (10mm) are functional; corner radius (5mm) is cosmetic",
+        "A cylinder matches the real-world geometry of a shaft, making the model easier to understand and manufacture"
+      ]
+    }
+  ]
+}

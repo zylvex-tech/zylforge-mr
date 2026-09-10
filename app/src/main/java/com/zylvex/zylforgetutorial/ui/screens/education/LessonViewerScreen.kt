@@ -9,6 +9,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Assignment
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,10 +32,12 @@ fun LessonViewerScreen(
     onBack: () -> Unit,
     onNavigateToDemo: (String) -> Unit,
     onComplete: () -> Unit,
+    onSectionProgress: (sectionIndex: Int, completedSections: Set<Int>) -> Unit = { _, _ -> },
 ) {
     var currentSectionIndex by rememberSaveable { mutableIntStateOf(0) }
     val sections = lesson.sections
     val currentSection = sections.getOrNull(currentSectionIndex)
+    val completedSections = rememberSaveable { mutableStateOf(setOf<Int>()) }
 
     Box(
         modifier = Modifier
@@ -109,7 +113,12 @@ fun LessonViewerScreen(
 
                 if (currentSectionIndex < sections.size - 1) {
                     Button(
-                        onClick = { currentSectionIndex++ },
+                        onClick = {
+                            val newCompleted = completedSections.value + currentSectionIndex
+                            completedSections.value = newCompleted
+                            onSectionProgress(currentSectionIndex + 1, newCompleted)
+                            currentSectionIndex++
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = ZfTeal, contentColor = ZfZinc950),
                     ) {
                         Text("Next")
@@ -118,7 +127,12 @@ fun LessonViewerScreen(
                     }
                 } else {
                     Button(
-                        onClick = onComplete,
+                        onClick = {
+                            val newCompleted = completedSections.value + currentSectionIndex
+                            completedSections.value = newCompleted
+                            onSectionProgress(currentSectionIndex, newCompleted)
+                            onComplete()
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = ZfTeal, contentColor = ZfZinc950),
                     ) {
                         Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(16.dp))
@@ -233,7 +247,7 @@ private fun TextSectionContent(section: Section.Text) {
 private fun ReferenceSectionContent(section: Section.Reference) {
     Column(modifier = Modifier.padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.MenuBook, null, tint = ZfTeal, modifier = Modifier.size(20.dp))
+            Icon(Icons.AutoMirrored.Filled.MenuBook, null, tint = ZfTeal, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(
                 text = section.title,
@@ -300,7 +314,7 @@ private fun DemonstrationSectionContent(section: Section.Demonstration, onNaviga
 private fun ExerciseSectionContent(section: Section.Exercise) {
     Column(modifier = Modifier.padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Assignment, null, tint = ZfTeal, modifier = Modifier.size(20.dp))
+            Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = ZfTeal, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(
                 text = section.title,

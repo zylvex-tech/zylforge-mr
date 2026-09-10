@@ -1,6 +1,8 @@
 package com.zylvex.zylforgetutorial.ui.components
 
-import android.graphics.Bitmap
+import android.util.Log
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +12,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+
+private const val TAG = "ThreeViewport"
 
 /**
  * Real three.js-backed 3D viewport rendered entirely offline inside a WebView.
@@ -23,6 +27,9 @@ import androidx.compose.ui.viewinterop.AndroidView
  *
  * The WebView is configured with JavaScript enabled but file/network access
  * limited to bundled assets only.
+ *
+ * Diagnostic logging: JS console messages are forwarded to Android Log with the
+ * "ThreeViewport" tag to help diagnose white-viewport issues on physical devices.
  */
 @Composable
 fun ThreeViewport(
@@ -38,12 +45,51 @@ fun ThreeViewport(
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.domStorageEnabled = false
+
+            // Forward JS console messages to Android Log for diagnostics
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(cm: ConsoleMessage?): Boolean {
+                    cm?.let {
+                        val level = when (it.messageLevel()) {
+                            ConsoleMessage.MessageLevel.ERROR -> Log.e(TAG, "JS: ${it.message()} [${it.sourceId()}:${it.lineNumber()}]")
+                            ConsoleMessage.MessageLevel.WARNING -> Log.w(TAG, "JS: ${it.message()}")
+                            else -> Log.d(TAG, "JS: ${it.message()}")
+                        }
+                    }
+                    return true
+                }
+            }
+
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    Log.i(TAG, "Page loaded: $url")
                     view?.evaluateJavascript("window.zfSetOperation('$operation');") {}
                     view?.evaluateJavascript("window.zfSetDepth($depth);") {}
                     view?.evaluateJavascript("window.zfSetSpin($spinning);") {}
+
+                    // Diagnostic: check WebGL availability
+                    view?.evaluateJavascript(
+                        """
+                        (function() {
+                            try {
+                                var canvas = document.createElement('canvas');
+                                var gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+                                if (gl) {
+                                    console.log('WebGL available: ' + gl.getParameter(gl.VERSION));
+                                } else {
+                                    console.error('WebGL NOT available — viewport will be white');
+                                }
+                            } catch(e) {
+                                console.error('WebGL check failed: ' + e.message);
+                            }
+                        })();
+                        """.trimIndent()
+                    ) {}
+                }
+
+                override fun onReceivedError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
+                    Log.e(TAG, "WebView error $errorCode: $description at $failingUrl")
                 }
             }
             loadUrl("file:///android_asset/viewport.html")

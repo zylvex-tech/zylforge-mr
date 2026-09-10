@@ -8,13 +8,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Help
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Architecture
-import androidx.compose.material.icons.filled.Help
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,7 +28,10 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -36,6 +43,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.zylvex.zylforgetutorial.data.PreferencesViewModel
 import com.zylvex.zylforgetutorial.data.ProgressViewModel
+import com.zylvex.zylforgetutorial.data.SubscriptionViewModel
 import com.zylvex.zylforgetutorial.data.education.ContentRepository
 import com.zylvex.zylforgetutorial.ui.screens.HelpScreen
 import com.zylvex.zylforgetutorial.ui.screens.InstitutionScreen
@@ -44,8 +52,13 @@ import com.zylvex.zylforgetutorial.ui.screens.ModellingDemoScreen
 import com.zylvex.zylforgetutorial.ui.screens.SettingsScreen
 import com.zylvex.zylforgetutorial.ui.screens.TutorialStepsScreen
 import com.zylvex.zylforgetutorial.ui.screens.WelcomeScreen
+import com.zylvex.zylforgetutorial.ui.screens.ai.AiTutorScreen
+import com.zylvex.zylforgetutorial.ui.screens.auth.AuthScreen
+import com.zylvex.zylforgetutorial.ui.screens.education.HelpGuideScreen
 import com.zylvex.zylforgetutorial.ui.screens.education.LearningPathScreen
 import com.zylvex.zylforgetutorial.ui.screens.education.LessonViewerScreen
+import com.zylvex.zylforgetutorial.ui.screens.education.MyProgressScreen
+import com.zylvex.zylforgetutorial.ui.screens.subscription.SubscriptionScreen
 import com.zylvex.zylforgetutorial.ui.theme.ZfTeal
 import com.zylvex.zylforgetutorial.ui.theme.ZfZinc200
 import com.zylvex.zylforgetutorial.ui.theme.ZfZinc400
@@ -59,8 +72,13 @@ enum class Screen(val route: String, val label: String, val icon: ImageVector) {
     Settings("settings", "Settings", Icons.Filled.Settings),
     Institution("institution", "Governance", Icons.Filled.Security),
     Help("help/{path}", "Help", Icons.AutoMirrored.Filled.Help),
+    HelpGuide("helpguide", "Help Guide", Icons.AutoMirrored.Filled.MenuBook),
     LearningPath("learn", "Learn", Icons.Filled.School),
     LessonViewer("lesson/{lessonId}", "Lesson", Icons.Filled.School),
+    MyProgress("progress", "Progress", Icons.Filled.BarChart),
+    AiTutor("aitutor", "AI Tutor", Icons.AutoMirrored.Filled.Chat),
+    Auth("auth", "Sign In", Icons.Filled.Person),
+    Subscription("subscription", "Subscribe", Icons.Filled.Star),
     ;
 
     companion object {
@@ -74,7 +92,7 @@ private val bottomBarScreens = setOf(
     Screen.LearningPath.route,
     Screen.Tutorial.route,
     Screen.Modelling.route,
-    Screen.Materials.route,
+    Screen.AiTutor.route,
     Screen.Settings.route,
 )
 
@@ -83,6 +101,7 @@ fun ZylForgeNavGraph(
     navController: NavHostController = rememberNavController(),
     prefsViewModel: PreferencesViewModel? = null,
     progressViewModel: ProgressViewModel? = null,
+    subscriptionViewModel: SubscriptionViewModel? = null,
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -94,10 +113,10 @@ fun ZylForgeNavGraph(
         bottomBar = {
             if (showBottomBar) {
                 NavigationBar(
-                    containerColor = ZfZinc900,
-                    contentColor = ZfZinc200,
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ) {
-                    listOf(Screen.LearningPath, Screen.Tutorial, Screen.Modelling, Screen.Materials, Screen.Settings).forEach { screen ->
+                    listOf(Screen.LearningPath, Screen.Tutorial, Screen.Modelling, Screen.AiTutor, Screen.Settings).forEach { screen ->
                         NavigationBarItem(
                             selected = currentRoute == screen.route,
                             onClick = {
@@ -110,11 +129,11 @@ fun ZylForgeNavGraph(
                             icon = { Icon(screen.icon, contentDescription = screen.label) },
                             label = { Text(screen.label) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = ZfTeal,
-                                selectedTextColor = ZfTeal,
-                                unselectedIconColor = ZfZinc400,
-                                unselectedTextColor = ZfZinc400,
-                                indicatorColor = ZfTeal.copy(alpha = 0.12f),
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                             ),
                         )
                     }
@@ -170,6 +189,10 @@ fun ZylForgeNavGraph(
                         }
                     },
                     onNavigateToLearn = { navController.navigate(Screen.LearningPath.route) },
+                    onNavigateToHelpGuide = { navController.navigate(Screen.HelpGuide.route) },
+                    onNavigateToAuth = { navController.navigate(Screen.Auth.route) },
+                    onNavigateToMaterials = { navController.navigate(Screen.Materials.route) },
+                    onNavigateToSubscription = { navController.navigate(Screen.Subscription.route) },
                 )
             }
             composable(Screen.LearningPath.route) {
@@ -185,6 +208,9 @@ fun ZylForgeNavGraph(
                         onBack = { navController.popBackStack() },
                         onNavigateToLesson = { lessonId ->
                             navController.navigate("lesson/$lessonId")
+                        },
+                        onNavigateToProgress = {
+                            navController.navigate(Screen.MyProgress.route)
                         },
                     )
                 } else {
@@ -240,11 +266,67 @@ fun ZylForgeNavGraph(
                     }
                 }
             }
+            composable(Screen.MyProgress.route) {
+                val context = LocalContext.current
+                val contentRepo = ContentRepository(context)
+                val pkg = contentRepo.load()
+                val progressMap by (progressViewModel?.pathProgressMap?.collectAsState(emptyMap()) ?: remember { mutableStateOf(emptyMap()) })
+                if (pkg != null) {
+                    MyProgressScreen(
+                        path = pkg.path,
+                        courses = pkg.courses,
+                        modules = pkg.modules,
+                        lessons = pkg.lessons,
+                        pathProgress = progressMap[pkg.path.id],
+                        onBack = { navController.popBackStack() },
+                        onNavigateToLesson = { lessonId ->
+                            navController.navigate("lesson/$lessonId")
+                        },
+                    )
+                } else {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Failed to load content", color = ZfZinc400)
+                    }
+                }
+            }
             composable(Screen.Institution.route) {
                 InstitutionScreen(
                     prefsViewModel = prefsViewModel,
                     onNavigateBack = { navController.popBackStack() },
                 )
+            }
+            composable(Screen.HelpGuide.route) {
+                HelpGuideScreen(
+                    onNavigateBack = { navController.popBackStack() },
+                    onNavigateToDoc = { doc -> navController.navigate("help/$doc") },
+                )
+            }
+            composable(Screen.AiTutor.route) {
+                AiTutorScreen(
+                    onNavigateBack = { navController.popBackStack() },
+                )
+            }
+            composable(Screen.Auth.route) {
+                AuthScreen(
+                    onNavigateBack = { navController.popBackStack() },
+                    onAuthSuccess = { navController.popBackStack() },
+                )
+            }
+            composable(Screen.Subscription.route) {
+                val currentTier = subscriptionViewModel?.currentTier?.value
+                    ?: SubscriptionViewModel.Tier.FREE
+                SubscriptionScreen(
+                    currentTier = currentTier,
+                    onUpgrade = { tier ->
+                        subscriptionViewModel?.upgradeTo(tier)
+                        navController.popBackStack()
+                    },
+                    onNavigateBack = { navController.popBackStack() },
+                    onRestorePurchases = { /* In production: restore from Google Play */ },
+                )
+            }
+            composable(Screen.Materials.route) {
+                MaterialsScreen()
             }
             composable(
                 route = Screen.Help.route,

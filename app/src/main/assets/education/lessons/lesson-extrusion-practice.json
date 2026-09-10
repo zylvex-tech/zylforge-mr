@@ -1,0 +1,103 @@
+{
+  "id": "lesson-extrusion-practice",
+  "contentVersion": "1.0.0",
+  "schemaVersion": 1,
+  "moduleId": "extrusion-practice",
+  "title": "Extrusion in Practice",
+  "description": "Hands-on extrusion exercises in the 3D viewport. Create extruded shapes and observe how parameters affect geometry.",
+  "domain": "mechanical",
+  "level": "BEGINNER",
+  "estimatedMinutes": 40,
+  "prerequisites": ["lesson-extrusion-concepts"],
+  "learningObjectives": [
+    "Use the 3D viewport to create an extruded shape",
+    "Adjust extrusion distance and observe the result",
+    "Understand that this is a Three.js geometry preview, not authoritative geometry",
+    "Complete a guided extrusion exercise"
+  ],
+  "sections": [
+    {
+      "type": "text",
+      "id": "practice-intro",
+      "title": "Getting Started with Extrusion",
+      "content": "# Hands-On Extrusion\n\nIn this lesson you will use the 3D viewport to create extruded shapes. The viewport uses **Three.js geometry preview** — this means you can see and interact with 3D geometry, but the results are educational visualisations, not authoritative engineering geometry.\n\n## What You Will Do\n\n1. Open the 3D modelling viewport\n2. Select the Extrude operation\n3. Set the extrusion distance\n4. Observe how the 2D profile becomes a 3D solid\n5. Experiment with different distances\n\n## Classification Reminder\n\nThe extrusion operation in this mobile app is classified as:\n\n**THREE.JS GEOMETRY PREVIEW**\n\nThis means:\n- The geometry is rendered using Three.js for educational purposes\n- It demonstrates the concept of extrusion accurately\n- It is NOT the same as the ZylForge OS kernel's B-rep extrusion\n- For real engineering work, use the ZylForge OS desktop application"
+    },
+    {
+      "type": "demonstration",
+      "id": "extrude-demo",
+      "title": "Extrude a Profile",
+      "description": "Watch how a 2D sketch profile is extruded into a 3D solid. The extrusion distance determines how tall the solid becomes.",
+      "operationName": "Extrude",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW"
+    },
+    {
+      "type": "demonstration",
+      "id": "box-demo",
+      "title": "Create a Box",
+      "description": "A box is the simplest extruded shape — a rectangle extruded to a specific height. Notice how the three dimensions (length, width, height) define the box.",
+      "operationName": "Box",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW"
+    },
+    {
+      "type": "text",
+      "id": "parameters-matter",
+      "title": "How Parameters Affect Geometry",
+      "content": "# How Parameters Affect Geometry\n\n## Extrusion Distance\n\nThe extrusion distance is the most important parameter:\n\n- **Short distance** (e.g., 10 mm): Creates a thin plate or washer\n- **Medium distance** (e.g., 50 mm): Creates a standard block or bracket\n- **Long distance** (e.g., 200 mm): Creates a beam or column\n\n## Observing the Result\n\nWhen you change the extrusion distance:\n1. The height of the 3D solid changes proportionally\n2. The cross-section (profile) stays the same\n3. The volume changes linearly with distance\n\n## Real-World Analogy\n\nThink of extrusion like pushing clay through a shaped die:\n- The die shape = your sketch profile\n- How far you push = the extrusion distance\n- The result = a long solid with the die's cross-section"
+    },
+    {
+      "type": "exercise",
+      "id": "extrude-exercise",
+      "title": "Extrusion Exercise",
+      "description": "Practice creating extruded shapes and observing how parameters change the result.",
+      "instructions": [
+        "Open the 3D modelling viewport from the Features tab",
+        "Select the Extrude operation",
+        "Create an extruded shape with a default profile",
+        "Observe the resulting 3D solid",
+        "Note: this is a Three.js geometry preview — the geometry is approximate, not engineering-precise"
+      ],
+      "operationName": "Extrude",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW",
+      "validationCriteria": [
+        "The extruded shape is visible in the 3D viewport",
+        "The user can identify the original profile and the extrusion direction",
+        "The user understands this is an educational preview, not authoritative geometry"
+      ]
+    },
+    {
+      "type": "quiz",
+      "id": "extrude-practice-quiz",
+      "title": "Check Your Understanding",
+      "questions": [
+        {
+          "id": "ep-q1",
+          "text": "What happens when you increase the extrusion distance?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "The cross-section changes shape"},
+            {"id": "b", "text": "The solid becomes taller in the extrusion direction"},
+            {"id": "c", "text": "The solid becomes wider"},
+            {"id": "d", "text": "Nothing changes"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Increasing the extrusion distance makes the solid taller in the extrusion direction. The cross-section profile stays the same.",
+          "points": 1
+        },
+        {
+          "id": "ep-q2",
+          "text": "The geometry you see in the mobile viewport is:",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Authoritative engineering geometry"},
+            {"id": "b", "text": "A Three.js geometry preview for educational purposes"},
+            {"id": "c", "text": "Identical to the ZylForge OS kernel output"},
+            {"id": "d", "text": "Manufacturing-ready geometry"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "The mobile viewport shows Three.js geometry previews for learning. Authoritative engineering geometry is produced by the ZylForge OS kernel.",
+          "points": 1
+        }
+      ]
+    }
+  ]
+}

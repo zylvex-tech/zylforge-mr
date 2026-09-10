@@ -3,6 +3,7 @@ package com.zylvex.zylforgetutorial
 import android.app.Application
 import com.zylvex.zylforgetutorial.data.PreferencesViewModel
 import com.zylvex.zylforgetutorial.data.ProgressViewModel
+import com.zylvex.zylforgetutorial.data.SubscriptionViewModel
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.viewmodel.dsl.viewModel
 import org.koin.core.context.GlobalContext.startKoin
@@ -28,5 +29,6 @@ class ZylForgeApplication : Application() {
     private val appModule = module {
         viewModel { PreferencesViewModel(get()) }
         viewModel { ProgressViewModel(get()) }
+        viewModel { SubscriptionViewModel(get()) }
     }
 }

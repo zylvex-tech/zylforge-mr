@@ -35,15 +35,45 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
+    /** Available colour palettes for the app UI. */
+    enum class ThemePalette(val value: Int, val label: String) {
+        Default(0, "ZylForge"),
+        Midnight(1, "Midnight"),
+        Ocean(2, "Ocean"),
+        Forest(3, "Forest"),
+        Sunset(4, "Sunset");
+
+        companion object {
+            fun from(value: Int) = entries.firstOrNull { it.value == value } ?: Default
+        }
+    }
+
     private object Keys {
         val THEME_MODE = intPreferencesKey("theme_mode")
+        val THEME_PALETTE = intPreferencesKey("theme_palette")
         val EGRESS_ENABLED = booleanPreferencesKey("egress_enabled")
         val TUTORIAL_PROGRESS = intPreferencesKey("tutorial_progress")
         val INSTITUTION_DEMO_OPENED = booleanPreferencesKey("institution_demo_opened")
+        val INSTALL_SALT = stringPreferencesKey("install_salt")
+    }
+
+    /**
+     * Returns a unique per-install salt, generating and persisting one on first call.
+     * Used to bind HMAC signatures to this specific installation.
+     */
+    suspend fun getOrCreateInstallSalt(): String {
+        val existing = context.dataStore.data.first()[Keys.INSTALL_SALT]
+        if (existing != null) return existing
+        val salt = java.util.UUID.randomUUID().toString()
+        context.dataStore.edit { it[Keys.INSTALL_SALT] = salt }
+        return salt
     }
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data
         .map { prefs -> ThemeMode.from(prefs[Keys.THEME_MODE] ?: ThemeMode.System.value) }
+
+    val themePalette: Flow<ThemePalette> = context.dataStore.data
+        .map { prefs -> ThemePalette.from(prefs[Keys.THEME_PALETTE] ?: ThemePalette.Default.value) }
 
     val egressEnabled: Flow<Boolean> = context.dataStore.data
         .map { prefs -> prefs[Keys.EGRESS_ENABLED] ?: false }
@@ -56,6 +86,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.value }
+    }
+
+    suspend fun setThemePalette(palette: ThemePalette) {
+        context.dataStore.edit { it[Keys.THEME_PALETTE] = palette.value }
     }
 
     suspend fun setEgressEnabled(enabled: Boolean) {

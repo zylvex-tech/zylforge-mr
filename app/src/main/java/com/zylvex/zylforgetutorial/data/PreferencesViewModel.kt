@@ -20,6 +20,9 @@ class PreferencesViewModel(application: Application) : AndroidViewModel(applicat
     val themeMode: StateFlow<PreferencesRepository.ThemeMode> =
         repo.themeMode.stateIn(viewModelScope, SharingStarted.Eagerly, PreferencesRepository.ThemeMode.System)
 
+    val themePalette: StateFlow<PreferencesRepository.ThemePalette> =
+        repo.themePalette.stateIn(viewModelScope, SharingStarted.Eagerly, PreferencesRepository.ThemePalette.Default)
+
     val egressEnabled: StateFlow<Boolean> =
         repo.egressEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
@@ -31,6 +34,10 @@ class PreferencesViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setThemeMode(mode: PreferencesRepository.ThemeMode) = viewModelScope.launch {
         repo.setThemeMode(mode)
+    }
+
+    fun setThemePalette(palette: PreferencesRepository.ThemePalette) = viewModelScope.launch {
+        repo.setThemePalette(palette)
     }
 
     fun setEgressEnabled(enabled: Boolean) = viewModelScope.launch {
@@ -48,4 +55,10 @@ class PreferencesViewModel(application: Application) : AndroidViewModel(applicat
     fun resetOnboarding() = viewModelScope.launch {
         repo.resetOnboarding()
     }
+
+    /**
+     * Returns a unique per-install salt, generating one on first call.
+     * Used to bind HMAC signatures to this specific installation.
+     */
+    suspend fun getOrCreateInstallSalt(): String = repo.getOrCreateInstallSalt()
 }

@@ -1,7 +1,6 @@
 package com.zylvex.zylforgetutorial.security
 
-import java.security.MessageDigest
-import javax.crypto.Mac
+import android.util.Log
 import javax.crypto.spec.SecretKeySpec
 
 /**
@@ -12,16 +11,16 @@ import javax.crypto.spec.SecretKeySpec
  * breaks verification of every subsequent entry — exactly the integrity property
  * claimed by the production platform's "HMAC-keyed audit chain".
  *
- * The chain key is derived from the sovereignty secret + a per-install salt. In a
- * production deployment this would live in the OS credential vault; here it is
- * derived locally so the demo is fully offline and self-contained.
+ * The chain key is derived from the device-bound Android Keystore key plus a
+ * per-install context salt. This ensures audit signatures are both device-bound
+ * and installation-specific.
  *
  * Verification walks the chain and returns a [AuditReport] with the index of the
  * first broken link (or null if the whole chain is intact).
  */
 object HmacAuditChain {
 
-    private const val SECRET = "zylforge-audit-demo-v1"
+    private const val TAG = "HmacAuditChain"
 
     data class Entry(
         val id: Int,
@@ -40,17 +39,11 @@ object HmacAuditChain {
         val headHash: String,
     )
 
-    private fun key(salt: String) = SecretKeySpec((SECRET + ":" + salt).toByteArray(), "HmacSHA256")
+    private fun hmac(data: String, salt: String): String =
+        KeystoreHelper.signWithContext(data, "audit:$salt")
 
-    private fun hmac(key: SecretKeySpec, data: String): String {
-        val mac = Mac.getInstance("HmacSHA256").apply { init(key) }
-        return mac.doFinal(data.toByteArray()).joinToString("") { "%02x".format(it) }
-    }
-
-    fun computeHash(prevHash: String, payload: String, salt: String): String {
-        val key = key(salt)
-        return hmac(key, "$prevHash|$payload")
-    }
+    fun computeHash(prevHash: String, payload: String, salt: String): String =
+        hmac("$prevHash|$payload", salt)
 
     /**
      * Appends an entry to an existing chain. [prevHash] must be the head hash of
@@ -60,6 +53,7 @@ object HmacAuditChain {
         val prevHash = chain.lastOrNull()?.hash ?: GENESIS
         val fullPayload = "$actor|$action|$payload|${System.currentTimeMillis()}"
         val hash = computeHash(prevHash, fullPayload, salt)
+        Log.d(TAG, "Appended audit entry ${chain.size + 1}: $action by $actor")
         return Entry(
             id = (chain.lastOrNull()?.id ?: 0) + 1,
             actor = actor,
@@ -75,15 +69,16 @@ object HmacAuditChain {
         if (chain.isEmpty()) {
             return AuditReport(intact = true, brokenAtIndex = null, verifiedCount = 0, headHash = GENESIS)
         }
-        val keySpec = key(salt)
         for (i in chain.indices) {
             val e = chain[i]
             val expectedPrev = chain.getOrNull(i - 1)?.hash ?: GENESIS
             if (e.prevHash != expectedPrev) {
+                Log.w(TAG, "Chain broken at entry $i: prevHash mismatch")
                 return AuditReport(intact = false, brokenAtIndex = i, verifiedCount = i, headHash = chain.last().hash)
             }
-            val expectedHash = hmac(keySpec, "${e.prevHash}|${e.payload}")
+            val expectedHash = hmac("${e.prevHash}|${e.payload}", salt)
             if (e.hash != expectedHash) {
+                Log.w(TAG, "Chain broken at entry $i: hash mismatch")
                 return AuditReport(intact = false, brokenAtIndex = i, verifiedCount = i, headHash = chain.last().hash)
             }
         }

@@ -82,6 +82,7 @@ class ContentLoader(private val context: Context) {
             val json = JSONArray(loadJsonAsset(ASSESSMENTS_FILE))
             (0 until json.length()).map { ContentParsing.parseAssessment(json.getJSONObject(it)) }
         } catch (e: Exception) {
+            android.util.Log.w("ContentLoader", "Failed to load assessments (optional)", e)
             emptyList() // Assessments are optional
         }
     }
@@ -91,6 +92,7 @@ class ContentLoader(private val context: Context) {
             val json = JSONArray(loadJsonAsset(COMPETENCIES_FILE))
             (0 until json.length()).map { ContentParsing.parseCompetency(json.getJSONObject(it)) }
         } catch (e: Exception) {
+            android.util.Log.w("ContentLoader", "Failed to load competencies (optional)", e)
             emptyList() // Competencies are optional
         }
     }
@@ -276,6 +278,12 @@ internal inline fun <reified T : Enum<T>> JSONObject.optEnum(key: String, defaul
         val value = optString(key, "")
         if (value.isEmpty()) default else enumValueOf(value)
     } catch (e: Exception) {
+        // android.util.Log is not available in unit tests; use println as fallback
+        try {
+            android.util.Log.w("ContentParsing", "Invalid enum value for key '$key', using default", e)
+        } catch (_: Throwable) {
+            // Running in unit test environment where Log is not mocked
+        }
         default
     }
 }

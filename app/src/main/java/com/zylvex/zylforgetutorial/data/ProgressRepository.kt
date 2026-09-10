@@ -223,6 +223,7 @@ class ProgressRepository(private val context: Context) {
             }
             result
         } catch (e: Exception) {
+            android.util.Log.e("ProgressRepository", "Failed to parse progress JSON, resetting", e)
             emptyMap()
         }
     }

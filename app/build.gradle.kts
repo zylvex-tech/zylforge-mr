@@ -12,8 +12,8 @@ android {
         applicationId = "com.zylvex.zylforgetutorial"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     signingConfigs {
@@ -21,9 +21,11 @@ android {
             storeFile = file("zylforge-release.keystore")
             storePassword = System.getenv("ZYLFORGE_KEYSTORE_PASSWORD")
                 ?: (findProperty("ZYLFORGE_KEYSTORE_PASSWORD") as String?)
+                ?: ""
             keyAlias = "zylforge"
             keyPassword = System.getenv("ZYLFORGE_KEY_PASSWORD")
                 ?: (findProperty("ZYLFORGE_KEY_PASSWORD") as String?)
+                ?: ""
         }
     }
 
@@ -35,7 +37,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.getByName("release")
+            val ks = System.getenv("ZYLFORGE_KEYSTORE_PASSWORD")
+                ?: (findProperty("ZYLFORGE_KEYSTORE_PASSWORD") as String?)
+            if (ks != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -69,4 +75,5 @@ dependencies {
     implementation(libs.androidx.core.splashscreen)
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

@@ -34,6 +34,7 @@ fun LearningPathScreen(
     lessons: List<Lesson>,
     onBack: () -> Unit,
     onNavigateToLesson: (String) -> Unit,
+    onNavigateToProgress: () -> Unit = {},
 ) {
     var selectedCourseId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedModuleId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -64,7 +65,11 @@ fun LearningPathScreen(
                     },
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = ZfZinc200,
+                    modifier = Modifier.weight(1f),
                 )
+                IconButton(onClick = onNavigateToProgress) {
+                    Icon(Icons.Filled.Assessment, "My Progress", tint = ZfTeal)
+                }
             }
 
             Spacer(Modifier.height(16.dp))

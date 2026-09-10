@@ -1,9 +1,8 @@
 package com.zylvex.zylforgetutorial.security
 
 import android.util.Base64
+import android.util.Log
 import java.security.MessageDigest
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * EgressGuard enforces the app's "sovereign / no data egress" guarantee.
@@ -15,36 +14,32 @@ import javax.crypto.spec.SecretKeySpec
  * offline response. When enabled, requests carry an HMAC signature so a proxy /
  * gateway can verify they originated from this build.
  *
- * The HMAC key is derived at runtime from a device-bound secret (Android Keystore
- * would be the production path; here we derive from a fixed demo secret plus a
- * per-install salt persisted in DataStore). This keeps the demo self-contained
- * while demonstrating real request signing.
+ * The HMAC key is derived from the Android Keystore (device-bound, never
+ * exported). A per-install context salt is added to bind signatures to this
+ * specific installation.
  */
 object EgressGuard {
 
+    private const val TAG = "EgressGuard"
+
     class EgressBlockedException(message: String) : SecurityException(message)
 
-    private const val DEMO_SECRET = "zylforge-sovereign-demo-v1"
     private var policyEnabled: Boolean = false
-    private var installSalt: String = "unsalted"
+    private var contextSalt: String = "unsalted"
 
     fun configure(enabled: Boolean, salt: String) {
         policyEnabled = enabled
-        installSalt = salt
+        contextSalt = salt
+        Log.d(TAG, "EgressGuard configured: enabled=$enabled, salt=$salt")
     }
 
     val isEgressPermitted: Boolean get() = policyEnabled
 
     /**
-     * Signs a request payload with HMAC-SHA256 using a key derived from the demo
-     * secret and the per-install salt. Returns a hex string.
+     * Signs a request payload with HMAC-SHA256 using the device-bound key
+     * from Android Keystore. Returns a hex string.
      */
-    fun sign(payload: String): String {
-        val key = SecretKeySpec((DEMO_SECRET + ":" + installSalt).toByteArray(), "HmacSHA256")
-        val mac = Mac.getInstance("HmacSHA256").apply { init(key) }
-        val digest = mac.doFinal(payload.toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }
-    }
+    fun sign(payload: String): String = KeystoreHelper.signWithContext(payload, contextSalt)
 
     /**
      * Returns true if the request is allowed to proceed. Throws if egress is
