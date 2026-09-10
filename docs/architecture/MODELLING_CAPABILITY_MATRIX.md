@@ -54,16 +54,16 @@
 | **Fillet** | `OcctShape::fillet_edges` → cadrum `BRepFilletAPI_MakeFillet` | ✅ 6 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | 🔶 Face IDs may change | **VERIFIED** | Face refs after fillet | P0 |
 | **Chamfer** | `OcctShape::chamfer_edges` → cadrum `BRepFilletAPI_MakeChamfer` | ✅ 2 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | 🔶 Same | **VERIFIED** | Face refs after chamfer | P0 |
 | **Draft** | `BRepOffsetAPI_DraftAngle` | ⬜ STUB — requires cadrum C++ extension | ⬜ PlannedOperation variant exists | ⬜ ModellingPanel has DraftAngle option | ⬜ FeatureKind exists | ❌ | N/A | **STUB** | cadrum 0.8.16 does not expose DraftAngle API | P3 |
-| **Shell/Thickness** | `OcctShape::shell` → cadrum `BRepOffsetAPI_MakeThickSolid` | ⬜ 0 dedicated plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | 🔶 Uses direct ID lookup only | **PARTIAL** | `resolve_face_ids_for_shell` fails on stale IDs; needs geometric key fallback | P1 |
-| **Offset** | `OcctShape::offset` → cadrum `solid.offset_surface` | ⬜ 0 dedicated geometry tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
+| **Shell/Thickness** | `OcctShape::shell` → cadrum `BRepOffsetAPI_MakeThickSolid` | ✅ 1 regression test (P0-1: Box→SubCyl→Shell) | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Geometric key fallback | **VERIFIED** | Face refs resolved via 3-strategy matching (direct ID → geometric key → edge overlap) | — |
+| **Offset** | `OcctShape::offset` → cadrum `solid.offset_surface` | ⬜ 0 dedicated geometry tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | **RUNTIME BUG:** replay bridge catch-all; will error at execution despite full OCCT impl | P1 |
 
 ### Transform
 
 | Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
 |-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
 | **Translate** | `OcctShape::translate_by` → cadrum `solid.translate` | ✅ 7 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
-| **Rotate** | `OcctShape::rotate_around` → cadrum `solid.rotate` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
-| **Scale** | `OcctShape::scale_by` → cadrum `solid.scale` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
+| **Rotate** | `OcctShape::rotate_around` → cadrum `solid.rotate` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | **RUNTIME BUG:** replay bridge catch-all; will error at execution despite full OCCT impl | P1 |
+| **Scale** | `OcctShape::scale_by` → cadrum `solid.scale` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | **RUNTIME BUG:** replay bridge catch-all at plan/mod.rs:1448; will error at execution despite full OCCT impl | P1 |
 | **Mirror** | `OcctShape::mirror` → cadrum `BRepBuilderAPI_Transform` + `gp_Trsf::SetMirror` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
 
 ### Pattern
@@ -77,8 +77,8 @@
 
 | Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
 |-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
-| **Sew** | Proxied to `clean()` in session worker | ⬜ 0 tests, tolerance_mm parameter ignored | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | Semantic gap: uses clean() not dedicated sew; tolerance not passed through | P2 |
-| **Clean** | `OcctShape::clean` → cadrum `solid.clean()` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
+| **Sew** | Proxied to `clean()` in session worker | ⬜ 0 tests, tolerance_mm parameter ignored | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | **RUNTIME BUG:** replay bridge catch-all; semantic gap: uses clean() not dedicated sew; tolerance not passed through | P1 |
+| **Clean** | `OcctShape::clean` → cadrum `solid.clean()` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | **RUNTIME BUG:** replay bridge catch-all; will error at execution despite full OCCT impl | P1 |
 
 ### Splitting/Construction
 
@@ -108,14 +108,14 @@
 
 | Status | Count | Operations |
 |--------|-------|------------|
-| **VERIFIED** (full stack + tests) | **9** | Box, Cylinder, Extrude, Sweep, Loft, Union, Subtract, Intersect, Fillet, Chamfer, Translate, WorkPlane, WorkAxis |
-| **PARTIAL** (impl complete, test gaps) | **16** | Sphere, Cone, Torus, Revolve, Shell, Offset, Rotate, Scale, Mirror, RectPattern, CircPattern, Sew, Clean, Hole |
+| **VERIFIED** (full stack + tests) | **10** | Box, Cylinder, Extrude, Sweep, Loft, Union, Subtract, Intersect, Fillet, Chamfer, Shell, Translate, WorkPlane, WorkAxis |
+| **PARTIAL** (impl complete, test gaps) | **15** | Sphere, Cone, Torus, Revolve, Offset, Rotate, Scale, Mirror, RectPattern, CircPattern, Sew, Clean, Hole |
 | **STUB** (variant exists, no impl) | **1** | DraftAngle |
 | **MISSING** (no code) | **4** | SplitBody, SplitFace, Trim, Section |
 
-**Tier 1 total: 13 VERIFIED + 16 PARTIAL + 1 STUB + 4 MISSING = 34 operations**
+**Tier 1 total: 14 VERIFIED + 15 PARTIAL + 1 STUB + 4 MISSING = 34 operations**
 
-The 16 PARTIAL operations all have complete OCCT FFI → session worker → IPC → UI → persistence chains. Their gap is exclusively **lack of dedicated end-to-end geometry validation tests** (volume, face count, edge count assertions) and in two cases **implementation bugs** (Hole ignores direction, Shell uses direct ID lookup instead of geometric key fallback).
+The 15 PARTIAL operations all have complete OCCT FFI → session worker → IPC → UI → persistence chains. Their gap is exclusively **lack of dedicated end-to-end geometry validation tests** (volume, face count, edge count assertions) and in one case an **implementation bug** (Hole ignores direction).
 
 ---
 
@@ -125,7 +125,7 @@ The 16 PARTIAL operations all have complete OCCT FFI → session worker → IPC 
 |------------|--------|----------|-----|----------|
 | **Persistent edge identity** | ✅ VERIFIED | `geometric_edge_key()` at nm resolution, orientation-independent, tested against TShape ID collisions | — | — |
 | **Persistent face identity** | ✅ VERIFIED | `face_geometric_key()` uses sorted boundary edge keys; `resolve_face_reference()` handles post-boolean/fillet | — | — |
-| **Face refs after boolean/fillet** | 🔶 PARTIAL | `resolve_face_references()` works when old face data available; `resolve_face_ids_for_shell()` fails on stale IDs without old data | Wire geometric key fallback into shell path | **P0** |
+| **Face refs after boolean/fillet** | ✅ VERIFIED | `resolve_face_references()` 3-strategy matching: direct ID → geometric key → edge overlap heuristic. P0-1 regression test proves Box→SubCyl→Shell with original face IDs succeeds. Shell handler now searches document bodies for old face data. | — | — |
 | **Undo/Redo** | ❌ MISSING | `edit:undo`/`edit:redo` in command bus only do `document.execCommand("undo")` for text fields. No geometry history stack, no snapshots, no operation replay. | Implement geometry-level undo/redo | **P1** |
 | **2D Sketch System** | ❌ MISSING | `SketchProfile` has Polygon/Circle variants only. No constraint solver, no sketch plane, no 2D canvas. cadrum has no sketcher API. | Build sketch system (P3, depends on topology) | **P3** |
 | **Assembly Model** | ❌ MISSING | `load_step()` rejects multi-solid files. No multi-body, no mates, no component tree. `generate_assembly()` is text-only documentation. | Build assembly model (P1, depends on topology) | **P1** |
@@ -185,13 +185,13 @@ The 16 PARTIAL operations all have complete OCCT FFI → session worker → IPC 
 
 | Metric | Value | Evidence |
 |--------|-------|----------|
-| Kernel tests | 474+ passing | `cargo test --workspace` |
+| Kernel tests | 475 passing | `cargo test --workspace` |
 | Frontend tests | 562 passing | `npm run test` |
 | Tauri tests | 50 passing | `npm run test -- --run` |
 | IPC commands | 77 registered, 0 stubs | `grep -r "#[tauri::command]"` |
-| Tier 1 modelling ops | 13 VERIFIED, 16 PARTIAL, 1 STUB, 4 MISSING | This matrix |
+| Tier 1 modelling ops | 14 VERIFIED, 15 PARTIAL, 1 STUB, 4 MISSING | This matrix |
 | AI tool calls | 27 (26 active + 1 stubbed DraftAngle) | `chatStore.ts` |
-| Topology identity | Edge: VERIFIED, Face: VERIFIED, Shell path: PARTIAL | `geometry/mod.rs` |
+| Topology identity | Edge: VERIFIED, Face: VERIFIED, Shell: VERIFIED (P0-1 fixed) | `geometry/mod.rs` |
 | FEA | Box-only meshing, dense solver, 5 materials, 1 benchmark | `fea/` module |
 | CAM | 2.5D only, no kernel integration, single G-code dialect | `cam/` module |
 | Release engineering | CI minimal, no signing, no crash handling, no E2E | `.github/workflows/` |

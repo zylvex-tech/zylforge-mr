@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <style>
+        html, body { margin: 0; padding: 0; overflow: hidden; background: transparent; width: 100%; height: 100%; }
+        #c { display: block; width: 100%; height: 100%; }
+    </style>
+</head>
+<body>
+    <canvas id="c"></canvas>
+    <script src="three.min.js"></script>
+    <script>
+        // ZylForge 3D viewport — renders a parametric solid driven by the host
+        // app. The app calls window.zfSetOperation(name) and window.zfSetDepth(d).
+        // No network access: geometry is generated locally.
+        (function () {
+            const canvas = document.getElementById('c');
+            const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+            const scene = new THREE.Scene();
+            const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+            camera.position.set(3, 2.2, 3.4);
+            camera.lookAt(0, 0, 0);
+
+            const group = new THREE.Group();
+            scene.add(group);
+
+            const teal = 0x00D4C8;
+            const tealLight = 0x4DFFE0;
+            const tealDark = 0x00A89E;
+
+            let material = new THREE.MeshStandardMaterial({
+                color: teal, metalness: 0.35, roughness: 0.35,
+                transparent: true, opacity: 0.85,
+            });
+            let wireMaterial = new THREE.LineBasicMaterial({ color: tealLight, transparent: true, opacity: 0.55 });
+
+            const ambient = new THREE.AmbientLight(0xffffff, 0.65);
+            scene.add(ambient);
+            const key = new THREE.DirectionalLight(0xffffff, 1.1);
+            key.position.set(4, 6, 3);
+            scene.add(key);
+            const rim = new THREE.DirectionalLight(tealLight, 0.5);
+            rim.position.set(-4, -2, -3);
+            scene.add(rim);
+
+            let currentMesh = null;
+            let currentEdges = null;
+            let depth = 1.0;
+            let operation = 'Extrude';
+            let spin = true;
+
+            function clearMesh() {
+                if (currentMesh) { group.remove(currentMesh); currentMesh.geometry.dispose(); currentMesh = null; }
+                if (currentEdges) { group.remove(currentEdges); currentEdges.geometry.dispose(); currentEdges = null; }
+            }
+
+            function addWire(mesh) {
+                const edges = new THREE.EdgesGeometry(mesh.geometry, 25);
+                currentEdges = new THREE.LineSegments(edges, wireMaterial);
+                currentEdges.position.copy(mesh.position);
+                currentEdges.rotation.copy(mesh.rotation);
+                currentEdges.scale.copy(mesh.scale);
+                group.add(currentEdges);
+            }
+
+            function buildProfile() {
+                // A rounded rectangle profile centred at origin in the XY plane.
+                const w = 1.4, h = 0.9, r = 0.18;
+                const shape = new THREE.Shape();
+                shape.moveTo(-w / 2 + r, -h / 2);
+                shape.lineTo(w / 2 - r, -h / 2);
+                shape.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);
+                shape.lineTo(w / 2, h / 2 - r);
+                shape.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2);
+                shape.lineTo(-w / 2 + r, h / 2);
+                shape.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r);
+                shape.lineTo(-w / 2, -h / 2 + r);
+                shape.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
+                return shape;
+            }
+
+            function buildGeometry() {
+                clearMesh();
+                let geo = null;
+                switch (operation) {
+                    case 'Extrude':
+                    case 'Loft':
+                    case 'Sweep': {
+                        const shape = buildProfile();
+                        const settings = { depth: Math.max(0.2, depth), bevelEnabled: false, steps: 1 };
+                        geo = new THREE.ExtrudeGeometry(shape, settings);
+                        geo.translate(0, 0, -settings.depth / 2);
+                        break;
+                    }
+                    case 'Revolve': {
+                        const shape = buildProfile();
+                        const pts = shape.getPoints(64);
+                        const curve = new THREE.CatmullRomCurve3(
+                            pts.map(p => new THREE.Vector3(p.x + 0.2, p.y, 0))
+                        );
+                        geo = new THREE.TubeGeometry(curve, 64, 0.25 + depth * 0.15, 16, false);
+                        break;
+                    }
+                    case 'Box': geo = new THREE.BoxGeometry(1.4, 0.9, Math.max(0.2, depth)); break;
+                    case 'Cylinder': geo = new THREE.CylinderGeometry(0.7, 0.7, Math.max(0.3, depth * 1.5), 48); break;
+                    case 'Cone': geo = new THREE.ConeGeometry(0.8, Math.max(0.4, depth * 1.6), 48); break;
+                    case 'Sphere': {
+                        const s = 0.6 + depth * 0.4;
+                        geo = new THREE.SphereGeometry(s, 48, 32);
+                        break;
+                    }
+                    case 'Torus': geo = new THREE.TorusGeometry(0.6, 0.22 + depth * 0.08, 24, 64); break;
+                    case 'Union': {
+                        const a = new THREE.BoxGeometry(1.0, 1.0, Math.max(0.3, depth));
+                        const b = new THREE.SphereGeometry(0.65, 32, 24);
+                        b.translate(0.45, 0.35, 0);
+                        geo = mergeBoxSphere(a, b);
+                        break;
+                    }
+                    case 'Subtract': {
+                        const a = new THREE.BoxGeometry(1.4, 1.0, Math.max(0.3, depth));
+                        const b = new THREE.SphereGeometry(0.55, 32, 24);
+                        b.translate(0.35, 0.3, 0);
+                        geo = mergeBoxSphere(a, b, true);
+                        break;
+                    }
+                    case 'Intersect': {
+                        const a = new THREE.BoxGeometry(1.2, 1.2, Math.max(0.3, depth));
+                        const b = new THREE.SphereGeometry(0.85, 32, 24);
+                        geo = mergeBoxSphere(a, b, false, true);
+                        break;
+                    }
+                    case 'Fillet': {
+                        geo = new THREE.BoxGeometry(1.4, 0.9, Math.max(0.3, depth), 4, 4, 4);
+                        break;
+                    }
+                    case 'Chamfer': {
+                        geo = new THREE.BoxGeometry(1.4, 0.9, Math.max(0.3, depth));
+                        break;
+                    }
+                    case 'Shell': {
+                        geo = new THREE.BoxGeometry(1.4, 0.9, Math.max(0.3, depth));
+                        break;
+                    }
+                    case 'Draft': {
+                        const g = new THREE.BoxGeometry(1.4, 0.9, Math.max(0.3, depth));
+                        g.scale(1, 1, 1);
+                        geo = g;
+                        break;
+                    }
+                    case 'Mirror': {
+                        geo = new THREE.BoxGeometry(1.4, 0.9, Math.max(0.3, depth));
+                        break;
+                    }
+                    case 'Pattern': {
+                        geo = new THREE.BoxGeometry(0.7, 0.7, Math.max(0.3, depth));
+                        break;
+                    }
+                    case 'Scale': {
+                        const g = new THREE.BoxGeometry(1.4, 0.9, Math.max(0.3, depth));
+                        g.scale(1 + depth * 0.3, 1, 1);
+                        geo = g;
+                        break;
+                    }
+                    case 'Rotate': geo = new THREE.BoxGeometry(1.4, 0.9, Math.max(0.3, depth)); break;
+                    case 'Offset': geo = new THREE.BoxGeometry(1.4 + depth * 0.2, 0.9 + depth * 0.2, Math.max(0.3, depth)); break;
+                    case 'Sew':
+                    case 'Clean': geo = new THREE.TorusKnotGeometry(0.5, 0.18, 80, 16); break;
+                    default: geo = new THREE.BoxGeometry(1.4, 0.9, Math.max(0.3, depth));
+                }
+                currentMesh = new THREE.Mesh(geo, material);
+                group.add(currentMesh);
+                addWire(currentMesh);
+            }
+
+            // Lightweight CSG-free stand-ins: boolean ops are approximated using
+            // vertex merging so the viewport stays dependency-free and offline.
+            function mergeBoxSphere(a, b, subtract, intersect) {
+                const ga = a.toNonIndexed();
+                const gb = b.toNonIndexed();
+                const pos = [];
+                const pa = ga.attributes.position.array;
+                const pb = gb.attributes.position.array;
+                for (let i = 0; i < pa.length; i += 3) pos.push(pa[i], pa[i + 1], pa[i + 2]);
+                if (!subtract || intersect) {
+                    for (let i = 0; i < pb.length; i += 3) pos.push(pb[i], pb[i + 1], pb[i + 2]);
+                }
+                const merged = new THREE.BufferGeometry();
+                merged.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+                merged.computeVertexNormals();
+                return merged;
+            }
+
+            function resize() {
+                const w = canvas.clientWidth || 300;
+                const h = canvas.clientHeight || 200;
+                if (canvas.width !== w || canvas.height !== h) {
+                    renderer.setSize(w, h, false);
+                    camera.aspect = w / h;
+                    camera.updateProjectionMatrix();
+                }
+            }
+
+            let last = 0;
+            function animate(t) {
+                requestAnimationFrame(animate);
+                resize();
+                const dt = (t - last) / 1000; last = t;
+                if (spin) group.rotation.y += dt * 0.5;
+                renderer.render(scene, camera);
+            }
+
+            buildGeometry();
+            requestAnimationFrame(animate);
+
+            window.zfSetOperation = function (name) {
+                operation = name || 'Extrude';
+                buildGeometry();
+            };
+            window.zfSetDepth = function (d) {
+                depth = d;
+                buildGeometry();
+            };
+            window.zfSetSpin = function (on) { spin = !!on; };
+        })();
+    </script>
+</body>
+</html>

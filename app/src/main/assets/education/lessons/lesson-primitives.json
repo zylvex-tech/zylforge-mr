@@ -1,0 +1,158 @@
+{
+  "id": "lesson-primitives",
+  "contentVersion": "1.0.0",
+  "schemaVersion": 1,
+  "moduleId": "primitives-intro",
+  "title": "Primitives, Dimensions and Design Intent",
+  "description": "The geometric primitives — box, cylinder, sphere, cone, and torus — are the building blocks of 3D modelling. Learn how dimensions define each primitive and why design intent matters.",
+  "domain": "mechanical",
+  "level": "BEGINNER",
+  "estimatedMinutes": 35,
+  "prerequisites": ["lesson-coordinate-systems"],
+  "learningObjectives": [
+    "Name the five basic geometric primitives in ZylForge",
+    "Describe the dimensions that define each primitive",
+    "Explain what design intent means in CAD",
+    "Use the 3D viewport to create and examine primitives",
+    "Classify primitives as Three.js geometry preview (not authoritative engineering geometry)"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": ["Box", "Cylinder", "Sphere", "Cone", "Torus"],
+  "reviewStatus": "PUBLISHED",
+  "author": "ZylForge Education Team",
+  "sections": [
+    {
+      "type": "text",
+      "id": "prim-intro",
+      "title": "What Are Primitives?",
+      "content": "# What Are Primitives?\n\nIn 3D modelling, a **primitive** is a basic geometric shape that serves as a building block for more complex designs.\n\nThink of primitives like LEGO bricks: individually simple, but capable of creating complex structures when combined.\n\n## The Five Primitives\n\nZylForge provides five geometric primitives:\n\n| Primitive | Shape | Key Dimensions |\n|---|---|---|\n| **Box** | Rectangular block | Width, Height, Depth |\n| **Cylinder** | Circular tube | Radius, Height |\n| **Sphere** | Ball | Radius |\n| **Cone** | Tapered cylinder | Bottom radius, Top radius, Height |\n| **Torus** | Donut ring | Ring radius, Tube radius |\n\nEach primitive is defined by a small number of dimensions (parameters). Changing a dimension changes the shape."
+    },
+    {
+      "type": "text",
+      "id": "prim-dimensions",
+      "title": "Understanding Dimensions",
+      "content": "# Understanding Dimensions\n\nEvery dimension in CAD represents a real-world measurement in millimetres.\n\n## Box Dimensions\n\nA box with dimensions 100 × 50 × 25 mm:\n- Width (X): 100 mm\n- Height (Z): 50 mm\n- Depth (Y): 25 mm\n\nThis could represent a brick, a book, or a machine part — the dimensions encode the engineering requirement.\n\n## Cylinder Dimensions\n\nA cylinder with radius 30 mm and height 80 mm:\n- The circular cross-section has a radius of 30 mm (diameter 60 mm)\n- The cylinder extends 80 mm along its axis\n\nCommon engineering use: shafts, pipes, bolts, bearings.\n\n## Sphere Dimensions\n\nA sphere with radius 25 mm:\n- Every point on the surface is exactly 25 mm from the centre\n- Diameter = 50 mm\n\nCommon engineering use: ball bearings, dome shapes, rounded ends.\n\n## Cone Dimensions\n\nA cone with bottom radius 40 mm, top radius 10 mm, height 60 mm:\n- The base is a circle of radius 40 mm\n- The top is a circle of radius 10 mm\n- The sides taper linearly from bottom to top\n\nIf top radius = 0, you get a pointed cone. If top radius = bottom radius, you get a cylinder.\n\n## Torus Dimensions\n\nA torus with ring radius 50 mm and tube radius 10 mm:\n- The ring (centre of the tube) traces a circle of radius 50 mm\n- The tube itself has a radius of 10 mm\n\nCommon engineering use: O-rings, gaskets, decorative mouldings."
+    },
+    {
+      "type": "text",
+      "id": "prim-design-intent",
+      "title": "Design Intent",
+      "content": "# Design Intent\n\n**Design intent** means choosing dimensions and geometry that capture *why* the shape exists, not just *what* it looks like.\n\n## Example: A Bearing Support\n\nYou need a block with a hole for a bearing. Two approaches:\n\n### Bad: Arbitrary dimensions\n- Block: 123.7 × 87.3 × 45.2 mm\n- Hole: radius 22.1 mm\n\nThese numbers work, but they don't tell anyone *why* these dimensions were chosen.\n\n### Good: Design intent captured\n- Block: 120 × 90 × 45 mm (rounded to standard sizes)\n- Hole: radius 22 mm (matches bearing outer diameter)\n- Hole centred on block (symmetry for equal wall thickness)\n\nThe second approach tells the story: the block is sized for the bearing, with standard dimensions and a centred hole for even stress distribution.\n\n## Why It Matters\n\n- **Manufacturing**: Standard sizes are cheaper and faster to produce\n- **Assembly**: Parts must fit together — dimensions encode fit requirements\n- **Maintenance**: Another engineer can read the model and understand the design\n- **Modification**: Changing the bearing size should be easy if the model captures intent\n\nDesign intent is what separates a CAD operator from an engineer."
+    },
+    {
+      "type": "demonstration",
+      "id": "prim-demo-box",
+      "title": "Demo: Create a Box",
+      "description": "Create a box primitive in the 3D viewport. Observe how width, height, and depth define the shape.",
+      "operationName": "Box",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW"
+    },
+    {
+      "type": "demonstration",
+      "id": "prim-demo-cylinder",
+      "title": "Demo: Create a Cylinder",
+      "description": "Create a cylinder primitive. Observe how radius and height define the shape.",
+      "operationName": "Cylinder",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW"
+    },
+    {
+      "type": "demonstration",
+      "id": "prim-demo-sphere",
+      "title": "Demo: Create a Sphere",
+      "description": "Create a sphere primitive. Notice that only one dimension (radius) is needed.",
+      "operationName": "Sphere",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW"
+    },
+    {
+      "type": "reference",
+      "id": "prim-classification-ref",
+      "title": "Classification Note",
+      "content": "# Classification of Mobile Geometry\n\nThe primitives you create in this viewport are classified as:\n\n**THREE.JS GEOMETRY PREVIEW**\n\nThis means:\n- The geometry is a real Three.js mesh construction\n- It corresponds conceptually to the operation supported by ZylForge OS\n- It is NOT authoritative engineering geometry\n- It is a mesh approximation for educational purposes\n\nOn the ZylForge OS desktop, the same operations produce exact B-rep geometry using the OpenCASCADE kernel. The mobile preview helps you understand the concepts; the OS kernel produces production-ready geometry.\n\n> **Never use mobile geometry previews for actual engineering work.** Always use ZylForge OS (desktop) for production geometry.",
+      "referenceSource": "ZylForge Mobile ↔ OS Boundary (ADR-001, ADR-004)"
+    },
+    {
+      "type": "quiz",
+      "id": "prim-quiz",
+      "title": "Knowledge Check: Primitives",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "Which primitive requires only ONE dimension to define it completely?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Box"},
+            {"id": "b", "text": "Cylinder"},
+            {"id": "c", "text": "Sphere"},
+            {"id": "d", "text": "Cone"}
+          ],
+          "correctAnswer": "c",
+          "explanation": "A sphere is defined entirely by its radius. A box needs 3 dimensions (width, height, depth), a cylinder needs 2 (radius, height), and a cone needs 3 (bottom radius, top radius, height).",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "A cone with top radius equal to bottom radius becomes a ___.",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Sphere"},
+            {"id": "b", "text": "Cylinder"},
+            {"id": "c", "text": "Torus"},
+            {"id": "d", "text": "Box"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "When both radii are equal, the sides are vertical (no taper), which defines a cylinder.",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "Design intent in CAD means:",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Making the model look realistic"},
+            {"id": "b", "text": "Choosing dimensions that capture why the shape exists"},
+            {"id": "c", "text": "Using the most complex geometry possible"},
+            {"id": "d", "text": "Working as fast as possible"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Design intent is about encoding the engineering reasoning into the model — choosing dimensions and geometry that tell the story of why the part exists.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "The primitives you create in the ZylForge mobile viewport are:",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Authoritative engineering geometry"},
+            {"id": "b", "text": "Three.js geometry previews (mesh-based, not B-rep)"},
+            {"id": "c", "text": "OpenCASCADE B-rep solids"},
+            {"id": "d", "text": "Identical to ZylForge OS output"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Mobile primitives are Three.js geometry previews — real mesh constructions for education, but NOT authoritative engineering geometry. Use ZylForge OS for production work.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "prim-exercise",
+      "title": "Exercise: Identify the Primitive",
+      "description": "For each engineering component described below, identify which primitive (or combination of primitives) would best represent it.",
+      "instructions": [
+        "A ball bearing: which primitive? (Answer: Sphere)",
+        "A steel pipe: which primitive? (Answer: Cylinder)",
+        "An O-ring seal: which primitive? (Answer: Torus)",
+        "A machine mounting block: which primitive? (Answer: Box)",
+        "A tapered nozzle: which primitive? (Answer: Cone)",
+        "A coffee mug body: which primitives combined? (Answer: Cylinder for body, Cylinder for handle)",
+        "For each answer, explain WHY that primitive is the best choice."
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Correctly identifies at least 4 of 5 primitives",
+        "Provides a valid engineering justification for each choice"
+      ]
+    }
+  ]
+}

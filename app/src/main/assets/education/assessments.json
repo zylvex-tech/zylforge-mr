@@ -1,0 +1,131 @@
+[
+  {
+    "id": "assessment-cad-foundations",
+    "contentVersion": "1.0.0",
+    "schemaVersion": 1,
+    "courseId": "cad-foundations",
+    "title": "CAD Foundations Quiz",
+    "description": "Test your understanding of coordinate systems, units, and engineering conventions.",
+    "type": "QUIZ",
+    "passThreshold": 70,
+    "gradingMethod": "AUTOMATIC",
+    "reviewStatus": "PUBLISHED",
+    "questions": [
+      {
+        "id": "aq1",
+        "text": "In a right-handed Cartesian coordinate system, the Z-axis typically points:",
+        "type": "MULTIPLE_CHOICE",
+        "options": [
+          {"id": "a", "text": "Right"},
+          {"id": "b", "text": "Forward"},
+          {"id": "c", "text": "Up"},
+          {"id": "d", "text": "Left"}
+        ],
+        "correctAnswer": "c",
+        "explanation": "In mechanical engineering, the Z-axis points up in a right-handed system.",
+        "points": 1
+      },
+      {
+        "id": "aq2",
+        "text": "The SI unit for length in mechanical engineering CAD is:",
+        "type": "MULTIPLE_CHOICE",
+        "options": [
+          {"id": "a", "text": "Metre (m)"},
+          {"id": "b", "text": "Millimetre (mm)"},
+          {"id": "c", "text": "Inch (in)"},
+          {"id": "d", "text": "Foot (ft)"}
+        ],
+        "correctAnswer": "b",
+        "explanation": "Millimetres are the standard unit in mechanical engineering CAD worldwide.",
+        "points": 1
+      },
+      {
+        "id": "aq3",
+        "text": "The origin point in a coordinate system is at:",
+        "type": "MULTIPLE_CHOICE",
+        "options": [
+          {"id": "a", "text": "(1, 1, 1)"},
+          {"id": "b", "text": "(0, 0, 0)"},
+          {"id": "c", "text": "(100, 100, 100)"},
+          {"id": "d", "text": "The centre of the screen"}
+        ],
+        "correctAnswer": "b",
+        "explanation": "The origin (0, 0, 0) is the reference point where all three axes intersect.",
+        "points": 1
+      },
+      {
+        "id": "aq4",
+        "text": "Which plane is defined by the X and Y axes?",
+        "type": "MULTIPLE_CHOICE",
+        "options": [
+          {"id": "a", "text": "Horizontal plane (floor)"},
+          {"id": "b", "text": "Vertical plane (wall, front view)"},
+          {"id": "c", "text": "Side plane (wall, side view)"},
+          {"id": "d", "text": "All of the above"}
+        ],
+        "correctAnswer": "a",
+        "explanation": "The XY plane is the horizontal plane in a typical engineering orientation, where X is right and Y is forward.",
+        "points": 1
+      }
+    ]
+  },
+  {
+    "id": "assessment-primitive-modelling",
+    "contentVersion": "1.0.0",
+    "schemaVersion": 1,
+    "courseId": "primitive-modelling",
+    "title": "Primitive Modelling Quiz",
+    "description": "Test your understanding of geometric primitives, dimensions, and design intent.",
+    "type": "QUIZ",
+    "passThreshold": 70,
+    "gradingMethod": "AUTOMATIC",
+    "reviewStatus": "PUBLISHED",
+    "questions": [
+      {
+        "id": "bq1",
+        "text": "How many dimensions does a cylinder require to be fully defined?",
+        "type": "NUMERIC",
+        "correctAnswer": "2",
+        "tolerance": 0,
+        "explanation": "A cylinder requires 2 dimensions: radius and height.",
+        "points": 1
+      },
+      {
+        "id": "bq2",
+        "text": "A cone with bottom radius 30 mm, top radius 0 mm, and height 50 mm is a:",
+        "type": "MULTIPLE_CHOICE",
+        "options": [
+          {"id": "a", "text": "Cylinder"},
+          {"id": "b", "text": "Pointed cone"},
+          {"id": "c", "text": "Sphere"},
+          {"id": "d", "text": "Torus"}
+        ],
+        "correctAnswer": "b",
+        "explanation": "When top radius is 0, the cone comes to a point.",
+        "points": 1
+      },
+      {
+        "id": "bq3",
+        "text": "Design intent means choosing dimensions that capture the engineering reasoning behind the shape, not just what it looks like.",
+        "type": "TRUE_FALSE",
+        "correctAnswer": "true",
+        "explanation": "Correct. Design intent is about encoding the 'why' into the model — making dimensions meaningful and traceable to requirements.",
+        "points": 1
+      },
+      {
+        "id": "bq4",
+        "text": "The primitives in the ZylForge mobile viewport are:",
+        "type": "MULTIPLE_CHOICE",
+        "options": [
+          {"id": "a", "text": "OpenCASCADE B-rep solids"},
+          {"id": "b", "text": "Three.js geometry previews (mesh-based)"},
+          {"id": "c", "text": "Manufacturing-ready geometry"},
+          {"id": "d", "text": "Identical to ZylForge OS output"}
+        ],
+        "correctAnswer": "b",
+        "explanation": "Mobile primitives are Three.js geometry previews — real mesh constructions for education, not authoritative engineering geometry.",
+        "points": 1
+      }
+    ]
+  }
+]

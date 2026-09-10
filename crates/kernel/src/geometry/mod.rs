@@ -234,63 +234,48 @@ pub fn resolve_face_reference(
     }
 }
 
-/// Resolve a set of face IDs against the current shape topology, falling back to
-/// geometric key matching when an ID is stale (i.e., not found in the current shape).
+/// Resolve a set of face IDs against the current shape topology (no old data).
 ///
-/// This is the integration point for Stage 1 (face-level topology identity): when
-/// regenerating a model that contains a shell operation, the stored `open_face_ids`
-/// may reference faces that no longer exist after intermediate boolean/fillet
-/// operations changed the topology. This function resolves them by geometric key,
-/// ensuring the shell opens the correct face even when OCCT's transient face IDs
-/// have been reassigned.
-///
-/// Returns:
-/// - `Ok(resolved_ids)` — all face IDs resolved (either by direct match or geometric key)
-/// - `Err(message)` — one or more faces could not be resolved (invalidated or ambiguous)
+/// This is the lightweight resolver used when only the current shape is
+/// available.  It succeeds only when every stored ID exists directly in the
+/// current topology.  For full geometric-key resolution after boolean/fillet
+/// operations, use [`resolve_face_ids_with_shape`] instead.
 pub fn resolve_face_ids_for_shell(
     stored_ids: &[u64],
     shape: &isolated_parser::ShapeData,
 ) -> Result<Vec<u64>, String> {
     let mut resolved = Vec::with_capacity(stored_ids.len());
-
     for &stored_id in stored_ids {
-        // Fast path: the stored ID still exists in the current topology.
         if shape.faces.iter().any(|f| f.id == stored_id) {
             resolved.push(stored_id);
-            continue;
+        } else {
+            return Err(format!(
+                "face ID {} is stale (not found in current topology with {} faces); \
+                 geometric key resolution requires the original face data to be stored \
+                 alongside the ID at authoring time",
+                stored_id,
+                shape.faces.len()
+            ));
         }
-
-        // Slow path: the ID is stale. We need to find the face by geometric key.
-        // But we don't have the old face data — we only have the ID. So we try
-        // to find the face that was "most likely" the target by checking if any
-        // face in the current shape has the same geometric key as a face that
-        // previously had this ID. Since we don't have the old topology, we must
-        // return an error explaining the situation.
-        //
-        // The caller should store geometric keys alongside face IDs at authoring
-        // time to enable full resolution. For now, we report the stale reference.
-        return Err(format!(
-            "face ID {} is stale (not found in current topology with {} faces); \
-             geometric key resolution requires the original face data to be stored \
-             alongside the ID at authoring time",
-            stored_id,
-            shape.faces.len()
-        ));
     }
-
     Ok(resolved)
 }
 
-/// Resolve a set of face references using geometric keys. This is the full
+/// Resolve a set of face references with full geometric fallback. This is the
 /// Stage 1 integration: given the OLD shape's face data and the NEW shape,
 /// resolve each face reference by geometric key matching.
 ///
-/// Use this when you have access to both the old topology (from which the face
-/// IDs were originally selected) and the new topology (against which the
-/// operation will execute).
+/// Resolution strategy:
+/// 1. **Direct ID** — the stored ID exists in the new shape (fast path).
+/// 2. **Geometric key** — compute the old face's key from old face+edge data and
+///    match against every face in the new shape.
+/// 3. **Edge overlap heuristic** — when the face was modified by a boolean
+///    (e.g. a flat face gaining a cylindrical cutout), the geometric key will
+///    not match.  Fall back to the face in the new shape that shares the most
+///    boundary edges with the old face.
 ///
 /// Returns:
-/// - `Ok(indices)` — face indices in the NEW shape that correspond to the old faces
+/// - `Ok(resolved_ids)` — face IDs in the NEW shape that correspond to the old faces
 /// - `Err(message)` — one or more faces could not be resolved
 pub fn resolve_face_references(
     old_faces: &[FaceData],
@@ -298,6 +283,19 @@ pub fn resolve_face_references(
     stored_ids: &[u64],
     new_shape: &isolated_parser::ShapeData,
 ) -> Result<Vec<u64>, String> {
+    // Pre-compute geometric keys for every face in the new shape.
+    let new_keys: Vec<String> = new_shape
+        .faces
+        .iter()
+        .map(|f| face_geometric_key_from_parts(f, &new_shape.edges))
+        .collect();
+
+    // Build a lookup of old edge geometric keys for the overlap heuristic.
+    let old_edge_keys: std::collections::HashSet<String> = old_edges
+        .iter()
+        .map(|e| geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm))
+        .collect();
+
     let mut resolved = Vec::with_capacity(stored_ids.len());
 
     for &stored_id in stored_ids {
@@ -307,18 +305,121 @@ pub fn resolve_face_references(
             continue;
         }
 
-        // Slow path: find the old face with this ID and resolve by geometric key.
-        let old_face = old_faces.iter().find(|f| f.id == stored_id)
-            .ok_or_else(|| format!(
-                "face ID {} not found in old topology; cannot resolve reference",
-                stored_id
-            ))?;
+        // Slow path: find the old face with this ID.
+        let old_face = match old_faces.iter().find(|f| f.id == stored_id) {
+            Some(f) => f,
+            None => {
+                // ID not found in old data either — cannot resolve.
+                return Err(format!(
+                    "face ID {} not found in old topology; cannot resolve reference",
+                    stored_id
+                ));
+            }
+        };
 
-        let new_index = resolve_face_reference(old_face, old_edges, new_shape)?;
-        resolved.push(new_shape.faces[new_index].id);
+        // Strategy 2: geometric key match.
+        let old_key = face_geometric_key_from_parts(old_face, old_edges);
+        let key_matches: Vec<usize> = new_keys
+            .iter()
+            .enumerate()
+            .filter(|(_, k)| **k == old_key)
+            .map(|(i, _)| i)
+            .collect();
+
+        if key_matches.len() == 1 {
+            resolved.push(new_shape.faces[key_matches[0]].id);
+            continue;
+        }
+        if key_matches.len() > 1 {
+            return Err(format!(
+                "ambiguous: {} faces in new topology match geometric key for old face {}",
+                key_matches.len(),
+                stored_id
+            ));
+        }
+
+        // Strategy 3: edge overlap heuristic.  When a boolean modified the face
+        // (e.g. cut a hole through it), the geometric key changes but most of
+        // the original boundary edges survive.  Find the new face with the
+        // highest overlap count.
+        let mut best_idx = None;
+        let mut best_overlap = 0usize;
+        for (i, new_face) in new_shape.faces.iter().enumerate() {
+            let new_face_edge_keys: std::collections::HashSet<String> = new_shape
+                .edges
+                .iter()
+                .filter(|e| new_face.edge_ids.contains(&e.id))
+                .map(|e| geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm))
+                .collect();
+            let overlap = old_edge_keys.intersection(&new_face_edge_keys).count();
+            if overlap > best_overlap {
+                best_overlap = overlap;
+                best_idx = Some(i);
+            }
+        }
+
+        if let Some(idx) = best_idx {
+            if best_overlap >= 2 {
+                // At least 2 shared edges is a meaningful match.
+                resolved.push(new_shape.faces[idx].id);
+                continue;
+            }
+        }
+
+        return Err(format!(
+            "invalidated: face with key '{}' not found in new topology (face was destroyed or merged); \
+             edge overlap too low (best={})",
+            old_key, best_overlap
+        ));
     }
 
     Ok(resolved)
+}
+
+/// Helper: compute a face's geometric key from its edge_ids + the edge data.
+/// Works whether or not the face carries pre-computed edge_keys.
+fn face_geometric_key_from_parts(face: &FaceData, edges: &[EdgeData]) -> String {
+    let edge_key_lookup: std::collections::HashMap<u64, String> = edges
+        .iter()
+        .map(|e| (e.id, geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm)))
+        .collect();
+
+    let mut keys: Vec<String> = if face.edge_keys.len() == face.edge_ids.len() && !face.edge_keys.is_empty() {
+        face.edge_keys.clone()
+    } else {
+        face.edge_ids
+            .iter()
+            .map(|id| {
+                edge_key_lookup
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_else(|| format!("unknown_edge_{}", id))
+            })
+            .collect()
+    };
+    keys.sort();
+    format!("face:n={}:edges={}", keys.len(), keys.join(","))
+}
+
+/// Convenience wrapper: resolve face IDs using the old shape's full topology
+/// data.  This is the entry point the ShellActive handler should call — it
+/// unpacks the [`ShapeData`] into faces + edges and delegates to
+/// [`resolve_face_references`].
+pub fn resolve_face_ids_with_shape(
+    stored_ids: &[u64],
+    old_shape: &isolated_parser::ShapeData,
+    new_shape: &isolated_parser::ShapeData,
+) -> Result<Vec<u64>, String> {
+    // Fast path: every stored ID exists in the new shape — no resolution needed.
+    let all_exist = stored_ids
+        .iter()
+        .all(|id| new_shape.faces.iter().any(|f| f.id == *id));
+    if all_exist {
+        return Ok(stored_ids.to_vec());
+    }
+
+    // Slow path: use the full geometric resolution with the old shape's data.
+    resolve_face_references(&old_shape.faces, &old_shape.edges, stored_ids, new_shape)
 }
 
 /// The persisted topology summary for a measured shape: a count plus a digest over

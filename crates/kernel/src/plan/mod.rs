@@ -1360,10 +1360,51 @@ fn replay_modelling_operation(
             PlannedOperation::ShellActive { thickness_mm, open_face_ids } => {
                 let active = require_active_body(doc, "shell")?;
                 // Stage 1 integration: resolve face IDs against current topology.
-                // After boolean/fillet operations, OCCT may reassign face IDs.
-                // Use geometric key matching to find the correct faces.
-                let resolved_ids = geometry::resolve_face_ids_for_shell(open_face_ids, &active.shape)
-                    .map_err(|e| KernelError::Planning(format!("face resolution failed: {e}")))?;
+                // After boolean/fillet/chamfer operations, OCCT reassigns ALL face
+                // IDs (TShape pointers change). The stored `open_face_ids` reference
+                // faces from a PREVIOUS body in the document. We search the document
+                // for the body that still contains those IDs, then use its face data
+                // for geometric key matching against the current topology.
+                let resolved_ids = {
+                    // Fast path: the IDs exist directly in the active body.
+                    let all_exist = open_face_ids
+                        .iter()
+                        .all(|id| active.shape.faces.iter().any(|f| f.id == *id));
+                    if all_exist {
+                        open_face_ids.clone()
+                    } else {
+                        // Slow path: find the body that contains these face IDs.
+                        // This is the body the user originally selected faces on.
+                        let source_body = doc.bodies.iter().find(|b| {
+                            open_face_ids.iter().any(|id| {
+                                b.shape.faces.iter().any(|f| f.id == *id)
+                            })
+                        });
+                        match source_body {
+                            Some(source) => {
+                                geometry::resolve_face_ids_with_shape(
+                                    open_face_ids,
+                                    &source.shape,
+                                    &active.shape,
+                                )
+                                .map_err(|e| KernelError::Planning(format!(
+                                    "face resolution failed: {e}"
+                                )))?
+                            }
+                            None => {
+                                // IDs not found in any body — fall back to the old
+                                // direct-match resolver which will report them as stale.
+                                geometry::resolve_face_ids_for_shell(
+                                    open_face_ids,
+                                    &active.shape,
+                                )
+                                .map_err(|e| KernelError::Planning(format!(
+                                    "face resolution failed: {e}"
+                                )))?
+                            }
+                        }
+                    }
+                };
                 let path = scratch.stage("target.step", &active.step_bytes)?;
                 session.import_step(&path)?;
                 let slot = require_slot(&session, "input")?;
@@ -3546,5 +3587,156 @@ mod tests {
             origin_bytes, offset_bytes,
             "center_mm must affect canonical bytes"
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // P0-1 REGRESSION: Box → Boolean-Subtract Cylinder → Shell
+    //
+    // This test exercises the REAL production path through
+    // execute_with_document → replay_modelling_operation → ShellActive →
+    // resolve_face_ids_for_shell. No mocking. The question: do face IDs
+    // survive a boolean operation, and does the shell resolver handle them?
+    //
+    // If face IDs survive the boolean AND the shell succeeds → the reported
+    // defect does NOT manifest in this workflow. Investigate further.
+    // If face IDs change AND resolve_face_ids_for_shell returns an error →
+    // the defect is proven; the fix is to wire resolve_face_references.
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn p01_box_subtract_cyl_shell_with_original_face_id() {
+        let authority = ApprovalAuthority::generate();
+
+        // Step 1: Create a box 100×50×20 mm.
+        let op_box = PlannedOperation::CreateBox {
+            dx_mm: 100.0,
+            dy_mm: 50.0,
+            dz_mm: 20.0,
+        };
+        let mut plan = OperationPlan::for_operation(op_box, "base box");
+        authorize_plan(&mut plan, &authority).unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let mut doc = GeometryDocument::default();
+        let box_shape = execute_with_document(&approved, &authority, &mut doc)
+            .expect("box creation must succeed");
+        let box_id = doc.active_body_id.clone().unwrap();
+
+        assert_eq!(box_shape.face_count, 6, "box must have 6 faces");
+        assert!(box_shape.is_watertight, "box must be watertight");
+
+        // Step 2: Pick a face ID from the box to use as the shell open face.
+        let box_face_ids: Vec<u64> = box_shape.faces.iter().map(|f| f.id).collect();
+        let original_face_id = box_face_ids[0];
+
+        eprintln!("PRE-BOOLEAN: box has {} faces, IDs: {:?}", box_shape.face_count, box_face_ids);
+        eprintln!("Selected face ID for shell: {}", original_face_id);
+
+        // Step 3: Create a cylinder at the box centre (r=10, h=25 to punch through).
+        let op_cyl = PlannedOperation::CreateCylinder {
+            r_mm: 10.0,
+            h_mm: 25.0,
+        };
+        let mut plan_cyl = OperationPlan::for_operation(op_cyl, "tool cylinder");
+        authorize_plan(&mut plan_cyl, &authority).unwrap();
+        let approved_cyl = ApprovedOperation::from(&plan_cyl);
+        let _cyl_shape = execute_with_document(&approved_cyl, &authority, &mut doc)
+            .expect("cylinder creation must succeed");
+        // Translate the cylinder to the box centre so it overlaps the box interior.
+        let op_move_cyl = PlannedOperation::TranslateActive {
+            dx_mm: 50.0,
+            dy_mm: 25.0,
+            dz_mm: -2.5,
+        };
+        let mut plan_move = OperationPlan::for_operation(op_move_cyl, "move cylinder");
+        authorize_plan(&mut plan_move, &authority).unwrap();
+        let approved_move = ApprovedOperation::from(&plan_move);
+        execute_with_document(&approved_move, &authority, &mut doc)
+            .expect("translate cylinder must succeed");
+        // Tag it with a feature_id so the boolean can find it.
+        doc.bodies.last_mut().unwrap().feature_id = Some("f-cyl".into());
+        // Switch active back to the box so the boolean's target is the box.
+        doc.active_body_id = Some(box_id.clone());
+        eprintln!(
+            "Cylinder translated to box centre, feature_id: f-cyl, volume: {}",
+            doc.bodies.iter().find(|b| b.feature_id.as_deref() == Some("f-cyl")).unwrap().shape.volume_mm3
+        );
+
+        // Step 4: Boolean subtract the cylinder from the box.
+        let op_sub = PlannedOperation::BooleanActive {
+            kind: BooleanKind::Subtract,
+            tool_feature: "f-cyl".into(),
+        };
+        let mut plan_sub = OperationPlan::for_operation(op_sub, "subtract cylinder");
+        authorize_plan(&mut plan_sub, &authority).unwrap();
+        let approved_sub = ApprovedOperation::from(&plan_sub);
+        let sub_shape = execute_with_document(&approved_sub, &authority, &mut doc)
+            .expect("boolean subtract must succeed");
+
+        let post_bool_ids: Vec<u64> = sub_shape.faces.iter().map(|f| f.id).collect();
+        eprintln!("POST-BOOLEAN: shape has {} faces, IDs: {:?}", sub_shape.face_count, post_bool_ids);
+        eprintln!("POST-BOOLEAN volume: {}", sub_shape.volume_mm3);
+
+        assert!(
+            sub_shape.volume_mm3 < box_shape.volume_mm3,
+            "subtracted volume ({}) must be less than box ({})",
+            sub_shape.volume_mm3,
+            box_shape.volume_mm3
+        );
+        assert!(
+            sub_shape.face_count > 6,
+            "subtracted shape should have more than 6 faces, got {}",
+            sub_shape.face_count
+        );
+
+        // Step 5: Verify that the original face ID did NOT survive the boolean.
+        let face_id_survived = post_bool_ids.contains(&original_face_id);
+        eprintln!("Face ID {} survived boolean: {}", original_face_id, face_id_survived);
+        assert!(
+            !face_id_survived,
+            "OCCT must reassign face IDs after boolean (this is the precondition for P0-1)"
+        );
+
+        // Step 6: Shell using the original face ID. After the P0-1 fix, the
+        // resolver finds the pre-boolean body in the document, uses its face
+        // data for geometric key matching, and resolves the stale ID via the
+        // edge-overlap heuristic.
+        let op_shell = PlannedOperation::ShellActive {
+            thickness_mm: 2.0,
+            open_face_ids: vec![original_face_id],
+        };
+        let mut plan_shell = OperationPlan::for_operation(op_shell, "shell with original face");
+        authorize_plan(&mut plan_shell, &authority).unwrap();
+        let approved_shell = ApprovedOperation::from(&plan_shell);
+        let shell_result = execute_with_document(&approved_shell, &authority, &mut doc);
+
+        match shell_result {
+            Ok(shell_shape) => {
+                eprintln!(
+                    "P0-1 FIX VERIFIED: Shell succeeded via geometric key fallback. \
+                     volume={}, faces={}",
+                    shell_shape.volume_mm3,
+                    shell_shape.face_count
+                );
+                assert!(
+                    shell_shape.volume_mm3 > 0.0,
+                    "shell must produce positive volume, got {}",
+                    shell_shape.volume_mm3
+                );
+                assert!(
+                    shell_shape.volume_mm3 < sub_shape.volume_mm3,
+                    "shell ({}) must be smaller than the solid ({})",
+                    shell_shape.volume_mm3,
+                    sub_shape.volume_mm3
+                );
+                assert!(shell_shape.is_watertight, "shell result must be watertight");
+            }
+            Err(e) => {
+                panic!(
+                    "P0-1 FIX FAILED: Shell still failed after geometric key fallback: {}. \
+                     The edge-overlap heuristic did not find a match.",
+                    e
+                );
+            }
+        }
     }
 }

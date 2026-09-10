@@ -1,0 +1,113 @@
+{
+  "id": "lesson-coordinate-systems",
+  "contentVersion": "1.0.0",
+  "schemaVersion": 1,
+  "moduleId": "coord-systems",
+  "title": "Engineering Geometry and Coordinate Systems",
+  "description": "Understanding how geometry exists in 3D space using the Cartesian coordinate system. This is the foundation of all CAD work.",
+  "domain": "mechanical",
+  "level": "BEGINNER",
+  "estimatedMinutes": 30,
+  "prerequisites": [],
+  "learningObjectives": [
+    "Describe the X, Y, and Z axes in a right-handed coordinate system",
+    "Locate any point in 3D space using (x, y, z) coordinates",
+    "Understand the origin point (0, 0, 0) as the reference for all geometry",
+    "Distinguish between the XY, XZ, and YZ planes",
+    "Explain why coordinate systems matter in engineering"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "author": "ZylForge Education Team",
+  "sections": [
+    {
+      "type": "text",
+      "id": "coord-intro",
+      "title": "Why Coordinate Systems Matter",
+      "content": "# Why Coordinate Systems Matter\n\nEvery object in engineering exists somewhere in space. To design, build, or inspect anything, you need a way to describe *where* it is and *how big* it is.\n\nA **coordinate system** is the universal language for describing position and geometry. Without it, engineers in different workshops, cities, or countries cannot collaborate on the same design.\n\n## The Right-Handed System\n\nZylForge uses a **right-handed Cartesian coordinate system** — the same convention used in engineering, physics, and every major CAD system worldwide.\n\nHold out your right hand:\n- **X-axis** points to the right (your thumb)\n- **Y-axis** points forward (your index finger)\n- **Z-axis** points up (your middle finger)\n\nThis convention ensures that everyone interprets geometry the same way.\n\n## Units\n\nAll coordinates in ZylForge are in **millimetres (mm)** by default — the standard unit in mechanical engineering. A point at (100, 50, 25) means 100 mm along X, 50 mm along Y, and 25 mm along Z from the origin."
+    },
+    {
+      "type": "text",
+      "id": "coord-axes",
+      "title": "The Three Axes",
+      "content": "# The Three Axes\n\n## X-Axis (Horizontal)\n\nThe X-axis runs left to right. In a typical engineering drawing:\n- Positive X = right\n- Negative X = left\n\n## Y-Axis (Depth)\n\nThe Y-axis runs front to back. In a 3D viewport:\n- Positive Y = toward the viewer\n- Negative Y = away from the viewer\n\n## Z-Axis (Vertical)\n\nThe Z-axis runs up and down. In mechanical engineering:\n- Positive Z = up\n- Negative Z = down\n\n## The Origin\n\nThe point where all three axes meet is the **origin**: (0, 0, 0). This is the reference point for all geometry in the model.\n\nEvery feature you create — every box, cylinder, or extrusion — is positioned relative to the origin or to previously created geometry."
+    },
+    {
+      "type": "reference",
+      "id": "coord-reference",
+      "title": "Coordinate System Reference",
+      "content": "# Quick Reference\n\n| Concept | Value |\n|---|---|\n| Origin | (0, 0, 0) |\n| X-axis direction | Right |\n| Y-axis direction | Forward |\n| Z-axis direction | Up |\n| Default unit | Millimetres (mm) |\n| System type | Right-handed Cartesian |\n\n## Common Coordinate Formats\n\n| Format | Example | Meaning |\n|---|---|---|\n| Absolute | (100, 50, 25) | Position from origin |\n| Relative | (@50, 0, 0) | Offset from current position |\n| Polar | (r=100, θ=45°) | Distance and angle (2D) |",
+      "referenceSource": "ISO 10303 (STEP), ISO 5456-2 (Projections)"
+    },
+    {
+      "type": "quiz",
+      "id": "coord-quiz",
+      "title": "Knowledge Check: Coordinate Systems",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "In a right-handed coordinate system, if X points right and Y points forward, which direction does Z point?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Down"},
+            {"id": "b", "text": "Up"},
+            {"id": "c", "text": "Left"},
+            {"id": "d", "text": "Backward"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "In a right-handed system, if you point your thumb (X) right and index finger (Y) forward, your middle finger (Z) points up.",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "What is the default unit for coordinates in ZylForge?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Metres (m)"},
+            {"id": "b", "text": "Centimetres (cm)"},
+            {"id": "c", "text": "Millimetres (mm)"},
+            {"id": "d", "text": "Inches (in)"}
+          ],
+          "correctAnswer": "c",
+          "explanation": "ZylForge uses millimetres (mm) as the default unit, which is the standard in mechanical engineering worldwide.",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "A point at (0, 0, 0) is called the ___.",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Centre"},
+            {"id": "b", "text": "Origin"},
+            {"id": "c", "text": "Base"},
+            {"id": "d", "text": "Reference"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "The origin (0, 0, 0) is the reference point where all three axes intersect.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "coord-exercise",
+      "title": "Exercise: Locate the Point",
+      "description": "In this exercise, you will identify the coordinates of points in 3D space. This builds the spatial reasoning needed for CAD work.",
+      "instructions": [
+        "Look at the 3D viewport. A point is marked at a specific location.",
+        "Identify the X, Y, and Z coordinates of the point (in millimetres).",
+        "Write down your answer as (X, Y, Z).",
+        "Check your answer against the reference.",
+        "Repeat with a different point."
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Correctly identifies X coordinate within ±5 mm",
+        "Correctly identifies Y coordinate within ±5 mm",
+        "Correctly identifies Z coordinate within ±5 mm"
+      ]
+    }
+  ]
+}
