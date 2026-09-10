@@ -25,8 +25,7 @@ pub fn replace_file_with_backup(path: &Path, temp: &Path, backup: &Path) -> Resu
     let temp_wide = wide(temp);
     let backup_wide = wide(backup);
     if backup.exists() {
-        fs::remove_file(backup)
-            .map_err(|e| format!("could not rotate backup: {e}"))?;
+        fs::remove_file(backup).map_err(|e| format!("could not rotate backup: {e}"))?;
     }
     let replaced = unsafe {
         ReplaceFileW(

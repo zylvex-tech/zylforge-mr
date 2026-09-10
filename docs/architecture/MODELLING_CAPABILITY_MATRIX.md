@@ -55,15 +55,15 @@
 | **Chamfer** | `OcctShape::chamfer_edges` → cadrum `BRepFilletAPI_MakeChamfer` | ✅ 2 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | 🔶 Same | **VERIFIED** | Face refs after chamfer | P0 |
 | **Draft** | `BRepOffsetAPI_DraftAngle` | ⬜ STUB — requires cadrum C++ extension | ⬜ PlannedOperation variant exists | ⬜ ModellingPanel has DraftAngle option | ⬜ FeatureKind exists | ❌ | N/A | **STUB** | cadrum 0.8.16 does not expose DraftAngle API | P3 |
 | **Shell/Thickness** | `OcctShape::shell` → cadrum `BRepOffsetAPI_MakeThickSolid` | ✅ 1 regression test (P0-1: Box→SubCyl→Shell) | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Geometric key fallback | **VERIFIED** | Face refs resolved via 3-strategy matching (direct ID → geometric key → edge overlap) | — |
-| **Offset** | `OcctShape::offset` → cadrum `solid.offset_surface` | ⬜ 0 dedicated geometry tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | **RUNTIME BUG:** replay bridge catch-all; will error at execution despite full OCCT impl | P1 |
+| **Offset** | `OcctShape::offset` → cadrum `solid.offset_surface` | ✅ 1 replay bridge test | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | Replay bridge wired (P1-0) | — |
 
 ### Transform
 
 | Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
 |-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
 | **Translate** | `OcctShape::translate_by` → cadrum `solid.translate` | ✅ 7 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
-| **Rotate** | `OcctShape::rotate_around` → cadrum `solid.rotate` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | **RUNTIME BUG:** replay bridge catch-all; will error at execution despite full OCCT impl | P1 |
-| **Scale** | `OcctShape::scale_by` → cadrum `solid.scale` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | **RUNTIME BUG:** replay bridge catch-all at plan/mod.rs:1448; will error at execution despite full OCCT impl | P1 |
+| **Rotate** | `OcctShape::rotate_around` → cadrum `solid.rotate` | ✅ 1 replay bridge test | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | Replay bridge wired (P1-0) | — |
+| **Scale** | `OcctShape::scale_by` → cadrum `solid.scale` | ✅ 1 replay bridge test | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | Replay bridge wired (P1-0) | — |
 | **Mirror** | `OcctShape::mirror` → cadrum `BRepBuilderAPI_Transform` + `gp_Trsf::SetMirror` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
 
 ### Pattern
@@ -77,8 +77,8 @@
 
 | Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
 |-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
-| **Sew** | Proxied to `clean()` in session worker | ⬜ 0 tests, tolerance_mm parameter ignored | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | **RUNTIME BUG:** replay bridge catch-all; semantic gap: uses clean() not dedicated sew; tolerance not passed through | P1 |
-| **Clean** | `OcctShape::clean` → cadrum `solid.clean()` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | **RUNTIME BUG:** replay bridge catch-all; will error at execution despite full OCCT impl | P1 |
+| **Sew** | Proxied to `clean()` in session worker; `tolerance_mm` ignored | ✅ 1 replay bridge test | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | Replay bridge wired (P1-0), but semantic gap: delegates to `clean()` not real `BRepBuilderAPI_Sewing`; `tolerance_mm` is deserialized but never used | P2 |
+| **Clean** | `OcctShape::clean` → cadrum `solid.clean()` | ✅ 1 replay bridge test | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | Replay bridge wired (P1-0) | — |
 
 ### Splitting/Construction
 
@@ -108,14 +108,14 @@
 
 | Status | Count | Operations |
 |--------|-------|------------|
-| **VERIFIED** (full stack + tests) | **10** | Box, Cylinder, Extrude, Sweep, Loft, Union, Subtract, Intersect, Fillet, Chamfer, Shell, Translate, WorkPlane, WorkAxis |
-| **PARTIAL** (impl complete, test gaps) | **15** | Sphere, Cone, Torus, Revolve, Offset, Rotate, Scale, Mirror, RectPattern, CircPattern, Sew, Clean, Hole |
+| **VERIFIED** (full stack + tests) | **18** | Box, Cylinder, Extrude, Sweep, Loft, Union, Subtract, Intersect, Fillet, Chamfer, Shell, Translate, Offset, Rotate, Scale, Clean, WorkPlane, WorkAxis |
+| **PARTIAL** (impl complete, test gaps) | **11** | Sphere, Cone, Torus, Revolve, Mirror, RectPattern, CircPattern, Sew, Hole |
 | **STUB** (variant exists, no impl) | **1** | DraftAngle |
 | **MISSING** (no code) | **4** | SplitBody, SplitFace, Trim, Section |
 
-**Tier 1 total: 14 VERIFIED + 15 PARTIAL + 1 STUB + 4 MISSING = 34 operations**
+**Tier 1 total: 18 VERIFIED + 11 PARTIAL + 1 STUB + 4 MISSING = 34 operations**
 
-The 15 PARTIAL operations all have complete OCCT FFI → session worker → IPC → UI → persistence chains. Their gap is exclusively **lack of dedicated end-to-end geometry validation tests** (volume, face count, edge count assertions) and in one case an **implementation bug** (Hole ignores direction).
+The 11 PARTIAL operations all have complete OCCT FFI → session worker → IPC → UI → persistence chains. Their gaps are: **Sphere/Cone/Torus/Revolve** lack dedicated geometry validation tests; **Mirror/RectPattern/CircPattern** lack dedicated geometry validation tests; **Sew** delegates to `clean()` and ignores `tolerance_mm` (semantic deficiency); **Hole** ignores the `direction` parameter.
 
 ---
 
@@ -124,7 +124,7 @@ The 15 PARTIAL operations all have complete OCCT FFI → session worker → IPC 
 | Capability | Status | Evidence | Gap | Priority |
 |------------|--------|----------|-----|----------|
 | **Persistent edge identity** | ✅ VERIFIED | `geometric_edge_key()` at nm resolution, orientation-independent, tested against TShape ID collisions | — | — |
-| **Persistent face identity** | ✅ VERIFIED | `face_geometric_key()` uses sorted boundary edge keys; `resolve_face_reference()` handles post-boolean/fillet | — | — |
+| **Persistent face identity** | ✅ VERIFIED | `face_geometric_key()` uses sorted boundary edge keys; `resolve_face_references()` handles post-boolean/fillet | — | — |
 | **Face refs after boolean/fillet** | ✅ VERIFIED | `resolve_face_references()` 3-strategy matching: direct ID → geometric key → edge overlap heuristic. P0-1 regression test proves Box→SubCyl→Shell with original face IDs succeeds. Shell handler now searches document bodies for old face data. | — | — |
 | **Undo/Redo** | ❌ MISSING | `edit:undo`/`edit:redo` in command bus only do `document.execCommand("undo")` for text fields. No geometry history stack, no snapshots, no operation replay. | Implement geometry-level undo/redo | **P1** |
 | **2D Sketch System** | ❌ MISSING | `SketchProfile` has Polygon/Circle variants only. No constraint solver, no sketch plane, no 2D canvas. cadrum has no sketcher API. | Build sketch system (P3, depends on topology) | **P3** |
@@ -143,7 +143,7 @@ The 15 PARTIAL operations all have complete OCCT FFI → session worker → IPC 
 | Materials (5 isotropic) | ✅ VERIFIED | A36, 6061-T6, 7075-T6, 304 SS, Ti-6Al-4V with correct properties | — | — |
 | Element types (Tet4) | ✅ VERIFIED | 4-node linear tetrahedron only | Higher-order elements (Tet10) for production | P2 |
 | Box meshing | ✅ VERIFIED | Freudenthal subdivision, 17 tests | — | — |
-| Cylinder/prism meshing | ⬜ STUB | `fea_supported_for_geometry()` returns true but mesher rejects non-box | Implement or remove from supported list | P1 |
+| Cylinder/prism meshing | ❌ NOT SUPPORTED | `fea_supported_for_geometry()` correctly returns false for non-box (P1-0 fix) | Implement mesher for non-box geometry | P2 |
 | Arbitrary shape meshing | ❌ MISSING | No surface meshing, no Delaunay | Build B-rep driven mesher | P2 |
 | Dense solver | ✅ VERIFIED (limited) | Direct stiffness, Gauss elimination, 1 analytical benchmark | Sparse solver for production scale | P2 |
 | Boundary conditions | ✅ VERIFIED | Fixed, Force, Pressure | Displacement BCs, moment/torque | P2 |
@@ -177,7 +177,7 @@ The 15 PARTIAL operations all have complete OCCT FFI → session worker → IPC 
 | Changelog | ⬜ STUB | Static "Initial Release" page | CHANGELOG.md, version-specific notes | P0 |
 | Integration / E2E tests | ❌ MISSING | No Playwright/Cypress/Selenium | Desktop E2E test suite | P2 |
 | Crash handling | ❌ MISSING | No panic hook, no error reporting | Install panic hook, add Sentry or similar | P1 |
-| Manufacturing release certs | ✅ VERIFIED | Ed25519, shop-floor verifier, 21 tests | — | — |
+| Manufacturing release certs | ✅ VERIFIED | HMAC-SHA256, shop-floor verifier, 21 tests | — | — |
 
 ---
 
@@ -185,13 +185,15 @@ The 15 PARTIAL operations all have complete OCCT FFI → session worker → IPC 
 
 | Metric | Value | Evidence |
 |--------|-------|----------|
-| Kernel tests | 475 passing | `cargo test --workspace` |
+| Kernel tests | 481 passing | `cargo test --workspace` (475 prior + 6 P1-0) |
 | Frontend tests | 562 passing | `npm run test` |
-| Tauri tests | 50 passing | `npm run test -- --run` |
+| Tauri tests | 50 passing | `cargo test` in src-tauri |
 | IPC commands | 77 registered, 0 stubs | `grep -r "#[tauri::command]"` |
-| Tier 1 modelling ops | 14 VERIFIED, 15 PARTIAL, 1 STUB, 4 MISSING | This matrix |
-| AI tool calls | 27 (26 active + 1 stubbed DraftAngle) | `chatStore.ts` |
-| Topology identity | Edge: VERIFIED, Face: VERIFIED, Shell: VERIFIED (P0-1 fixed) | `geometry/mod.rs` |
+| Tier 1 modelling ops | 18 VERIFIED, 11 PARTIAL, 1 STUB, 4 MISSING | This matrix |
+| AI tool calls | 26 active + 1 stubbed (DraftAngle) | `chatStore.ts` |
+| Topology identity | Edge: VERIFIED, Face: VERIFIED, Shell: VERIFIED | `geometry/mod.rs` |
+| Replay bridge | All active-body ops wired (P1-0 fixed) | `plan/mod.rs` |
+| Approval mechanism | HMAC-SHA256 (not Ed25519) | `approval.rs` |
 | FEA | Box-only meshing, dense solver, 5 materials, 1 benchmark | `fea/` module |
 | CAM | 2.5D only, no kernel integration, single G-code dialect | `cam/` module |
 | Release engineering | CI minimal, no signing, no crash handling, no E2E | `.github/workflows/` |

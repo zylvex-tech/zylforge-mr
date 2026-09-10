@@ -314,8 +314,12 @@ pub fn edge_angle(
     Ok(result(
         MeasurementKind::EdgeAngle,
         vec![
-            EntityRef::Edge { id: a.id.to_string() },
-            EntityRef::Edge { id: b.id.to_string() },
+            EntityRef::Edge {
+                id: a.id.to_string(),
+            },
+            EntityRef::Edge {
+                id: b.id.to_string(),
+            },
         ],
         MeasurementValue::Scalar { value: degrees },
         "deg",
@@ -358,7 +362,9 @@ mod tests {
         let bbox = bounding_dimensions([0.0, 0.0, 0.0, 10.0, 20.0, 30.0], None);
         assert_eq!(
             bbox.value,
-            MeasurementValue::Vector3 { value: [10.0, 20.0, 30.0] }
+            MeasurementValue::Vector3 {
+                value: [10.0, 20.0, 30.0]
+            }
         );
         assert!(bbox.validated);
 

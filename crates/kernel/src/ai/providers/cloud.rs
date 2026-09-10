@@ -430,7 +430,8 @@ mod tests {
         // Request built correctly.
         let sent = mock.last_post();
         assert!(sent.url.ends_with("/chat/completions"));
-        let expected_key = std::env::var("TEST_API_KEY").unwrap_or_else(|_| "not-a-real-key".into());
+        let expected_key =
+            std::env::var("TEST_API_KEY").unwrap_or_else(|_| "not-a-real-key".into());
         assert_eq!(
             sent.headers.get("authorization").map(String::as_str),
             Some(format!("Bearer {}", expected_key).as_str())
@@ -520,7 +521,8 @@ mod tests {
 
         let sent = mock.last_post();
         assert!(sent.url.ends_with("/v1/messages"));
-        let expected_key = std::env::var("TEST_API_KEY").unwrap_or_else(|_| "not-a-real-key".into());
+        let expected_key =
+            std::env::var("TEST_API_KEY").unwrap_or_else(|_| "not-a-real-key".into());
         assert_eq!(
             sent.headers.get("x-api-key").map(String::as_str),
             Some(expected_key.as_str())

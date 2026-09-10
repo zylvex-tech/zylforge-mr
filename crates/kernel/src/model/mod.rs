@@ -21,8 +21,8 @@ use thiserror::Error;
 use uuid::Uuid;
 
 pub mod authoring;
-pub mod capability;
 pub mod canonical;
+pub mod capability;
 pub mod geometry_value;
 pub mod graph;
 pub mod parameter;
@@ -132,17 +132,29 @@ fn default_unit() -> String {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ParameterValue {
-    Literal { number: f64 },
-    Alias { source: ParameterId },
+    Literal {
+        number: f64,
+    },
+    Alias {
+        source: ParameterId,
+    },
     /// A closed planar sketch profile.
-    Profile { value: geometry_value::ProfileValue },
+    Profile {
+        value: geometry_value::ProfileValue,
+    },
     /// A durable, geometric edge selection.
-    EdgeSet { value: geometry_value::EdgeSetValue },
+    EdgeSet {
+        value: geometry_value::EdgeSetValue,
+    },
     /// Which boolean to perform.
-    Boolean { kind: geometry_value::BooleanKind },
+    Boolean {
+        kind: geometry_value::BooleanKind,
+    },
     /// The feature whose body is consumed as the tool of a boolean. Features
     /// reference FEATURES; only a live session references transient slots.
-    FeatureRef { feature: FeatureId },
+    FeatureRef {
+        feature: FeatureId,
+    },
 }
 
 impl ParameterValue {

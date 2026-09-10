@@ -50,9 +50,9 @@ const MAX_STEP_INPUT_BYTES: u64 = 512 * 1024 * 1024;
 pub fn write_step_atomic_new(path: &std::path::Path, bytes: &[u8]) -> KernelResult<()> {
     use std::io::Write as _;
 
-    let parent = path.parent().ok_or_else(|| {
-        KernelError::Geometry("export path has no parent directory".to_string())
-    })?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| KernelError::Geometry("export path has no parent directory".to_string()))?;
     if parent.as_os_str().is_empty() || !parent.is_dir() {
         return Err(KernelError::Geometry(
             "export parent directory does not exist".to_string(),
@@ -541,11 +541,7 @@ fn create_cylinder_isolated_inner(
 
 /// Build a cylinder and write its STEP (AP214) bytes atomically to `out_path`,
 /// verifying the on-disk byte count. Returns the number of bytes written.
-pub fn export_cylinder_isolated(
-    r_mm: f64,
-    h_mm: f64,
-    out_path: &Path,
-) -> KernelResult<usize> {
+pub fn export_cylinder_isolated(r_mm: f64, h_mm: f64, out_path: &Path) -> KernelResult<usize> {
     export_cylinder_isolated_inner(None, r_mm, h_mm, out_path)
 }
 
@@ -563,12 +559,7 @@ fn export_cylinder_isolated_inner(
     let h_arg = h_mm.to_string();
     let stdout = run_parser_with_override(
         parser_override,
-        &[
-            "--export-cylinder",
-            r_arg.as_str(),
-            h_arg.as_str(),
-            out_arg,
-        ],
+        &["--export-cylinder", r_arg.as_str(), h_arg.as_str(), out_arg],
         worker_timeout(),
         "geometry worker",
     )?;

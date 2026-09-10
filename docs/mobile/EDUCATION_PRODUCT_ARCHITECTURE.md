@@ -45,7 +45,7 @@ ZylForge Education is a premium, global engineering and technical education plat
 
 **Includes:**
 - Onboarding and orientation
-- ONE complete foundational learning path per domain
+- ONE complete foundational learning path overall
 - All demonstrations and exercises within the free path
 - 3D viewport with all 23 operations (6 geometry preview + 17 educational visualization)
 - Quiz-based assessments (automatic grading)

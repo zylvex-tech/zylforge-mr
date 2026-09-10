@@ -17,7 +17,12 @@ pub fn solid_measurements(shape: &ShapeHandle) -> Vec<measurement::MeasurementRe
         measurement::surface_area(shape.area_mm2, None),
         measurement::bounding_dimensions(shape.bounding_box_mm, None),
     ];
-    out.extend(shape.edges.iter().map(|edge| measurement::edge_length(edge, None)));
+    out.extend(
+        shape
+            .edges
+            .iter()
+            .map(|edge| measurement::edge_length(edge, None)),
+    );
     out.extend(
         shape
             .faces

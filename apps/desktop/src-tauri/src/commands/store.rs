@@ -67,8 +67,7 @@ pub fn save_workspace_store_path(path: &Path, document: &str) -> Result<(), Stri
         if path.exists() {
             crate::replace_file_with_backup(path, &temp, &backup)
         } else {
-            fs::rename(&temp, path)
-                .map_err(|e| format!("could not finalize workspace store: {e}"))
+            fs::rename(&temp, path).map_err(|e| format!("could not finalize workspace store: {e}"))
         }
     })();
     if result.is_err() {
@@ -174,8 +173,7 @@ pub fn save_education_store_path(path: &Path, document: &str) -> Result<(), Stri
         if path.exists() {
             crate::replace_file_with_backup(path, &temp, &backup)
         } else {
-            fs::rename(&temp, path)
-                .map_err(|e| format!("could not finalize education store: {e}"))
+            fs::rename(&temp, path).map_err(|e| format!("could not finalize education store: {e}"))
         }
     })();
     if result.is_err() {

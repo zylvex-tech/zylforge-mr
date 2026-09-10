@@ -415,7 +415,10 @@ pub fn transition(
     if !role_satisfies(role, required_role(action)) {
         return denied(
             "DECISION_ROLE_DENIED",
-            format!("role '{}' cannot perform this decision action", role.label()),
+            format!(
+                "role '{}' cannot perform this decision action",
+                role.label()
+            ),
         );
     }
 
@@ -571,7 +574,8 @@ mod tests {
         assert!(d.snapshot_intact());
         assert_eq!(d.actor_role, "Engineer");
         // id changes do not affect the snapshot hash.
-        let d2 = EngineeringDecision::draft(d.snapshot.clone(), &engineer_authority(), 100).unwrap();
+        let d2 =
+            EngineeringDecision::draft(d.snapshot.clone(), &engineer_authority(), 100).unwrap();
         assert_eq!(d.snapshot.snapshot_hash, d2.snapshot.snapshot_hash);
     }
 
@@ -579,7 +583,8 @@ mod tests {
     fn engineer_can_submit_approve_release_and_verify() {
         let authority = engineer_authority();
         let d = draft_decision(satisfied_set(), false, 100);
-        let submitted = apply_transition(&d, DecisionAction::Submit, &authority, 200, None).unwrap();
+        let submitted =
+            apply_transition(&d, DecisionAction::Submit, &authority, 200, None).unwrap();
         assert_eq!(submitted.state, DecisionState::Submitted);
         let approved =
             apply_transition(&submitted, DecisionAction::Approve, &authority, 300, None).unwrap();
@@ -618,13 +623,10 @@ mod tests {
     #[test]
     fn no_human_role_denies_every_action_ai_cannot_approve_or_release() {
         let authority = DecisionAuthority::default(); // no human role
-        // Draft cannot even be created without a human role.
-        assert!(EngineeringDecision::draft(
-            snap("x", satisfied_set(), true, 1),
-            &authority,
-            1
-        )
-        .is_err());
+                                                      // Draft cannot even be created without a human role.
+        assert!(
+            EngineeringDecision::draft(snap("x", satisfied_set(), true, 1), &authority, 1).is_err()
+        );
         // Even if a record exists (e.g. loaded from storage where a human had
         // acted earlier), no transition is allowed without a human role.
         let d = to_state(
@@ -669,7 +671,8 @@ mod tests {
             300,
         );
         assert!(d.snapshot.is_ai_proposed);
-        let released = apply_transition(&d, DecisionAction::Release, &authority, 400, None).unwrap();
+        let released =
+            apply_transition(&d, DecisionAction::Release, &authority, 400, None).unwrap();
         assert_eq!(released.state, DecisionState::Released);
         // Recorded actor_role comes from the authority (human engineer), not the AI flag.
         assert_eq!(released.actor_role, "Engineer");
@@ -683,7 +686,8 @@ mod tests {
             DecisionState::Approved,
             300,
         );
-        let released = apply_transition(&d, DecisionAction::Release, &authority, 400, None).unwrap();
+        let released =
+            apply_transition(&d, DecisionAction::Release, &authority, 400, None).unwrap();
         assert_eq!(released.state, DecisionState::Released);
         assert!(released.superseded_by.is_none());
         // EngineeringDecision has no token field (structural guarantee).

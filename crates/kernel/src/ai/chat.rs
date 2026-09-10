@@ -359,8 +359,15 @@ pub fn parse_openai_tool_calls(body: &str) -> Vec<ToolCall> {
         .filter_map(|call| {
             let id = call["id"].as_str().unwrap_or_default().to_string();
             let name = call["function"]["name"].as_str()?.to_string();
-            let arguments = call["function"]["arguments"].as_str().unwrap_or("{}").to_string();
-            Some(ToolCall { id, name, arguments })
+            let arguments = call["function"]["arguments"]
+                .as_str()
+                .unwrap_or("{}")
+                .to_string();
+            Some(ToolCall {
+                id,
+                name,
+                arguments,
+            })
         })
         .collect()
 }
@@ -381,7 +388,6 @@ pub fn parse_ollama_chat_reply(body: &str) -> Option<String> {
     let value: Value = serde_json::from_str(body).ok()?;
     value["message"]["content"].as_str().map(str::to_string)
 }
-
 
 /// Incremental line splitter for streaming reads: consumes byte chunks and
 /// yields the complete `\n`-terminated lines (CR stripped). A leftover partial
@@ -926,9 +932,7 @@ fn run_provider_stream(
             return;
         }
         None => {
-            send_error(
-                "AI_INVALID_RESPONSE: provider response had no reply text".to_string(),
-            );
+            send_error("AI_INVALID_RESPONSE: provider response had no reply text".to_string());
             return;
         }
     }
@@ -1015,7 +1019,10 @@ mod tests {
     #[test]
     fn parse_openai_chat_reply_extracts_choices_message_content() {
         let body = r#"{"choices":[{"message":{"content":"Hello, this is a reply."}}],"model":"m"}"#;
-        assert_eq!(parse_openai_chat_reply(body).as_deref(), Some("Hello, this is a reply."));
+        assert_eq!(
+            parse_openai_chat_reply(body).as_deref(),
+            Some("Hello, this is a reply.")
+        );
     }
 
     #[test]
@@ -1040,13 +1047,18 @@ mod tests {
     fn parse_openai_tool_calls_returns_empty_when_absent() {
         assert!(parse_openai_tool_calls("{}").is_empty());
         assert!(parse_openai_tool_calls("not json").is_empty());
-        assert!(parse_openai_tool_calls(r#"{"choices":[{"message":{"content":"plain"}}]}"#).is_empty());
+        assert!(
+            parse_openai_tool_calls(r#"{"choices":[{"message":{"content":"plain"}}]}"#).is_empty()
+        );
     }
 
     #[test]
     fn parse_anthropic_chat_reply_extracts_content_text() {
         let body = r#"{"content":[{"type":"text","text":"Hello from Anthropic."}],"model":"m"}"#;
-        assert_eq!(parse_anthropic_chat_reply(body).as_deref(), Some("Hello from Anthropic."));
+        assert_eq!(
+            parse_anthropic_chat_reply(body).as_deref(),
+            Some("Hello from Anthropic.")
+        );
     }
 
     #[test]
@@ -1058,7 +1070,10 @@ mod tests {
     #[test]
     fn parse_ollama_chat_reply_extracts_message_content() {
         let body = r#"{"model":"m","message":{"role":"assistant","content":"Ollama reply."}}"#;
-        assert_eq!(parse_ollama_chat_reply(body).as_deref(), Some("Ollama reply."));
+        assert_eq!(
+            parse_ollama_chat_reply(body).as_deref(),
+            Some("Ollama reply.")
+        );
     }
 
     #[test]
@@ -1137,11 +1152,14 @@ mod tests {
     #[cfg(feature = "cloud-http")]
     #[test]
     fn stream_auth_headers_attaches_bearer_for_openai() {
-        let cfg = AiConfig::from_map(&BTreeMap::from([
-            ("ZYLFORGE_OPENAI_API_KEY".into(), "sk-test".into()),
-        ]));
+        let cfg = AiConfig::from_map(&BTreeMap::from([(
+            "ZYLFORGE_OPENAI_API_KEY".into(),
+            "sk-test".into(),
+        )]));
         let headers = stream_auth_headers(ProviderKind::OpenAiCompatible, &cfg);
-        assert!(headers.iter().any(|(k, v)| k == "authorization" && v == "Bearer sk-test"));
+        assert!(headers
+            .iter()
+            .any(|(k, v)| k == "authorization" && v == "Bearer sk-test"));
         // No key → no headers.
         let cfg_no_key = AiConfig::default();
         let headers = stream_auth_headers(ProviderKind::OpenAiCompatible, &cfg_no_key);
@@ -1151,11 +1169,14 @@ mod tests {
     #[cfg(feature = "cloud-http")]
     #[test]
     fn stream_auth_headers_attaches_x_api_key_for_anthropic() {
-        let cfg = AiConfig::from_map(&BTreeMap::from([
-            ("ZYLFORGE_ANTHROPIC_API_KEY".into(), "sk-ant-test".into()),
-        ]));
+        let cfg = AiConfig::from_map(&BTreeMap::from([(
+            "ZYLFORGE_ANTHROPIC_API_KEY".into(),
+            "sk-ant-test".into(),
+        )]));
         let headers = stream_auth_headers(ProviderKind::Anthropic, &cfg);
-        assert!(headers.iter().any(|(k, v)| k == "x-api-key" && v == "sk-ant-test"));
+        assert!(headers
+            .iter()
+            .any(|(k, v)| k == "x-api-key" && v == "sk-ant-test"));
         assert!(headers.iter().any(|(k, _)| k == "anthropic-version"));
     }
 
@@ -1226,11 +1247,18 @@ pub fn transcribe_audio(
         .post(&url)
         .timeout(Duration::from_secs(config.timeout_secs.max(30)))
         .header("authorization", format!("Bearer {}", config.api_key))
-        .header("content-type", format!("multipart/form-data; boundary={boundary}"))
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
         .body(body)
         .send()
         .map_err(|e| {
-            let kind = if e.is_timeout() { "AI_TIMEOUT" } else { "AI_TRANSPORT_ERROR" };
+            let kind = if e.is_timeout() {
+                "AI_TIMEOUT"
+            } else {
+                "AI_TRANSPORT_ERROR"
+            };
             format!("{kind}: {e}")
         })?;
 
@@ -1250,9 +1278,8 @@ pub fn transcribe_audio(
         ));
     }
 
-    let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
-        format!("AI_INVALID_RESPONSE: transcription response was not JSON: {e}")
-    })?;
+    let value: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| format!("AI_INVALID_RESPONSE: transcription response was not JSON: {e}"))?;
     let transcript = value["text"]
         .as_str()
         .map(str::trim)
@@ -1260,7 +1287,10 @@ pub fn transcribe_audio(
         .ok_or_else(|| "AI_INVALID_RESPONSE: transcription response had no text".to_string())?
         .to_string();
     let model = value["model"].as_str().map(str::to_string);
-    Ok(TranscriptionResult { text: transcript, model })
+    Ok(TranscriptionResult {
+        text: transcript,
+        model,
+    })
 }
 
 /// Build a multipart/form-data transcription body: a `model` field followed by
@@ -1322,7 +1352,10 @@ fn transcribe_audio_rejects_empty_audio() {
         temperature: 0.0,
     };
     let err = transcribe_audio(&cfg, &[], "audio/webm").unwrap_err();
-    assert!(err.contains("no audio was captured"), "unexpected error: {err}");
+    assert!(
+        err.contains("no audio was captured"),
+        "unexpected error: {err}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1356,13 +1389,8 @@ mod retry_tests {
         let transport = MockTransport::new()
             .push_post(Err(AiError::timeout("first attempt timed out")))
             .push_post(Ok(ok_response()));
-        let response = post_stream_with_retry(
-            &transport,
-            &request(),
-            2,
-            Duration::from_millis(1),
-        )
-        .expect("retry should recover from the transient timeout");
+        let response = post_stream_with_retry(&transport, &request(), 2, Duration::from_millis(1))
+            .expect("retry should recover from the transient timeout");
         assert_eq!(response.status, 200);
         assert_eq!(transport.post_count(), 2, "exactly two attempts");
     }
@@ -1372,13 +1400,8 @@ mod retry_tests {
         let transport = MockTransport::new()
             .push_post(Err(AiError::transport("connection reset")))
             .push_post(Ok(ok_response()));
-        let response = post_stream_with_retry(
-            &transport,
-            &request(),
-            2,
-            Duration::from_millis(1),
-        )
-        .expect("retry should recover from the transient transport error");
+        let response = post_stream_with_retry(&transport, &request(), 2, Duration::from_millis(1))
+            .expect("retry should recover from the transient transport error");
         assert_eq!(response.status, 200);
         assert_eq!(transport.post_count(), 2);
     }
@@ -1388,13 +1411,8 @@ mod retry_tests {
         let transport = MockTransport::new()
             .push_post(Err(AiError::timeout("first")))
             .push_post(Err(AiError::timeout("second")));
-        let error = post_stream_with_retry(
-            &transport,
-            &request(),
-            2,
-            Duration::from_millis(1),
-        )
-        .expect_err("two timeouts should exhaust the retry budget");
+        let error = post_stream_with_retry(&transport, &request(), 2, Duration::from_millis(1))
+            .expect_err("two timeouts should exhaust the retry budget");
         assert_eq!(error.code, AiErrorCode::Timeout);
         assert_eq!(transport.post_count(), 2);
     }
@@ -1407,34 +1425,30 @@ mod retry_tests {
             status: 401,
             body: "{\"error\":\"bad key\"}".into(),
         }));
-        let response =
-            post_stream_with_retry(&transport, &request(), 2, Duration::from_millis(1))
-                .expect("HTTP status responses are not transport errors");
+        let response = post_stream_with_retry(&transport, &request(), 2, Duration::from_millis(1))
+            .expect("HTTP status responses are not transport errors");
         assert_eq!(response.status, 401);
         assert_eq!(transport.post_count(), 1, "4xx must NOT be retried");
     }
 
     #[test]
     fn auth_error_is_never_retried() {
-        let transport = MockTransport::new()
-            .push_post(Err(AiError::auth("key rejected")));
-        let error = post_stream_with_retry(
-            &transport,
-            &request(),
-            2,
-            Duration::from_millis(1),
-        )
-        .expect_err("auth errors must not be retried");
+        let transport = MockTransport::new().push_post(Err(AiError::auth("key rejected")));
+        let error = post_stream_with_retry(&transport, &request(), 2, Duration::from_millis(1))
+            .expect_err("auth errors must not be retried");
         assert_eq!(error.code, AiErrorCode::Auth);
-        assert_eq!(transport.post_count(), 1, "auth failure must not be retried");
+        assert_eq!(
+            transport.post_count(),
+            1,
+            "auth failure must not be retried"
+        );
     }
 
     #[test]
     fn success_on_first_attempt_makes_exactly_one_call() {
         let transport = MockTransport::new().push_post(Ok(ok_response()));
-        let response =
-            post_stream_with_retry(&transport, &request(), 2, Duration::from_millis(1))
-                .expect("first attempt succeeds");
+        let response = post_stream_with_retry(&transport, &request(), 2, Duration::from_millis(1))
+            .expect("first attempt succeeds");
         assert_eq!(response.status, 200);
         assert_eq!(transport.post_count(), 1);
     }

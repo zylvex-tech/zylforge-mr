@@ -44,8 +44,12 @@ pub enum Origin {
 pub enum EntityResolution {
     #[default]
     Resolved,
-    Invalidated { reason: String },
-    Ambiguous { reason: String },
+    Invalidated {
+        reason: String,
+    },
+    Ambiguous {
+        reason: String,
+    },
 }
 
 /// A persistent engineering reference to a topological entity.
@@ -186,4 +190,3 @@ mod tests {
         );
     }
 }
-

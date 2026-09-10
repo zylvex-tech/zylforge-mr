@@ -56,7 +56,11 @@ fn validate_institution_store(document: &str) -> Result<serde_json::Value, Strin
     {
         return Err("unsupported institution store schema version".to_string());
     }
-    if !parsed.get("policy").map(serde_json::Value::is_object).unwrap_or(false) {
+    if !parsed
+        .get("policy")
+        .map(serde_json::Value::is_object)
+        .unwrap_or(false)
+    {
         return Err("institution store policy must be an object".to_string());
     }
     if !parsed
@@ -142,7 +146,9 @@ fn parse_system_role(role: &str) -> Result<SystemRole, String> {
         "operator" => Ok(SystemRole::Operator),
         "engineer" => Ok(SystemRole::Engineer),
         "administrator" => Ok(SystemRole::Administrator),
-        other => Err(format!("INSTITUTION_BAD_ROLE: unknown workshop role '{other}'")),
+        other => Err(format!(
+            "INSTITUTION_BAD_ROLE: unknown workshop role '{other}'"
+        )),
     }
 }
 
@@ -164,7 +170,9 @@ pub fn institution_authorize_decision(
 // ---------------------------------------------------------------------------
 
 pub fn institution_audit_key() -> Option<Vec<u8>> {
-    if let Ok(Some(existing)) = crate::credential::read_secret(AUDIT_KEY_PROVIDER, AUDIT_KEY_PROFILE) {
+    if let Ok(Some(existing)) =
+        crate::credential::read_secret(AUDIT_KEY_PROVIDER, AUDIT_KEY_PROFILE)
+    {
         return zylforge_kernel::institution::decode_audit_key(&existing);
     }
     let fresh = zylforge_kernel::institution::generate_audit_key().ok()?;
@@ -228,13 +236,20 @@ pub fn institution_audit_record(
     let timestamp = (crate::unix_time_ms() / 1000) as u64;
     let record = match institution_audit_key() {
         Some(key) => chain
-            .append_authenticated(&key, &user_id, &role, &action, payload.as_bytes(), timestamp)
+            .append_authenticated(
+                &key,
+                &user_id,
+                &role,
+                &action,
+                payload.as_bytes(),
+                timestamp,
+            )
             .map_err(|e| e.to_string())?,
         None => chain.append(&user_id, &role, &action, payload.as_bytes(), timestamp),
     };
     doc["audit"] = serde_json::json!({ "records": chain.records });
-    let serialized =
-        serde_json::to_string(&doc).map_err(|e| format!("could not serialize governance doc: {e}"))?;
+    let serialized = serde_json::to_string(&doc)
+        .map_err(|e| format!("could not serialize governance doc: {e}"))?;
     save_institution_store_path(&path, &serialized)?;
     serde_json::to_string(&record).map_err(|e| e.to_string())
 }

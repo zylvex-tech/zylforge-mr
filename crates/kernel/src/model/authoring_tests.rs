@@ -3,8 +3,7 @@
 
 use super::*;
 use crate::model::{
-    evaluate_submission, model_fingerprint, ProvenanceSummary, AssistTier, Model,
-    ModelId,
+    evaluate_submission, model_fingerprint, AssistTier, Model, ModelId, ProvenanceSummary,
 };
 use crate::plan::PlannedOperation;
 
@@ -16,17 +15,29 @@ fn new_model() -> Model {
 fn definition_integrity_authoring_records_the_explicit_boolean_tool_input() {
     let mut model = new_model();
     author_feature(&mut model, "tool", plate(), OriginWitness::HumanAuthored).unwrap();
-    author_feature(&mut model, "cut", AuthoredParameters::Boolean {
-        kind: crate::model::BooleanKind::Subtract,
-        tool_feature: "tool".into(),
-    }, OriginWitness::HumanAuthored).unwrap();
-    assert_eq!(model.features[1].inputs, vec![crate::model::FeatureInput {
-        source_feature: crate::model::FeatureId::from_string("tool"),
-        slot: "tool".into(),
-    }]);
+    author_feature(
+        &mut model,
+        "cut",
+        AuthoredParameters::Boolean {
+            kind: crate::model::BooleanKind::Subtract,
+            tool_feature: "tool".into(),
+        },
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    assert_eq!(
+        model.features[1].inputs,
+        vec![crate::model::FeatureInput {
+            source_feature: crate::model::FeatureId::from_string("tool"),
+            slot: "tool".into(),
+        }]
+    );
     model.features[0].suppressed = true;
     let plan = crate::model::regenerate::build_plan(&model).unwrap();
-    assert_eq!(plan.blocked, vec![crate::model::FeatureId::from_string("cut")]);
+    assert_eq!(
+        plan.blocked,
+        vec![crate::model::FeatureId::from_string("cut")]
+    );
 }
 
 fn plate() -> AuthoredParameters {
@@ -54,7 +65,10 @@ fn an_authored_feature_carries_a_definite_origin_not_unrecorded() {
     let summary = ProvenanceSummary::of(&model);
     assert_eq!(summary.total_features, 1);
     assert_eq!(summary.human_authored, 1);
-    assert_eq!(summary.unrecorded, 0, "an authored feature is never unrecorded");
+    assert_eq!(
+        summary.unrecorded, 0,
+        "an authored feature is never unrecorded"
+    );
     assert!(summary.is_fully_attributed());
 }
 
@@ -138,7 +152,13 @@ fn an_operation_round_trips_through_the_parameter_bridge_without_loss() {
     assert_eq!(parameters.kind(), crate::model::FeatureKind::ExtrudeProfile);
 
     let mut model = new_model();
-    author_feature(&mut model, "f-drill", parameters, OriginWitness::AiProposedAccepted).unwrap();
+    author_feature(
+        &mut model,
+        "f-drill",
+        parameters,
+        OriginWitness::AiProposedAccepted,
+    )
+    .unwrap();
 
     // Re-plan the stored feature and compare with the operation it came from.
     let plan = crate::model::regenerate::build_plan(&model).expect("must re-plan");

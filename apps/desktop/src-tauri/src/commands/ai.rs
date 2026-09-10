@@ -4,8 +4,8 @@ use std::io::Write;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use zylforge_kernel::ai::provider::{Availability, ProviderKind, ProviderStatus};
 use zylforge_kernel::ai::provider::AiProvider;
+use zylforge_kernel::ai::provider::{Availability, ProviderKind, ProviderStatus};
 
 use crate::AppState;
 
@@ -140,7 +140,8 @@ pub fn debug_voice_log(line: String) -> Result<String, String> {
 
 #[tauri::command]
 pub fn credential_status(provider: String, profile: String) -> Result<String, String> {
-    serde_json::to_string(&crate::credential::status(&provider, &profile)).map_err(|e| e.to_string())
+    serde_json::to_string(&crate::credential::status(&provider, &profile))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -205,14 +206,25 @@ pub fn test_ai_provider_connection(request: ProviderConnectionRequest) -> Result
     let secret = match crate::credential::read_secret(&request.provider, &request.profile) {
         Ok(Some(secret)) if !secret.is_empty() => secret,
         Ok(_) => {
-            return safe_connection_result(&request.provider, "NOT_CONFIGURED", "No native credential is configured.", None)
+            return safe_connection_result(
+                &request.provider,
+                "NOT_CONFIGURED",
+                "No native credential is configured.",
+                None,
+            )
         }
         Err(_) => {
-            return safe_connection_result(&request.provider, "ERROR", "Native credential storage could not be queried.", None)
+            return safe_connection_result(
+                &request.provider,
+                "ERROR",
+                "Native credential storage could not be queried.",
+                None,
+            )
         }
     };
-    let transport: Arc<dyn zylforge_kernel::ai::transport::HttpTransport> =
-        Arc::new(zylforge_kernel::ai::transport::ReqwestTransport::new().map_err(|e| e.to_string())?);
+    let transport: Arc<dyn zylforge_kernel::ai::transport::HttpTransport> = Arc::new(
+        zylforge_kernel::ai::transport::ReqwestTransport::new().map_err(|e| e.to_string())?,
+    );
     let cfg = zylforge_kernel::ai::config::CloudProviderConfig {
         api_key: secret,
         base_url: request.endpoint,
@@ -227,22 +239,38 @@ pub fn test_ai_provider_connection(request: ProviderConnectionRequest) -> Result
     let result = match request.provider.as_str() {
         "openai-compatible" | "openai" => {
             let provider = zylforge_kernel::ai::providers::OpenAiCompatibleProvider::new(
-                "openai", "OpenAI-compatible", cfg, transport,
+                "openai",
+                "OpenAI-compatible",
+                cfg,
+                transport,
             );
             provider.infer_intent(&intent_request)
         }
         "anthropic-compatible" | "anthropic" => {
             let provider = zylforge_kernel::ai::providers::AnthropicProvider::new(
-                "anthropic", "Anthropic-compatible", cfg, transport,
+                "anthropic",
+                "Anthropic-compatible",
+                cfg,
+                transport,
             );
             provider.infer_intent(&intent_request)
         }
         _ => {
-            return safe_connection_result(&request.provider, "ERROR", "Unsupported provider type.", None)
+            return safe_connection_result(
+                &request.provider,
+                "ERROR",
+                "Unsupported provider type.",
+                None,
+            )
         }
     };
     match result {
-        Ok(response) => safe_connection_result(&request.provider, "READY", "Provider responded successfully.", response.model),
+        Ok(response) => safe_connection_result(
+            &request.provider,
+            "READY",
+            "Provider responded successfully.",
+            response.model,
+        ),
         Err(error) => {
             let reason = format!("Provider connection test failed: {}", error);
             safe_connection_result(
@@ -330,8 +358,19 @@ pub fn ai_register_provider(
     let ready = availability == Availability::Ready.as_str();
     serde_json::to_string(&ProviderConnectionResult {
         provider: request.provider.clone(),
-        status: if ready { "READY" } else if availability == Availability::NotConfigured.as_str() { "NOT_CONFIGURED" } else { "ERROR" }.into(),
-        reason: if ready { format!("{kind_label} registered and ready for chat.") } else { format!("{kind_label} registered but not ready.") },
+        status: if ready {
+            "READY"
+        } else if availability == Availability::NotConfigured.as_str() {
+            "NOT_CONFIGURED"
+        } else {
+            "ERROR"
+        }
+        .into(),
+        reason: if ready {
+            format!("{kind_label} registered and ready for chat.")
+        } else {
+            format!("{kind_label} registered but not ready.")
+        },
         model: Some(request.model.clone()),
     })
     .map_err(|e| e.to_string())
@@ -342,7 +381,10 @@ pub fn ai_register_provider(
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn ai_chat_send(state: State<'_, AppState>, request: serde_json::Value) -> Result<String, String> {
+pub fn ai_chat_send(
+    state: State<'_, AppState>,
+    request: serde_json::Value,
+) -> Result<String, String> {
     let request: zylforge_kernel::ai::chat::ChatRequest =
         serde_json::from_value(request).map_err(|e| format!("AI_BAD_REQUEST: {e}"))?;
 
@@ -459,8 +501,16 @@ pub fn ai_transcribe_audio(request: TranscribeAudioRequest) -> Result<String, St
     }
     let secret = match crate::credential::read_secret(&request.provider, &request.profile) {
         Ok(Some(secret)) if !secret.is_empty() => secret,
-        Ok(_) => return Err("AI_NOT_CONFIGURED: no native credential is configured for this provider".into()),
-        Err(e) => return Err(format!("AI_CREDENTIAL_ERROR: native credential storage could not be queried: {e}")),
+        Ok(_) => {
+            return Err(
+                "AI_NOT_CONFIGURED: no native credential is configured for this provider".into(),
+            )
+        }
+        Err(e) => {
+            return Err(format!(
+                "AI_CREDENTIAL_ERROR: native credential storage could not be queried: {e}"
+            ))
+        }
     };
     let cfg = zylforge_kernel::ai::config::CloudProviderConfig {
         api_key: secret,

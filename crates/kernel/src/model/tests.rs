@@ -26,7 +26,10 @@ fn definition_integrity_round_trip_preserves_imports_and_all_reference_states() 
     ambiguous.mark_ambiguous("two candidate faces");
     let imported = EntityRef {
         kind: EntityRefKind::Edge,
-        origin: Origin::Imported { import: "import-1".into(), slot: 1 },
+        origin: Origin::Imported {
+            import: "import-1".into(),
+            slot: 1,
+        },
         descriptor: "edge on datum".into(),
         resolution: EntityResolution::Resolved,
     };
@@ -34,7 +37,10 @@ fn definition_integrity_round_trip_preserves_imports_and_all_reference_states() 
     let document = to_v3_document(&ProjectId::from_string("p"), &model);
     let reopened = from_v3_document(&document).unwrap();
     assert_eq!(reopened.imports, model.imports);
-    assert_eq!(reopened.features[1].source_refs, model.features[1].source_refs);
+    assert_eq!(
+        reopened.features[1].source_refs,
+        model.features[1].source_refs
+    );
     assert_eq!(model_fingerprint(&reopened), model_fingerprint(&model));
 }
 
@@ -56,7 +62,10 @@ fn definition_integrity_malformed_persisted_references_are_rejected() {
     for value in [serde_json::json!({}), serde_json::json!([{"kind": "face"}])] {
         let mut broken = document.clone();
         broken["features"][1]["source_refs"] = value;
-        assert!(from_v3_document(&broken).is_err(), "malformed source_refs must not disappear");
+        assert!(
+            from_v3_document(&broken).is_err(),
+            "malformed source_refs must not disappear"
+        );
     }
     let mut broken = document;
     broken["imports"] = serde_json::json!({});
@@ -68,11 +77,19 @@ fn definition_integrity_reference_dependency_survives_save_and_suppression() {
     let mut model = sample_model();
     model.features.truncate(2);
     model.features[1].inputs.clear();
-    model.features[1].source_refs.push(EntityRef::generated(fid("f1"), "body", 0, "source"));
+    model.features[1]
+        .source_refs
+        .push(EntityRef::generated(fid("f1"), "body", 0, "source"));
     model.features[0].authored_index = 5;
     model.features[1].authored_index = 0;
-    for candidate in [model.clone(), from_v3_document(&to_v3_document(&ProjectId::from_string("p"), &model)).unwrap()] {
-        assert_eq!(deterministic_order(&candidate).unwrap(), vec![fid("f1"), fid("f2")]);
+    for candidate in [
+        model.clone(),
+        from_v3_document(&to_v3_document(&ProjectId::from_string("p"), &model)).unwrap(),
+    ] {
+        assert_eq!(
+            deterministic_order(&candidate).unwrap(),
+            vec![fid("f1"), fid("f2")]
+        );
         let mut suppressed = candidate;
         suppressed.features[0].suppressed = true;
         let plan = build_plan(&suppressed).unwrap();
@@ -87,11 +104,22 @@ fn definition_integrity_typed_tool_dependency_orders_and_blocks_after_reopen() {
     model.features.truncate(1);
     model.features[0].authored_index = 9;
     let mut boolean = Feature::new(fid("cut"), FeatureKind::BooleanBody);
-    boolean.parameters.insert("kind".into(), ParameterValue::boolean(BooleanKind::Subtract));
-    boolean.parameters.insert("tool".into(), ParameterValue::feature_ref(fid("f1")));
+    boolean.parameters.insert(
+        "kind".into(),
+        ParameterValue::boolean(BooleanKind::Subtract),
+    );
+    boolean
+        .parameters
+        .insert("tool".into(), ParameterValue::feature_ref(fid("f1")));
     model.features.push(boolean);
-    for mut candidate in [model.clone(), from_v3_document(&to_v3_document(&ProjectId::from_string("p"), &model)).unwrap()] {
-        assert_eq!(deterministic_order(&candidate).unwrap(), vec![fid("f1"), fid("cut")]);
+    for mut candidate in [
+        model.clone(),
+        from_v3_document(&to_v3_document(&ProjectId::from_string("p"), &model)).unwrap(),
+    ] {
+        assert_eq!(
+            deterministic_order(&candidate).unwrap(),
+            vec![fid("f1"), fid("cut")]
+        );
         candidate.features[0].suppressed = true;
         let plan = build_plan(&candidate).unwrap();
         assert_eq!(plan.blocked, vec![fid("cut")]);
@@ -103,10 +131,20 @@ fn definition_integrity_typed_tool_dependency_orders_and_blocks_after_reopen() {
 fn definition_integrity_missing_and_self_dependencies_fail_visibly() {
     let mut model = sample_model();
     model.features.truncate(1);
-    model.features[0].parameters.insert("tool".into(), ParameterValue::feature_ref(fid("missing")));
-    assert!(matches!(deterministic_order(&model), Err(ModelError::ReferenceInvalidated(_))));
-    model.features[0].parameters.insert("tool".into(), ParameterValue::feature_ref(fid("f1")));
-    assert!(matches!(deterministic_order(&model), Err(ModelError::DependencyCycle(_))));
+    model.features[0]
+        .parameters
+        .insert("tool".into(), ParameterValue::feature_ref(fid("missing")));
+    assert!(matches!(
+        deterministic_order(&model),
+        Err(ModelError::ReferenceInvalidated(_))
+    ));
+    model.features[0]
+        .parameters
+        .insert("tool".into(), ParameterValue::feature_ref(fid("f1")));
+    assert!(matches!(
+        deterministic_order(&model),
+        Err(ModelError::DependencyCycle(_))
+    ));
 }
 
 fn fid(s: &str) -> FeatureId {
@@ -135,7 +173,12 @@ fn sample_model() -> Model {
     });
 
     // f1: import step (source).
-    let mut f1 = Feature::new(fid("f1"), FeatureKind::ImportStep { path: "m:/h.stp".into() });
+    let mut f1 = Feature::new(
+        fid("f1"),
+        FeatureKind::ImportStep {
+            path: "m:/h.stp".into(),
+        },
+    );
     f1.authored_index = 0;
 
     // f2: box, uses an aliased parameter for dx.
@@ -215,10 +258,7 @@ fn f1_persistent_feature_ids_survive_round_trip() {
     let restored = from_v3_document(&back).unwrap();
     // IDs preserved exactly.
     let ids: Vec<_> = restored.features.iter().map(|f| f.id.clone()).collect();
-    assert_eq!(
-        ids,
-        vec![fid("f1"), fid("f2"), fid("f3"), fid("f4")]
-    );
+    assert_eq!(ids, vec![fid("f1"), fid("f2"), fid("f3"), fid("f4")]);
 }
 
 #[test]
@@ -321,10 +361,7 @@ fn f1_suppression_excludes_and_blocks() {
 fn f1_regeneration_plan_builds_ordered_intents() {
     let model = sample_model();
     let plan = build_plan(&model).unwrap();
-    assert_eq!(
-        plan.order,
-        vec![fid("f1"), fid("f2"), fid("f3"), fid("f4")]
-    );
+    assert_eq!(plan.order, vec![fid("f1"), fid("f2"), fid("f3"), fid("f4")]);
     // Four intents, first is an import, rest are operations.
     assert_eq!(plan.intents.len(), 4);
     assert!(matches!(
@@ -362,7 +399,12 @@ fn f1_entity_ref_resolution_visibility() {
 fn f1_no_product_specific_feature_kinds() {
     let serialized: Vec<String> = FeatureKind::all()
         .iter()
-        .map(|k| serde_json::to_value(k).unwrap()["kind"].as_str().unwrap().to_string())
+        .map(|k| {
+            serde_json::to_value(k).unwrap()["kind"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
         .collect();
 
     for forbidden in [
@@ -451,22 +493,34 @@ fn drilled_and_filleted_plate() -> Model {
             ],
         }),
     );
-    plate.parameters.insert("dx_mm".into(), ParameterValue::literal(0.0));
-    plate.parameters.insert("dy_mm".into(), ParameterValue::literal(0.0));
-    plate.parameters.insert("dz_mm".into(), ParameterValue::literal(10.0));
+    plate
+        .parameters
+        .insert("dx_mm".into(), ParameterValue::literal(0.0));
+    plate
+        .parameters
+        .insert("dy_mm".into(), ParameterValue::literal(0.0));
+    plate
+        .parameters
+        .insert("dz_mm".into(), ParameterValue::literal(10.0));
 
     let mut drill = Feature::new(
         FeatureId::from_string("f-drill"),
         FeatureKind::PrimitiveCylinder,
     );
     drill.authored_index = 1;
-    drill.parameters.insert("r_mm".into(), ParameterValue::literal(4.0));
-    drill.parameters.insert("h_mm".into(), ParameterValue::literal(30.0));
+    drill
+        .parameters
+        .insert("r_mm".into(), ParameterValue::literal(4.0));
+    drill
+        .parameters
+        .insert("h_mm".into(), ParameterValue::literal(30.0));
 
     let mut cut = Feature::new(FeatureId::from_string("f-cut"), FeatureKind::BooleanBody);
     cut.authored_index = 2;
-    cut.parameters
-        .insert("kind".into(), ParameterValue::boolean(BooleanKind::Subtract));
+    cut.parameters.insert(
+        "kind".into(),
+        ParameterValue::boolean(BooleanKind::Subtract),
+    );
     cut.parameters.insert(
         "tool".into(),
         ParameterValue::feature_ref(FeatureId::from_string("f-drill")),
@@ -495,7 +549,11 @@ fn a_modelled_part_survives_save_reopen_and_replan() {
 
     // Plan it as authored.
     let before = build_plan(&authored).expect("the authored part must plan");
-    assert_eq!(before.order.len(), 4, "all four features must be executable");
+    assert_eq!(
+        before.order.len(),
+        4,
+        "all four features must be executable"
+    );
     assert!(before.blocked.is_empty());
 
     // Save → reopen.
@@ -606,10 +664,7 @@ fn a_mistyped_parameter_role_reports_the_mismatch() {
 /// carried until someone tries to regenerate it.
 #[test]
 fn a_document_carrying_an_invalid_profile_is_rejected_on_open() {
-    let mut doc = to_v3_document(
-        &ProjectId::from_string("p"),
-        &drilled_and_filleted_plate(),
-    );
+    let mut doc = to_v3_document(&ProjectId::from_string("p"), &drilled_and_filleted_plate());
     // Corrupt the plate's profile down to two points — not a face.
     doc["features"][0]["parameters"]["profile"]["value"]["points_mm"] =
         serde_json::json!([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]);
@@ -622,5 +677,3 @@ fn a_document_carrying_an_invalid_profile_is_rejected_on_open() {
         "the error must name the profile defect: {error}"
     );
 }
-
-

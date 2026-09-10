@@ -64,7 +64,10 @@ fn pr3_real_session_transform_chains() {
     let mut session = SessionClient::start(Some(&parser_bin())).unwrap();
     let box_data = session.create_box(100.0, 50.0, 20.0).unwrap();
     let before = box_data.center_mm[0];
-    assert!((before - 50.0).abs() < 1e-6, "box center x before = {before}");
+    assert!(
+        (before - 50.0).abs() < 1e-6,
+        "box center x before = {before}"
+    );
 
     let moved = session.transform(10.0, 0.0, 0.0).unwrap();
     assert!(
@@ -111,7 +114,10 @@ fn pr5_real_session_crash_containment_and_v1_intact() {
     );
 
     // v1 path unchanged: the positional CLI still emits exactly one v1 message.
-    assert_eq!(STEP_PARSER_PROTOCOL_VERSION, 1, "v1 protocol version constant must remain 1");
+    assert_eq!(
+        STEP_PARSER_PROTOCOL_VERSION, 1,
+        "v1 protocol version constant must remain 1"
+    );
     let bin = parser_bin();
     let out = std::process::Command::new(&bin)
         .arg("--create-box")
@@ -122,8 +128,8 @@ fn pr5_real_session_crash_containment_and_v1_intact() {
         .expect("v1 binary must run");
     assert!(out.status.success(), "v1 create-box must exit 0");
     let stdout = String::from_utf8_lossy(&out.stdout);
-    let v1: serde_json::Value = serde_json::from_str(stdout.trim())
-        .expect("v1 output must be a single JSON object");
+    let v1: serde_json::Value =
+        serde_json::from_str(stdout.trim()).expect("v1 output must be a single JSON object");
     assert_eq!(v1["ok"], "true", "v1 ok must be the string \"true\"");
     assert!(
         (v1["data"]["volume_mm3"].as_f64().unwrap() - 100_000.0).abs() < 1e-6,
@@ -175,7 +181,9 @@ fn pr7_real_session_boolean_subtract_drills_a_hole() {
     let plate_slot = session.active_slot().expect("plate slot").to_string();
 
     session.create_cylinder(4.0, 30.0).expect("drill");
-    session.transform(50.0, 30.0, -10.0).expect("position drill");
+    session
+        .transform(50.0, 30.0, -10.0)
+        .expect("position drill");
     let drill_slot = session.active_slot().expect("drill slot").to_string();
 
     let drilled = session

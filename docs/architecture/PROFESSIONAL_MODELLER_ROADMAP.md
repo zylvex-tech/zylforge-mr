@@ -95,7 +95,7 @@ sketch → extrude → pocket → fillet → pattern → save → reopen → edi
 |------|--------|----------|
 | P0-1 Topology identity (face refs after boolean) | ✅ DONE | `resolve_face_references()` 3-strategy, P0-1 regression test |
 | P0-2 Persistent edge identity | ✅ DONE | `geometric_edge_key()` at nm resolution |
-| P0-3 HMAC approval gate | ✅ DONE | Ed25519 `ApprovalToken`, verified at plan + execute |
+| P0-3 HMAC-SHA256 approval gate | ✅ DONE | HMAC-SHA256 `ApprovalToken`, verified at plan + execute |
 | P0-4 Isolated session worker | ✅ DONE | NDJSON protocol, crash containment |
 | P0-5 AI→kernel real path | ✅ DONE | 26 tool calls, no mocks in desktop path |
 | P0-6 CI pipeline | 🔶 Minimal | ubuntu-latest only, billing locked |
@@ -106,7 +106,7 @@ sketch → extrude → pocket → fillet → pattern → save → reopen → edi
 
 | Priority | Item | Effort | Depends On | Blocks |
 |----------|------|--------|------------|--------|
-| **P1-0** | **Fix replay bridge catch-all (Scale/Rotate/Offset/Sew/Clean)** | Small | — | Correctness: these ops error at runtime despite full OCCT impl |
+| **P1-0** | **Fix replay bridge catch-all (Scale/Rotate/Offset/Sew/Clean)** ✅ DONE | Small | — | Correctness: these ops were erroring at runtime despite full OCCT impl |
 | **P1-1** | **Undo/Redo geometry stack** | Large | — | Sketching, Professional workflow |
 | **P1-2** | **2D Sketch constraint solver** | Large | P1-1 (undo) | Professional workflow |
 | **P1-3** | **Sketch canvas on work plane** | Medium | P1-2 | Professional workflow |

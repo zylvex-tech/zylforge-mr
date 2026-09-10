@@ -283,8 +283,7 @@ fn export_cylinder(r: f64, h: f64, out_path: &Path) -> Result<ExportData, String
 /// STEP in a fresh child process (isolation preserved — no Solid ever lives in
 /// the parent).
 fn transform_step(path: &Path, dx: f64, dy: f64, dz: f64) -> Result<ShapeData, String> {
-    let shape =
-        OcctShape::load_step_transform(path, dx, dy, dz).map_err(|e| e.to_string())?;
+    let shape = OcctShape::load_step_transform(path, dx, dy, dz).map_err(|e| e.to_string())?;
     shape_to_data(&shape, format!("transformed({dx},{dy},{dz})mm"))
 }
 
@@ -296,8 +295,7 @@ fn export_transform_step(
     dz: f64,
     out_path: &Path,
 ) -> Result<ExportData, String> {
-    let shape =
-        OcctShape::load_step_transform(path, dx, dy, dz).map_err(|e| e.to_string())?;
+    let shape = OcctShape::load_step_transform(path, dx, dy, dz).map_err(|e| e.to_string())?;
     let bytes = shape.to_step_bytes().map_err(|e| e.to_string())?;
     write_atomic_new(out_path, &bytes)?;
     Ok(ExportData {

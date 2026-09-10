@@ -125,7 +125,7 @@ CAM is a working 2.5D toolpath generator with honest limitations. No connection 
 All 26 AI tool calls reach real OCCT geometry through the plan→approve→execute pipeline:
 
 1. AI emits `StreamToolCallEvent` → presented as proposal notice ("Nothing was built yet")
-2. User approves → `plan_modelling_operation` mints Ed25519 `ApprovalToken`
+2. User approves → `plan_modelling_operation` mints HMAC-SHA256 `ApprovalToken`
 3. `execute_geometry_operation` verifies token → dispatches to real OCCT
 4. No mock paths exist in the desktop app's direct execution flow
 
@@ -251,7 +251,7 @@ Per the directive's explicit exclusions:
 The layered architecture is sound:
 - Model layer (serializable, canonicalizable) → Plan layer (HMAC-gated) → Geometry layer (OCCT FFI) → Session worker (isolated process)
 - Face identity survives boolean/fillet via geometric key fallback
-- Approval gate is genuine Ed25519, verified at both plan and execute
+- Approval gate is genuine HMAC-SHA256, verified at both plan and execute
 - Session worker crash containment is preserved
 
 ---
@@ -260,16 +260,19 @@ The layered architecture is sound:
 
 | Metric | Previous Claim | Current Verified | Delta |
 |--------|---------------|-----------------|-------|
-| Kernel tests | 474+ | **475** | +1 (P0-1 regression) |
+| Kernel tests | 475 | **481** | +6 (P1-0 replay bridge tests) |
 | Frontend tests | 562 | **562** | — |
 | Desktop tests | 50 | **50** | — |
-| VERIFIED ops | 13 | **14** | +1 (Shell) |
-| PARTIAL ops | 16 | **15** | -1 (Shell promoted) |
-| AI tool calls | 27 | **26 active + 1 stubbed** | Honest count |
-| Face identity | PARTIAL | **VERIFIED** | P0-1 fixed |
+| VERIFIED ops | 14 | **18** | +4 (Scale/Rotate/Offset/Clean) |
+| PARTIAL ops | 15 | **11** | -4 (promoted to VERIFIED) |
+| AI tool calls | 26 active + 1 stubbed | **26 active + 1 stubbed** | — |
+| Face identity | VERIFIED | **VERIFIED** | — |
+| Replay bridge | Broken for 5 ops | **All active-body ops wired** | P1-0 fixed |
+| FEA support claims | cylinder/prism falsely advertised | **Box only** | Predicate corrected |
+| Approval mechanism | Ed25519 (incorrect) | **HMAC-SHA256** | Terminology corrected |
 
 ---
 
 ## Q. Conclusion
 
-ZylForge has a working solid modelling kernel with 14 VERIFIED operations, genuine HMAC-gated AI integration, and persistent topology identity. The P0-1 topology defect has been proven and fixed. The path to a professional modeller is a sequence of targeted additions (undo/redo, sketching, multi-body, assembly) — not a rewrite. The biggest immediate wins are fixing the replay bridge catch-all (P1-0, small) and implementing undo/redo (P1-1, medium).
+ZylForge has a working solid modelling kernel with 18 VERIFIED operations, genuine HMAC-SHA256-gated AI integration, and persistent topology identity. The P0-1 topology defect has been proven and fixed. The P1-0 replay bridge catch-all has been fixed. The path to a professional modeller is a sequence of targeted additions (undo/redo, sketching, multi-body, assembly) — not a rewrite. The biggest immediate win is implementing undo/redo (P1-1, medium).

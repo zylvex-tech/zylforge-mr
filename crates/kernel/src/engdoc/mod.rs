@@ -200,10 +200,14 @@ pub struct CutList {
 /// width per cut so the purchased stock length is honest.
 pub fn generate_cut_list(items: &[CutItem], kerf_mm: f64) -> KernelResult<CutList> {
     if items.is_empty() {
-        return Err(KernelError::Geometry("CUTLIST_EMPTY: no cut items supplied".into()));
+        return Err(KernelError::Geometry(
+            "CUTLIST_EMPTY: no cut items supplied".into(),
+        ));
     }
     if !kerf_mm.is_finite() || kerf_mm < 0.0 {
-        return Err(KernelError::Geometry("CUTLIST_BAD_KERF: kerf must be >= 0".into()));
+        return Err(KernelError::Geometry(
+            "CUTLIST_BAD_KERF: kerf must be >= 0".into(),
+        ));
     }
 
     use std::collections::BTreeMap;
@@ -223,9 +227,15 @@ pub fn generate_cut_list(items: &[CutItem], kerf_mm: f64) -> KernelResult<CutLis
             )));
         }
         let key = format!("{}|{}|{}", item.form.label(), item.profile, item.material);
-        let entry = groups
-            .entry(key)
-            .or_insert_with(|| (item.form, item.profile.clone(), item.material.clone(), 0, 0.0));
+        let entry = groups.entry(key).or_insert_with(|| {
+            (
+                item.form,
+                item.profile.clone(),
+                item.material.clone(),
+                0,
+                0.0,
+            )
+        });
         entry.3 += item.quantity;
         entry.4 += item.length_mm * item.quantity as f64;
     }
@@ -250,7 +260,11 @@ pub fn generate_cut_list(items: &[CutItem], kerf_mm: f64) -> KernelResult<CutLis
 
     let total_stock_m = rows.iter().map(|r| r.stock_length_mm).sum::<f64>() / 1000.0;
 
-    Ok(CutList { rows, kerf_mm, total_stock_m })
+    Ok(CutList {
+        rows,
+        kerf_mm,
+        total_stock_m,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -287,9 +301,14 @@ pub struct AssemblyInstructions {
 }
 
 /// Build an ordered assembly instruction set from a sequence of actions.
-pub fn generate_assembly(title: &str, actions: &[AssemblyInput]) -> KernelResult<AssemblyInstructions> {
+pub fn generate_assembly(
+    title: &str,
+    actions: &[AssemblyInput],
+) -> KernelResult<AssemblyInstructions> {
     if actions.is_empty() {
-        return Err(KernelError::Geometry("ASSEMBLY_EMPTY: no actions supplied".into()));
+        return Err(KernelError::Geometry(
+            "ASSEMBLY_EMPTY: no actions supplied".into(),
+        ));
     }
 
     let steps: Vec<AssemblyStep> = actions
@@ -299,7 +318,12 @@ pub fn generate_assembly(title: &str, actions: &[AssemblyInput]) -> KernelResult
             let instruction = if a.detail.trim().is_empty() {
                 format!("{} {}", a.action.trim(), a.part.trim())
             } else {
-                format!("{} {} — {}", a.action.trim(), a.part.trim(), a.detail.trim())
+                format!(
+                    "{} {} — {}",
+                    a.action.trim(),
+                    a.part.trim(),
+                    a.detail.trim()
+                )
             };
             AssemblyStep {
                 step: (i + 1) as u32,
@@ -354,7 +378,11 @@ mod tests {
         assert_eq!(bom.total_parts, 6);
         // 2 * 7.85 + 4 * (0.5e6 * 2700e-9) = 15.7 + 4*0.00135e3? recompute:
         // aluminum unit = 500000 * 1e-9 * 2700 = 1.35 kg; x4 = 5.4; steel 15.7; total 21.1
-        assert!((bom.total_mass_kg - 21.1).abs() < 1e-6, "got {}", bom.total_mass_kg);
+        assert!(
+            (bom.total_mass_kg - 21.1).abs() < 1e-6,
+            "got {}",
+            bom.total_mass_kg
+        );
         assert_eq!(bom.materials_used.len(), 2);
         assert_eq!(bom.lines[0].item, 1);
     }
@@ -420,9 +448,21 @@ mod tests {
     #[test]
     fn assembly_numbers_steps_in_order() {
         let actions = vec![
-            AssemblyInput { part: "Base".into(), action: "Place".into(), detail: "on datum A".into() },
-            AssemblyInput { part: "Column".into(), action: "Fasten".into(), detail: "M8 × 4, 25 N·m".into() },
-            AssemblyInput { part: "Cap".into(), action: "Press-fit".into(), detail: String::new() },
+            AssemblyInput {
+                part: "Base".into(),
+                action: "Place".into(),
+                detail: "on datum A".into(),
+            },
+            AssemblyInput {
+                part: "Column".into(),
+                action: "Fasten".into(),
+                detail: "M8 × 4, 25 N·m".into(),
+            },
+            AssemblyInput {
+                part: "Cap".into(),
+                action: "Press-fit".into(),
+                detail: String::new(),
+            },
         ];
         let asm = generate_assembly("Gearbox housing", &actions).unwrap();
         assert_eq!(asm.steps.len(), 3);

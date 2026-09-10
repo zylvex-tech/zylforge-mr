@@ -1,7 +1,7 @@
 # ZylForge Education — Identity Architecture
 
 > Contracts and interfaces for the unified ZylForge identity model.
-> Status: Architecture (no cloud authentication implemented). Date: 2026-09-10.
+> **Status: ARCHITECTURE ONLY / NOT IMPLEMENTED.** No identity code exists in the Android app. Date: 2026-09-10.
 
 ---
 

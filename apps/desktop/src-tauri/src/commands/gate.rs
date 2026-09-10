@@ -56,9 +56,9 @@ pub fn measure_constraints(
     let request: MeasureConstraintsRequest =
         serde_json::from_value(request).map_err(|e| format!("CONSTRAINT_BAD_REQUEST: {e}"))?;
     let loaded = state.loaded_shape.lock().map_err(|e| e.to_string())?;
-    let shape = loaded
-        .as_ref()
-        .ok_or_else(|| "no STEP shape is loaded; load a shape or execute an operation first".to_string())?;
+    let shape = loaded.as_ref().ok_or_else(|| {
+        "no STEP shape is loaded; load a shape or execute an operation first".to_string()
+    })?;
     let facts = gate::facts_from_shape(shape, request.material.as_deref());
     let set = constraint::ConstraintEvaluator::evaluate(&request.constraints, &facts);
     serde_json::to_string(&set).map_err(|e| e.to_string())

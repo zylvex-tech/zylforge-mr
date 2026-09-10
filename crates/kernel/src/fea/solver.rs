@@ -16,10 +16,14 @@ pub fn solve(setup: &FeaSetup) -> KernelResult<FeaResults> {
     let mat = &setup.material;
 
     if mesh.nodes.is_empty() {
-        return Err(KernelError::Geometry("FEA_EMPTY_MESH: mesh has no nodes".into()));
+        return Err(KernelError::Geometry(
+            "FEA_EMPTY_MESH: mesh has no nodes".into(),
+        ));
     }
     if mesh.elements.is_empty() {
-        return Err(KernelError::Geometry("FEA_NO_ELEMENTS: mesh has no elements".into()));
+        return Err(KernelError::Geometry(
+            "FEA_NO_ELEMENTS: mesh has no elements".into(),
+        ));
     }
 
     let n_nodes = mesh.nodes.len();
@@ -27,7 +31,9 @@ pub fn solve(setup: &FeaSetup) -> KernelResult<FeaResults> {
 
     // Validate material properties
     if mat.elastic_modulus_pa <= 0.0 || !mat.elastic_modulus_pa.is_finite() {
-        return Err(KernelError::Geometry("FEA_INVALID_E: elastic modulus must be positive".into()));
+        return Err(KernelError::Geometry(
+            "FEA_INVALID_E: elastic modulus must be positive".into(),
+        ));
     }
     if mat.poisson_ratio <= -1.0 || mat.poisson_ratio >= 0.5 || !mat.poisson_ratio.is_finite() {
         return Err(KernelError::Geometry(
@@ -36,11 +42,7 @@ pub fn solve(setup: &FeaSetup) -> KernelResult<FeaResults> {
     }
 
     // Build node position lookup
-    let node_pos: Vec<[f64; 3]> = mesh
-        .nodes
-        .iter()
-        .map(|n| [n.x, n.y, n.z])
-        .collect();
+    let node_pos: Vec<[f64; 3]> = mesh.nodes.iter().map(|n| [n.x, n.y, n.z]).collect();
 
     // Assemble global stiffness matrix (dense, column-major)
     // For v1, use dense matrix for simplicity. Production would use sparse.
@@ -50,7 +52,12 @@ pub fn solve(setup: &FeaSetup) -> KernelResult<FeaResults> {
     let c = constitutive_matrix(mat);
 
     for elem in &mesh.elements {
-        let ids = [elem.n0 as usize, elem.n1 as usize, elem.n2 as usize, elem.n3 as usize];
+        let ids = [
+            elem.n0 as usize,
+            elem.n1 as usize,
+            elem.n2 as usize,
+            elem.n3 as usize,
+        ];
         let coords: Vec<[f64; 3]> = ids.iter().map(|&i| node_pos[i]).collect();
 
         let k_elem = element_stiffness(&coords, &c)?;
@@ -171,7 +178,9 @@ fn constitutive_matrix(mat: &FeaMaterial) -> [[f64; 6]; 6] {
 fn element_stiffness(coords: &[[f64; 3]], c: &[[f64; 6]; 6]) -> KernelResult<[f64; 144]> {
     let volume = tetra_volume(coords);
     if volume <= 0.0 {
-        return Err(KernelError::Geometry("FEA_NEGATIVE_VOLUME: degenerate tetrahedron".into()));
+        return Err(KernelError::Geometry(
+            "FEA_NEGATIVE_VOLUME: degenerate tetrahedron".into(),
+        ));
     }
 
     // Compute B matrix (6×12)
@@ -295,7 +304,12 @@ fn tetra_volume(coords: &[[f64; 3]]) -> f64 {
 fn apply_loads(f: &mut [f64], setup: &FeaSetup, node_pos: &[[f64; 3]]) -> KernelResult<()> {
     for bc in &setup.boundary_conditions {
         match bc {
-            super::BoundaryCondition::Force { node_ids, fx, fy, fz } => {
+            super::BoundaryCondition::Force {
+                node_ids,
+                fx,
+                fy,
+                fz,
+            } => {
                 // Distribute force equally among all nodes
                 let n = node_ids.len() as f64;
                 if n == 0.0 {
@@ -313,7 +327,10 @@ fn apply_loads(f: &mut [f64], setup: &FeaSetup, node_pos: &[[f64; 3]]) -> Kernel
                     f[i * 3 + 2] += fz / n;
                 }
             }
-            super::BoundaryCondition::Pressure { face_nodes, pressure_pa } => {
+            super::BoundaryCondition::Pressure {
+                face_nodes,
+                pressure_pa,
+            } => {
                 // Convert pressure to nodal forces on triangular faces
                 for face in face_nodes {
                     let [n0, n1, n2] = *face;
@@ -332,13 +349,20 @@ fn apply_loads(f: &mut [f64], setup: &FeaSetup, node_pos: &[[f64; 3]]) -> Kernel
 
                     // Face area = 0.5 * |normal|
                     let area = 0.5
-                        * (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+                        * (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2])
+                            .sqrt();
 
                     // Force = pressure * area, distributed equally to 3 nodes
                     let f_mag = pressure_pa * area / 3.0;
-                    let normal_len = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+                    let normal_len =
+                        (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2])
+                            .sqrt();
                     let n_hat = if normal_len > 1e-30 {
-                        [normal[0] / normal_len, normal[1] / normal_len, normal[2] / normal_len]
+                        [
+                            normal[0] / normal_len,
+                            normal[1] / normal_len,
+                            normal[2] / normal_len,
+                        ]
                     } else {
                         continue; // Degenerate face
                     };
@@ -397,7 +421,8 @@ fn gauss_solve(a: &[f64], b: &[f64], n: usize) -> KernelResult<Vec<f64>> {
 
         if max_val < 1e-30 {
             return Err(KernelError::Geometry(
-                "FEA_SINGULAR_MATRIX: stiffness matrix is singular. Check boundary conditions.".into(),
+                "FEA_SINGULAR_MATRIX: stiffness matrix is singular. Check boundary conditions."
+                    .into(),
             ));
         }
 
@@ -444,7 +469,12 @@ fn compute_element_stresses(
     let mut stresses = Vec::with_capacity(mesh.elements.len());
 
     for elem in &mesh.elements {
-        let ids = [elem.n0 as usize, elem.n1 as usize, elem.n2 as usize, elem.n3 as usize];
+        let ids = [
+            elem.n0 as usize,
+            elem.n1 as usize,
+            elem.n2 as usize,
+            elem.n3 as usize,
+        ];
         let coords: Vec<[f64; 3]> = ids.iter().map(|&i| node_pos[i]).collect();
         let volume = tetra_volume(&coords);
 
@@ -497,7 +527,7 @@ fn compute_element_stresses(
             + (szz - sxx).powi(2)
             + 6.0 * (tyz.powi(2) + txz.powi(2) + txy.powi(2)))
         .sqrt()
-        / std::f64::consts::SQRT_2;
+            / std::f64::consts::SQRT_2;
 
         // Safety factor
         let safety_factor = if von_mises > 1e-10 {
@@ -581,7 +611,8 @@ mod tests {
         let expected_displacement = expected_stress / mat.elastic_modulus_pa * dx; // ~5e-5 m
 
         // Check max displacement is close to expected
-        let rel_error = (results.max_displacement_m - expected_displacement).abs() / expected_displacement;
+        let rel_error =
+            (results.max_displacement_m - expected_displacement).abs() / expected_displacement;
         assert!(
             rel_error < 0.05,
             "displacement error too large: got {}, expected {}, rel_error={}",
@@ -591,8 +622,7 @@ mod tests {
         );
 
         // Check von Mises stress is close to expected
-        let stress_rel_error =
-            (results.max_von_mises_pa - expected_stress).abs() / expected_stress;
+        let stress_rel_error = (results.max_von_mises_pa - expected_stress).abs() / expected_stress;
         assert!(
             stress_rel_error < 0.15,
             "stress error too large: got {}, expected {}, rel_error={}",

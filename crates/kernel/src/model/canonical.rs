@@ -47,7 +47,12 @@ fn strip_unstable(v: Value) -> Value {
             for (k, val) in map {
                 if matches!(
                     k.as_str(),
-                    "provenance" | "state" | "error" | "generated_refs" | "source_refs" | "verification"
+                    "provenance"
+                        | "state"
+                        | "error"
+                        | "generated_refs"
+                        | "source_refs"
+                        | "verification"
                 ) {
                     continue;
                 }

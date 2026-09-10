@@ -21,11 +21,9 @@ android {
             storeFile = file("zylforge-release.keystore")
             storePassword = System.getenv("ZYLFORGE_KEYSTORE_PASSWORD")
                 ?: (findProperty("ZYLFORGE_KEYSTORE_PASSWORD") as String?)
-                ?: error("ZYLFORGE_KEYSTORE_PASSWORD not set. Export env var or add to gradle.properties.")
             keyAlias = "zylforge"
             keyPassword = System.getenv("ZYLFORGE_KEY_PASSWORD")
                 ?: (findProperty("ZYLFORGE_KEY_PASSWORD") as String?)
-                ?: error("ZYLFORGE_KEY_PASSWORD not set. Export env var or add to gradle.properties.")
         }
     }
 
@@ -69,4 +67,6 @@ dependencies {
     implementation(libs.koin.androidx.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.core.splashscreen)
+    testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 }

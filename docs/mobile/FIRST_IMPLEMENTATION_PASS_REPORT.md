@@ -115,7 +115,7 @@ Key decisions:
 
 | Tier | Price | What's Unlocked |
 |---|---|---|
-| **Free** | $0 | 1 path per domain, quizzes, local evidence, full 3D viewport, offline |
+| **Free** | $0 | 1 path overall, quizzes, local evidence, full 3D viewport, offline |
 | **Individual** | ~$10/mo (illustrative) | All paths, practicals, portable evidence, skill analytics |
 | **Institution** | Per-seat (illustrative) | Custom curriculum, instructor dashboard, compliance reporting |
 | **Enterprise** | Custom | Custom content, on-premise, air-gapped, integrations |

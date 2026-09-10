@@ -53,7 +53,11 @@ pub fn select_shape_entity(
 }
 
 #[tauri::command]
-pub fn select_entity(state: State<'_, AppState>, kind: String, id: String) -> Result<String, String> {
+pub fn select_entity(
+    state: State<'_, AppState>,
+    kind: String,
+    id: String,
+) -> Result<String, String> {
     let loaded_shape = state.loaded_shape.lock().map_err(|e| e.to_string())?;
     select_shape_entity(loaded_shape.as_ref(), &kind, &id)
 }
@@ -73,7 +77,10 @@ pub fn nl_to_intent(state: State<'_, AppState>, prompt: String) -> Result<String
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn plan_geometry_operation(state: State<'_, AppState>, prompt: String) -> Result<String, String> {
+pub fn plan_geometry_operation(
+    state: State<'_, AppState>,
+    prompt: String,
+) -> Result<String, String> {
     let plan = zylforge_kernel::plan::plan_geometry_operation(&prompt, &state.approval_authority)
         .map_err(|e| e.to_string())?;
     serde_json::to_string(&plan).map_err(|e| e.to_string())
@@ -85,8 +92,8 @@ pub fn plan_modelling_operation(
     operation: Option<serde_json::Value>,
 ) -> Result<String, String> {
     let value = operation.ok_or_else(|| "a modelling operation is required".to_string())?;
-    let operation: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(value)
-        .map_err(|e| format!("MODELLING_OPERATION_INVALID: {e}"))?;
+    let operation: zylforge_kernel::plan::PlannedOperation =
+        serde_json::from_value(value).map_err(|e| format!("MODELLING_OPERATION_INVALID: {e}"))?;
 
     validate_modelling_operation(&operation)?;
 
@@ -114,41 +121,65 @@ pub fn validate_modelling_operation(
         }
         Op::BooleanActive { tool_feature, .. } => {
             if tool_feature.trim().is_empty() {
-                return Err("BOOLEAN_TOOL_MISSING: a boolean must name the feature supplying its tool body".into());
+                return Err(
+                    "BOOLEAN_TOOL_MISSING: a boolean must name the feature supplying its tool body"
+                        .into(),
+                );
             }
             Ok(())
         }
         Op::LoftActive { sections, .. } => {
             if sections.len() < 2 {
-                return Err("LOFT_REQUIRES_SECTIONS: a loft needs at least 2 cross-sections".into());
+                return Err(
+                    "LOFT_REQUIRES_SECTIONS: a loft needs at least 2 cross-sections".into(),
+                );
             }
             for (i, profile) in sections.iter().enumerate() {
-                profile.validate().map_err(|e| format!("section {}: {}", i + 1, e))?;
+                profile
+                    .validate()
+                    .map_err(|e| format!("section {}: {}", i + 1, e))?;
             }
             Ok(())
         }
-        Op::SweepActive { profile, spine_points_mm, .. } => {
+        Op::SweepActive {
+            profile,
+            spine_points_mm,
+            ..
+        } => {
             profile.validate().map_err(|e| e.to_string())?;
             if spine_points_mm.len() < 2 {
                 return Err("SWEEP_REQUIRES_SPINE: a sweep needs at least 2 spine points".into());
             }
             Ok(())
         }
-        Op::RevolveActive { profile, axis_direction, angle_rad, .. } => {
+        Op::RevolveActive {
+            profile,
+            axis_direction,
+            angle_rad,
+            ..
+        } => {
             profile.validate().map_err(|e| e.to_string())?;
             let len_sq = axis_direction[0] * axis_direction[0]
                 + axis_direction[1] * axis_direction[1]
                 + axis_direction[2] * axis_direction[2];
             if len_sq < 1e-6 {
-                return Err("REVOLVE_DEGENERATE_AXIS: axis direction must not be zero-length".into());
+                return Err(
+                    "REVOLVE_DEGENERATE_AXIS: axis direction must not be zero-length".into(),
+                );
             }
             if !angle_rad.is_finite() || *angle_rad <= 0.0 {
-                return Err("REVOLVE_INVALID_ANGLE: angle must be a positive number in radians".into());
+                return Err(
+                    "REVOLVE_INVALID_ANGLE: angle must be a positive number in radians".into(),
+                );
             }
             Ok(())
         }
         Op::CreateBox { .. } | Op::CreateCylinder { .. } | Op::TranslateActive { .. } => Ok(()),
-        Op::HoleActive { radius_mm, depth_mm, .. } => {
+        Op::HoleActive {
+            radius_mm,
+            depth_mm,
+            ..
+        } => {
             if !radius_mm.is_finite() || *radius_mm <= 0.0 {
                 return Err("HOLE_INVALID_RADIUS: radius must be a positive number".into());
             }
@@ -163,7 +194,11 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
-        Op::RectPatternActive { count_1, spacing_1_mm, .. } => {
+        Op::RectPatternActive {
+            count_1,
+            spacing_1_mm,
+            ..
+        } => {
             if *count_1 < 1 {
                 return Err("PATTERN_INVALID_COUNT: count must be at least 1".into());
             }
@@ -172,12 +207,16 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
-        Op::CircPatternActive { count, angle_rad, .. } => {
+        Op::CircPatternActive {
+            count, angle_rad, ..
+        } => {
             if *count < 1 {
                 return Err("PATTERN_INVALID_COUNT: count must be at least 1".into());
             }
             if !angle_rad.is_finite() || *angle_rad <= 0.0 {
-                return Err("PATTERN_INVALID_ANGLE: angle must be a positive number in radians".into());
+                return Err(
+                    "PATTERN_INVALID_ANGLE: angle must be a positive number in radians".into(),
+                );
             }
             Ok(())
         }
@@ -186,7 +225,9 @@ pub fn validate_modelling_operation(
                 + plane_normal[1] * plane_normal[1]
                 + plane_normal[2] * plane_normal[2];
             if len_sq < 1e-6 {
-                return Err("MIRROR_DEGENERATE_NORMAL: plane normal must not be zero-length".into());
+                return Err(
+                    "MIRROR_DEGENERATE_NORMAL: plane normal must not be zero-length".into(),
+                );
             }
             Ok(())
         }
@@ -198,9 +239,13 @@ pub fn validate_modelling_operation(
             Ok(())
         }
         Op::CreateWorkAxis { direction, .. } => {
-            let len_sq = direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2];
+            let len_sq = direction[0] * direction[0]
+                + direction[1] * direction[1]
+                + direction[2] * direction[2];
             if len_sq < 1e-6 {
-                return Err("WORKAXIS_DEGENERATE_DIRECTION: direction must not be zero-length".into());
+                return Err(
+                    "WORKAXIS_DEGENERATE_DIRECTION: direction must not be zero-length".into(),
+                );
             }
             Ok(())
         }
@@ -226,7 +271,10 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
-        Op::CreateTorus { r_major_mm, r_minor_mm } => {
+        Op::CreateTorus {
+            r_major_mm,
+            r_minor_mm,
+        } => {
             if !r_major_mm.is_finite() || *r_major_mm < 0.01 {
                 return Err("TORUS_INVALID_MAJOR: major radius must be at least 0.01 mm".into());
             }
@@ -234,7 +282,9 @@ pub fn validate_modelling_operation(
                 return Err("TORUS_INVALID_MINOR: minor radius must be at least 0.01 mm".into());
             }
             if *r_major_mm <= *r_minor_mm {
-                return Err("TORUS_MAJOR_NOT_GREATER: major radius must exceed minor radius".into());
+                return Err(
+                    "TORUS_MAJOR_NOT_GREATER: major radius must exceed minor radius".into(),
+                );
             }
             Ok(())
         }
@@ -244,12 +294,18 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
-        Op::RotateActive { axis_direction, angle_rad, .. } => {
+        Op::RotateActive {
+            axis_direction,
+            angle_rad,
+            ..
+        } => {
             let len_sq = axis_direction[0] * axis_direction[0]
                 + axis_direction[1] * axis_direction[1]
                 + axis_direction[2] * axis_direction[2];
             if len_sq < 1e-6 {
-                return Err("ROTATE_DEGENERATE_AXIS: axis direction must not be zero-length".into());
+                return Err(
+                    "ROTATE_DEGENERATE_AXIS: axis direction must not be zero-length".into(),
+                );
             }
             if !angle_rad.is_finite() {
                 return Err("ROTATE_INVALID_ANGLE: angle must be finite".into());
@@ -269,7 +325,11 @@ pub fn validate_modelling_operation(
             Ok(())
         }
         Op::CleanActive => Ok(()),
-        Op::DraftAngle { angle_rad, pull_direction, .. } => {
+        Op::DraftAngle {
+            angle_rad,
+            pull_direction,
+            ..
+        } => {
             if !angle_rad.is_finite() || *angle_rad <= 0.0 {
                 return Err("DRAFT_INVALID_ANGLE: angle must be a positive number".into());
             }
@@ -277,7 +337,9 @@ pub fn validate_modelling_operation(
                 + pull_direction[1] * pull_direction[1]
                 + pull_direction[2] * pull_direction[2];
             if len_sq < 1e-6 {
-                return Err("DRAFT_DEGENERATE_DIRECTION: pull direction must not be zero-length".into());
+                return Err(
+                    "DRAFT_DEGENERATE_DIRECTION: pull direction must not be zero-length".into(),
+                );
             }
             Ok(())
         }

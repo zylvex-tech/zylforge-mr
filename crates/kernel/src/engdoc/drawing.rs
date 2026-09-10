@@ -95,7 +95,9 @@ fn project_point(p: [f64; 3], kind: ViewKind) -> [f64; 2] {
 /// Project a set of 3D edge polylines into a 2D view.
 pub fn project_view(edges: &[Vec<[f64; 3]>], kind: ViewKind) -> KernelResult<ProjectedView> {
     if edges.is_empty() {
-        return Err(KernelError::Geometry("DRAWING_NO_EDGES: nothing to project".into()));
+        return Err(KernelError::Geometry(
+            "DRAWING_NO_EDGES: nothing to project".into(),
+        ));
     }
 
     let mut polylines: Vec<Vec<[f64; 2]>> = Vec::with_capacity(edges.len());
@@ -111,7 +113,9 @@ pub fn project_view(edges: &[Vec<[f64; 3]>], kind: ViewKind) -> KernelResult<Pro
         let mut poly = Vec::with_capacity(edge.len());
         for &p in edge {
             if !p.iter().all(|c| c.is_finite()) {
-                return Err(KernelError::Geometry("DRAWING_NON_FINITE: edge point is not finite".into()));
+                return Err(KernelError::Geometry(
+                    "DRAWING_NON_FINITE: edge point is not finite".into(),
+                ));
             }
             let q = project_point(p, kind);
             xmin = xmin.min(q[0]);
@@ -166,10 +170,14 @@ pub fn generate_drawing(
     date: &str,
 ) -> KernelResult<TechnicalDrawing> {
     if edges.is_empty() {
-        return Err(KernelError::Geometry("DRAWING_NO_EDGES: nothing to draw".into()));
+        return Err(KernelError::Geometry(
+            "DRAWING_NO_EDGES: nothing to draw".into(),
+        ));
     }
     if !bbox_mm.iter().all(|c| c.is_finite()) {
-        return Err(KernelError::Geometry("DRAWING_BAD_BBOX: bounding box is not finite".into()));
+        return Err(KernelError::Geometry(
+            "DRAWING_BAD_BBOX: bounding box is not finite".into(),
+        ));
     }
 
     let dx = (bbox_mm[3] - bbox_mm[0]).abs();
@@ -185,9 +193,18 @@ pub fn generate_drawing(
     ];
 
     let dimensions = vec![
-        Dimension { label: "Length (X)".into(), value_mm: dx },
-        Dimension { label: "Width (Y)".into(), value_mm: dy },
-        Dimension { label: "Height (Z)".into(), value_mm: dz },
+        Dimension {
+            label: "Length (X)".into(),
+            value_mm: dx,
+        },
+        Dimension {
+            label: "Width (Y)".into(),
+            value_mm: dy,
+        },
+        Dimension {
+            label: "Height (Z)".into(),
+            value_mm: dz,
+        },
     ];
 
     let title_block = TitleBlock {
@@ -217,14 +234,29 @@ mod tests {
     fn box_edges() -> Vec<Vec<[f64; 3]>> {
         let (x, y, z) = (20.0, 10.0, 5.0);
         let c = [
-            [0.0, 0.0, 0.0], [x, 0.0, 0.0], [x, y, 0.0], [0.0, y, 0.0],
-            [0.0, 0.0, z], [x, 0.0, z], [x, y, z], [0.0, y, z],
+            [0.0, 0.0, 0.0],
+            [x, 0.0, 0.0],
+            [x, y, 0.0],
+            [0.0, y, 0.0],
+            [0.0, 0.0, z],
+            [x, 0.0, z],
+            [x, y, z],
+            [0.0, y, z],
         ];
         let seg = |a: usize, b: usize| vec![c[a], c[b]];
         vec![
-            seg(0, 1), seg(1, 2), seg(2, 3), seg(3, 0), // bottom
-            seg(4, 5), seg(5, 6), seg(6, 7), seg(7, 4), // top
-            seg(0, 4), seg(1, 5), seg(2, 6), seg(3, 7), // verticals
+            seg(0, 1),
+            seg(1, 2),
+            seg(2, 3),
+            seg(3, 0), // bottom
+            seg(4, 5),
+            seg(5, 6),
+            seg(6, 7),
+            seg(7, 4), // top
+            seg(0, 4),
+            seg(1, 5),
+            seg(2, 6),
+            seg(3, 7), // verticals
         ]
     }
 
@@ -263,7 +295,15 @@ mod tests {
     #[test]
     fn full_drawing_has_four_views_and_three_dimensions() {
         let bbox = [0.0, 0.0, 0.0, 20.0, 10.0, 5.0];
-        let dwg = generate_drawing("Test Block", "A36 Steel", &box_edges(), bbox, "ZylForge", "2026-09-08").unwrap();
+        let dwg = generate_drawing(
+            "Test Block",
+            "A36 Steel",
+            &box_edges(),
+            bbox,
+            "ZylForge",
+            "2026-09-08",
+        )
+        .unwrap();
         assert_eq!(dwg.views.len(), 4);
         assert_eq!(dwg.dimensions.len(), 3);
         assert!((dwg.dimensions[0].value_mm - 20.0).abs() < 1e-9);

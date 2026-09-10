@@ -15,24 +15,24 @@ use zylforge_kernel::{
         DecisionAction, DecisionAuthority, DecisionLog, DecisionProjectContext, DecisionSnapshot,
     },
     geometry::{isolated_parser::ShapeData, EdgeData, FaceData, GeometryEngine, ShapeHandle},
+    init as kernel_init,
     institution::{
         authorize as institution_authorize_action, ActionRequest as InstitutionActionRequest,
         AuditChain, AuditRecord, SafetyPolicy, SystemRole,
     },
-    init as kernel_init,
     measurement,
     plan::ApprovedOperation,
 };
-mod credential;
 mod commands;
-use commands::*;
-pub use commands::util::replace_file_with_backup;
-pub use commands::util::has_step_extension;
+mod credential;
 pub use commands::util::has_project_extension;
-pub use commands::util::unix_time_ms;
+pub use commands::util::has_step_extension;
+pub use commands::util::replace_file_with_backup;
 pub use commands::util::serialize_shape;
 pub use commands::util::serialize_shape_data;
 pub use commands::util::serialize_shape_data_with_volume;
+pub use commands::util::unix_time_ms;
+use commands::*;
 
 /// The Phase 7 session project context: which project the desktop session is
 /// currently bound to. Set when a project document is saved or opened. The
@@ -161,9 +161,8 @@ fn submission_attest(model: String, tier: String) -> Result<String, String> {
             .to_string()
     })?;
     let issued_at = (unix_time_ms() / 1000) as u64;
-    let attestation =
-        zylforge_kernel::model::issue_attestation(&key, &model, tier, issued_at)
-            .map_err(|e| e.to_string())?;
+    let attestation = zylforge_kernel::model::issue_attestation(&key, &model, tier, issued_at)
+        .map_err(|e| e.to_string())?;
     serde_json::to_string(&attestation).map_err(|e| e.to_string())
 }
 
@@ -285,8 +284,8 @@ struct ReleaseRequest {
 /// claim a digest the geometry on disk does not have.
 #[tauri::command]
 fn release_issue_certificate(request: serde_json::Value) -> Result<String, String> {
-    let request: ReleaseRequest = serde_json::from_value(request)
-        .map_err(|e| format!("RELEASE_REQUEST_INVALID: {e}"))?;
+    let request: ReleaseRequest =
+        serde_json::from_value(request).map_err(|e| format!("RELEASE_REQUEST_INVALID: {e}"))?;
     let keys = release_keypair().ok_or_else(|| {
         "RELEASE_KEY_UNAVAILABLE: no credential backend is available, so a verifiable release \
          certificate cannot be signed"
@@ -326,10 +325,7 @@ fn release_issue_certificate(request: serde_json::Value) -> Result<String, Strin
 /// The shop floor uses the standalone `zylforge-verify` binary; this exists so an
 /// engineer can confirm what an operator will see before handing the part over.
 #[tauri::command]
-fn release_verify_certificate(
-    certificate: String,
-    step_path: String,
-) -> Result<String, String> {
+fn release_verify_certificate(certificate: String, step_path: String) -> Result<String, String> {
     let certificate: zylforge_kernel::release::ReleaseCertificate =
         serde_json::from_str(&certificate)
             .or_else(|_| {
@@ -346,8 +342,11 @@ fn release_verify_certificate(
         .map_err(|e| format!("RELEASE_STEP_INVALID: {e}"))?;
     let bytes = fs::read(&step).map_err(|e| format!("RELEASE_STEP_UNREADABLE: {e}"))?;
 
-    let verdict =
-        zylforge_kernel::release::verify_release_certificate(&keys.public_hex, &certificate, &bytes);
+    let verdict = zylforge_kernel::release::verify_release_certificate(
+        &keys.public_hex,
+        &certificate,
+        &bytes,
+    );
     serde_json::to_string(&serde_json::json!({
         "verdict": verdict,
         "may_manufacture": verdict.may_manufacture(),
@@ -390,8 +389,8 @@ fn author_model_feature(
         student_modified: bool,
     }
 
-    let request: AuthorRequest = serde_json::from_value(request)
-        .map_err(|e| format!("AUTHOR_REQUEST_INVALID: {e}"))?;
+    let request: AuthorRequest =
+        serde_json::from_value(request).map_err(|e| format!("AUTHOR_REQUEST_INVALID: {e}"))?;
 
     // An honest origin needs both flags interpreted together; anything else is a
     // contradictory request and is refused rather than guessed.
@@ -414,8 +413,11 @@ fn author_model_feature(
     // Validation before anything enters the model, so an impossible profile is
     // refused at authoring time rather than surviving until regeneration.
     validate_modelling_operation(&operation)?;
-    let parameters = zylforge_kernel::model::parameters_of_operation(&operation)
-        .ok_or_else(|| "AUTHOR_IMPORT_UNSUPPORTED: an import is a file event, not an authored feature".to_string())?;
+    let parameters =
+        zylforge_kernel::model::parameters_of_operation(&operation).ok_or_else(|| {
+            "AUTHOR_IMPORT_UNSUPPORTED: an import is a file event, not an authored feature"
+                .to_string()
+        })?;
 
     let mut model = state.session_model.lock().map_err(|e| e.to_string())?;
     let feature_id =
@@ -496,9 +498,12 @@ fn execute_geometry_operation_inner(
     // keeps crash isolation (each op spawns a new sidecar) while making the
     // scene persist across chat turns.
     let mut doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
-    let data =
-        zylforge_kernel::plan::execute_with_document(&approved, &state.approval_authority, &mut doc)
-            .map_err(|e| e.to_string())?;
+    let data = zylforge_kernel::plan::execute_with_document(
+        &approved,
+        &state.approval_authority,
+        &mut doc,
+    )
+    .map_err(|e| e.to_string())?;
     let mut loaded_shape = state.loaded_shape.lock().map_err(|e| e.to_string())?;
     *loaded_shape = Some(ShapeHandle::from_shape_data(data.clone()));
     serialize_shape_data(&data)
@@ -552,7 +557,10 @@ fn clear_geometry_document(state: State<'_, AppState>) -> Result<(), String> {
 fn model_available_operations(state: State<'_, AppState>) -> Result<String, String> {
     let model = state.session_model.lock().map_err(|e| e.to_string())?;
     let ops = zylforge_kernel::model::capability::available_operations(&model);
-    let names: Vec<&str> = ops.iter().map(|k| zylforge_kernel::model::capability::operation_name(k)).collect();
+    let names: Vec<&str> = ops
+        .iter()
+        .map(|k| zylforge_kernel::model::capability::operation_name(k))
+        .collect();
     serde_json::to_string(&names).map_err(|e| e.to_string())
 }
 
@@ -650,28 +658,31 @@ fn export_geometry_operation_inner(
     // without manually mkdir-ing first.
     if let Some(parent) = target.parent() {
         if !parent.exists() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("could not create export directory {}: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent).map_err(|e| {
+                format!(
+                    "could not create export directory {}: {e}",
+                    parent.display()
+                )
+            })?;
         }
     }
     // The ISOLATED worker builds the solid, serializes the STEP bytes, and
     // writes the file atomically (refusing overwrite). For operations that
     // exist only in the document (e.g. TranslateActive), export the active
     // body's STEP bytes from the document instead.
-    let bytes: usize = zylforge_kernel::plan::export_step_bytes_to_path(&approved, authority, &target)
-        .or_else(|_export_err| -> Result<usize, String> {
-            // Fallback: the operation needs the document (TranslateActive).
-            let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
-            let step_bytes = zylforge_kernel::plan::export_document_active_step_bytes(
-                &approved,
-                authority,
-                &doc,
-            )
+    let bytes: usize =
+        zylforge_kernel::plan::export_step_bytes_to_path(&approved, authority, &target)
+            .or_else(|_export_err| -> Result<usize, String> {
+                // Fallback: the operation needs the document (TranslateActive).
+                let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+                let step_bytes = zylforge_kernel::plan::export_document_active_step_bytes(
+                    &approved, authority, &doc,
+                )
+                .map_err(|e| e.to_string())?;
+                std::fs::write(&target, &step_bytes).map_err(|e| e.to_string())?;
+                Ok(step_bytes.len())
+            })
             .map_err(|e| e.to_string())?;
-            std::fs::write(&target, &step_bytes).map_err(|e| e.to_string())?;
-            Ok(step_bytes.len())
-        })
-        .map_err(|e| e.to_string())?;
     Ok(format!(
         "Wrote {} bytes of STEP (AP214) to {}",
         bytes,
@@ -899,7 +910,9 @@ fn parse_decision_role(role: &str) -> Result<SystemRole, String> {
         "operator" => Ok(SystemRole::Operator),
         "engineer" => Ok(SystemRole::Engineer),
         "administrator" => Ok(SystemRole::Administrator),
-        other => Err(format!("DECISION_BAD_ROLE: unknown workshop role '{other}'")),
+        other => Err(format!(
+            "DECISION_BAD_ROLE: unknown workshop role '{other}'"
+        )),
     }
 }
 
@@ -929,8 +942,10 @@ fn decision_role_set(state: State<'_, AppState>, role: String) -> Result<String,
         .lock()
         .map_err(|e| format!("decision authority lock failed: {e}"))?;
     authority.set_human_role(Some(parsed));
-    Ok(serde_json::to_string(&serde_json::json!({ "role": parsed.label() }))
-        .map_err(|e| e.to_string())?)
+    Ok(
+        serde_json::to_string(&serde_json::json!({ "role": parsed.label() }))
+            .map_err(|e| e.to_string())?,
+    )
 }
 
 /// Clear the current human role (ends the authority context; no decisions can
@@ -958,8 +973,7 @@ fn decision_role_status(state: State<'_, AppState>) -> Result<String, String> {
         .human_role()
         .map(|r| r.label().to_string())
         .unwrap_or_else(|| "none".to_string());
-    Ok(serde_json::to_string(&serde_json::json!({ "role": role }))
-        .map_err(|e| e.to_string())?)
+    Ok(serde_json::to_string(&serde_json::json!({ "role": role })).map_err(|e| e.to_string())?)
 }
 
 /// Compute the CURRENT source-geometry fingerprint for the session: sha256 of
@@ -1007,7 +1021,9 @@ fn decision_session_status(state: State<'_, AppState>) -> Result<String, String>
 /// not a real file), the geometry fingerprint is `None` — the decision then
 /// carries only the project id (or no context at all when no project is open).
 /// A fingerprint is only attached when it can be computed from a real file.
-fn decision_context_from_session(state: &AppState) -> Result<Option<DecisionProjectContext>, String> {
+fn decision_context_from_session(
+    state: &AppState,
+) -> Result<Option<DecisionProjectContext>, String> {
     let session = state.session_project.lock().map_err(|e| e.to_string())?;
     let project_id = session.as_ref().map(|s| s.project_id.clone());
     let geometry_fingerprint = current_session_fingerprint(state)?;
@@ -1060,10 +1076,15 @@ fn decision_record(
     let mut log = deserialize_decision_log(&document)?;
     let context = decision_context_from_session(state.inner())?;
     let (decision, _audit) = log
-        .record_draft_with_context(snapshot, &authority, (unix_time_ms() / 1000) as u64, context.as_ref())
+        .record_draft_with_context(
+            snapshot,
+            &authority,
+            (unix_time_ms() / 1000) as u64,
+            context.as_ref(),
+        )
         .map_err(|e| format!("DECISION_RECORD_DENIED: {e}"))?;
-    let serialized =
-        serde_json::to_string(&log).map_err(|e| format!("could not serialize decision log: {e}"))?;
+    let serialized = serde_json::to_string(&log)
+        .map_err(|e| format!("could not serialize decision log: {e}"))?;
     save_decision_store_path(&path, &serialized)?;
     serde_json::to_string(&decision).map_err(|e| e.to_string())
 }
@@ -1123,8 +1144,9 @@ fn decision_verify(app: AppHandle) -> Result<String, String> {
     let document = load_decision_store_path(&path)?;
     let log = deserialize_decision_log(&document)?;
     match log.verify_integrity() {
-        Ok(()) => Ok(serde_json::json!({ "verified": true, "decisions": log.list().len() })
-            .to_string()),
+        Ok(()) => {
+            Ok(serde_json::json!({ "verified": true, "decisions": log.list().len() }).to_string())
+        }
         Err(reason) => Ok(serde_json::json!({
             "verified": false,
             "reason": reason,
@@ -1164,7 +1186,10 @@ fn fea_mesh_generate(
     divisions: Option<Vec<u32>>,
 ) -> Result<String, String> {
     if !zylforge_kernel::fea::fea_supported_for_geometry(&geometry_type) {
-        return Err(format!("FEA meshing not supported for geometry type: {}", geometry_type));
+        return Err(format!(
+            "FEA meshing not supported for geometry type: {}",
+            geometry_type
+        ));
     }
 
     if geometry_type != "box" {
@@ -1180,9 +1205,14 @@ fn fea_mesh_generate(
     let dz = dimensions[2] / 1000.0;
 
     let mesh = match divisions {
-        Some(divs) if divs.len() == 3 => {
-            zylforge_kernel::fea::mesher::mesh_box(dx, dy, dz, divs[0] as usize, divs[1] as usize, divs[2] as usize)
-        }
+        Some(divs) if divs.len() == 3 => zylforge_kernel::fea::mesher::mesh_box(
+            dx,
+            dy,
+            dz,
+            divs[0] as usize,
+            divs[1] as usize,
+            divs[2] as usize,
+        ),
         _ => {
             let (nx, ny, nz) = zylforge_kernel::fea::mesher::estimate_divisions(dx, dy, dz, 5.0);
             zylforge_kernel::fea::mesher::mesh_box(dx, dy, dz, nx, ny, nz)
@@ -1208,9 +1238,7 @@ fn fea_run_analysis(
 
     let bcs: Vec<zylforge_kernel::fea::BoundaryCondition> = boundary_conditions
         .iter()
-        .map(|v| {
-            serde_json::from_value(v.clone()).map_err(|e| format!("Invalid BC: {e}"))
-        })
+        .map(|v| serde_json::from_value(v.clone()).map_err(|e| format!("Invalid BC: {e}")))
         .collect::<Result<Vec<_>, _>>()?;
 
     let setup = zylforge_kernel::fea::FeaSetup {
@@ -1347,18 +1375,23 @@ fn engdoc_generate_cut_list(items: Vec<serde_json::Value>, kerf_mm: f64) -> Resu
         .into_iter()
         .map(|v| serde_json::from_value(v).map_err(|e| format!("CUT_ITEM_INVALID: {e}")))
         .collect::<Result<Vec<_>, _>>()?;
-    let cut = zylforge_kernel::engdoc::generate_cut_list(&items, kerf_mm).map_err(|e| e.to_string())?;
+    let cut =
+        zylforge_kernel::engdoc::generate_cut_list(&items, kerf_mm).map_err(|e| e.to_string())?;
     serde_json::to_string(&cut).map_err(|e| e.to_string())
 }
 
 /// Generate ordered assembly instructions from a title and JSON array of actions.
 #[tauri::command]
-fn engdoc_generate_assembly(title: String, actions: Vec<serde_json::Value>) -> Result<String, String> {
+fn engdoc_generate_assembly(
+    title: String,
+    actions: Vec<serde_json::Value>,
+) -> Result<String, String> {
     let actions: Vec<zylforge_kernel::engdoc::AssemblyInput> = actions
         .into_iter()
         .map(|v| serde_json::from_value(v).map_err(|e| format!("ASSEMBLY_ACTION_INVALID: {e}")))
         .collect::<Result<Vec<_>, _>>()?;
-    let asm = zylforge_kernel::engdoc::generate_assembly(&title, &actions).map_err(|e| e.to_string())?;
+    let asm =
+        zylforge_kernel::engdoc::generate_assembly(&title, &actions).map_err(|e| e.to_string())?;
     serde_json::to_string(&asm).map_err(|e| e.to_string())
 }
 
@@ -1517,36 +1550,28 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ai_capability_report,
-        decision_context_from_session, export_geometry_operation_inner,
-        materialize_sample, parse_approved_operation,
-        validate_modelling_operation, sanitize_upload_name,
-        select_shape_entity, serialize_shape, serialize_shape_data,
-        stage_upload,
-        AppState, SessionProjectContext,
-        MAX_UPLOAD_BYTES, SAMPLE_STEP,
-    };
     use super::commands::institution::{
-        empty_institution_store, institution_authorize_decision,
-        load_institution_store_path, save_institution_store_path,
-        MAX_INSTITUTION_STORE_BYTES,
-    };
-    use super::commands::projects::{
-        atomic_create_project, classify_project_error, open_project_path,
-        read_recent_projects, record_recent_project, save_project_path,
-        read_recovery_entries, validate_recovery_snapshot,
-        write_recent_projects, write_recovery_snapshot_path,
-        sha256_file, validated_existing_step_path,
-        RecentProjectEntry, MAX_RECOVERY_BYTES,
-    };
-    use super::commands::store::{
-        load_workspace_store_path, save_workspace_store_path,
-        load_education_store_path, save_education_store_path,
-        MAX_EDUCATION_STORE_BYTES, MAX_WORKSPACE_STORE_BYTES,
+        empty_institution_store, institution_authorize_decision, load_institution_store_path,
+        save_institution_store_path, MAX_INSTITUTION_STORE_BYTES,
     };
     use super::commands::measurement::solid_measurements;
+    use super::commands::projects::{
+        atomic_create_project, classify_project_error, open_project_path, read_recent_projects,
+        read_recovery_entries, record_recent_project, save_project_path, sha256_file,
+        validate_recovery_snapshot, validated_existing_step_path, write_recent_projects,
+        write_recovery_snapshot_path, RecentProjectEntry, MAX_RECOVERY_BYTES,
+    };
+    use super::commands::store::{
+        load_education_store_path, load_workspace_store_path, save_education_store_path,
+        save_workspace_store_path, MAX_EDUCATION_STORE_BYTES, MAX_WORKSPACE_STORE_BYTES,
+    };
     use super::commands::window::validate_window_action;
+    use super::{
+        ai_capability_report, decision_context_from_session, export_geometry_operation_inner,
+        materialize_sample, parse_approved_operation, sanitize_upload_name, select_shape_entity,
+        serialize_shape, serialize_shape_data, stage_upload, validate_modelling_operation,
+        AppState, SessionProjectContext, MAX_UPLOAD_BYTES, SAMPLE_STEP,
+    };
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
@@ -2158,11 +2183,8 @@ mod tests {
         let dir = test_dir("tampered-approval-export");
         let target = dir.join("must-not-exist.step");
         let authority = ApprovalAuthority::generate();
-        let plan = zylforge_kernel::plan::plan_geometry_operation(
-            "box 10x20x30",
-            &authority,
-        )
-        .unwrap();
+        let plan =
+            zylforge_kernel::plan::plan_geometry_operation("box 10x20x30", &authority).unwrap();
         let mut approved = ApprovedOperation::from(&plan);
         let token = approved
             .approval_token
@@ -2583,25 +2605,33 @@ mod tests {
         // Replacement keeps a `.bak` of the previous store.
         let updated = r#"{"schema_version":1,"completed_module_ids":["step-import-inspection","dimensioning-gdt"],"passed_task_ids":[],"badges":[]}"#;
         save_education_store_path(&path, updated).unwrap();
-        let backup: serde_json::Value = serde_json::from_str(
-            &fs::read_to_string(format!("{}.bak", path.display())).unwrap(),
-        )
-        .unwrap();
+        let backup: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(format!("{}.bak", path.display())).unwrap())
+                .unwrap();
         assert_eq!(backup["completed_module_ids"].as_array().unwrap().len(), 1);
 
         // A corrupt store loads as empty progress — never surfaced as valid.
         fs::write(&path, "not json").unwrap();
         let recovered: serde_json::Value =
             serde_json::from_str(&load_education_store_path(&path).unwrap()).unwrap();
-        assert_eq!(recovered["completed_module_ids"].as_array().unwrap().len(), 0);
+        assert_eq!(
+            recovered["completed_module_ids"].as_array().unwrap().len(),
+            0
+        );
 
         // Schema/shape validation and the size cap are enforced before any write.
-        assert!(save_education_store_path(&path, r#"{"schema_version":2,"completed_module_ids":[],"passed_task_ids":[]}"#)
-            .unwrap_err()
-            .contains("schema"));
-        assert!(save_education_store_path(&path, r#"{"schema_version":1,"completed_module_ids":{},"passed_task_ids":[]}"#)
-            .unwrap_err()
-            .contains("must be an array"));
+        assert!(save_education_store_path(
+            &path,
+            r#"{"schema_version":2,"completed_module_ids":[],"passed_task_ids":[]}"#
+        )
+        .unwrap_err()
+        .contains("schema"));
+        assert!(save_education_store_path(
+            &path,
+            r#"{"schema_version":1,"completed_module_ids":{},"passed_task_ids":[]}"#
+        )
+        .unwrap_err()
+        .contains("must be an array"));
         let oversized = format!(
             r#"{{"schema_version":1,"completed_module_ids":["{}"],"passed_task_ids":[]}}"#,
             "x".repeat(MAX_EDUCATION_STORE_BYTES)
@@ -2698,7 +2728,10 @@ mod tests {
         let expected = sha256_file(Path::new(BOX_FIXTURE)).unwrap();
         let context = decision_context_from_session(&state).unwrap().unwrap();
         assert_eq!(context.project_id.as_deref(), Some("project-1"));
-        assert_eq!(context.geometry_fingerprint.as_deref(), Some(expected.as_str()));
+        assert_eq!(
+            context.geometry_fingerprint.as_deref(),
+            Some(expected.as_str())
+        );
     }
 
     #[test]
@@ -2726,21 +2759,24 @@ mod tests {
         assert_eq!(recovered["audit"]["records"].as_array().unwrap().len(), 0);
 
         // Shape validation + size cap are enforced before any write.
-        assert!(
-            save_institution_store_path(&path, r#"{"schema_version":2,"policy":{},"audit":{"records":[]}}"#)
-                .unwrap_err()
-                .contains("schema")
-        );
-        assert!(
-            save_institution_store_path(&path, r#"{"schema_version":1,"policy":[],"audit":{"records":[]}}"#)
-                .unwrap_err()
-                .contains("policy")
-        );
-        assert!(
-            save_institution_store_path(&path, r#"{"schema_version":1,"policy":{},"audit":{"records":{}}}"#)
-                .unwrap_err()
-                .contains("records")
-        );
+        assert!(save_institution_store_path(
+            &path,
+            r#"{"schema_version":2,"policy":{},"audit":{"records":[]}}"#
+        )
+        .unwrap_err()
+        .contains("schema"));
+        assert!(save_institution_store_path(
+            &path,
+            r#"{"schema_version":1,"policy":[],"audit":{"records":[]}}"#
+        )
+        .unwrap_err()
+        .contains("policy"));
+        assert!(save_institution_store_path(
+            &path,
+            r#"{"schema_version":1,"policy":{},"audit":{"records":{}}}"#
+        )
+        .unwrap_err()
+        .contains("records"));
         let oversized = format!(
             r#"{{"schema_version":1,"policy":{{"pad":"{}"}},"audit":{{"records":[]}}}}"#,
             "x".repeat(MAX_INSTITUTION_STORE_BYTES)
@@ -2806,14 +2842,13 @@ mod tests {
 
     #[test]
     fn validate_modelling_operation_refuses_an_impossible_profile() {
-        let two_points: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
-            serde_json::json!({
+        let two_points: zylforge_kernel::plan::PlannedOperation =
+            serde_json::from_value(serde_json::json!({
                 "op": "extrude_profile",
                 "profile": { "profile": "polygon", "points_mm": [[0.0,0.0,0.0], [1.0,0.0,0.0]] },
                 "vector_mm": [0.0, 0.0, 10.0]
-            }),
-        )
-        .expect("the wire shape must deserialize");
+            }))
+            .expect("the wire shape must deserialize");
         let error = validate_modelling_operation(&two_points)
             .expect_err("a two-point polygon is not a face");
         assert!(error.contains("PROFILE_POINT_COUNT"), "got: {error}");
@@ -2831,14 +2866,13 @@ mod tests {
 
     #[test]
     fn validate_modelling_operation_refuses_a_non_positive_blend_tolerance() {
-        let op: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
-            serde_json::json!({
+        let op: zylforge_kernel::plan::PlannedOperation =
+            serde_json::from_value(serde_json::json!({
                 "op": "fillet_active",
                 "radius_mm": 2.0,
                 "edges": { "edges": "at_z", "z_mm": 10.0, "tol_mm": 0.0 }
-            }),
-        )
-        .unwrap();
+            }))
+            .unwrap();
         let error = validate_modelling_operation(&op).expect_err("a zero tolerance is meaningless");
         assert!(error.contains("EDGE_SELECTION_TOLERANCE"), "got: {error}");
     }
@@ -2875,14 +2909,13 @@ mod tests {
     #[test]
     fn a_planned_modelling_operation_is_bound_by_the_kernels_own_hashes() {
         let authority = ApprovalAuthority::generate();
-        let operation: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
-            serde_json::json!({
+        let operation: zylforge_kernel::plan::PlannedOperation =
+            serde_json::from_value(serde_json::json!({
                 "op": "extrude_profile",
                 "profile": rect_profile_json(100.0, 50.0),
                 "vector_mm": [0.0, 0.0, 20.0]
-            }),
-        )
-        .unwrap();
+            }))
+            .unwrap();
 
         let mut plan = zylforge_kernel::plan::OperationPlan::for_operation(
             operation.clone(),
@@ -2900,7 +2933,10 @@ mod tests {
             plan.geometry_params_hash, same.geometry_params_hash,
             "the same operation must always hash the same way"
         );
-        assert!(plan.approval_token.is_none(), "unauthorized plans carry no token");
+        assert!(
+            plan.approval_token.is_none(),
+            "unauthorized plans carry no token"
+        );
 
         zylforge_kernel::plan::authorize_plan(&mut plan, &authority).expect("must authorize");
         assert!(plan.approval_token.is_some());
@@ -2911,14 +2947,13 @@ mod tests {
         );
 
         // A DIFFERENT profile must not verify against this plan's token.
-        let tampered: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
-            serde_json::json!({
+        let tampered: zylforge_kernel::plan::PlannedOperation =
+            serde_json::from_value(serde_json::json!({
                 "op": "extrude_profile",
                 "profile": rect_profile_json(100.5, 50.0),
                 "vector_mm": [0.0, 0.0, 20.0]
-            }),
-        )
-        .unwrap();
+            }))
+            .unwrap();
         assert_ne!(
             plan.geometry_params_hash,
             zylforge_kernel::plan::OperationPlan::for_operation(tampered.clone(), "x")

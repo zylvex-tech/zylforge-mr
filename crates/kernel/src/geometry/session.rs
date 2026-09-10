@@ -22,11 +22,11 @@ use serde_json::Value;
 
 use super::isolated_parser::locate_step_parser_binary;
 use super::occt_ffi::OcctShape;
+use super::protocol::PROTOCOL_VERSION;
 use super::protocol::{
     negotiate, ClientHello, ClientMessage, Request, ResponseResult, ServerError, ServerFatal,
     ServerMessage, ServerReady, WorkerError,
 };
-use super::protocol::PROTOCOL_VERSION;
 use crate::{KernelError, KernelResult};
 
 /// One line read off the wire, or a framing outcome.
@@ -115,12 +115,15 @@ impl SessionState {
     /// Execute a single request. Returns the measured shape data plus the slot it
     /// was stored under, or a structured [`WorkerError`] (recoverable — the
     /// session keeps running).
-    fn execute(&mut self, req: &Request) -> Result<(super::isolated_parser::ShapeData, String), WorkerError> {
+    fn execute(
+        &mut self,
+        req: &Request,
+    ) -> Result<(super::isolated_parser::ShapeData, String), WorkerError> {
         match req.op.as_str() {
             "create_box" => {
                 let p: super::protocol::BoxParams = parse_params(&req.params)?;
-                let shape = OcctShape::make_box(p.dx_mm, p.dy_mm, p.dz_mm)
-                    .map_err(map_execution_error)?;
+                let shape =
+                    OcctShape::make_box(p.dx_mm, p.dy_mm, p.dz_mm).map_err(map_execution_error)?;
                 let data = super::measure_shape(&shape, "session:create_box")
                     .map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
@@ -128,8 +131,8 @@ impl SessionState {
             }
             "create_cylinder" => {
                 let p: super::protocol::CylinderParams = parse_params(&req.params)?;
-                let shape = OcctShape::make_cylinder(p.r_mm, p.h_mm)
-                    .map_err(map_execution_error)?;
+                let shape =
+                    OcctShape::make_cylinder(p.r_mm, p.h_mm).map_err(map_execution_error)?;
                 let data = super::measure_shape(&shape, "session:create_cylinder")
                     .map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
@@ -146,9 +149,12 @@ impl SessionState {
                             detail: "no shape available to transform; create a box or cylinder first (or pass input_slot)".into(),
                         })?,
                 };
-                let shape = self.slots.get(&slot_id).ok_or_else(|| WorkerError::OpInvalidParams {
-                    detail: format!("unknown input_slot: {slot_id}"),
-                })?;
+                let shape =
+                    self.slots
+                        .get(&slot_id)
+                        .ok_or_else(|| WorkerError::OpInvalidParams {
+                            detail: format!("unknown input_slot: {slot_id}"),
+                        })?;
                 let translated = shape.clone().translate_by(p.dx_mm, p.dy_mm, p.dz_mm);
                 let data = super::measure_shape(&translated, "session:transform")
                     .map_err(map_execution_error)?;
@@ -159,8 +165,8 @@ impl SessionState {
                 let p: super::protocol::ExtrudeParams = parse_params(&req.params)?;
                 let shape = OcctShape::extrude_profile(&p.profile, p.vector_mm)
                     .map_err(map_execution_error)?;
-                let data = super::measure_shape(&shape, "session:extrude")
-                    .map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&shape, "session:extrude").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
                 Ok((data, slot))
             }
@@ -204,10 +210,10 @@ impl SessionState {
             }
             "loft" => {
                 let p: super::protocol::LoftParams = parse_params(&req.params)?;
-                let shape = OcctShape::loft_profiles(&p.sections, p.ruled)
-                    .map_err(map_execution_error)?;
-                let data = super::measure_shape(&shape, "session:loft")
-                    .map_err(map_execution_error)?;
+                let shape =
+                    OcctShape::loft_profiles(&p.sections, p.ruled).map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&shape, "session:loft").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
                 Ok((data, slot))
             }
@@ -215,17 +221,22 @@ impl SessionState {
                 let p: super::protocol::SweepParams = parse_params(&req.params)?;
                 let shape = OcctShape::sweep_profile(&p.profile, &p.spine_points_mm)
                     .map_err(map_execution_error)?;
-                let data = super::measure_shape(&shape, "session:sweep")
-                    .map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&shape, "session:sweep").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
                 Ok((data, slot))
             }
             "revolve" => {
                 let p: super::protocol::RevolveParams = parse_params(&req.params)?;
-                let shape = OcctShape::revolve_profile(&p.profile, p.axis_origin, p.axis_direction, p.angle_rad)
-                    .map_err(map_execution_error)?;
-                let data = super::measure_shape(&shape, "session:revolve")
-                    .map_err(map_execution_error)?;
+                let shape = OcctShape::revolve_profile(
+                    &p.profile,
+                    p.axis_origin,
+                    p.axis_direction,
+                    p.angle_rad,
+                )
+                .map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&shape, "session:revolve").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
                 Ok((data, slot))
             }
@@ -267,8 +278,8 @@ impl SessionState {
                 let result = shape
                     .boolean_with(super::occt_ffi::BooleanOp::Subtract, &hole)
                     .map_err(map_execution_error)?;
-                let data = super::measure_shape(&result, "session:hole")
-                    .map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&result, "session:hole").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
                 Ok((data, slot))
             }
@@ -278,8 +289,8 @@ impl SessionState {
                 let result = shape
                     .shell(p.thickness_mm, &p.open_face_ids)
                     .map_err(map_execution_error)?;
-                let data = super::measure_shape(&result, "session:shell")
-                    .map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&result, "session:shell").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
                 Ok((data, slot))
             }
@@ -305,12 +316,7 @@ impl SessionState {
                 let p: super::protocol::CircPatternParams = parse_params(&req.params)?;
                 let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
                 let result = shape
-                    .circular_pattern(
-                        p.axis_origin,
-                        p.axis_direction,
-                        p.count,
-                        p.angle_rad,
-                    )
+                    .circular_pattern(p.axis_origin, p.axis_direction, p.count, p.angle_rad)
                     .map_err(map_execution_error)?;
                 let data = super::measure_shape(&result, "session:circ_pattern")
                     .map_err(map_execution_error)?;
@@ -320,28 +326,28 @@ impl SessionState {
             "mirror" => {
                 let p: super::protocol::MirrorParams = parse_params(&req.params)?;
                 let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
-                let result = shape.mirror(p.plane_origin, p.plane_normal)
+                let result = shape
+                    .mirror(p.plane_origin, p.plane_normal)
                     .map_err(map_execution_error)?;
-                let data = super::measure_shape(&result, "session:mirror")
-                    .map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&result, "session:mirror").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
                 Ok((data, slot))
             }
             "sphere" => {
                 let p: super::protocol::SphereParams = parse_params(&req.params)?;
-                let shape = OcctShape::make_sphere(p.r_mm)
-                    .map_err(map_execution_error)?;
-                let data = super::measure_shape(&shape, "session:sphere")
-                    .map_err(map_execution_error)?;
+                let shape = OcctShape::make_sphere(p.r_mm).map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&shape, "session:sphere").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
                 Ok((data, slot))
             }
             "cone" => {
                 let p: super::protocol::ConeParams = parse_params(&req.params)?;
-                let shape = OcctShape::make_cone(p.r1_mm, p.r2_mm, p.h_mm)
-                    .map_err(map_execution_error)?;
-                let data = super::measure_shape(&shape, "session:cone")
-                    .map_err(map_execution_error)?;
+                let shape =
+                    OcctShape::make_cone(p.r1_mm, p.r2_mm, p.h_mm).map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&shape, "session:cone").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
                 Ok((data, slot))
             }
@@ -349,38 +355,37 @@ impl SessionState {
                 let p: super::protocol::TorusParams = parse_params(&req.params)?;
                 let shape = OcctShape::make_torus(p.r_major_mm, p.r_minor_mm)
                     .map_err(map_execution_error)?;
-                let data = super::measure_shape(&shape, "session:torus")
-                    .map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&shape, "session:torus").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
                 Ok((data, slot))
             }
             "scale" => {
                 let p: super::protocol::ScaleParams = parse_params(&req.params)?;
                 let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
-                let result = shape.scale_by(p.factor)
-                    .map_err(map_execution_error)?;
-                let data = super::measure_shape(&result, "session:scale")
-                    .map_err(map_execution_error)?;
+                let result = shape.scale_by(p.factor).map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&result, "session:scale").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
                 Ok((data, slot))
             }
             "rotate" => {
                 let p: super::protocol::RotateParams = parse_params(&req.params)?;
                 let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
-                let result = shape.rotate_around(p.axis_origin, p.axis_direction, p.angle_rad)
+                let result = shape
+                    .rotate_around(p.axis_origin, p.axis_direction, p.angle_rad)
                     .map_err(map_execution_error)?;
-                let data = super::measure_shape(&result, "session:rotate")
-                    .map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&result, "session:rotate").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
                 Ok((data, slot))
             }
             "offset" => {
                 let p: super::protocol::OffsetParams = parse_params(&req.params)?;
                 let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
-                let result = shape.offset(p.offset_mm)
-                    .map_err(map_execution_error)?;
-                let data = super::measure_shape(&result, "session:offset")
-                    .map_err(map_execution_error)?;
+                let result = shape.offset(p.offset_mm).map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&result, "session:offset").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
                 Ok((data, slot))
             }
@@ -390,20 +395,18 @@ impl SessionState {
                 // sew is not directly available as a self method; use clean as a proxy
                 // for topology healing. A dedicated sew requires face iteration which
                 // is complex; for now, clean provides the same topology-healing effect.
-                let result = shape.clean()
-                    .map_err(map_execution_error)?;
-                let data = super::measure_shape(&result, "session:sew")
-                    .map_err(map_execution_error)?;
+                let result = shape.clean().map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&result, "session:sew").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
                 Ok((data, slot))
             }
             "clean" => {
                 let p: super::protocol::CleanParams = parse_params(&req.params)?;
                 let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
-                let result = shape.clean()
-                    .map_err(map_execution_error)?;
-                let data = super::measure_shape(&result, "session:clean")
-                    .map_err(map_execution_error)?;
+                let result = shape.clean().map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&result, "session:clean").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
                 Ok((data, slot))
             }
@@ -524,7 +527,10 @@ pub fn run_session_server<R: Read, W: Write>(mut reader: R, mut writer: W) -> i3
     let ready: ServerReady = match negotiate(&hello) {
         Ok(r) => r,
         Err(e) => {
-            let _ = write_message(&mut writer, &ServerMessage::Fatal(ServerFatal::from_worker(&e)));
+            let _ = write_message(
+                &mut writer,
+                &ServerMessage::Fatal(ServerFatal::from_worker(&e)),
+            );
             return 1;
         }
     };
@@ -539,7 +545,9 @@ pub fn run_session_server<R: Read, W: Write>(mut reader: R, mut writer: W) -> i3
             Ok(LineResult::Oversize) => {
                 let _ = write_message(
                     &mut writer,
-                    &ServerMessage::Fatal(ServerFatal::from_worker(&WorkerError::ProtocolInvalidFrame)),
+                    &ServerMessage::Fatal(ServerFatal::from_worker(
+                        &WorkerError::ProtocolInvalidFrame,
+                    )),
                 );
                 return 1;
             }
@@ -557,28 +565,24 @@ pub fn run_session_server<R: Read, W: Write>(mut reader: R, mut writer: W) -> i3
                         );
                         return 1;
                     }
-                    Ok(ClientMessage::Request(req)) => {
-                        match state.execute(&req) {
-                            Ok((data, slot)) => {
-                                let result = ResponseResult {
-                                    id: req.id,
-                                    data,
-                                    slot,
-                                };
-                                if write_message(&mut writer, &ServerMessage::Result(result)).is_err()
-                                {
-                                    return 1;
-                                }
-                            }
-                            Err(err) => {
-                                let reply = ServerError::from_worker(Some(req.id), &err);
-                                if write_message(&mut writer, &ServerMessage::Error(reply)).is_err()
-                                {
-                                    return 1;
-                                }
+                    Ok(ClientMessage::Request(req)) => match state.execute(&req) {
+                        Ok((data, slot)) => {
+                            let result = ResponseResult {
+                                id: req.id,
+                                data,
+                                slot,
+                            };
+                            if write_message(&mut writer, &ServerMessage::Result(result)).is_err() {
+                                return 1;
                             }
                         }
-                    }
+                        Err(err) => {
+                            let reply = ServerError::from_worker(Some(req.id), &err);
+                            if write_message(&mut writer, &ServerMessage::Error(reply)).is_err() {
+                                return 1;
+                            }
+                        }
+                    },
                     Err(e) => {
                         // Malformed request frame: recoverable error, keep serving.
                         let reply = ServerError {
@@ -633,8 +637,9 @@ impl SessionClient {
     pub fn start(parser_override: Option<&Path>) -> KernelResult<Self> {
         let binary: PathBuf = match parser_override {
             Some(p) => p.to_path_buf(),
-            None => locate_step_parser_binary()
-                .ok_or_else(|| KernelError::Geometry("zylforge-step-parser binary not found".into()))?,
+            None => locate_step_parser_binary().ok_or_else(|| {
+                KernelError::Geometry("zylforge-step-parser binary not found".into())
+            })?,
         };
 
         let mut child = Command::new(&binary)
@@ -672,8 +677,9 @@ impl SessionClient {
         let mut reader = stdout;
         match read_bounded_line(&mut reader, super::protocol::MAX_FRAME_BYTES) {
             Ok(LineResult::Line(line)) => {
-                let msg: ServerMessage = serde_json::from_str(&line)
-                    .map_err(|e| KernelError::Geometry(format!("session negotiation malformed: {e}")))?;
+                let msg: ServerMessage = serde_json::from_str(&line).map_err(|e| {
+                    KernelError::Geometry(format!("session negotiation malformed: {e}"))
+                })?;
                 match msg {
                     ServerMessage::Ready(_) => Ok(Self {
                         child: Some(child),
@@ -718,7 +724,11 @@ impl SessionClient {
 
     /// Send a raw request and await its matching response. Used by the typed
     /// helpers and by tests that exercise unknown/error paths.
-    pub fn request_raw(&mut self, op: &str, params: Value) -> KernelResult<super::isolated_parser::ShapeData> {
+    pub fn request_raw(
+        &mut self,
+        op: &str,
+        params: Value,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
         let id = format!("op-{}", self.next_id);
         self.next_id += 1;
         let req = ClientMessage::Request(Request::new(id.clone(), op, params));
@@ -789,14 +799,23 @@ impl SessionClient {
         }
     }
 
-    pub fn create_box(&mut self, dx_mm: f64, dy_mm: f64, dz_mm: f64) -> KernelResult<super::isolated_parser::ShapeData> {
+    pub fn create_box(
+        &mut self,
+        dx_mm: f64,
+        dy_mm: f64,
+        dz_mm: f64,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
         self.request_raw(
             "create_box",
             json!({ "dx_mm": dx_mm, "dy_mm": dy_mm, "dz_mm": dz_mm }),
         )
     }
 
-    pub fn create_cylinder(&mut self, r_mm: f64, h_mm: f64) -> KernelResult<super::isolated_parser::ShapeData> {
+    pub fn create_cylinder(
+        &mut self,
+        r_mm: f64,
+        h_mm: f64,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
         self.request_raw("create_cylinder", json!({ "r_mm": r_mm, "h_mm": h_mm }))
     }
 
@@ -878,10 +897,7 @@ impl SessionClient {
         sections: &[super::occt_ffi::SketchProfile],
         ruled: bool,
     ) -> KernelResult<super::isolated_parser::ShapeData> {
-        self.request_raw(
-            "loft",
-            json!({ "sections": sections, "ruled": ruled }),
-        )
+        self.request_raw("loft", json!({ "sections": sections, "ruled": ruled }))
     }
 
     /// Sweep a profile along a spine polyline.
@@ -985,10 +1001,7 @@ impl SessionClient {
     }
 
     /// Create a sphere primitive of radius r_mm.
-    pub fn sphere(
-        &mut self,
-        r_mm: f64,
-    ) -> KernelResult<super::isolated_parser::ShapeData> {
+    pub fn sphere(&mut self, r_mm: f64) -> KernelResult<super::isolated_parser::ShapeData> {
         self.request_raw("sphere", json!({ "r_mm": r_mm }))
     }
 
@@ -999,7 +1012,10 @@ impl SessionClient {
         r2_mm: f64,
         h_mm: f64,
     ) -> KernelResult<super::isolated_parser::ShapeData> {
-        self.request_raw("cone", json!({ "r1_mm": r1_mm, "r2_mm": r2_mm, "h_mm": h_mm }))
+        self.request_raw(
+            "cone",
+            json!({ "r1_mm": r1_mm, "r2_mm": r2_mm, "h_mm": h_mm }),
+        )
     }
 
     /// Create a torus primitive with major radius r_major_mm and minor radius r_minor_mm.
@@ -1008,7 +1024,10 @@ impl SessionClient {
         r_major_mm: f64,
         r_minor_mm: f64,
     ) -> KernelResult<super::isolated_parser::ShapeData> {
-        self.request_raw("torus", json!({ "r_major_mm": r_major_mm, "r_minor_mm": r_minor_mm }))
+        self.request_raw(
+            "torus",
+            json!({ "r_major_mm": r_major_mm, "r_minor_mm": r_minor_mm }),
+        )
     }
 
     /// Scale the active body uniformly by factor.
@@ -1017,7 +1036,10 @@ impl SessionClient {
         factor: f64,
         input_slot: Option<&str>,
     ) -> KernelResult<super::isolated_parser::ShapeData> {
-        self.request_raw("scale", json!({ "factor": factor, "input_slot": input_slot }))
+        self.request_raw(
+            "scale",
+            json!({ "factor": factor, "input_slot": input_slot }),
+        )
     }
 
     /// Rotate the active body around an axis.
@@ -1040,7 +1062,10 @@ impl SessionClient {
         offset_mm: f64,
         input_slot: Option<&str>,
     ) -> KernelResult<super::isolated_parser::ShapeData> {
-        self.request_raw("offset", json!({ "offset_mm": offset_mm, "input_slot": input_slot }))
+        self.request_raw(
+            "offset",
+            json!({ "offset_mm": offset_mm, "input_slot": input_slot }),
+        )
     }
 
     /// Heal topology defects (sew gaps, clean degenerate geometry).
@@ -1049,7 +1074,10 @@ impl SessionClient {
         tolerance_mm: f64,
         input_slot: Option<&str>,
     ) -> KernelResult<super::isolated_parser::ShapeData> {
-        self.request_raw("sew", json!({ "tolerance_mm": tolerance_mm, "input_slot": input_slot }))
+        self.request_raw(
+            "sew",
+            json!({ "tolerance_mm": tolerance_mm, "input_slot": input_slot }),
+        )
     }
 
     /// Clean topology by removing degenerate edges and faces.
@@ -1067,10 +1095,7 @@ impl SessionClient {
         &mut self,
         path: &std::path::Path,
     ) -> KernelResult<super::isolated_parser::ShapeData> {
-        self.request_raw(
-            "import_step",
-            json!({ "path": path.to_string_lossy() }),
-        )
+        self.request_raw("import_step", json!({ "path": path.to_string_lossy() }))
     }
 
     /// Write a slot's solid to a STEP file. The output half of the replay bridge:
@@ -1313,9 +1338,7 @@ mod tests {
     #[test]
     fn proto_10_oversize_frame_fatal() {
         let huge = "x".repeat(protocol::MAX_FRAME_BYTES + 10);
-        let script = format!(
-            "{{\"type\":\"hello\",\"protocol\":{PROTOCOL_VERSION}}}\n{huge}\n"
-        );
+        let script = format!("{{\"type\":\"hello\",\"protocol\":{PROTOCOL_VERSION}}}\n{huge}\n");
         let (code, lines) = run_script(&script);
         assert_eq!(code, 1);
         // The Ready frame is always first; the fatal follows the oversize frame.
@@ -1423,7 +1446,8 @@ mod tests {
     // PROTO-16: a malformed first frame (not hello) is a fatal exit.
     #[test]
     fn proto_16_bad_first_frame_fatal() {
-        let script = "{\"type\":\"request\",\"id\":\"x\",\"op\":\"create_box\",\"params\":{}}\n".to_string();
+        let script =
+            "{\"type\":\"request\",\"id\":\"x\",\"op\":\"create_box\",\"params\":{}}\n".to_string();
         let (code, lines) = run_script(&script);
         assert_eq!(code, 1);
         let fatal: ServerMessage = serde_json::from_str(&lines[0]).unwrap();

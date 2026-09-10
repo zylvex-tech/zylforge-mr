@@ -57,7 +57,10 @@ impl std::fmt::Display for ReleaseKeyError {
                 write!(f, "the operating system random source was unavailable")
             }
             ReleaseKeyError::InvalidPrivateKey => {
-                write!(f, "the release signing key is not a valid Ed25519 private key")
+                write!(
+                    f,
+                    "the release signing key is not a valid Ed25519 private key"
+                )
             }
             ReleaseKeyError::InvalidPublicKey => write!(
                 f,
@@ -195,8 +198,7 @@ pub struct ReleaseKeypair {
 /// Mint a release signing keypair.
 pub fn generate_release_keypair() -> Result<ReleaseKeypair, ReleaseKeyError> {
     let rng = ring::rand::SystemRandom::new();
-    let pkcs8 =
-        Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| ReleaseKeyError::Entropy)?;
+    let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| ReleaseKeyError::Entropy)?;
     let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref())
         .map_err(|_| ReleaseKeyError::InvalidPrivateKey)?;
     Ok(ReleaseKeypair {
@@ -385,7 +387,10 @@ pub fn qr_payload(certificate: &ReleaseCertificate) -> Option<String> {
         certificate.model_fingerprint.clone(),
         certificate.step_sha256.clone(),
         certificate.step_bytes.to_string(),
-        format!("{}={}", certificate.approver.user_id, certificate.approver.role),
+        format!(
+            "{}={}",
+            certificate.approver.user_id, certificate.approver.role
+        ),
         certificate.constraints.len().to_string(),
     ];
     for c in &certificate.constraints {

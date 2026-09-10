@@ -18,6 +18,4 @@ pub use audit::{
     decode_audit_key, encode_audit_key, generate_audit_key, mac_eq, mac_hex, AuditChain,
     AuditKeyError, AuditRecord, AuthenticityReport, GENESIS_HASH,
 };
-pub use policy::{
-    authorize, ActionRequest, ActionType, PolicyViolation, SafetyPolicy, SystemRole,
-};
+pub use policy::{authorize, ActionRequest, ActionType, PolicyViolation, SafetyPolicy, SystemRole};

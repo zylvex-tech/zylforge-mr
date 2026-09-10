@@ -85,7 +85,12 @@ pub enum BoundaryCondition {
     Fixed { node_ids: Vec<u32> },
     /// Apply a force (in Newtons) at the specified nodes.
     #[serde(rename = "force")]
-    Force { node_ids: Vec<u32>, fx: f64, fy: f64, fz: f64 },
+    Force {
+        node_ids: Vec<u32>,
+        fx: f64,
+        fy: f64,
+        fz: f64,
+    },
     /// Apply a pressure (in Pascals) on faces defined by node triples.
     #[serde(rename = "pressure")]
     Pressure {
@@ -148,8 +153,11 @@ pub struct FeaResults {
 }
 
 /// Check if a geometry type supports FEA meshing.
+///
+/// Only `"box"` is currently implemented.  `"cylinder"` and `"prism"` will be
+/// added in a future release when the mesher supports non-rectangular grids.
 pub fn fea_supported_for_geometry(geometry_type: &str) -> bool {
-    matches!(geometry_type, "box" | "cylinder" | "prism")
+    geometry_type == "box"
 }
 
 /// Create a standard material from the library by ID.
@@ -228,7 +236,9 @@ mod tests {
     #[test]
     fn fea_supported_geometry_types() {
         assert!(fea_supported_for_geometry("box"));
-        assert!(fea_supported_for_geometry("cylinder"));
+        // cylinder and prism are NOT yet supported — only box meshing exists.
+        assert!(!fea_supported_for_geometry("cylinder"));
+        assert!(!fea_supported_for_geometry("prism"));
         assert!(!fea_supported_for_geometry("sphere"));
         assert!(!fea_supported_for_geometry("loft"));
     }

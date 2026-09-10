@@ -516,8 +516,16 @@ mod tests {
             .iter()
             .map(|s| s.descriptor.id.clone())
             .collect::<Vec<_>>();
-        assert_eq!(ids.iter().filter(|id| *id == "openai").count(), 1, "no duplicate ids");
-        assert_eq!(ids.iter().filter(|id| *id == "other").count(), 1, "other provider kept");
+        assert_eq!(
+            ids.iter().filter(|id| *id == "openai").count(),
+            1,
+            "no duplicate ids"
+        );
+        assert_eq!(
+            ids.iter().filter(|id| *id == "other").count(),
+            1,
+            "other provider kept"
+        );
 
         let (env, trace) = reg.resolve("x", Some("openai")).unwrap();
         assert_eq!(trace.selected_provider.as_deref(), Some("openai"));

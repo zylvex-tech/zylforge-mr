@@ -12,13 +12,21 @@ use crate::error::{KernelError, KernelResult};
 /// `nx`, `ny`, `nz` are the number of divisions along each axis.
 ///
 /// Returns a mesh with `(nx+1)*(ny+1)*(nz+1)` nodes and `nx*ny*nz*6` elements.
-pub fn mesh_box(dx: f64, dy: f64, dz: f64, nx: usize, ny: usize, nz: usize) -> KernelResult<FeaMesh> {
+pub fn mesh_box(
+    dx: f64,
+    dy: f64,
+    dz: f64,
+    nx: usize,
+    ny: usize,
+    nz: usize,
+) -> KernelResult<FeaMesh> {
     if nx == 0 || ny == 0 || nz == 0 {
         return Err(KernelError::Geometry(
             "FEA_MESH_ZERO_DIVISIONS: each axis needs at least 1 division".into(),
         ));
     }
-    if !dx.is_finite() || !dy.is_finite() || !dz.is_finite() || dx <= 0.0 || dy <= 0.0 || dz <= 0.0 {
+    if !dx.is_finite() || !dy.is_finite() || !dz.is_finite() || dx <= 0.0 || dy <= 0.0 || dz <= 0.0
+    {
         return Err(KernelError::Geometry(
             "FEA_MESH_INVALID_DIMENSIONS: box dimensions must be positive and finite".into(),
         ));
@@ -98,7 +106,12 @@ pub fn mesh_box(dx: f64, dy: f64, dz: f64, nx: usize, ny: usize, nz: usize) -> K
 ///
 /// Returns (nx, ny, nz) such that the element size is approximately `target_size`
 /// along each axis, with at least 2 divisions per axis.
-pub fn estimate_divisions(dx: f64, dy: f64, dz: f64, target_element_size: f64) -> (usize, usize, usize) {
+pub fn estimate_divisions(
+    dx: f64,
+    dy: f64,
+    dz: f64,
+    target_element_size: f64,
+) -> (usize, usize, usize) {
     let nx = ((dx / target_element_size).ceil() as usize).max(2);
     let ny = ((dy / target_element_size).ceil() as usize).max(2);
     let nz = ((dz / target_element_size).ceil() as usize).max(2);

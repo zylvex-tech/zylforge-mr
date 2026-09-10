@@ -6,8 +6,8 @@
 pub mod gcode;
 pub mod toolpath;
 
-use serde::{Deserialize, Serialize};
 use crate::error::{KernelError, KernelResult};
+use serde::{Deserialize, Serialize};
 
 // Re-export key types
 pub use toolpath::{ToolpathPoint, ToolpathStrategy};
@@ -318,14 +318,22 @@ mod tests {
         // Aluminum carbide: SFM=800, 10mm tool
         // RPM = (800 × 12) / (π × 10/25.4) ≈ 9600 / 1.237 ≈ 7760
         let rpm = compute_rpm(800.0, 10.0);
-        assert!((rpm - 7758.0).abs() < 50.0, "RPM should be ~7758, got {}", rpm);
+        assert!(
+            (rpm - 7758.0).abs() < 50.0,
+            "RPM should be ~7758, got {}",
+            rpm
+        );
     }
 
     #[test]
     fn feed_rate_computation() {
         let rpm = 5000.0;
         let feed = compute_feed_rate(rpm, 0.1, 4);
-        assert!((feed - 2000.0).abs() < 1.0, "feed should be 2000, got {}", feed);
+        assert!(
+            (feed - 2000.0).abs() < 1.0,
+            "feed should be 2000, got {}",
+            feed
+        );
     }
 
     #[test]
@@ -358,12 +366,7 @@ mod tests {
                 id: "op1".into(),
                 name: "Contour".into(),
                 strategy: ToolpathStrategy::Contour {
-                    boundary: vec![
-                        [0.0, 0.0],
-                        [100.0, 0.0],
-                        [100.0, 50.0],
-                        [0.0, 50.0],
-                    ],
+                    boundary: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]],
                 },
                 target_depth_mm: -10.0,
                 step_down_mm: 2.0,

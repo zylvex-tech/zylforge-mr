@@ -11,7 +11,9 @@ use std::path::Path;
 
 use cadrum::{DVec3, Edge, Solid, Tessellation};
 
-use super::{EdgeData, EdgePolylineData, FaceData, MassProperties, MeshData, GEOMETRY_MESH_VERSION};
+use super::{
+    EdgeData, EdgePolylineData, FaceData, MassProperties, MeshData, GEOMETRY_MESH_VERSION,
+};
 use crate::{KernelError, KernelResult};
 
 // ---------------------------------------------------------------------------
@@ -64,7 +66,11 @@ pub enum SketchProfile {
     /// Closed polygon through the given points, in order. cadrum closes the loop.
     Polygon { points_mm: Vec<[f64; 3]> },
     /// Circle of `r_mm` in the plane whose normal is `normal`, centred on `center_mm`.
-    Circle { r_mm: f64, normal: [f64; 3], center_mm: [f64; 3] },
+    Circle {
+        r_mm: f64,
+        normal: [f64; 3],
+        center_mm: [f64; 3],
+    },
 }
 
 /// Which boolean to build. Named so the wire contract reads as engineering intent
@@ -147,7 +153,8 @@ pub fn validate_cylinder_dimensions(r_mm: f64, h_mm: f64) -> KernelResult<()> {
 pub fn validate_primitive_radius(r_mm: f64, shape: &str) -> KernelResult<()> {
     if !r_mm.is_finite() {
         return Err(KernelError::Geometry(format!(
-            "{}_RADIUS_NON_FINITE: {shape} radius must be finite (got {r_mm} mm)", shape.to_uppercase()
+            "{}_RADIUS_NON_FINITE: {shape} radius must be finite (got {r_mm} mm)",
+            shape.to_uppercase()
         )));
     }
     if r_mm < MIN_CYLINDER_DIMENSION_MM {
@@ -165,7 +172,11 @@ pub fn validate_primitive_radius(r_mm: f64, shape: &str) -> KernelResult<()> {
 
 /// Validate cone dimensions: both radii non-negative, height positive, not both radii zero.
 pub fn validate_cone_dimensions(r1_mm: f64, r2_mm: f64, h_mm: f64) -> KernelResult<()> {
-    for (label, value) in [("bottom radius", r1_mm), ("top radius", r2_mm), ("height", h_mm)] {
+    for (label, value) in [
+        ("bottom radius", r1_mm),
+        ("top radius", r2_mm),
+        ("height", h_mm),
+    ] {
         if !value.is_finite() {
             return Err(KernelError::Geometry(format!(
                 "CONE_DIMENSION_NON_FINITE: cone {label} must be finite (got {value} mm)"
@@ -332,7 +343,11 @@ pub fn validate_profile(profile: &SketchProfile) -> KernelResult<()> {
             }
             Ok(())
         }
-        SketchProfile::Circle { r_mm, normal, center_mm } => {
+        SketchProfile::Circle {
+            r_mm,
+            normal,
+            center_mm,
+        } => {
             if !r_mm.is_finite() || *r_mm < MIN_BLEND_MM {
                 return Err(KernelError::Geometry(format!(
                     "PROFILE_RADIUS_INVALID: circle radius must be finite and at least {MIN_BLEND_MM} mm (got {r_mm} mm)"
@@ -343,7 +358,8 @@ pub fn validate_profile(profile: &SketchProfile) -> KernelResult<()> {
                     "PROFILE_RADIUS_EXCEEDS_MAXIMUM: circle radius must not exceed {MAX_PROFILE_COORDINATE_MM} mm (got {r_mm} mm)"
                 )));
             }
-            let mag = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+            let mag =
+                (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
             if !mag.is_finite() || mag < 1e-9 {
                 return Err(KernelError::Geometry(
                     "PROFILE_NORMAL_DEGENERATE: circle plane normal must be a non-zero finite vector"
@@ -366,10 +382,9 @@ fn points_equal(a: &[f64; 3], b: &[f64; 3]) -> bool {
 
 /// Validate an extrusion vector: finite, and a length inside the envelope.
 pub fn validate_extrusion(vector_mm: [f64; 3]) -> KernelResult<()> {
-    let mag = (vector_mm[0] * vector_mm[0]
-        + vector_mm[1] * vector_mm[1]
-        + vector_mm[2] * vector_mm[2])
-        .sqrt();
+    let mag =
+        (vector_mm[0] * vector_mm[0] + vector_mm[1] * vector_mm[1] + vector_mm[2] * vector_mm[2])
+            .sqrt();
     if !mag.is_finite() {
         return Err(KernelError::Geometry(
             "EXTRUDE_NON_FINITE: extrusion vector must be finite".into(),
@@ -462,12 +477,7 @@ impl OcctShape {
     /// translate on an existing body re-ingests its serialized STEP bytes in a
     /// fresh child, applies the rigid transform, and measures the result with
     /// the same code path as every other shape.
-    pub fn load_step_transform(
-        path: &Path,
-        dx: f64,
-        dy: f64,
-        dz: f64,
-    ) -> KernelResult<Self> {
+    pub fn load_step_transform(path: &Path, dx: f64, dy: f64, dz: f64) -> KernelResult<Self> {
         validate_translation(dx, dy, dz)?;
         let shape = load_step(path)?;
         Ok(shape.translate_by(dx, dy, dz))
@@ -516,7 +526,11 @@ impl OcctShape {
                 })?;
                 Solid::extrude(&wire, direction)
             }
-            SketchProfile::Circle { r_mm, normal, center_mm } => {
+            SketchProfile::Circle {
+                r_mm,
+                normal,
+                center_mm,
+            } => {
                 let axis = DVec3::new(normal[0], normal[1], normal[2]);
                 let circle = Edge::circle(*r_mm, axis).map_err(|e| {
                     KernelError::Geometry(format!(
@@ -528,7 +542,9 @@ impl OcctShape {
                 Solid::extrude(&[translated], direction)
             }
         }
-        .map_err(|e| KernelError::Geometry(format!("EXTRUDE_FAILED: OCCT extrusion failed: {e}")))?;
+        .map_err(|e| {
+            KernelError::Geometry(format!("EXTRUDE_FAILED: OCCT extrusion failed: {e}"))
+        })?;
 
         Self::from_verified_solid(solid, "extrusion")
     }
@@ -551,12 +567,15 @@ impl OcctShape {
                         .iter()
                         .map(|p| DVec3::new(p[0], p[1], p[2]))
                         .collect();
-                    let wire = Edge::polygon(&points).map_err(|e| {
-                        KernelError::Geometry(format!("LOFT_PROFILE_FAILED: {e}"))
-                    })?;
+                    let wire = Edge::polygon(&points)
+                        .map_err(|e| KernelError::Geometry(format!("LOFT_PROFILE_FAILED: {e}")))?;
                     wire
                 }
-                SketchProfile::Circle { r_mm, normal, center_mm } => {
+                SketchProfile::Circle {
+                    r_mm,
+                    normal,
+                    center_mm,
+                } => {
                     // OCCT's ThruSections cannot loft between single-circle edges;
                     // approximate each circle as a polygon with enough points for
                     // a smooth loft surface (64 segments ≈ 5.6° per segment).
@@ -573,13 +592,13 @@ impl OcctShape {
                     let v = axis.cross(u).normalize();
                     let points: Vec<DVec3> = (0..CIRCLE_SEGMENTS)
                         .map(|i| {
-                            let angle = 2.0 * std::f64::consts::PI * (i as f64) / (CIRCLE_SEGMENTS as f64);
+                            let angle =
+                                2.0 * std::f64::consts::PI * (i as f64) / (CIRCLE_SEGMENTS as f64);
                             center + u * (r_mm * angle.cos()) + v * (r_mm * angle.sin())
                         })
                         .collect();
-                    Edge::polygon(&points).map_err(|e| {
-                        KernelError::Geometry(format!("LOFT_PROFILE_FAILED: {e}"))
-                    })?
+                    Edge::polygon(&points)
+                        .map_err(|e| KernelError::Geometry(format!("LOFT_PROFILE_FAILED: {e}")))?
                 }
             };
             section_edges.push(edges);
@@ -592,7 +611,10 @@ impl OcctShape {
 
     /// Sweep a profile along a spine polyline. The spine defines the path;
     /// the profile is swept from the first spine point to the last.
-    pub fn sweep_profile(profile: &SketchProfile, spine_points_mm: &[[f64; 3]]) -> KernelResult<Self> {
+    pub fn sweep_profile(
+        profile: &SketchProfile,
+        spine_points_mm: &[[f64; 3]],
+    ) -> KernelResult<Self> {
         validate_profile(profile)?;
         if spine_points_mm.len() < 2 {
             return Err(KernelError::Geometry(
@@ -605,15 +627,17 @@ impl OcctShape {
                     .iter()
                     .map(|p| DVec3::new(p[0], p[1], p[2]))
                     .collect();
-                Edge::polygon(&points).map_err(|e| {
-                    KernelError::Geometry(format!("SWEEP_PROFILE_FAILED: {e}"))
-                })?
+                Edge::polygon(&points)
+                    .map_err(|e| KernelError::Geometry(format!("SWEEP_PROFILE_FAILED: {e}")))?
             }
-            SketchProfile::Circle { r_mm, normal, center_mm } => {
+            SketchProfile::Circle {
+                r_mm,
+                normal,
+                center_mm,
+            } => {
                 let axis = DVec3::new(normal[0], normal[1], normal[2]);
-                let circle = Edge::circle(*r_mm, axis).map_err(|e| {
-                    KernelError::Geometry(format!("SWEEP_PROFILE_FAILED: {e}"))
-                })?;
+                let circle = Edge::circle(*r_mm, axis)
+                    .map_err(|e| KernelError::Geometry(format!("SWEEP_PROFILE_FAILED: {e}")))?;
                 let center = DVec3::new(center_mm[0], center_mm[1], center_mm[2]);
                 vec![circle.translate(center)]
             }
@@ -623,15 +647,27 @@ impl OcctShape {
         // spine for sweeps. Edge::line gives us open connected segments.
         let mut spine_edges = Vec::with_capacity(spine_points_mm.len() - 1);
         for i in 0..spine_points_mm.len() - 1 {
-            let a = DVec3::new(spine_points_mm[i][0], spine_points_mm[i][1], spine_points_mm[i][2]);
-            let b = DVec3::new(spine_points_mm[i + 1][0], spine_points_mm[i + 1][1], spine_points_mm[i + 1][2]);
+            let a = DVec3::new(
+                spine_points_mm[i][0],
+                spine_points_mm[i][1],
+                spine_points_mm[i][2],
+            );
+            let b = DVec3::new(
+                spine_points_mm[i + 1][0],
+                spine_points_mm[i + 1][1],
+                spine_points_mm[i + 1][2],
+            );
             let edge = Edge::line(a, b).map_err(|e| {
                 KernelError::Geometry(format!("SWEEP_SPINE_FAILED: segment {i}: {e}"))
             })?;
             spine_edges.push(edge);
         }
-        let solid = Solid::sweep(&profile_edges, &spine_edges, cadrum::ProfileOrient::Up(DVec3::new(0.0, 0.0, 1.0)))
-            .map_err(|e| KernelError::Geometry(format!("SWEEP_FAILED: OCCT sweep failed: {e}")))?;
+        let solid = Solid::sweep(
+            &profile_edges,
+            &spine_edges,
+            cadrum::ProfileOrient::Up(DVec3::new(0.0, 0.0, 1.0)),
+        )
+        .map_err(|e| KernelError::Geometry(format!("SWEEP_FAILED: OCCT sweep failed: {e}")))?;
         Self::from_verified_solid(solid, "sweep")
     }
 
@@ -664,23 +700,26 @@ impl OcctShape {
                     .iter()
                     .map(|p| DVec3::new(p[0], p[1], p[2]))
                     .collect();
-                Edge::polygon(&points).map_err(|e| {
-                    KernelError::Geometry(format!("REVOLVE_PROFILE_FAILED: {e}"))
-                })?
+                Edge::polygon(&points)
+                    .map_err(|e| KernelError::Geometry(format!("REVOLVE_PROFILE_FAILED: {e}")))?
             }
-            SketchProfile::Circle { r_mm, normal, center_mm } => {
+            SketchProfile::Circle {
+                r_mm,
+                normal,
+                center_mm,
+            } => {
                 let axis = DVec3::new(normal[0], normal[1], normal[2]);
-                let circle = Edge::circle(*r_mm, axis).map_err(|e| {
-                    KernelError::Geometry(format!("REVOLVE_PROFILE_FAILED: {e}"))
-                })?;
+                let circle = Edge::circle(*r_mm, axis)
+                    .map_err(|e| KernelError::Geometry(format!("REVOLVE_PROFILE_FAILED: {e}")))?;
                 let center = DVec3::new(center_mm[0], center_mm[1], center_mm[2]);
                 vec![circle.translate(center)]
             }
         };
         let origin = DVec3::new(axis_origin[0], axis_origin[1], axis_origin[2]);
         let direction = DVec3::new(axis_direction[0], axis_direction[1], axis_direction[2]);
-        let solid = Solid::revolve(&profile_edges, origin, direction, angle_rad)
-            .map_err(|e| KernelError::Geometry(format!("REVOLVE_FAILED: OCCT revolve failed: {e}")))?;
+        let solid = Solid::revolve(&profile_edges, origin, direction, angle_rad).map_err(|e| {
+            KernelError::Geometry(format!("REVOLVE_FAILED: OCCT revolve failed: {e}"))
+        })?;
         Self::from_verified_solid(solid, "revolve")
     }
 
@@ -754,11 +793,7 @@ impl OcctShape {
     /// inward; positive grows outward. `open_face_ids` selects which faces
     /// become the shell opening; when empty, the body is sealed with an
     /// internal void.
-    pub fn shell(
-        &self,
-        thickness_mm: f64,
-        open_face_ids: &[u64],
-    ) -> KernelResult<Self> {
+    pub fn shell(&self, thickness_mm: f64, open_face_ids: &[u64]) -> KernelResult<Self> {
         if !thickness_mm.is_finite() || thickness_mm.abs() < 0.01 {
             return Err(KernelError::Geometry(
                 "SHELL_THICKNESS_INVALID: thickness must be finite and at least 0.01 mm".into(),
@@ -777,24 +812,17 @@ impl OcctShape {
                 .filter(|face| wanted.contains(&face.id()))
                 .collect()
         };
-        let solid = self
-            .solid
-            .shell(thickness_mm, open_faces)
-            .map_err(|e| {
-                KernelError::Geometry(format!(
-                    "SHELL_FAILED: OCCT could not apply shell with {thickness_mm} mm thickness: {e}"
-                ))
-            })?;
+        let solid = self.solid.shell(thickness_mm, open_faces).map_err(|e| {
+            KernelError::Geometry(format!(
+                "SHELL_FAILED: OCCT could not apply shell with {thickness_mm} mm thickness: {e}"
+            ))
+        })?;
         Self::from_verified_solid(solid, "shell")
     }
 
     /// Mirror this solid across a plane defined by origin + normal (OCCT
     /// `BRepBuilderAPI_Transform` + `gp_Trsf::SetMirror`).
-    pub fn mirror(
-        &self,
-        plane_origin: [f64; 3],
-        plane_normal: [f64; 3],
-    ) -> KernelResult<Self> {
+    pub fn mirror(&self, plane_origin: [f64; 3], plane_normal: [f64; 3]) -> KernelResult<Self> {
         validate_point3("mirror plane origin", &plane_origin)?;
         validate_point3("mirror plane normal", &plane_normal)?;
         let normal_len = (plane_normal[0] * plane_normal[0]
@@ -980,17 +1008,19 @@ impl OcctShape {
             ));
         }
         let tolerance = 0.01; // OCCT sewing tolerance
-        let result = self.solid.offset_surface(offset_mm, tolerance).map_err(|e| {
-            KernelError::Geometry(format!("OFFSET_FAILED: {e}"))
-        })?;
+        let result = self
+            .solid
+            .offset_surface(offset_mm, tolerance)
+            .map_err(|e| KernelError::Geometry(format!("OFFSET_FAILED: {e}")))?;
         Self::from_verified_solid(result, "offset")
     }
 
     /// Heal topology defects by removing degenerate edges and faces.
     pub fn clean(self) -> KernelResult<Self> {
-        let result = self.solid.clean().map_err(|e| {
-            KernelError::Geometry(format!("CLEAN_FAILED: {e}"))
-        })?;
+        let result = self
+            .solid
+            .clean()
+            .map_err(|e| KernelError::Geometry(format!("CLEAN_FAILED: {e}")))?;
         Self::from_verified_solid(result, "clean")
     }
 
@@ -1340,9 +1370,20 @@ mod tests {
             "re-imported volume must match 100000 mm^3: got {}",
             reimported.volume_mm3()
         );
-        assert_eq!(reimported.face_count(), 6, "re-imported box must have 6 faces");
-        assert_eq!(reimported.edge_count(), 12, "re-imported box must have 12 edges");
-        assert!(reimported.is_watertight(), "re-imported solid must be watertight");
+        assert_eq!(
+            reimported.face_count(),
+            6,
+            "re-imported box must have 6 faces"
+        );
+        assert_eq!(
+            reimported.edge_count(),
+            12,
+            "re-imported box must have 12 edges"
+        );
+        assert!(
+            reimported.is_watertight(),
+            "re-imported solid must be watertight"
+        );
 
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1446,7 +1487,10 @@ mod tests {
             "expected ~{expected:.2} mm^3, got {}",
             part.volume_mm3()
         );
-        assert!(part.is_watertight(), "a drilled plate is still a closed solid");
+        assert!(
+            part.is_watertight(),
+            "a drilled plate is still a closed solid"
+        );
         assert!(
             part.face_count() > 6,
             "four holes must add faces; got {}",
@@ -1631,7 +1675,10 @@ mod tests {
             error.contains("BLEND_FAILED") || error.contains("OPERATION_"),
             "got: {error}"
         );
-        assert!(error.contains("50"), "the message must name the radius: {error}");
+        assert!(
+            error.contains("50"),
+            "the message must name the radius: {error}"
+        );
     }
 
     #[test]
@@ -1672,7 +1719,10 @@ mod tests {
         )
         .expect_err("the loop closes automatically")
         .to_string();
-        assert!(closed.contains("PROFILE_EXPLICITLY_CLOSED"), "got: {closed}");
+        assert!(
+            closed.contains("PROFILE_EXPLICITLY_CLOSED"),
+            "got: {closed}"
+        );
 
         let nan = OcctShape::extrude_profile(&rect_profile(f64::NAN, 5.0), [0.0, 0.0, 1.0])
             .expect_err("NaN must never reach OCCT")
@@ -1755,4 +1805,3 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
-

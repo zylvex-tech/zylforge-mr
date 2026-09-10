@@ -54,17 +54,17 @@ class ContentLoader(private val context: Context) {
 
     private fun loadPath(): LearningPath {
         val json = JSONObject(loadJsonAsset(PATH_FILE))
-        return parseLearningPath(json)
+        return ContentParsing.parseLearningPath(json)
     }
 
     private fun loadCourses(): List<Course> {
         val json = JSONArray(loadJsonAsset(COURSES_FILE))
-        return (0 until json.length()).map { parseCourse(json.getJSONObject(it)) }
+        return (0 until json.length()).map { ContentParsing.parseCourse(json.getJSONObject(it)) }
     }
 
     private fun loadModules(): List<Module> {
         val json = JSONArray(loadJsonAsset(MODULES_FILE))
-        return (0 until json.length()).map { parseModule(json.getJSONObject(it)) }
+        return (0 until json.length()).map { ContentParsing.parseModule(json.getJSONObject(it)) }
     }
 
     private fun loadLessons(): List<Lesson> {
@@ -72,7 +72,7 @@ class ContentLoader(private val context: Context) {
         val lessonFiles = context.assets.list("$CONTENT_DIR/$LESSONS_DIR") ?: emptyArray()
         for (file in lessonFiles.filter { it.endsWith(".json") }.sorted()) {
             val json = JSONObject(context.assets.open("$CONTENT_DIR/$LESSONS_DIR/$file").bufferedReader().use { it.readText() })
-            lessons.add(parseLesson(json))
+            lessons.add(ContentParsing.parseLesson(json))
         }
         return lessons
     }
@@ -80,7 +80,7 @@ class ContentLoader(private val context: Context) {
     private fun loadAssessments(): List<Assessment> {
         return try {
             val json = JSONArray(loadJsonAsset(ASSESSMENTS_FILE))
-            (0 until json.length()).map { parseAssessment(json.getJSONObject(it)) }
+            (0 until json.length()).map { ContentParsing.parseAssessment(json.getJSONObject(it)) }
         } catch (e: Exception) {
             emptyList() // Assessments are optional
         }
@@ -89,15 +89,19 @@ class ContentLoader(private val context: Context) {
     private fun loadCompetencies(): List<Competency> {
         return try {
             val json = JSONArray(loadJsonAsset(COMPETENCIES_FILE))
-            (0 until json.length()).map { parseCompetency(json.getJSONObject(it)) }
+            (0 until json.length()).map { ContentParsing.parseCompetency(json.getJSONObject(it)) }
         } catch (e: Exception) {
             emptyList() // Competencies are optional
         }
     }
+}
 
-    // ── Parsing helpers ──────────────────────────────────────────────────
+/**
+ * Pure parsing functions — no Android dependencies, fully unit-testable.
+ */
+object ContentParsing {
 
-    private fun parseLearningPath(json: JSONObject) = LearningPath(
+    fun parseLearningPath(json: JSONObject) = LearningPath(
         id = json.getString("id"),
         contentVersion = json.optString("contentVersion", "1.0.0"),
         title = json.getString("title"),
@@ -116,7 +120,7 @@ class ContentLoader(private val context: Context) {
         reviewer = json.optNullableString("reviewer"),
     )
 
-    private fun parseCourse(json: JSONObject) = Course(
+    internal fun parseCourse(json: JSONObject) = Course(
         id = json.getString("id"),
         contentVersion = json.optString("contentVersion", "1.0.0"),
         pathId = json.getString("pathId"),
@@ -136,7 +140,7 @@ class ContentLoader(private val context: Context) {
         reviewer = json.optNullableString("reviewer"),
     )
 
-    private fun parseModule(json: JSONObject) = Module(
+    internal fun parseModule(json: JSONObject) = Module(
         id = json.getString("id"),
         contentVersion = json.optString("contentVersion", "1.0.0"),
         courseId = json.getString("courseId"),
@@ -157,7 +161,7 @@ class ContentLoader(private val context: Context) {
         reviewer = json.optNullableString("reviewer"),
     )
 
-    private fun parseLesson(json: JSONObject) = Lesson(
+    internal fun parseLesson(json: JSONObject) = Lesson(
         id = json.getString("id"),
         contentVersion = json.optString("contentVersion", "1.0.0"),
         moduleId = json.getString("moduleId"),
@@ -179,7 +183,7 @@ class ContentLoader(private val context: Context) {
         reviewer = json.optNullableString("reviewer"),
     )
 
-    private fun parseSection(json: JSONObject): Section {
+    internal fun parseSection(json: JSONObject): Section {
         val type = json.getString("type")
         val id = json.getString("id")
         val title = json.getString("title")
@@ -209,7 +213,7 @@ class ContentLoader(private val context: Context) {
         }
     }
 
-    private fun parseQuestion(json: JSONObject) = Question(
+    internal fun parseQuestion(json: JSONObject) = Question(
         id = json.getString("id"),
         text = json.getString("text"),
         type = QuestionType.valueOf(json.getString("type")),
@@ -226,7 +230,7 @@ class ContentLoader(private val context: Context) {
         points = json.optInt("points", 1),
     )
 
-    private fun parseAssessment(json: JSONObject) = Assessment(
+    internal fun parseAssessment(json: JSONObject) = Assessment(
         id = json.getString("id"),
         contentVersion = json.optString("contentVersion", "1.0.0"),
         courseId = json.getString("courseId"),
@@ -242,7 +246,7 @@ class ContentLoader(private val context: Context) {
         reviewStatus = json.optEnum("reviewStatus", ReviewStatus.DRAFT),
     )
 
-    private fun parseCompetency(json: JSONObject) = Competency(
+    internal fun parseCompetency(json: JSONObject) = Competency(
         id = json.getString("id"),
         title = json.getString("title"),
         description = json.getString("description"),
@@ -254,20 +258,20 @@ class ContentLoader(private val context: Context) {
 
 // ── JSON extension helpers ──────────────────────────────────────────────
 
-private fun JSONObject.optStringList(key: String): List<String> {
+internal fun JSONObject.optStringList(key: String): List<String> {
     val arr = optJSONArray(key) ?: return emptyList()
     return (0 until arr.length()).map { arr.getString(it) }
 }
 
-private fun JSONObject.optNullableString(key: String): String? {
+internal fun JSONObject.optNullableString(key: String): String? {
     return if (isNull(key)) null else optString(key, "").takeIf { it.isNotEmpty() }
 }
 
-private fun JSONObject.optNullableDouble(key: String): Double? {
+internal fun JSONObject.optNullableDouble(key: String): Double? {
     return if (isNull(key)) null else optDouble(key, Double.NaN).takeIf { !it.isNaN() }
 }
 
-private inline fun <reified T : Enum<T>> JSONObject.optEnum(key: String, default: T): T {
+internal inline fun <reified T : Enum<T>> JSONObject.optEnum(key: String, default: T): T {
     return try {
         val value = optString(key, "")
         if (value.isEmpty()) default else enumValueOf(value)

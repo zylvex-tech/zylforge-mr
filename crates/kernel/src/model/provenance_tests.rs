@@ -32,7 +32,10 @@ fn an_unrecognised_or_absent_origin_is_never_read_as_human_work() {
     assert_eq!(FeatureOrigin::parse(""), FeatureOrigin::Unrecorded);
     assert_eq!(FeatureOrigin::parse("   "), FeatureOrigin::Unrecorded);
     assert_eq!(FeatureOrigin::parse("human"), FeatureOrigin::Unrecorded);
-    assert_eq!(FeatureOrigin::parse("HUMAN_AUTHORED"), FeatureOrigin::Unrecorded);
+    assert_eq!(
+        FeatureOrigin::parse("HUMAN_AUTHORED"),
+        FeatureOrigin::Unrecorded
+    );
     assert_eq!(
         FeatureOrigin::parse("human_authored"),
         FeatureOrigin::HumanAuthored
@@ -76,7 +79,10 @@ fn an_unattributed_feature_makes_the_submission_non_compliant() {
     assert!(!summary.is_fully_attributed());
 
     let evaluation = evaluate_submission(&model, AssistTier::FullAutonomy);
-    assert!(evaluation.breaches.is_empty(), "no tier breach at full autonomy");
+    assert!(
+        evaluation.breaches.is_empty(),
+        "no tier breach at full autonomy"
+    );
     assert!(
         !evaluation.is_compliant(),
         "an unattributed feature must not pass by default"
@@ -85,7 +91,11 @@ fn an_unattributed_feature_makes_the_submission_non_compliant() {
 
 #[test]
 fn full_autonomy_permits_every_origin() {
-    let model = model_with(&["human_authored", "ai_proposed_accepted", "ai_proposed_edited"]);
+    let model = model_with(&[
+        "human_authored",
+        "ai_proposed_accepted",
+        "ai_proposed_edited",
+    ]);
     let evaluation = evaluate_submission(&model, AssistTier::FullAutonomy);
     assert!(evaluation.breaches.is_empty());
     assert!(evaluation.is_compliant());
@@ -94,10 +104,17 @@ fn full_autonomy_permits_every_origin() {
 /// Guided means the student must engage with a proposal, not rubber-stamp it.
 #[test]
 fn guided_permits_an_edited_proposal_but_not_a_wholesale_acceptance() {
-    let model = model_with(&["human_authored", "ai_proposed_edited", "ai_proposed_accepted"]);
+    let model = model_with(&[
+        "human_authored",
+        "ai_proposed_edited",
+        "ai_proposed_accepted",
+    ]);
     let evaluation = evaluate_submission(&model, AssistTier::Guided);
     assert_eq!(evaluation.breaches.len(), 1);
-    assert_eq!(evaluation.breaches[0].origin, FeatureOrigin::AiProposedAccepted);
+    assert_eq!(
+        evaluation.breaches[0].origin,
+        FeatureOrigin::AiProposedAccepted
+    );
     assert_eq!(evaluation.breaches[0].feature.0, "f-2");
     assert!(evaluation.breaches[0].reason.contains("guided"));
     assert!(!evaluation.is_compliant());
@@ -105,7 +122,11 @@ fn guided_permits_an_edited_proposal_but_not_a_wholesale_acceptance() {
 
 #[test]
 fn hint_only_and_locked_permit_no_ai_authored_feature() {
-    let model = model_with(&["human_authored", "ai_proposed_edited", "ai_proposed_accepted"]);
+    let model = model_with(&[
+        "human_authored",
+        "ai_proposed_edited",
+        "ai_proposed_accepted",
+    ]);
     for tier in [AssistTier::HintOnly, AssistTier::Locked] {
         let evaluation = evaluate_submission(&model, tier);
         assert_eq!(

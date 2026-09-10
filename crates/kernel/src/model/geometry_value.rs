@@ -34,7 +34,12 @@ pub enum ProfileValue {
     /// repeating the first point is an error, not a convenience.
     Polygon { points_mm: Vec<[f64; 3]> },
     /// Circle of `r_mm` in the plane with this normal, centred on `center_mm`.
-    Circle { r_mm: f64, normal: [f64; 3], #[serde(default = "default_center")] center_mm: [f64; 3] },
+    Circle {
+        r_mm: f64,
+        normal: [f64; 3],
+        #[serde(default = "default_center")]
+        center_mm: [f64; 3],
+    },
 }
 
 impl ProfileValue {
@@ -58,8 +63,15 @@ impl ProfileValue {
                 }
                 Ok(())
             }
-            ProfileValue::Circle { r_mm, normal, center_mm } => {
-                if !r_mm.is_finite() || normal.iter().any(|value| !value.is_finite()) || center_mm.iter().any(|value| !value.is_finite()) {
+            ProfileValue::Circle {
+                r_mm,
+                normal,
+                center_mm,
+            } => {
+                if !r_mm.is_finite()
+                    || normal.iter().any(|value| !value.is_finite())
+                    || center_mm.iter().any(|value| !value.is_finite())
+                {
                     return Err(ModelError::NotFinite);
                 }
                 if *r_mm <= 0.0 {

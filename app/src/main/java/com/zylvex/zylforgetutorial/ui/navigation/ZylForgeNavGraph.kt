@@ -35,6 +35,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.zylvex.zylforgetutorial.data.PreferencesViewModel
+import com.zylvex.zylforgetutorial.data.ProgressViewModel
 import com.zylvex.zylforgetutorial.data.education.ContentRepository
 import com.zylvex.zylforgetutorial.ui.screens.HelpScreen
 import com.zylvex.zylforgetutorial.ui.screens.InstitutionScreen
@@ -81,6 +82,7 @@ private val bottomBarScreens = setOf(
 fun ZylForgeNavGraph(
     navController: NavHostController = rememberNavController(),
     prefsViewModel: PreferencesViewModel? = null,
+    progressViewModel: ProgressViewModel? = null,
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -206,6 +208,13 @@ fun ZylForgeNavGraph(
                 val pkg = contentRepo.load()
                 val lesson = pkg?.lessons?.find { it.id == lessonId }
                 if (lesson != null) {
+                    // Find the module and course IDs for progress tracking
+                    val module = pkg.modules.find { it.id == lesson.moduleId }
+                    val course = module?.let { m -> pkg.courses.find { it.id == m.courseId } }
+                    val pathId = course?.pathId ?: pkg.path.id
+                    val courseId = course?.id ?: ""
+                    val moduleId = module?.id ?: ""
+
                     LessonViewerScreen(
                         lesson = lesson,
                         onBack = { navController.popBackStack() },
@@ -213,6 +222,17 @@ fun ZylForgeNavGraph(
                             navController.navigate(Screen.Modelling.route)
                         },
                         onComplete = { navController.popBackStack() },
+                        onSectionProgress = { sectionIndex, completedSections ->
+                            progressViewModel?.updateLessonProgress(
+                                pathId = pathId,
+                                courseId = courseId,
+                                moduleId = moduleId,
+                                lessonId = lesson.id,
+                                sectionIndex = sectionIndex,
+                                sectionsCompleted = completedSections,
+                                totalSections = lesson.sections.size,
+                            )
+                        },
                     )
                 } else {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

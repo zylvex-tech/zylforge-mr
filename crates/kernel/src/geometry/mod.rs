@@ -88,7 +88,12 @@ pub fn stable_topology_descriptors(shape: &isolated_parser::ShapeData) -> Vec<St
     let edge_key_lookup: std::collections::HashMap<u64, String> = shape
         .edges
         .iter()
-        .map(|e| (e.id, geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm)))
+        .map(|e| {
+            (
+                e.id,
+                geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm),
+            )
+        })
         .collect();
 
     let mut descriptors = Vec::with_capacity(shape.faces.len() + shape.edges.len());
@@ -111,12 +116,12 @@ pub fn stable_topology_descriptors(shape: &isolated_parser::ShapeData) -> Vec<St
                 .edge_ids
                 .iter()
                 .map(|id| {
-                    edge_key_lookup
-                        .get(id)
-                        .cloned()
-                        .unwrap_or_else(|| {
-                            format!("len={}", quantize(edge_length.get(id).copied().unwrap_or(f64::NAN)))
-                        })
+                    edge_key_lookup.get(id).cloned().unwrap_or_else(|| {
+                        format!(
+                            "len={}",
+                            quantize(edge_length.get(id).copied().unwrap_or(f64::NAN))
+                        )
+                    })
                 })
                 .collect();
             keys.sort();
@@ -124,7 +129,11 @@ pub fn stable_topology_descriptors(shape: &isolated_parser::ShapeData) -> Vec<St
                 parts.push(key);
             }
         }
-        descriptors.push(format!("face:n={}:edges={}", face.edge_ids.len(), parts.join(",")));
+        descriptors.push(format!(
+            "face:n={}:edges={}",
+            face.edge_ids.len(),
+            parts.join(",")
+        ));
     }
 
     for edge in &shape.edges {
@@ -151,22 +160,28 @@ pub fn stable_topology_descriptors(shape: &isolated_parser::ShapeData) -> Vec<St
 pub fn face_geometric_key(face: &FaceData, edges: &[EdgeData]) -> String {
     let edge_key_lookup: std::collections::HashMap<u64, String> = edges
         .iter()
-        .map(|e| (e.id, geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm)))
+        .map(|e| {
+            (
+                e.id,
+                geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm),
+            )
+        })
         .collect();
 
-    let mut keys: Vec<String> = if face.edge_keys.len() == face.edge_ids.len() && !face.edge_keys.is_empty() {
-        face.edge_keys.clone()
-    } else {
-        face.edge_ids
-            .iter()
-            .map(|id| {
-                edge_key_lookup
-                    .get(id)
-                    .cloned()
-                    .unwrap_or_else(|| format!("unknown_edge_{}", id))
-            })
-            .collect()
-    };
+    let mut keys: Vec<String> =
+        if face.edge_keys.len() == face.edge_ids.len() && !face.edge_keys.is_empty() {
+            face.edge_keys.clone()
+        } else {
+            face.edge_ids
+                .iter()
+                .map(|id| {
+                    edge_key_lookup
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| format!("unknown_edge_{}", id))
+                })
+                .collect()
+        };
     keys.sort();
     format!("face:n={}:edges={}", keys.len(), keys.join(","))
 }
@@ -189,7 +204,12 @@ pub fn resolve_face_reference(
     let new_edge_lookup: std::collections::HashMap<u64, String> = new_shape
         .edges
         .iter()
-        .map(|e| (e.id, geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm)))
+        .map(|e| {
+            (
+                e.id,
+                geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm),
+            )
+        })
         .collect();
 
     let mut matches: Vec<usize> = Vec::new();
@@ -381,22 +401,28 @@ pub fn resolve_face_references(
 fn face_geometric_key_from_parts(face: &FaceData, edges: &[EdgeData]) -> String {
     let edge_key_lookup: std::collections::HashMap<u64, String> = edges
         .iter()
-        .map(|e| (e.id, geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm)))
+        .map(|e| {
+            (
+                e.id,
+                geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm),
+            )
+        })
         .collect();
 
-    let mut keys: Vec<String> = if face.edge_keys.len() == face.edge_ids.len() && !face.edge_keys.is_empty() {
-        face.edge_keys.clone()
-    } else {
-        face.edge_ids
-            .iter()
-            .map(|id| {
-                edge_key_lookup
-                    .get(id)
-                    .cloned()
-                    .unwrap_or_else(|| format!("unknown_edge_{}", id))
-            })
-            .collect()
-    };
+    let mut keys: Vec<String> =
+        if face.edge_keys.len() == face.edge_ids.len() && !face.edge_keys.is_empty() {
+            face.edge_keys.clone()
+        } else {
+            face.edge_ids
+                .iter()
+                .map(|id| {
+                    edge_key_lookup
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| format!("unknown_edge_{}", id))
+                })
+                .collect()
+        };
     keys.sort();
     format!("face:n={}:edges={}", keys.len(), keys.join(","))
 }
@@ -425,7 +451,9 @@ pub fn resolve_face_ids_with_shape(
 /// The persisted topology summary for a measured shape: a count plus a digest over
 /// [`stable_topology_descriptors`]. Reproducible across processes and machines,
 /// which is what makes it comparable to a stored value at all.
-pub fn topology_summary(shape: &isolated_parser::ShapeData) -> crate::model::DerivedTopologySummary {
+pub fn topology_summary(
+    shape: &isolated_parser::ShapeData,
+) -> crate::model::DerivedTopologySummary {
     crate::model::DerivedTopologySummary::from_descriptors(stable_topology_descriptors(shape))
 }
 
@@ -492,7 +520,10 @@ impl MassProperties {
         self.volume_mm3.is_finite()
             && self.surface_area_mm2.is_finite()
             && self.center_of_mass_mm.iter().all(|v| v.is_finite())
-            && self.inertia_tensor.iter().all(|row| row.iter().all(|v| v.is_finite()))
+            && self
+                .inertia_tensor
+                .iter()
+                .all(|row| row.iter().all(|v| v.is_finite()))
     }
 }
 
@@ -880,7 +911,11 @@ pub fn create_cone(r1_mm: f64, r2_mm: f64, h_mm: f64) -> KernelResult<ShapeHandl
 }
 
 /// Create a cone and return raw plain-data shape.
-pub fn create_cone_isolated(r1_mm: f64, r2_mm: f64, h_mm: f64) -> KernelResult<isolated_parser::ShapeData> {
+pub fn create_cone_isolated(
+    r1_mm: f64,
+    r2_mm: f64,
+    h_mm: f64,
+) -> KernelResult<isolated_parser::ShapeData> {
     let shape = occt_ffi::OcctShape::make_cone(r1_mm, r2_mm, h_mm)?;
     measure_shape(&shape, "geometry:create_cone_isolated")
 }
@@ -893,7 +928,10 @@ pub fn create_torus(r_major_mm: f64, r_minor_mm: f64) -> KernelResult<ShapeHandl
 }
 
 /// Create a torus and return raw plain-data shape.
-pub fn create_torus_isolated(r_major_mm: f64, r_minor_mm: f64) -> KernelResult<isolated_parser::ShapeData> {
+pub fn create_torus_isolated(
+    r_major_mm: f64,
+    r_minor_mm: f64,
+) -> KernelResult<isolated_parser::ShapeData> {
     let shape = occt_ffi::OcctShape::make_torus(r_major_mm, r_minor_mm)?;
     measure_shape(&shape, "geometry:create_torus_isolated")
 }
@@ -1502,11 +1540,7 @@ mod tests {
     #[test]
     fn a_real_non_manifold_edge_is_still_caught() {
         let spine = edge(910, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
-        let faces = vec![
-            face(1, &[&spine]),
-            face(2, &[&spine]),
-            face(3, &[&spine]),
-        ];
+        let faces = vec![face(1, &[&spine]), face(2, &[&spine]), face(3, &[&spine])];
         let edges = vec![spine.clone()];
 
         let evidence = topology_evidence(&faces, &edges);
@@ -1602,7 +1636,10 @@ mod tests {
 
         let key_4 = face_geometric_key(&face_4edge, &edges);
         let key_3 = face_geometric_key(&face_3edge, &edges);
-        assert_ne!(key_4, key_3, "different edge sets must produce different keys");
+        assert_ne!(
+            key_4, key_3,
+            "different edge sets must produce different keys"
+        );
     }
 
     #[test]
@@ -1619,10 +1656,17 @@ mod tests {
         let ne2 = edge(2201, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
         let ne3 = edge(2202, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0, false);
         let ne4 = edge(2203, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0, false);
-        let new_shape = shape_data(vec![face(50, &[&ne1, &ne2, &ne3, &ne4])], vec![ne1, ne2, ne3, ne4]);
+        let new_shape = shape_data(
+            vec![face(50, &[&ne1, &ne2, &ne3, &ne4])],
+            vec![ne1, ne2, ne3, ne4],
+        );
 
         let result = resolve_face_reference(&old_face, &old_edges, &new_shape);
-        assert_eq!(result, Ok(0), "must resolve to the matching face at index 0");
+        assert_eq!(
+            result,
+            Ok(0),
+            "must resolve to the matching face at index 0"
+        );
     }
 
     #[test]
@@ -1715,28 +1759,29 @@ mod tests {
         let e2 = edge(1701, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
         let e3 = edge(1702, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0, false);
         let e4 = edge(1703, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0, false);
-        let shape = shape_data(
-            vec![face(10, &[&e1, &e2, &e3, &e4])],
-            vec![e1, e2, e3, e4],
-        );
+        let shape = shape_data(vec![face(10, &[&e1, &e2, &e3, &e4])], vec![e1, e2, e3, e4]);
 
         let result = resolve_face_ids_for_shell(&[10], &shape);
-        assert_eq!(result, Ok(vec![10]), "existing IDs must pass through unchanged");
+        assert_eq!(
+            result,
+            Ok(vec![10]),
+            "existing IDs must pass through unchanged"
+        );
     }
 
     #[test]
     fn resolve_face_ids_returns_error_for_stale_id() {
         let e1 = edge(1800, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
         let e2 = edge(1801, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
-        let shape = shape_data(
-            vec![face(10, &[&e1, &e2])],
-            vec![e1, e2],
-        );
+        let shape = shape_data(vec![face(10, &[&e1, &e2])], vec![e1, e2]);
 
         // ID 99 does not exist in the shape
         let result = resolve_face_ids_for_shell(&[99], &shape);
         assert!(result.is_err(), "must return error for stale ID");
-        assert!(result.unwrap_err().contains("stale"), "error must mention stale");
+        assert!(
+            result.unwrap_err().contains("stale"),
+            "error must mention stale"
+        );
     }
 
     #[test]
@@ -1746,10 +1791,7 @@ mod tests {
         let e3 = edge(1902, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0, false);
         let e4 = edge(1903, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0, false);
         let shape = shape_data(
-            vec![
-                face(10, &[&e1, &e2, &e3, &e4]),
-                face(20, &[&e1, &e2]),
-            ],
+            vec![face(10, &[&e1, &e2, &e3, &e4]), face(20, &[&e1, &e2])],
             vec![e1, e2, e3, e4],
         );
 
@@ -1761,10 +1803,7 @@ mod tests {
     fn resolve_face_ids_fails_on_first_stale_id() {
         let e1 = edge(2000, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
         let e2 = edge(2001, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
-        let shape = shape_data(
-            vec![face(10, &[&e1, &e2])],
-            vec![e1, e2],
-        );
+        let shape = shape_data(vec![face(10, &[&e1, &e2])], vec![e1, e2]);
 
         // First ID exists, second is stale
         let result = resolve_face_ids_for_shell(&[10, 99], &shape);
@@ -1788,11 +1827,18 @@ mod tests {
         let ne2 = edge(3101, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0, false);
         let ne3 = edge(3102, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0, false);
         let ne4 = edge(3103, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0, false);
-        let new_shape = shape_data(vec![face(50, &[&ne1, &ne2, &ne3, &ne4])], vec![ne1, ne2, ne3, ne4]);
+        let new_shape = shape_data(
+            vec![face(50, &[&ne1, &ne2, &ne3, &ne4])],
+            vec![ne1, ne2, ne3, ne4],
+        );
 
         // Stored ID 1 doesn't exist in new shape, so it should fall back to geometric matching
         let result = resolve_face_references(&old_faces, &old_edges, &[1], &new_shape);
-        assert!(result.is_ok(), "must resolve via geometric key: {:?}", result.err());
+        assert!(
+            result.is_ok(),
+            "must resolve via geometric key: {:?}",
+            result.err()
+        );
         assert_eq!(result.unwrap(), vec![50], "must resolve to the new face ID");
     }
 

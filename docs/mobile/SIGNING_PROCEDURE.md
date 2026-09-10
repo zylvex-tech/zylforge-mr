@@ -65,8 +65,10 @@ keytool -genkeypair -v \
 
 ### Step 4: Key Rotation Policy
 
-- Upload key: rotate annually or if compromised
-- App signing key: managed by Google, rotate via Play Console if needed
+- Rotate immediately after suspected or confirmed compromise
+- Support planned rotation according to platform capability and company security policy
+- Maintain key custody/recovery procedure (document who holds key material, recovery steps)
+- Production signing requires owner authorization before any key generation or rotation
 - Document all rotations in a key-rotation log
 
 ---

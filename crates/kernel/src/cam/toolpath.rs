@@ -3,8 +3,8 @@
 //! Generates ordered sequences of toolpath points from CAM operations.
 //! Supports: contour (outline trace), pocket (zigzag fill), drill (peck drilling).
 
-use serde::{Deserialize, Serialize};
 use crate::error::{KernelError, KernelResult};
+use serde::{Deserialize, Serialize};
 
 /// A single point in the toolpath.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,9 +42,7 @@ pub enum MoveType {
 pub enum ToolpathStrategy {
     /// Contour: trace the outline at each depth level.
     /// `boundary` is a closed 2D polygon [(x, y), ...] defining the contour.
-    Contour {
-        boundary: Vec<[f64; 2]>,
-    },
+    Contour { boundary: Vec<[f64; 2]> },
     /// Pocket: zigzag fill within a boundary.
     /// `boundary` defines the outer pocket boundary.
     Pocket {
@@ -186,9 +184,15 @@ pub fn generate_pocket(
 
     // Compute bounding box of boundary
     let min_x = boundary.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
-    let max_x = boundary.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max);
+    let max_x = boundary
+        .iter()
+        .map(|p| p[0])
+        .fold(f64::NEG_INFINITY, f64::max);
     let min_y = boundary.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
-    let max_y = boundary.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+    let max_y = boundary
+        .iter()
+        .map(|p| p[1])
+        .fold(f64::NEG_INFINITY, f64::max);
 
     // Inset by tool radius (leave material along edges)
     let inset = tool_diameter / 2.0;
@@ -262,7 +266,11 @@ pub fn generate_pocket(
         }
 
         // Retract
-        let last_x = if pass_right { pocket_max_x } else { pocket_min_x };
+        let last_x = if pass_right {
+            pocket_max_x
+        } else {
+            pocket_min_x
+        };
         points.push(ToolpathPoint {
             x: last_x,
             y: pocket_max_y,
@@ -312,7 +320,12 @@ pub fn generate_drill(
             move_type: MoveType::Rapid,
             feed_rate_mm_min: 0.0,
             spindle_speed_rpm: if i == 0 { spindle_speed } else { 0.0 },
-            comment: Some(format!("Drill hole {} at ({:.2}, {:.2})", i + 1, pos[0], pos[1])),
+            comment: Some(format!(
+                "Drill hole {} at ({:.2}, {:.2})",
+                i + 1,
+                pos[0],
+                pos[1]
+            )),
         });
 
         if peck_depth > 0.0 {
@@ -409,17 +422,23 @@ mod tests {
     fn contour_generates_correct_depth_levels() {
         let toolpath = generate_contour(
             &square_boundary(),
-            -6.0,  // target depth
-            2.0,   // step down
-            5.0,   // safe height
+            -6.0, // target depth
+            2.0,  // step down
+            5.0,  // safe height
             1000.0,
             5000.0,
         )
         .unwrap();
 
         // Should have: 1 start rapid + 3 depth levels × (1 plunge + 4 linear + 1 retract) = 1 + 18 = 19
-        let plunges = toolpath.iter().filter(|p| p.move_type == MoveType::Plunge).count();
-        assert_eq!(plunges, 3, "should have 3 plunge passes (depths -2, -4, -6)");
+        let plunges = toolpath
+            .iter()
+            .filter(|p| p.move_type == MoveType::Plunge)
+            .count();
+        assert_eq!(
+            plunges, 3,
+            "should have 3 plunge passes (depths -2, -4, -6)"
+        );
     }
 
     #[test]
@@ -435,15 +454,18 @@ mod tests {
             -4.0,
             2.0,
             5.0,
-            0.5,   // 50% step-over
-            10.0,  // 10mm tool
+            0.5,  // 50% step-over
+            10.0, // 10mm tool
             1000.0,
             5000.0,
         )
         .unwrap();
 
         assert!(toolpath.len() > 5, "pocket should have multiple points");
-        let linear = toolpath.iter().filter(|p| p.move_type == MoveType::Linear).count();
+        let linear = toolpath
+            .iter()
+            .filter(|p| p.move_type == MoveType::Linear)
+            .count();
         assert!(linear > 0, "should have linear cutting moves");
     }
 
@@ -451,19 +473,18 @@ mod tests {
     fn drill_generates_for_each_hole() {
         let positions = vec![[10.0, 10.0], [30.0, 10.0], [50.0, 10.0]];
         let toolpath = generate_drill(
-            &positions,
-            -15.0,
-            5.0,
-            5.0,  // peck depth
-            0.5,  // dwell
-            200.0,
-            3000.0,
+            &positions, -15.0, 5.0, 5.0, // peck depth
+            0.5, // dwell
+            200.0, 3000.0,
         )
         .unwrap();
 
         // 3 holes, each with: 1 rapid + 3 pecks (depth -5, -10, -15) + 2 chip breaks + 1 retract
         // Hole 1 has spindle speed on rapid
-        let rapids = toolpath.iter().filter(|p| p.move_type == MoveType::Rapid).count();
+        let rapids = toolpath
+            .iter()
+            .filter(|p| p.move_type == MoveType::Rapid)
+            .count();
         assert_eq!(rapids, 3, "should have 3 rapids (one per hole)");
     }
 

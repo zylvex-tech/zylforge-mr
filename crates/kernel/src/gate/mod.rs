@@ -291,9 +291,24 @@ pub fn facts_from_shape(shape: &ShapeHandle, material: Option<&str>) -> Vec<Engi
     ));
 
     let (dx, dy, dz) = bbox_dimensions(&shape.bounding_box_mm);
-    facts.push(EngineeringFact::new(ConstraintQuantity::Length, dx, "mm", "occt:bbox.dx"));
-    facts.push(EngineeringFact::new(ConstraintQuantity::Width, dy, "mm", "occt:bbox.dy"));
-    facts.push(EngineeringFact::new(ConstraintQuantity::Height, dz, "mm", "occt:bbox.dz"));
+    facts.push(EngineeringFact::new(
+        ConstraintQuantity::Length,
+        dx,
+        "mm",
+        "occt:bbox.dx",
+    ));
+    facts.push(EngineeringFact::new(
+        ConstraintQuantity::Width,
+        dy,
+        "mm",
+        "occt:bbox.dy",
+    ));
+    facts.push(EngineeringFact::new(
+        ConstraintQuantity::Height,
+        dz,
+        "mm",
+        "occt:bbox.dz",
+    ));
 
     if let Some(diameter) = circular_diameter(&shape.bounding_box_mm) {
         facts.push(EngineeringFact::new(
@@ -985,10 +1000,7 @@ mod tests {
 
     #[test]
     fn evaluate_constrained_detects_a_violated_constraint() {
-        let p = proposal(
-            vec![],
-            vec![con("manufacturing", "mass < 500g")],
-        );
+        let p = proposal(vec![], vec![con("manufacturing", "mass < 500g")]);
         let facts = vec![crate::constraint::EngineeringFact::new(
             crate::constraint::ConstraintQuantity::Mass,
             700.0,
@@ -997,29 +1009,24 @@ mod tests {
         )];
         let r = evaluate_constrained("part", &p, &facts);
         assert_eq!(r.overall_status, ConstraintStatus::Violated);
-        assert!(
-            r.constraints
-                .evaluations
-                .iter()
-                .any(|e| e.status == ConstraintStatus::Violated)
-        );
+        assert!(r
+            .constraints
+            .evaluations
+            .iter()
+            .any(|e| e.status == ConstraintStatus::Violated));
     }
 
     #[test]
     fn evaluate_constrained_missing_fact_is_unknown_not_satisfied() {
-        let p = proposal(
-            vec![],
-            vec![con("manufacturing", "mass < 500g")],
-        );
+        let p = proposal(vec![], vec![con("manufacturing", "mass < 500g")]);
         // No mass fact → UNKNOWN, never coerced to Satisfied.
         let r = evaluate_constrained("part", &p, &[]);
         assert_eq!(r.overall_status, ConstraintStatus::Unknown);
-        assert!(
-            r.constraints
-                .evaluations
-                .iter()
-                .any(|e| e.status == ConstraintStatus::Unknown)
-        );
+        assert!(r
+            .constraints
+            .evaluations
+            .iter()
+            .any(|e| e.status == ConstraintStatus::Unknown));
     }
 
     // --- Phase 3: facts_from_material / facts_from_shape -------------------
@@ -1055,12 +1062,16 @@ mod tests {
     #[test]
     fn facts_from_material_returns_density_and_yield_for_known_material() {
         let facts = facts_from_material("6061-t6");
-        assert!(facts.iter().any(|f| f.quantity == ConstraintQuantity::Density
-            && (f.value - 2700.0).abs() < 1e-9
-            && f.unit == "kg/m3"));
-        assert!(facts.iter().any(|f| f.quantity == ConstraintQuantity::YieldStrength
-            && (f.value - 276.0).abs() < 1e-9
-            && f.unit == "MPa"));
+        assert!(facts
+            .iter()
+            .any(|f| f.quantity == ConstraintQuantity::Density
+                && (f.value - 2700.0).abs() < 1e-9
+                && f.unit == "kg/m3"));
+        assert!(facts
+            .iter()
+            .any(|f| f.quantity == ConstraintQuantity::YieldStrength
+                && (f.value - 276.0).abs() < 1e-9
+                && f.unit == "MPa"));
     }
 
     #[test]
@@ -1072,17 +1083,32 @@ mod tests {
     fn facts_from_shape_derives_volume_and_dimensions() {
         let s = shape(6000.0, [0.0, 0.0, 0.0, 10.0, 20.0, 30.0]);
         let facts = facts_from_shape(&s, None);
-        let vol = facts.iter().find(|f| f.quantity == ConstraintQuantity::Volume).unwrap();
+        let vol = facts
+            .iter()
+            .find(|f| f.quantity == ConstraintQuantity::Volume)
+            .unwrap();
         assert!((vol.value - 6000.0).abs() < 1e-9);
         assert_eq!(vol.unit, "mm3");
-        let len = facts.iter().find(|f| f.quantity == ConstraintQuantity::Length).unwrap();
+        let len = facts
+            .iter()
+            .find(|f| f.quantity == ConstraintQuantity::Length)
+            .unwrap();
         assert!((len.value - 10.0).abs() < 1e-9);
-        let wid = facts.iter().find(|f| f.quantity == ConstraintQuantity::Width).unwrap();
+        let wid = facts
+            .iter()
+            .find(|f| f.quantity == ConstraintQuantity::Width)
+            .unwrap();
         assert!((wid.value - 20.0).abs() < 1e-9);
-        let hgt = facts.iter().find(|f| f.quantity == ConstraintQuantity::Height).unwrap();
+        let hgt = facts
+            .iter()
+            .find(|f| f.quantity == ConstraintQuantity::Height)
+            .unwrap();
         assert!((hgt.value - 30.0).abs() < 1e-9);
         // SurfaceArea fact is always present (from shape.area_mm2).
-        let area = facts.iter().find(|f| f.quantity == ConstraintQuantity::SurfaceArea).unwrap();
+        let area = facts
+            .iter()
+            .find(|f| f.quantity == ConstraintQuantity::SurfaceArea)
+            .unwrap();
         assert_eq!(area.unit, "mm2");
         assert_eq!(area.source, "occt:area_mm2");
     }
@@ -1095,7 +1121,10 @@ mod tests {
         let mut with_area = s.clone();
         with_area.area_mm2 = 1400.0; // 10×20×30 box surface area = 2(200+300+600)=2200, but we test pass-through
         let facts = facts_from_shape(&with_area, None);
-        let area = facts.iter().find(|f| f.quantity == ConstraintQuantity::SurfaceArea).unwrap();
+        let area = facts
+            .iter()
+            .find(|f| f.quantity == ConstraintQuantity::SurfaceArea)
+            .unwrap();
         assert!((area.value - 1400.0).abs() < 1e-9, "area={}", area.value);
     }
 
@@ -1104,7 +1133,9 @@ mod tests {
         // 10×20×30 box: dx≠dy → no diameter (a box is not a cylinder).
         let s = shape(6000.0, [0.0, 0.0, 0.0, 10.0, 20.0, 30.0]);
         let facts = facts_from_shape(&s, None);
-        assert!(!facts.iter().any(|f| f.quantity == ConstraintQuantity::Diameter));
+        assert!(!facts
+            .iter()
+            .any(|f| f.quantity == ConstraintQuantity::Diameter));
     }
 
     #[test]
@@ -1112,7 +1143,10 @@ mod tests {
         // 50×50×100 cylinder-like footprint (dx=dy) → diameter 50.
         let s = shape(196_349.0, [0.0, 0.0, 0.0, 50.0, 50.0, 100.0]);
         let facts = facts_from_shape(&s, None);
-        let dia = facts.iter().find(|f| f.quantity == ConstraintQuantity::Diameter).unwrap();
+        let dia = facts
+            .iter()
+            .find(|f| f.quantity == ConstraintQuantity::Diameter)
+            .unwrap();
         assert!((dia.value - 50.0).abs() < 1e-9);
         assert_eq!(dia.unit, "mm");
     }
@@ -1123,7 +1157,10 @@ mod tests {
         // 1 kg/m³ × 1 mm³ = 1e-9 kg = 1e-6 g ⇒ 2700 × 6000 × 1e-6 = 16.2 g.
         let s = shape(6000.0, [0.0, 0.0, 0.0, 10.0, 20.0, 30.0]);
         let facts = facts_from_shape(&s, Some("6061-t6"));
-        let mass = facts.iter().find(|f| f.quantity == ConstraintQuantity::Mass).unwrap();
+        let mass = facts
+            .iter()
+            .find(|f| f.quantity == ConstraintQuantity::Mass)
+            .unwrap();
         // Canonical unit for Mass is grams (matches the `mass < 500g` grammar).
         assert!((mass.value - 16.2).abs() < 1e-9, "mass={}", mass.value);
         assert_eq!(mass.unit, "g");
@@ -1135,7 +1172,9 @@ mod tests {
         let s = shape(6000.0, [0.0, 0.0, 0.0, 10.0, 20.0, 30.0]);
         let facts = facts_from_shape(&s, Some("not-a-material"));
         assert!(!facts.iter().any(|f| f.quantity == ConstraintQuantity::Mass));
-        assert!(!facts.iter().any(|f| f.quantity == ConstraintQuantity::Density));
+        assert!(!facts
+            .iter()
+            .any(|f| f.quantity == ConstraintQuantity::Density));
     }
 
     // --- Phase 3 release-correction regression: derived mass vs tight bound ---

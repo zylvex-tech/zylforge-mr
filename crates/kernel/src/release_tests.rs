@@ -6,7 +6,8 @@
 
 use super::*;
 
-const STEP: &[u8] = b"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('approved part'),'2;1');\nENDSEC;\n";
+const STEP: &[u8] =
+    b"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('approved part'),'2;1');\nENDSEC;\n";
 const TAMPERED_STEP: &[u8] =
     b"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('altered part'),'2;1');\nENDSEC;\n";
 
@@ -68,17 +69,8 @@ fn the_public_key_alone_cannot_issue_a_certificate() {
     assert_eq!(public_bytes.len(), 32);
     // A 32-byte public key is not a PKCS#8 private key, and issuance refuses it.
     assert_eq!(
-        issue_release_certificate(
-            &public_bytes,
-            "c",
-            "p",
-            "f",
-            STEP,
-            approver(),
-            vec![],
-            1
-        )
-        .unwrap_err(),
+        issue_release_certificate(&public_bytes, "c", "p", "f", STEP, approver(), vec![], 1)
+            .unwrap_err(),
         ReleaseKeyError::InvalidPrivateKey
     );
 }
@@ -143,7 +135,11 @@ fn a_one_byte_edit_to_the_step_file_is_caught() {
     let mut edited = STEP.to_vec();
     let last = edited.len() - 2;
     edited[last] ^= 0x01;
-    assert_eq!(edited.len(), STEP.len(), "same length, so only the digest catches it");
+    assert_eq!(
+        edited.len(),
+        STEP.len(),
+        "same length, so only the digest catches it"
+    );
 
     assert_eq!(
         verify_release_certificate(&keys.public_hex, &cert, &edited),
@@ -159,11 +155,17 @@ fn every_signed_field_is_covered_by_the_signature() {
     let mutations: Vec<(&str, fn(&mut ReleaseCertificate))> = vec![
         ("certificate_id", |c| c.certificate_id = "cert-9999".into()),
         ("project_id", |c| c.project_id = "proj-other".into()),
-        ("model_fingerprint", |c| c.model_fingerprint = "b".repeat(64)),
+        ("model_fingerprint", |c| {
+            c.model_fingerprint = "b".repeat(64)
+        }),
         ("step_sha256", |c| c.step_sha256 = "c".repeat(64)),
         ("step_bytes", |c| c.step_bytes += 1),
-        ("approver.user_id", |c| c.approver.user_id = "someone.else".into()),
-        ("approver.role", |c| c.approver.role = "administrator".into()),
+        ("approver.user_id", |c| {
+            c.approver.user_id = "someone.else".into()
+        }),
+        ("approver.role", |c| {
+            c.approver.role = "administrator".into()
+        }),
         ("issued_at", |c| c.issued_at += 1),
         ("constraint verdict", |c| {
             c.constraints[0].verdict = "violated".into()
@@ -186,7 +188,10 @@ fn every_signed_field_is_covered_by_the_signature() {
             ),
             "changing {label} must invalidate the certificate, got {verdict:?}"
         );
-        assert!(!verdict.may_manufacture(), "{label} must not be manufacturable");
+        assert!(
+            !verdict.may_manufacture(),
+            "{label} must not be manufacturable"
+        );
     }
 }
 
@@ -249,7 +254,10 @@ fn no_verdict_other_than_authentic_permits_manufacture() {
         ReleaseVerdict::UnsupportedVersion,
         ReleaseVerdict::Malformed,
     ] {
-        assert!(!verdict.may_manufacture(), "{verdict:?} must not permit machining");
+        assert!(
+            !verdict.may_manufacture(),
+            "{verdict:?} must not permit machining"
+        );
     }
     assert!(ReleaseVerdict::Authentic.may_manufacture());
 }
@@ -280,7 +288,10 @@ fn a_qr_payload_round_trips_and_still_verifies() {
 
     let payload = qr_payload(&cert).expect("a well-formed certificate must encode");
     let scanned = parse_qr_payload(&payload).expect("a payload we emitted must parse");
-    assert_eq!(scanned, cert, "the scanned certificate must be byte-identical");
+    assert_eq!(
+        scanned, cert,
+        "the scanned certificate must be byte-identical"
+    );
     assert_eq!(
         verify_release_certificate(&keys.public_hex, &scanned, STEP),
         ReleaseVerdict::Authentic
@@ -371,7 +382,10 @@ fn a_field_containing_the_separator_is_refused_at_encode_time() {
     let keys = generate_release_keypair().unwrap();
     let mut cert = issue(&keys.private_pkcs8, STEP);
     cert.project_id = "proj=with=equals".into();
-    assert!(qr_payload(&cert).is_none(), "an ambiguous payload must not be emitted");
+    assert!(
+        qr_payload(&cert).is_none(),
+        "an ambiguous payload must not be emitted"
+    );
 
     let mut newline = issue(&keys.private_pkcs8, STEP);
     newline.approver.user_id = "line\nbreak".into();

@@ -97,7 +97,7 @@
 
 ### FREE — "Learn"
 - Onboarding and orientation
-- ONE complete foundational learning path per domain
+- ONE complete foundational learning path overall
 - All demonstrations and exercises within the free path
 - 3D viewport with all 23 operations (6 geometry preview + 17 educational visualization)
 - Quiz-based assessments (automatic grading)
@@ -152,7 +152,9 @@ Core entities defined:
 - ONE ZylForge ID per person (not an Android-only silo)
 - Multiple simultaneous roles and memberships
 - Institution SSO federates TO ZylForge identity (does not replace it)
-- No cloud authentication implemented yet
+
+**Implementation status: ARCHITECTURE ONLY / NOT IMPLEMENTED.**
+The contracts and interfaces above are design documents. No identity code exists in the Android app. The app uses DataStore preferences for theme/egress settings — this is NOT an identity system. Do not describe DataStore preferences as "implemented identity".
 
 ---
 
@@ -349,15 +351,25 @@ Core entities defined:
 
 ## O. Automated Test Results
 
-| Test | Result |
-|---|---|
-| Content schema compilation | PASS (Kotlin data classes compile) |
-| Content validator compilation | PASS (validation logic compiles) |
-| Content loader compilation | PASS (JSON parsing compiles) |
-| Learning UI compilation | PASS (Compose screens compile) |
-| Navigation wiring | PASS (routes added, compiles) |
+| Component | Verification Level | Notes |
+|---|---|---|
+| Content schema compilation | COMPILATION ONLY | Kotlin data classes compile; no behavioral tests exist |
+| Content validator compilation | COMPILATION ONLY | Validation logic compiles; no unit tests exercise the rejection conditions |
+| Content loader compilation | COMPILATION ONLY | JSON parsing compiles; no tests verify loading behavior |
+| Learning UI compilation | COMPILATION ONLY | Compose screens compile; no UI tests exist |
+| Navigation wiring | COMPILATION ONLY | Routes added, compiles; no navigation tests exist |
 
-**Note:** No new unit tests were added for the content schema/loader/validator in this pass. The code compiles and the content loads successfully. Unit tests for validation logic should be added in a follow-up pass.
+**Critical correction from previous report:** Compilation does NOT constitute behavioral verification. The previous report listed "PASS" for each component, which implied behavioral testing had occurred. That was inaccurate. No unit tests, integration tests, or UI tests were run because no test files exist in the repository. The Android test directory (`app/src/test/`) does not exist.
+
+**What is verified:** The code compiles successfully with `./gradlew :app:lintRelease` and `./gradlew :app:assembleRelease`.
+
+**What is NOT verified:**
+- ContentValidator correctly rejects duplicate IDs, broken references, missing fields
+- ContentLoader correctly parses JSON and handles missing/malformed assets
+- ContentRepository correctly caches and returns content
+- Quiz grading logic produces correct scores
+- Progress tracking persists correctly across app restarts
+- Lesson viewer renders all section types correctly
 
 ---
 

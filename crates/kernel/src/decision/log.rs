@@ -100,15 +100,13 @@ impl DecisionLog {
         };
         // Log the creation as an audit entry: payload commits subject + state.
         let payload = format!("decision:{}:{}", decision.id, decision.state.label());
-        let audit = self
-            .audit
-            .append(
-                "local-operator",
-                decision.actor_role.as_str(),
-                "decision:record",
-                payload.as_bytes(),
-                now,
-            );
+        let audit = self.audit.append(
+            "local-operator",
+            decision.actor_role.as_str(),
+            "decision:record",
+            payload.as_bytes(),
+            now,
+        );
         self.decisions.push(decision.clone());
         Ok((decision, audit))
     }
@@ -235,12 +233,7 @@ impl DecisionLog {
 impl DecisionLog {
     /// True when the audit chain contains a decision:transition record whose
     /// payload hash equals the hash of `decision:<id>:<state>:<action>`.
-    pub fn has_logged_transition(
-        &self,
-        id: &str,
-        state_label: &str,
-        action: &str,
-    ) -> bool {
+    pub fn has_logged_transition(&self, id: &str, state_label: &str, action: &str) -> bool {
         let payload = format!("decision:{id}:{state_label}:{action}");
         let payload_hash = crate::institution::audit::payload_hash_of(payload.as_bytes());
         self.audit
@@ -287,7 +280,9 @@ mod tests {
     fn records_and_lists_a_draft_with_an_audit_entry() {
         let mut log = DecisionLog::new();
         let authority = DecisionAuthority::new(SystemRole::Engineer);
-        let (decision, audit) = log.record_draft(snapshot("part A", 100), &authority, 100).unwrap();
+        let (decision, audit) = log
+            .record_draft(snapshot("part A", 100), &authority, 100)
+            .unwrap();
         assert_eq!(decision.state, DecisionState::Draft);
         assert_eq!(log.list().len(), 1);
         assert_eq!(audit.action, "decision:record");
@@ -328,7 +323,13 @@ mod tests {
             .transition(&draft.id, DecisionAction::Submit, &authority, 200, None)
             .unwrap();
         let (approved, _) = log
-            .transition(&submitted.id, DecisionAction::Approve, &authority, 300, None)
+            .transition(
+                &submitted.id,
+                DecisionAction::Approve,
+                &authority,
+                300,
+                None,
+            )
             .unwrap();
         assert_eq!(approved.project_id.as_deref(), Some("project-1"));
         assert_eq!(approved.geometry_fingerprint.as_deref(), Some("abc123"));
@@ -341,7 +342,9 @@ mod tests {
         // serde(default) must accept it and verify unchanged.
         let mut log = DecisionLog::new();
         let authority = DecisionAuthority::new(SystemRole::Engineer);
-        let (decision, _) = log.record_draft(snapshot("legacy part", 100), &authority, 100).unwrap();
+        let (decision, _) = log
+            .record_draft(snapshot("legacy part", 100), &authority, 100)
+            .unwrap();
         assert!(decision.project_id.is_none());
         assert!(decision.geometry_fingerprint.is_none());
         // Serialize and deserialize (as the store does); fields stay None.
@@ -355,7 +358,9 @@ mod tests {
     fn full_lifecycle_submit_approve_release_is_logged_and_verifies() {
         let mut log = DecisionLog::new();
         let authority = DecisionAuthority::new(SystemRole::Engineer);
-        let (draft, _) = log.record_draft(snapshot("part A", 100), &authority, 100).unwrap();
+        let (draft, _) = log
+            .record_draft(snapshot("part A", 100), &authority, 100)
+            .unwrap();
 
         let (submitted, _) = log
             .transition(&draft.id, DecisionAction::Submit, &authority, 200, None)
@@ -363,7 +368,13 @@ mod tests {
         assert_eq!(submitted.state, DecisionState::Submitted);
 
         let (approved, _) = log
-            .transition(&submitted.id, DecisionAction::Approve, &authority, 300, None)
+            .transition(
+                &submitted.id,
+                DecisionAction::Approve,
+                &authority,
+                300,
+                None,
+            )
             .unwrap();
         assert_eq!(approved.state, DecisionState::Approved);
 
@@ -389,7 +400,9 @@ mod tests {
     fn tampering_with_a_decision_state_breaks_verification() {
         let mut log = DecisionLog::new();
         let authority = DecisionAuthority::new(SystemRole::Engineer);
-        let (draft, _) = log.record_draft(snapshot("part A", 100), &authority, 100).unwrap();
+        let (draft, _) = log
+            .record_draft(snapshot("part A", 100), &authority, 100)
+            .unwrap();
         let (submitted, _) = log
             .transition(&draft.id, DecisionAction::Submit, &authority, 200, None)
             .unwrap();
@@ -397,7 +410,11 @@ mod tests {
 
         // A silent state edit (no logged transition) must be detected.
         let mut tampered = log.clone();
-        let record = tampered.decisions.iter_mut().find(|d| d.id == submitted.id).unwrap();
+        let record = tampered
+            .decisions
+            .iter_mut()
+            .find(|d| d.id == submitted.id)
+            .unwrap();
         record.state = DecisionState::Approved; // never logged
         assert!(tampered.verify_integrity().is_err());
     }
@@ -410,25 +427,43 @@ mod tests {
         // earlier), because the LATEST logged transition is RELEASED.
         let mut log = DecisionLog::new();
         let authority = DecisionAuthority::new(SystemRole::Engineer);
-        let (draft, _) = log.record_draft(snapshot("part A", 100), &authority, 100).unwrap();
+        let (draft, _) = log
+            .record_draft(snapshot("part A", 100), &authority, 100)
+            .unwrap();
         let (submitted, _) = log
             .transition(&draft.id, DecisionAction::Submit, &authority, 200, None)
             .unwrap();
         let (approved, _) = log
-            .transition(&submitted.id, DecisionAction::Approve, &authority, 300, None)
+            .transition(
+                &submitted.id,
+                DecisionAction::Approve,
+                &authority,
+                300,
+                None,
+            )
             .unwrap();
         let (released, _) = log
             .transition(&approved.id, DecisionAction::Release, &authority, 400, None)
             .unwrap();
         assert!(log.verify_integrity().is_ok());
-        assert_eq!(log.latest_transition_state(&released.id), Some(("RELEASED", "Release")));
+        assert_eq!(
+            log.latest_transition_state(&released.id),
+            Some(("RELEASED", "Release"))
+        );
 
         // Rewind the persisted state to an earlier REACHED state; audit intact.
         let mut tampered = log.clone();
-        let record = tampered.decisions.iter_mut().find(|d| d.id == released.id).unwrap();
+        let record = tampered
+            .decisions
+            .iter_mut()
+            .find(|d| d.id == released.id)
+            .unwrap();
         record.state = DecisionState::Submitted; // was RELEASED
         let result = tampered.verify_integrity();
-        assert!(result.is_err(), "historical rewind must fail verification: {result:?}");
+        assert!(
+            result.is_err(),
+            "historical rewind must fail verification: {result:?}"
+        );
     }
 
     #[test]
@@ -437,19 +472,31 @@ mod tests {
         // exists — DRAFT is the initial state) must also fail.
         let mut log = DecisionLog::new();
         let authority = DecisionAuthority::new(SystemRole::Engineer);
-        let (draft, _) = log.record_draft(snapshot("part A", 100), &authority, 100).unwrap();
+        let (draft, _) = log
+            .record_draft(snapshot("part A", 100), &authority, 100)
+            .unwrap();
         let (submitted, _) = log
             .transition(&draft.id, DecisionAction::Submit, &authority, 200, None)
             .unwrap();
         let (approved, _) = log
-            .transition(&submitted.id, DecisionAction::Approve, &authority, 300, None)
+            .transition(
+                &submitted.id,
+                DecisionAction::Approve,
+                &authority,
+                300,
+                None,
+            )
             .unwrap();
         let (released, _) = log
             .transition(&approved.id, DecisionAction::Release, &authority, 400, None)
             .unwrap();
 
         let mut tampered = log.clone();
-        let record = tampered.decisions.iter_mut().find(|d| d.id == released.id).unwrap();
+        let record = tampered
+            .decisions
+            .iter_mut()
+            .find(|d| d.id == released.id)
+            .unwrap();
         record.state = DecisionState::Draft;
         assert!(tampered.verify_integrity().is_err());
     }
@@ -460,12 +507,20 @@ mod tests {
         // transition (RELEASED) — must pass.
         let mut log = DecisionLog::new();
         let authority = DecisionAuthority::new(SystemRole::Engineer);
-        let (draft, _) = log.record_draft(snapshot("part A", 100), &authority, 100).unwrap();
+        let (draft, _) = log
+            .record_draft(snapshot("part A", 100), &authority, 100)
+            .unwrap();
         let (submitted, _) = log
             .transition(&draft.id, DecisionAction::Submit, &authority, 200, None)
             .unwrap();
         let (approved, _) = log
-            .transition(&submitted.id, DecisionAction::Approve, &authority, 300, None)
+            .transition(
+                &submitted.id,
+                DecisionAction::Approve,
+                &authority,
+                300,
+                None,
+            )
             .unwrap();
         let (released, _) = log
             .transition(&approved.id, DecisionAction::Release, &authority, 400, None)
@@ -478,7 +533,9 @@ mod tests {
     fn audit_chain_tampering_still_fails() {
         let mut log = DecisionLog::new();
         let authority = DecisionAuthority::new(SystemRole::Engineer);
-        let (draft, _) = log.record_draft(snapshot("part A", 100), &authority, 100).unwrap();
+        let (draft, _) = log
+            .record_draft(snapshot("part A", 100), &authority, 100)
+            .unwrap();
         let (_submitted, _) = log
             .transition(&draft.id, DecisionAction::Submit, &authority, 200, None)
             .unwrap();
@@ -487,8 +544,14 @@ mod tests {
         // Directly edit an audit record (payload_hash changed without a matching
         // chain update) — the hash chain must reject it.
         let mut tampered = log.clone();
-        let record = tampered.audit.records.iter_mut().find(|r| r.action == "decision:transition").unwrap();
-        record.payload_hash = "0000000000000000000000000000000000000000000000000000000000000000".to_string();
+        let record = tampered
+            .audit
+            .records
+            .iter_mut()
+            .find(|r| r.action == "decision:transition")
+            .unwrap();
+        record.payload_hash =
+            "0000000000000000000000000000000000000000000000000000000000000000".to_string();
         assert!(tampered.verify_integrity().is_err());
     }
 
@@ -496,11 +559,17 @@ mod tests {
     fn tampering_with_frozen_snapshot_breaks_verification() {
         let mut log = DecisionLog::new();
         let authority = DecisionAuthority::new(SystemRole::Engineer);
-        let (draft, _) = log.record_draft(snapshot("part A", 100), &authority, 100).unwrap();
+        let (draft, _) = log
+            .record_draft(snapshot("part A", 100), &authority, 100)
+            .unwrap();
         assert!(log.verify_integrity().is_ok());
 
         let mut tampered = log.clone();
-        let record = tampered.decisions.iter_mut().find(|d| d.id == draft.id).unwrap();
+        let record = tampered
+            .decisions
+            .iter_mut()
+            .find(|d| d.id == draft.id)
+            .unwrap();
         record.snapshot.subject = "altered".to_string();
         assert!(tampered.verify_integrity().is_err());
     }
@@ -533,7 +602,13 @@ mod tests {
             .transition(&draft.id, DecisionAction::Submit, &authority, 200, None)
             .unwrap();
         let (approved, _) = log
-            .transition(&submitted.id, DecisionAction::Approve, &authority, 300, None)
+            .transition(
+                &submitted.id,
+                DecisionAction::Approve,
+                &authority,
+                300,
+                None,
+            )
             .unwrap();
         // Release of an UNKNOWN-evaluated decision is denied.
         let outcome = log.transition(&approved.id, DecisionAction::Release, &authority, 400, None);
@@ -545,7 +620,9 @@ mod tests {
         let mut log = DecisionLog::new();
         let admin = DecisionAuthority::new(SystemRole::Administrator);
         let engineer = DecisionAuthority::new(SystemRole::Engineer);
-        let (draft, _) = log.record_draft(snapshot("part A", 100), &engineer, 100).unwrap();
+        let (draft, _) = log
+            .record_draft(snapshot("part A", 100), &engineer, 100)
+            .unwrap();
         let (submitted, _) = log
             .transition(&draft.id, DecisionAction::Submit, &engineer, 200, None)
             .unwrap();
@@ -573,11 +650,15 @@ mod tests {
     fn operator_cannot_record_or_transition() {
         let mut log = DecisionLog::new();
         let operator = DecisionAuthority::new(SystemRole::Operator);
-        assert!(log.record_draft(snapshot("part A", 100), &operator, 100).is_err());
+        assert!(log
+            .record_draft(snapshot("part A", 100), &operator, 100)
+            .is_err());
         // Even with a decision recorded by an engineer earlier, an operator-held
         // authority cannot transition it now.
         let engineer = DecisionAuthority::new(SystemRole::Engineer);
-        let (draft, _) = log.record_draft(snapshot("part A", 100), &engineer, 100).unwrap();
+        let (draft, _) = log
+            .record_draft(snapshot("part A", 100), &engineer, 100)
+            .unwrap();
         let outcome = log.transition(&draft.id, DecisionAction::Submit, &operator, 200, None);
         assert!(outcome.is_err());
     }
@@ -586,7 +667,9 @@ mod tests {
     fn log_round_trips_through_json() {
         let mut log = DecisionLog::new();
         let engineer = DecisionAuthority::new(SystemRole::Engineer);
-        let (draft, _) = log.record_draft(snapshot("part A", 100), &engineer, 100).unwrap();
+        let (draft, _) = log
+            .record_draft(snapshot("part A", 100), &engineer, 100)
+            .unwrap();
         let json = serde_json::to_string(&log).unwrap();
         let restored: DecisionLog = serde_json::from_str(&json).unwrap();
         assert_eq!(restored.list().len(), 1);

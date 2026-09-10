@@ -17,13 +17,17 @@ use serde_json::{json, Map, Value};
 /// Build the v3 document JSON for a single model under a project.
 pub fn to_v3_document(project_id: &ProjectId, model: &Model) -> Value {
     let fingerprint = crate::model::model_fingerprint(model);
-    let imports: Vec<Value> = model.imports.iter().map(|imp| {
-        json!({
-            "id": imp.id,
-            "path": imp.path,
-            "fingerprint": imp.fingerprint,
+    let imports: Vec<Value> = model
+        .imports
+        .iter()
+        .map(|imp| {
+            json!({
+                "id": imp.id,
+                "path": imp.path,
+                "fingerprint": imp.fingerprint,
+            })
         })
-    }).collect();
+        .collect();
     json!({
         "schema_version": 3,
         "project_id": project_id.0,
@@ -142,7 +146,11 @@ fn feature_kind_to_value(k: &FeatureKind) -> Value {
 
 fn entity_ref_to_value(r: &EntityRef) -> Value {
     let origin = match &r.origin {
-        crate::model::Origin::Generated { feature, role, slot } => json!({
+        crate::model::Origin::Generated {
+            feature,
+            role,
+            slot,
+        } => json!({
             "origin": "generated",
             "feature": feature.0,
             "role": role,
@@ -172,7 +180,9 @@ fn entity_ref_to_value(r: &EntityRef) -> Value {
 }
 
 fn entity_ref_from_value(v: &Value) -> ModelResult<EntityRef> {
-    let kind_str = v.get("kind").and_then(|x| x.as_str())
+    let kind_str = v
+        .get("kind")
+        .and_then(|x| x.as_str())
         .ok_or_else(|| ModelError::V3Schema("entity ref missing kind".into()))?;
     let kind = match kind_str {
         "vertex" => EntityRefKind::Vertex,
@@ -180,29 +190,53 @@ fn entity_ref_from_value(v: &Value) -> ModelResult<EntityRef> {
         "face" => EntityRefKind::Face,
         "body" => EntityRefKind::Body,
         "sketch" => EntityRefKind::Sketch,
-        other => return Err(ModelError::V3Schema(format!("unknown entity ref kind: {other}"))),
+        other => {
+            return Err(ModelError::V3Schema(format!(
+                "unknown entity ref kind: {other}"
+            )))
+        }
     };
-    let origin_obj = v.get("origin").and_then(|x| x.as_object())
+    let origin_obj = v
+        .get("origin")
+        .and_then(|x| x.as_object())
         .ok_or_else(|| ModelError::V3Schema("entity ref missing origin object".into()))?;
-    let origin = match origin_obj.get("origin").and_then(|x| x.as_str()).unwrap_or("generated") {
+    let origin = match origin_obj
+        .get("origin")
+        .and_then(|x| x.as_str())
+        .unwrap_or("generated")
+    {
         "generated" => crate::model::Origin::Generated {
             feature: crate::model::FeatureId::from_string(
-                origin_obj.get("feature").and_then(|x| x.as_str())
+                origin_obj
+                    .get("feature")
+                    .and_then(|x| x.as_str())
                     .ok_or_else(|| ModelError::V3Schema("generated origin missing feature".into()))?
                     .to_string(),
             ),
-            role: origin_obj.get("role").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+            role: origin_obj
+                .get("role")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string(),
             slot: origin_obj.get("slot").and_then(|x| x.as_u64()).unwrap_or(0) as usize,
         },
         "imported" => crate::model::Origin::Imported {
-            import: origin_obj.get("import").and_then(|x| x.as_str())
+            import: origin_obj
+                .get("import")
+                .and_then(|x| x.as_str())
                 .ok_or_else(|| ModelError::V3Schema("imported origin missing import".into()))?
                 .to_string(),
             slot: origin_obj.get("slot").and_then(|x| x.as_u64()).unwrap_or(0) as usize,
         },
-        other => return Err(ModelError::V3Schema(format!("unknown origin type: {other}"))),
+        other => {
+            return Err(ModelError::V3Schema(format!(
+                "unknown origin type: {other}"
+            )))
+        }
     };
-    let descriptor = v.get("descriptor").and_then(|x| x.as_str())
+    let descriptor = v
+        .get("descriptor")
+        .and_then(|x| x.as_str())
         .ok_or_else(|| ModelError::V3Schema("entity ref missing descriptor".into()))?
         .to_string();
     let resolution = match v.get("resolution") {
@@ -210,9 +244,13 @@ fn entity_ref_from_value(v: &Value) -> ModelResult<EntityRef> {
         Some(r) if r.is_object() => {
             if let Some(reason) = r.get("reason").and_then(|x| x.as_str()) {
                 if r.get("resolution").and_then(|x| x.as_str()) == Some("invalidated") {
-                    EntityResolution::Invalidated { reason: reason.to_string() }
+                    EntityResolution::Invalidated {
+                        reason: reason.to_string(),
+                    }
                 } else if r.get("resolution").and_then(|x| x.as_str()) == Some("ambiguous") {
-                    EntityResolution::Ambiguous { reason: reason.to_string() }
+                    EntityResolution::Ambiguous {
+                        reason: reason.to_string(),
+                    }
                 } else {
                     EntityResolution::Resolved
                 }
@@ -222,7 +260,12 @@ fn entity_ref_from_value(v: &Value) -> ModelResult<EntityRef> {
         }
         _ => EntityResolution::Resolved,
     };
-    Ok(EntityRef { kind, origin, descriptor, resolution })
+    Ok(EntityRef {
+        kind,
+        origin,
+        descriptor,
+        resolution,
+    })
 }
 
 /// Parse a v3 document back into a [`Model`] (definition only; verification is
@@ -246,10 +289,22 @@ pub fn from_v3_document(doc: &Value) -> ModelResult<Model> {
     if let Some(imports_val) = obj.get("imports") {
         if let Some(imports) = imports_val.as_array() {
             for imp in imports {
-                let id = imp.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                let path = imp.get("path").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let id = imp
+                    .get("id")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let path = imp
+                    .get("path")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string();
                 let fingerprint = imp.get("fingerprint").cloned();
-                model.imports.push(crate::model::ModelImport { id, path, fingerprint });
+                model.imports.push(crate::model::ModelImport {
+                    id,
+                    path,
+                    fingerprint,
+                });
             }
         } else {
             return Err(ModelError::V3Schema("imports must be an array".into()));
@@ -274,15 +329,20 @@ fn parameter_from_value(v: &Value) -> ModelResult<Parameter> {
         .and_then(|x| x.as_str())
         .ok_or_else(|| ModelError::V3Schema("parameter missing id".into()))?
         .to_string();
-    let name = v.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let name = v
+        .get("name")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
     let unit = v
         .get("unit")
         .and_then(|x| x.as_str())
         .unwrap_or("mm")
         .to_string();
-    let value = parameter_value_from_value(v.get("value").ok_or_else(|| {
-        ModelError::V3Schema("parameter missing value".into())
-    })?)?;
+    let value = parameter_value_from_value(
+        v.get("value")
+            .ok_or_else(|| ModelError::V3Schema("parameter missing value".into()))?,
+    )?;
     Ok(Parameter {
         id: crate::model::ParameterId::from_string(id),
         name,
@@ -368,9 +428,10 @@ fn feature_from_value(v: &Value) -> ModelResult<Feature> {
         .and_then(|x| x.as_str())
         .ok_or_else(|| ModelError::V3Schema("feature missing id".into()))?
         .to_string();
-    let kind = feature_kind_from_value(v.get("kind").ok_or_else(|| {
-        ModelError::V3Schema("feature missing kind".into())
-    })?)?;
+    let kind = feature_kind_from_value(
+        v.get("kind")
+            .ok_or_else(|| ModelError::V3Schema("feature missing kind".into()))?,
+    )?;
     let mut feature = Feature::new(crate::model::FeatureId::from_string(id), kind);
 
     if let Some(params) = v.get("parameters").and_then(|x| x.as_object()) {
@@ -387,7 +448,11 @@ fn feature_from_value(v: &Value) -> ModelResult<Feature> {
                 .and_then(|x| x.as_str())
                 .ok_or_else(|| ModelError::V3Schema("input missing source_feature".into()))?
                 .to_string();
-            let slot = i.get("slot").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let slot = i
+                .get("slot")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
             feature.inputs.push(crate::model::FeatureInput {
                 source_feature: FeatureId::from_string(source),
                 slot,
@@ -404,7 +469,10 @@ fn feature_from_value(v: &Value) -> ModelResult<Feature> {
                 .to_string(),
         };
     }
-    feature.suppressed = v.get("suppressed").and_then(|x| x.as_bool()).unwrap_or(false);
+    feature.suppressed = v
+        .get("suppressed")
+        .and_then(|x| x.as_bool())
+        .unwrap_or(false);
     feature.authored_index = v
         .get("authored_index")
         .and_then(|x| x.as_u64())
@@ -415,9 +483,7 @@ fn feature_from_value(v: &Value) -> ModelResult<Feature> {
                 feature.source_refs.push(entity_ref_from_value(r)?);
             }
         } else {
-            return Err(ModelError::V3Schema(
-                "source_refs must be an array".into(),
-            ));
+            return Err(ModelError::V3Schema("source_refs must be an array".into()));
         }
     }
     if let Some(provenance) = v.get("provenance").and_then(|x| x.as_object()) {
@@ -486,7 +552,11 @@ fn feature_kind_from_value(v: &Value) -> ModelResult<FeatureKind> {
         "offset_body" => FeatureKind::OffsetBody,
         "sew_body" => FeatureKind::SewBody,
         "clean_body" => FeatureKind::CleanBody,
-        other => return Err(ModelError::V3Schema(format!("unknown feature kind {other:?}"))),
+        other => {
+            return Err(ModelError::V3Schema(format!(
+                "unknown feature kind {other:?}"
+            )))
+        }
     };
     Ok(k)
 }

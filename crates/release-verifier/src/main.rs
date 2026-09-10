@@ -128,8 +128,9 @@ fn read_certificate(path: &Path) -> Result<ReleaseCertificate, String> {
         return serde_json::from_str(trimmed)
             .map_err(|e| format!("the certificate is not valid JSON: {e}"));
     }
-    parse_qr_payload(trimmed)
-        .ok_or_else(|| "the certificate is neither valid JSON nor a readable QR payload".to_string())
+    parse_qr_payload(trimmed).ok_or_else(|| {
+        "the certificate is neither valid JSON nor a readable QR payload".to_string()
+    })
 }
 
 /// The whole verification pipeline, from parsed arguments to a verdict.
@@ -141,10 +142,12 @@ fn read_certificate(path: &Path) -> Result<ReleaseCertificate, String> {
 /// An unreadable certificate is deliberately NOT an error — it is a
 /// [`ReleaseVerdict::Malformed`] verdict, because the operator asked a real question
 /// and "cannot verify, do not machine" is a real answer.
-pub fn verify_from_paths(args: &Args) -> Result<(ReleaseVerdict, Option<ReleaseCertificate>), String> {
+pub fn verify_from_paths(
+    args: &Args,
+) -> Result<(ReleaseVerdict, Option<ReleaseCertificate>), String> {
     let key = resolve_key(&args.key)?;
-    let step = std::fs::read(&args.step)
-        .map_err(|e| format!("could not read the STEP file: {e}"))?;
+    let step =
+        std::fs::read(&args.step).map_err(|e| format!("could not read the STEP file: {e}"))?;
     let certificate = match read_certificate(&args.certificate) {
         Ok(certificate) => certificate,
         Err(message) => {
@@ -223,7 +226,11 @@ mod tests {
         let mut unique = codes.clone();
         unique.sort_unstable();
         unique.dedup();
-        assert_eq!(unique.len(), codes.len(), "a controller must distinguish every outcome");
+        assert_eq!(
+            unique.len(),
+            codes.len(),
+            "a controller must distinguish every outcome"
+        );
     }
 
     /// Zero must mean authentic and nothing else, because a controller gates on it.
@@ -400,7 +407,10 @@ mod tests {
                 unit: Some("mm3".into()),
             }],
         );
-        let cert_path = bench.write("cert.json", serde_json::to_string(&cert).unwrap().as_bytes());
+        let cert_path = bench.write(
+            "cert.json",
+            serde_json::to_string(&cert).unwrap().as_bytes(),
+        );
         let step_path = bench.write("bracket.step", STEP);
 
         let (verdict, read_back) =
@@ -418,7 +428,10 @@ mod tests {
         let bench = Bench::new("sf2");
         let keys = generate_release_keypair().unwrap();
         let cert = issue(&keys.private_pkcs8, vec![]);
-        let cert_path = bench.write("cert.json", serde_json::to_string(&cert).unwrap().as_bytes());
+        let cert_path = bench.write(
+            "cert.json",
+            serde_json::to_string(&cert).unwrap().as_bytes(),
+        );
         let other = bench.write("other.step", b"ISO-10303-21;\nHEADER;\nENDSEC;\n");
 
         let (verdict, _) = verify_from_paths(&args(&keys.public_hex, cert_path, other)).unwrap();
@@ -433,8 +446,10 @@ mod tests {
         let trusted = generate_release_keypair().unwrap();
         let attacker = generate_release_keypair().unwrap();
         let forged = issue(&attacker.private_pkcs8, vec![]);
-        let cert_path =
-            bench.write("cert.json", serde_json::to_string(&forged).unwrap().as_bytes());
+        let cert_path = bench.write(
+            "cert.json",
+            serde_json::to_string(&forged).unwrap().as_bytes(),
+        );
         let step_path = bench.write("part.step", STEP);
 
         let (verdict, _) =
@@ -450,7 +465,10 @@ mod tests {
         let keys = generate_release_keypair().unwrap();
         let mut cert = issue(&keys.private_pkcs8, vec![]);
         cert.approver.role = "administrator".into();
-        let cert_path = bench.write("cert.json", serde_json::to_string(&cert).unwrap().as_bytes());
+        let cert_path = bench.write(
+            "cert.json",
+            serde_json::to_string(&cert).unwrap().as_bytes(),
+        );
         let step_path = bench.write("part.step", STEP);
 
         let (verdict, _) =
@@ -488,17 +506,18 @@ mod tests {
         let bench = Bench::new("sf6");
         let keys = generate_release_keypair().unwrap();
         let cert = issue(&keys.private_pkcs8, vec![]);
-        let key_file =
-            bench.write("engineering.pub", format!("{}\n", keys.public_hex).as_bytes());
-        let cert_path = bench.write("cert.json", serde_json::to_string(&cert).unwrap().as_bytes());
+        let key_file = bench.write(
+            "engineering.pub",
+            format!("{}\n", keys.public_hex).as_bytes(),
+        );
+        let cert_path = bench.write(
+            "cert.json",
+            serde_json::to_string(&cert).unwrap().as_bytes(),
+        );
         let step_path = bench.write("part.step", STEP);
 
-        let (verdict, _) = verify_from_paths(&args(
-            &key_file.to_string_lossy(),
-            cert_path,
-            step_path,
-        ))
-        .unwrap();
+        let (verdict, _) =
+            verify_from_paths(&args(&key_file.to_string_lossy(), cert_path, step_path)).unwrap();
         assert_eq!(verdict, ReleaseVerdict::Authentic);
     }
 
@@ -514,7 +533,10 @@ mod tests {
             verify_from_paths(&args(&keys.public_hex, junk, step_path)).unwrap();
         assert_eq!(verdict, ReleaseVerdict::Malformed);
         assert_eq!(exit_code(&verdict), 14);
-        assert!(certificate.is_none(), "nothing was read, so nothing is reported");
+        assert!(
+            certificate.is_none(),
+            "nothing was read, so nothing is reported"
+        );
     }
 
     /// A missing STEP file is a usage problem — the operator must fix the inputs
@@ -524,7 +546,10 @@ mod tests {
         let bench = Bench::new("missing");
         let keys = generate_release_keypair().unwrap();
         let cert = issue(&keys.private_pkcs8, vec![]);
-        let cert_path = bench.write("cert.json", serde_json::to_string(&cert).unwrap().as_bytes());
+        let cert_path = bench.write(
+            "cert.json",
+            serde_json::to_string(&cert).unwrap().as_bytes(),
+        );
 
         let error = verify_from_paths(&args(
             &keys.public_hex,

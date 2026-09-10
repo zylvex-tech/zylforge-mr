@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::approval::{self, ApprovalAuthority, ApprovalToken};
-use crate::constraint::{ConstraintEvaluator, ConstraintQuantity, EvaluationSet, EngineeringFact};
+use crate::constraint::{ConstraintEvaluator, ConstraintQuantity, EngineeringFact, EvaluationSet};
 use crate::geometry::{self, isolated_parser, ShapeHandle};
 use crate::{KernelError, KernelResult};
 
@@ -116,34 +116,20 @@ pub enum PlannedOperation {
         plane_normal: [f64; 3],
     },
     /// Create a reference work plane. Metadata only — no geometry produced.
-    CreateWorkPlane {
-        origin: [f64; 3],
-        normal: [f64; 3],
-    },
+    CreateWorkPlane { origin: [f64; 3], normal: [f64; 3] },
     /// Create a reference work axis. Metadata only — no geometry produced.
     CreateWorkAxis {
         origin: [f64; 3],
         direction: [f64; 3],
     },
     /// Sphere primitive centred at the origin.
-    CreateSphere {
-        r_mm: f64,
-    },
+    CreateSphere { r_mm: f64 },
     /// Cone primitive along the +Z axis.
-    CreateCone {
-        r1_mm: f64,
-        r2_mm: f64,
-        h_mm: f64,
-    },
+    CreateCone { r1_mm: f64, r2_mm: f64, h_mm: f64 },
     /// Torus primitive centred at the origin, axis along +Z.
-    CreateTorus {
-        r_major_mm: f64,
-        r_minor_mm: f64,
-    },
+    CreateTorus { r_major_mm: f64, r_minor_mm: f64 },
     /// Scale the active body uniformly.
-    ScaleActive {
-        factor: f64,
-    },
+    ScaleActive { factor: f64 },
     /// Rotate the active body around an axis.
     RotateActive {
         axis_origin: [f64; 3],
@@ -151,13 +137,9 @@ pub enum PlannedOperation {
         angle_rad: f64,
     },
     /// Offset all faces of the active body.
-    OffsetActive {
-        offset_mm: f64,
-    },
+    OffsetActive { offset_mm: f64 },
     /// Sew/heal topology gaps in the active body.
-    SewActive {
-        tolerance_mm: f64,
-    },
+    SewActive { tolerance_mm: f64 },
     /// Clean degenerate topology from the active body.
     CleanActive,
     /// Taper faces for mold/draft requirements. Stubbed — requires cadrum extension.
@@ -196,7 +178,11 @@ fn append_profile(bytes: &mut Vec<u8>, profile: &crate::model::ProfileValue) {
                 }
             }
         }
-        crate::model::ProfileValue::Circle { r_mm, normal, center_mm } => {
+        crate::model::ProfileValue::Circle {
+            r_mm,
+            normal,
+            center_mm,
+        } => {
             bytes.push(2);
             append_f64(bytes, *r_mm);
             for axis in normal {
@@ -251,16 +237,17 @@ impl PlannedOperation {
                 bytes.extend_from_slice(&r_mm.to_bits().to_be_bytes());
                 bytes.extend_from_slice(&h_mm.to_bits().to_be_bytes());
             }
-            PlannedOperation::TranslateActive { dx_mm, dy_mm, dz_mm } => {
+            PlannedOperation::TranslateActive {
+                dx_mm,
+                dy_mm,
+                dz_mm,
+            } => {
                 bytes.push(3);
                 bytes.extend_from_slice(&dx_mm.to_bits().to_be_bytes());
                 bytes.extend_from_slice(&dy_mm.to_bits().to_be_bytes());
                 bytes.extend_from_slice(&dz_mm.to_bits().to_be_bytes());
             }
-            PlannedOperation::ExtrudeProfile {
-                profile,
-                vector_mm,
-            } => {
+            PlannedOperation::ExtrudeProfile { profile, vector_mm } => {
                 bytes.push(4);
                 append_profile(&mut bytes, profile);
                 for axis in vector_mm {
@@ -319,14 +306,26 @@ impl PlannedOperation {
                 }
                 append_f64(&mut bytes, *angle_rad);
             }
-            PlannedOperation::HoleActive { position, direction, radius_mm, depth_mm } => {
+            PlannedOperation::HoleActive {
+                position,
+                direction,
+                radius_mm,
+                depth_mm,
+            } => {
                 bytes.push(11);
-                for v in position { append_f64(&mut bytes, *v); }
-                for v in direction { append_f64(&mut bytes, *v); }
+                for v in position {
+                    append_f64(&mut bytes, *v);
+                }
+                for v in direction {
+                    append_f64(&mut bytes, *v);
+                }
                 append_f64(&mut bytes, *radius_mm);
                 append_f64(&mut bytes, *depth_mm);
             }
-            PlannedOperation::ShellActive { thickness_mm, open_face_ids } => {
+            PlannedOperation::ShellActive {
+                thickness_mm,
+                open_face_ids,
+            } => {
                 bytes.push(12);
                 append_f64(&mut bytes, *thickness_mm);
                 bytes.extend_from_slice(&(open_face_ids.len() as u32).to_be_bytes());
@@ -334,41 +333,76 @@ impl PlannedOperation {
                     bytes.extend_from_slice(&id.to_be_bytes());
                 }
             }
-            PlannedOperation::RectPatternActive { direction_1, count_1, spacing_1_mm, direction_2, count_2, spacing_2_mm } => {
+            PlannedOperation::RectPatternActive {
+                direction_1,
+                count_1,
+                spacing_1_mm,
+                direction_2,
+                count_2,
+                spacing_2_mm,
+            } => {
                 bytes.push(13);
-                for v in direction_1 { append_f64(&mut bytes, *v); }
+                for v in direction_1 {
+                    append_f64(&mut bytes, *v);
+                }
                 bytes.extend_from_slice(&count_1.to_be_bytes());
                 append_f64(&mut bytes, *spacing_1_mm);
                 if let Some(d2) = direction_2 {
                     bytes.push(1);
-                    for v in d2 { append_f64(&mut bytes, *v); }
+                    for v in d2 {
+                        append_f64(&mut bytes, *v);
+                    }
                     bytes.extend_from_slice(&count_2.unwrap_or(1).to_be_bytes());
                     append_f64(&mut bytes, spacing_2_mm.unwrap_or(0.0));
                 } else {
                     bytes.push(0);
                 }
             }
-            PlannedOperation::CircPatternActive { axis_origin, axis_direction, count, angle_rad } => {
+            PlannedOperation::CircPatternActive {
+                axis_origin,
+                axis_direction,
+                count,
+                angle_rad,
+            } => {
                 bytes.push(14);
-                for v in axis_origin { append_f64(&mut bytes, *v); }
-                for v in axis_direction { append_f64(&mut bytes, *v); }
+                for v in axis_origin {
+                    append_f64(&mut bytes, *v);
+                }
+                for v in axis_direction {
+                    append_f64(&mut bytes, *v);
+                }
                 bytes.extend_from_slice(&count.to_be_bytes());
                 append_f64(&mut bytes, *angle_rad);
             }
-            PlannedOperation::MirrorActive { plane_origin, plane_normal } => {
+            PlannedOperation::MirrorActive {
+                plane_origin,
+                plane_normal,
+            } => {
                 bytes.push(15);
-                for v in plane_origin { append_f64(&mut bytes, *v); }
-                for v in plane_normal { append_f64(&mut bytes, *v); }
+                for v in plane_origin {
+                    append_f64(&mut bytes, *v);
+                }
+                for v in plane_normal {
+                    append_f64(&mut bytes, *v);
+                }
             }
             PlannedOperation::CreateWorkPlane { origin, normal } => {
                 bytes.push(16);
-                for v in origin { append_f64(&mut bytes, *v); }
-                for v in normal { append_f64(&mut bytes, *v); }
+                for v in origin {
+                    append_f64(&mut bytes, *v);
+                }
+                for v in normal {
+                    append_f64(&mut bytes, *v);
+                }
             }
             PlannedOperation::CreateWorkAxis { origin, direction } => {
                 bytes.push(17);
-                for v in origin { append_f64(&mut bytes, *v); }
-                for v in direction { append_f64(&mut bytes, *v); }
+                for v in origin {
+                    append_f64(&mut bytes, *v);
+                }
+                for v in direction {
+                    append_f64(&mut bytes, *v);
+                }
             }
             PlannedOperation::CreateSphere { r_mm } => {
                 bytes.push(18);
@@ -380,7 +414,10 @@ impl PlannedOperation {
                 append_f64(&mut bytes, *r2_mm);
                 append_f64(&mut bytes, *h_mm);
             }
-            PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => {
+            PlannedOperation::CreateTorus {
+                r_major_mm,
+                r_minor_mm,
+            } => {
                 bytes.push(20);
                 append_f64(&mut bytes, *r_major_mm);
                 append_f64(&mut bytes, *r_minor_mm);
@@ -389,10 +426,18 @@ impl PlannedOperation {
                 bytes.push(21);
                 append_f64(&mut bytes, *factor);
             }
-            PlannedOperation::RotateActive { axis_origin, axis_direction, angle_rad } => {
+            PlannedOperation::RotateActive {
+                axis_origin,
+                axis_direction,
+                angle_rad,
+            } => {
                 bytes.push(22);
-                for v in axis_origin { append_f64(&mut bytes, *v); }
-                for v in axis_direction { append_f64(&mut bytes, *v); }
+                for v in axis_origin {
+                    append_f64(&mut bytes, *v);
+                }
+                for v in axis_direction {
+                    append_f64(&mut bytes, *v);
+                }
                 append_f64(&mut bytes, *angle_rad);
             }
             PlannedOperation::OffsetActive { offset_mm } => {
@@ -406,12 +451,20 @@ impl PlannedOperation {
             PlannedOperation::CleanActive => {
                 bytes.push(25);
             }
-            PlannedOperation::DraftAngle { face_ids, angle_rad, pull_direction } => {
+            PlannedOperation::DraftAngle {
+                face_ids,
+                angle_rad,
+                pull_direction,
+            } => {
                 bytes.push(26);
                 bytes.extend_from_slice(&(face_ids.len() as u32).to_be_bytes());
-                for id in face_ids { bytes.extend_from_slice(&id.to_be_bytes()); }
+                for id in face_ids {
+                    bytes.extend_from_slice(&id.to_be_bytes());
+                }
                 append_f64(&mut bytes, *angle_rad);
-                for v in pull_direction { append_f64(&mut bytes, *v); }
+                for v in pull_direction {
+                    append_f64(&mut bytes, *v);
+                }
             }
         }
         bytes
@@ -806,7 +859,8 @@ pub struct GeometryDocument {
 }
 
 impl GeometryDocument {
-    pub fn active_body(&self) -> Option<&DocumentBody> {        self.active_body_id
+    pub fn active_body(&self) -> Option<&DocumentBody> {
+        self.active_body_id
             .as_ref()
             .and_then(|id| self.bodies.iter().find(|b| &b.id == id))
     }
@@ -1272,10 +1326,7 @@ fn replay_modelling_operation(
 
     let result = (|| -> KernelResult<isolated_parser::ShapeData> {
         match operation {
-            PlannedOperation::ExtrudeProfile {
-                profile,
-                vector_mm,
-            } => {
+            PlannedOperation::ExtrudeProfile { profile, vector_mm } => {
                 // Stateless: no existing body participates.
                 session.extrude(&to_session_profile(profile), *vector_mm)
             }
@@ -1332,15 +1383,18 @@ fn replay_modelling_operation(
                 axis_origin,
                 axis_direction,
                 angle_rad,
+            } => session.revolve(
+                &to_session_profile(profile),
+                *axis_origin,
+                *axis_direction,
+                *angle_rad,
+            ),
+            PlannedOperation::HoleActive {
+                position: _,
+                direction,
+                radius_mm,
+                depth_mm,
             } => {
-                session.revolve(
-                    &to_session_profile(profile),
-                    *axis_origin,
-                    *axis_direction,
-                    *angle_rad,
-                )
-            }
-            PlannedOperation::HoleActive { position: _, direction, radius_mm, depth_mm } => {
                 // Compound: stage the active body, create a cylinder at the hole
                 // position, then boolean-subtract.
                 let _ = direction; // Direction used for axis in future cylinder orientation
@@ -1357,7 +1411,10 @@ fn replay_modelling_operation(
                     Some(&target_slot),
                 )
             }
-            PlannedOperation::ShellActive { thickness_mm, open_face_ids } => {
+            PlannedOperation::ShellActive {
+                thickness_mm,
+                open_face_ids,
+            } => {
                 let active = require_active_body(doc, "shell")?;
                 // Stage 1 integration: resolve face IDs against current topology.
                 // After boolean/fillet/chamfer operations, OCCT reassigns ALL face
@@ -1376,31 +1433,26 @@ fn replay_modelling_operation(
                         // Slow path: find the body that contains these face IDs.
                         // This is the body the user originally selected faces on.
                         let source_body = doc.bodies.iter().find(|b| {
-                            open_face_ids.iter().any(|id| {
-                                b.shape.faces.iter().any(|f| f.id == *id)
-                            })
+                            open_face_ids
+                                .iter()
+                                .any(|id| b.shape.faces.iter().any(|f| f.id == *id))
                         });
                         match source_body {
-                            Some(source) => {
-                                geometry::resolve_face_ids_with_shape(
-                                    open_face_ids,
-                                    &source.shape,
-                                    &active.shape,
-                                )
-                                .map_err(|e| KernelError::Planning(format!(
-                                    "face resolution failed: {e}"
-                                )))?
-                            }
+                            Some(source) => geometry::resolve_face_ids_with_shape(
+                                open_face_ids,
+                                &source.shape,
+                                &active.shape,
+                            )
+                            .map_err(|e| {
+                                KernelError::Planning(format!("face resolution failed: {e}"))
+                            })?,
                             None => {
                                 // IDs not found in any body — fall back to the old
                                 // direct-match resolver which will report them as stale.
-                                geometry::resolve_face_ids_for_shell(
-                                    open_face_ids,
-                                    &active.shape,
-                                )
-                                .map_err(|e| KernelError::Planning(format!(
-                                    "face resolution failed: {e}"
-                                )))?
+                                geometry::resolve_face_ids_for_shell(open_face_ids, &active.shape)
+                                    .map_err(|e| {
+                                    KernelError::Planning(format!("face resolution failed: {e}"))
+                                })?
                             }
                         }
                     }
@@ -1410,7 +1462,14 @@ fn replay_modelling_operation(
                 let slot = require_slot(&session, "input")?;
                 session.shell(*thickness_mm, &resolved_ids, Some(&slot))
             }
-            PlannedOperation::RectPatternActive { direction_1, count_1, spacing_1_mm, direction_2, count_2, spacing_2_mm } => {
+            PlannedOperation::RectPatternActive {
+                direction_1,
+                count_1,
+                spacing_1_mm,
+                direction_2,
+                count_2,
+                spacing_2_mm,
+            } => {
                 let active = require_active_body(doc, "rect_pattern")?;
                 let path = scratch.stage("target.step", &active.step_bytes)?;
                 session.import_step(&path)?;
@@ -1418,24 +1477,90 @@ fn replay_modelling_operation(
                 let c2 = count_2.unwrap_or(1);
                 let s2 = spacing_2_mm.unwrap_or(0.0);
                 let d2 = direction_2.unwrap_or([0.0, 0.0, 1.0]);
-                session.rect_pattern(*direction_1, *count_1, *spacing_1_mm, d2, c2, s2, Some(&slot))
+                session.rect_pattern(
+                    *direction_1,
+                    *count_1,
+                    *spacing_1_mm,
+                    d2,
+                    c2,
+                    s2,
+                    Some(&slot),
+                )
             }
-            PlannedOperation::CircPatternActive { axis_origin, axis_direction, count, angle_rad } => {
+            PlannedOperation::CircPatternActive {
+                axis_origin,
+                axis_direction,
+                count,
+                angle_rad,
+            } => {
                 let active = require_active_body(doc, "circ_pattern")?;
                 let path = scratch.stage("target.step", &active.step_bytes)?;
                 session.import_step(&path)?;
                 let slot = require_slot(&session, "input")?;
-                session.circ_pattern(*axis_origin, *axis_direction, *count, *angle_rad, Some(&slot))
+                session.circ_pattern(
+                    *axis_origin,
+                    *axis_direction,
+                    *count,
+                    *angle_rad,
+                    Some(&slot),
+                )
             }
-            PlannedOperation::MirrorActive { plane_origin, plane_normal } => {
+            PlannedOperation::MirrorActive {
+                plane_origin,
+                plane_normal,
+            } => {
                 let active = require_active_body(doc, "mirror")?;
                 let path = scratch.stage("target.step", &active.step_bytes)?;
                 session.import_step(&path)?;
                 let slot = require_slot(&session, "input")?;
                 session.mirror(*plane_origin, *plane_normal, Some(&slot))
             }
-            PlannedOperation::CreateWorkPlane { .. }
-            | PlannedOperation::CreateWorkAxis { .. } => {
+            PlannedOperation::ScaleActive { factor } => {
+                let active = require_active_body(doc, "scale")?;
+                let path = scratch.stage("target.step", &active.step_bytes)?;
+                session.import_step(&path)?;
+                let slot = require_slot(&session, "input")?;
+                session.scale(*factor, Some(&slot))
+            }
+            PlannedOperation::RotateActive {
+                axis_origin,
+                axis_direction,
+                angle_rad,
+            } => {
+                let active = require_active_body(doc, "rotate")?;
+                let path = scratch.stage("target.step", &active.step_bytes)?;
+                session.import_step(&path)?;
+                let slot = require_slot(&session, "input")?;
+                session.rotate(*axis_origin, *axis_direction, *angle_rad, Some(&slot))
+            }
+            PlannedOperation::OffsetActive { offset_mm } => {
+                let active = require_active_body(doc, "offset")?;
+                let path = scratch.stage("target.step", &active.step_bytes)?;
+                session.import_step(&path)?;
+                let slot = require_slot(&session, "input")?;
+                session.offset(*offset_mm, Some(&slot))
+            }
+            PlannedOperation::SewActive { tolerance_mm } => {
+                let active = require_active_body(doc, "sew")?;
+                let path = scratch.stage("target.step", &active.step_bytes)?;
+                session.import_step(&path)?;
+                let slot = require_slot(&session, "input")?;
+                session.sew(*tolerance_mm, Some(&slot))
+            }
+            PlannedOperation::CleanActive => {
+                let active = require_active_body(doc, "clean")?;
+                let path = scratch.stage("target.step", &active.step_bytes)?;
+                session.import_step(&path)?;
+                let slot = require_slot(&session, "input")?;
+                session.clean(Some(&slot))
+            }
+            PlannedOperation::DraftAngle { .. } => Err(KernelError::Planning(
+                "DraftAngle is not implemented in this build. \
+                     It requires a cadrum C++ extension (BRepOffsetAPI_DraftAngle) \
+                     that is not available in cadrum 0.8.16."
+                    .into(),
+            )),
+            PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
                 // Metadata operations — no geometry produced. Return a minimal
                 // shape data that represents "nothing was built" so the document
                 // can still record the feature.
@@ -1472,18 +1597,12 @@ fn require_active_body<'a>(
     })
 }
 
-fn require_slot(
-    session: &geometry::session::SessionClient,
-    role: &str,
-) -> KernelResult<String> {
-    session
-        .active_slot()
-        .map(|s| s.to_string())
-        .ok_or_else(|| {
-            KernelError::Geometry(format!(
-                "the worker returned no slot for the {role} body; the session cannot continue"
-            ))
-        })
+fn require_slot(session: &geometry::session::SessionClient, role: &str) -> KernelResult<String> {
+    session.active_slot().map(|s| s.to_string()).ok_or_else(|| {
+        KernelError::Geometry(format!(
+            "the worker returned no slot for the {role} body; the session cannot continue"
+        ))
+    })
 }
 
 /// Map the model layer's kernel-agnostic profile onto the geometry layer's
@@ -1496,13 +1615,15 @@ fn to_session_profile(profile: &crate::model::ProfileValue) -> geometry::occt_ff
                 points_mm: points_mm.clone(),
             }
         }
-        crate::model::ProfileValue::Circle { r_mm, normal, center_mm } => {
-            geometry::occt_ffi::SketchProfile::Circle {
-                r_mm: *r_mm,
-                normal: *normal,
-                center_mm: *center_mm,
-            }
-        }
+        crate::model::ProfileValue::Circle {
+            r_mm,
+            normal,
+            center_mm,
+        } => geometry::occt_ffi::SketchProfile::Circle {
+            r_mm: *r_mm,
+            normal: *normal,
+            center_mm: *center_mm,
+        },
     }
 }
 
@@ -1641,15 +1762,14 @@ pub fn execute_isolated(
         PlannedOperation::CreateCylinder { r_mm, h_mm } => {
             geometry::create_cylinder_isolated(*r_mm, *h_mm)
         }
-        PlannedOperation::CreateSphere { r_mm } => {
-            geometry::create_sphere_isolated(*r_mm)
-        }
+        PlannedOperation::CreateSphere { r_mm } => geometry::create_sphere_isolated(*r_mm),
         PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm } => {
             geometry::create_cone_isolated(*r1_mm, *r2_mm, *h_mm)
         }
-        PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => {
-            geometry::create_torus_isolated(*r_major_mm, *r_minor_mm)
-        }
+        PlannedOperation::CreateTorus {
+            r_major_mm,
+            r_minor_mm,
+        } => geometry::create_torus_isolated(*r_major_mm, *r_minor_mm),
         PlannedOperation::TranslateActive { .. } => Err(KernelError::Planning(
             "TranslateActive requires the stateful document's active body; use \
              execute_with_document instead of execute_isolated"
@@ -1713,12 +1833,7 @@ pub fn execute_with_document(
         } => {
             let shape = geometry::create_box_isolated(*dx_mm, *dy_mm, *dz_mm)?;
             let step_bytes = geometry::create_box_step_bytes(*dx_mm, *dy_mm, *dz_mm)?;
-            let label = format!(
-                "Box {}×{}×{} mm",
-                trim(*dx_mm),
-                trim(*dy_mm),
-                trim(*dz_mm)
-            );
+            let label = format!("Box {}×{}×{} mm", trim(*dx_mm), trim(*dy_mm), trim(*dz_mm));
             doc.set_active(DocumentBody {
                 id: doc.next_body_id(),
                 label,
@@ -1733,11 +1848,7 @@ pub fn execute_with_document(
         PlannedOperation::CreateCylinder { r_mm, h_mm } => {
             let shape = geometry::create_cylinder_isolated(*r_mm, *h_mm)?;
             let step_bytes = geometry::create_cylinder_step_bytes(*r_mm, *h_mm)?;
-            let label = format!(
-                "Cylinder r={} mm × h={} mm",
-                trim(*r_mm),
-                trim(*h_mm)
-            );
+            let label = format!("Cylinder r={} mm × h={} mm", trim(*r_mm), trim(*h_mm));
             doc.set_active(DocumentBody {
                 id: doc.next_body_id(),
                 label,
@@ -1752,7 +1863,8 @@ pub fn execute_with_document(
         PlannedOperation::CreateSphere { r_mm } => {
             let solid = geometry::occt_ffi::OcctShape::make_sphere(*r_mm)
                 .map_err(|e| KernelError::Planning(format!("sphere creation failed: {e}")))?;
-            let step_bytes = solid.to_step_bytes()
+            let step_bytes = solid
+                .to_step_bytes()
                 .map_err(|e| KernelError::Geometry(format!("sphere STEP export failed: {e}")))?;
             let shape = geometry::measure_shape(&solid, "execute_with_document:sphere")?;
             let label = format!("Sphere r={} mm", trim(*r_mm));
@@ -1769,10 +1881,16 @@ pub fn execute_with_document(
         PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm } => {
             let solid = geometry::occt_ffi::OcctShape::make_cone(*r1_mm, *r2_mm, *h_mm)
                 .map_err(|e| KernelError::Planning(format!("cone creation failed: {e}")))?;
-            let step_bytes = solid.to_step_bytes()
+            let step_bytes = solid
+                .to_step_bytes()
                 .map_err(|e| KernelError::Geometry(format!("cone STEP export failed: {e}")))?;
             let shape = geometry::measure_shape(&solid, "execute_with_document:cone")?;
-            let label = format!("Cone r1={} r2={} h={} mm", trim(*r1_mm), trim(*r2_mm), trim(*h_mm));
+            let label = format!(
+                "Cone r1={} r2={} h={} mm",
+                trim(*r1_mm),
+                trim(*r2_mm),
+                trim(*h_mm)
+            );
             doc.set_active(DocumentBody {
                 id: doc.next_body_id(),
                 label,
@@ -1783,10 +1901,14 @@ pub fn execute_with_document(
             });
             Ok(shape)
         }
-        PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => {
+        PlannedOperation::CreateTorus {
+            r_major_mm,
+            r_minor_mm,
+        } => {
             let solid = geometry::occt_ffi::OcctShape::make_torus(*r_major_mm, *r_minor_mm)
                 .map_err(|e| KernelError::Planning(format!("torus creation failed: {e}")))?;
-            let step_bytes = solid.to_step_bytes()
+            let step_bytes = solid
+                .to_step_bytes()
                 .map_err(|e| KernelError::Geometry(format!("torus STEP export failed: {e}")))?;
             let shape = geometry::measure_shape(&solid, "execute_with_document:torus")?;
             let label = format!("Torus R={} r={} mm", trim(*r_major_mm), trim(*r_minor_mm));
@@ -1800,7 +1922,11 @@ pub fn execute_with_document(
             });
             Ok(shape)
         }
-        PlannedOperation::TranslateActive { dx_mm, dy_mm, dz_mm } => {
+        PlannedOperation::TranslateActive {
+            dx_mm,
+            dy_mm,
+            dz_mm,
+        } => {
             let active = doc.active_body().ok_or_else(|| {
                 KernelError::Planning(
                     "No active body to translate. Create a box or cylinder first.".into(),
@@ -1864,12 +1990,13 @@ pub fn execute_with_document(
             Ok(shape)
         }
         // Metadata-only: no geometry produced, but not an error.
-        PlannedOperation::CreateWorkPlane { .. }
-        | PlannedOperation::CreateWorkAxis { .. } => Err(KernelError::Planning(
-            "work plane/axis are metadata-only; they do not produce geometry and are \
+        PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
+            Err(KernelError::Planning(
+                "work plane/axis are metadata-only; they do not produce geometry and are \
              recorded directly on the model without execution"
-                .into(),
-        )),
+                    .into(),
+            ))
+        }
     }
 }
 
@@ -1901,18 +2028,15 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
             dy_mm,
             dz_mm,
         } => geometry::create_box(*dx_mm, *dy_mm, *dz_mm),
-        PlannedOperation::CreateCylinder { r_mm, h_mm } => {
-            geometry::create_cylinder(*r_mm, *h_mm)
-        }
-        PlannedOperation::CreateSphere { r_mm } => {
-            geometry::create_sphere(*r_mm)
-        }
+        PlannedOperation::CreateCylinder { r_mm, h_mm } => geometry::create_cylinder(*r_mm, *h_mm),
+        PlannedOperation::CreateSphere { r_mm } => geometry::create_sphere(*r_mm),
         PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm } => {
             geometry::create_cone(*r1_mm, *r2_mm, *h_mm)
         }
-        PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => {
-            geometry::create_torus(*r_major_mm, *r_minor_mm)
-        }
+        PlannedOperation::CreateTorus {
+            r_major_mm,
+            r_minor_mm,
+        } => geometry::create_torus(*r_major_mm, *r_minor_mm),
         PlannedOperation::TranslateActive { .. } => Err(KernelError::Planning(
             "TranslateActive requires the stateful document's active body; use \
              execute_with_document instead of execute"
@@ -2003,7 +2127,8 @@ pub fn export_step_bytes_to_path(
         PlannedOperation::CreateSphere { r_mm } => {
             let shape = geometry::occt_ffi::OcctShape::make_sphere(*r_mm)
                 .map_err(|e| KernelError::Planning(format!("sphere export failed: {e}")))?;
-            let bytes = shape.to_step_bytes()
+            let bytes = shape
+                .to_step_bytes()
                 .map_err(|e| KernelError::Planning(format!("sphere STEP export failed: {e}")))?;
             geometry::isolated_parser::write_step_atomic_new(out_path, &bytes)
                 .map_err(|e| KernelError::Planning(format!("sphere file write failed: {e}")))?;
@@ -2012,16 +2137,21 @@ pub fn export_step_bytes_to_path(
         PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm } => {
             let shape = geometry::occt_ffi::OcctShape::make_cone(*r1_mm, *r2_mm, *h_mm)
                 .map_err(|e| KernelError::Planning(format!("cone export failed: {e}")))?;
-            let bytes = shape.to_step_bytes()
+            let bytes = shape
+                .to_step_bytes()
                 .map_err(|e| KernelError::Planning(format!("cone STEP export failed: {e}")))?;
             geometry::isolated_parser::write_step_atomic_new(out_path, &bytes)
                 .map_err(|e| KernelError::Planning(format!("cone file write failed: {e}")))?;
             Ok(bytes.len())
         }
-        PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => {
+        PlannedOperation::CreateTorus {
+            r_major_mm,
+            r_minor_mm,
+        } => {
             let shape = geometry::occt_ffi::OcctShape::make_torus(*r_major_mm, *r_minor_mm)
                 .map_err(|e| KernelError::Planning(format!("torus export failed: {e}")))?;
-            let bytes = shape.to_step_bytes()
+            let bytes = shape
+                .to_step_bytes()
                 .map_err(|e| KernelError::Planning(format!("torus STEP export failed: {e}")))?;
             geometry::isolated_parser::write_step_atomic_new(out_path, &bytes)
                 .map_err(|e| KernelError::Planning(format!("torus file write failed: {e}")))?;
@@ -2077,17 +2207,26 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         PlannedOperation::CreateSphere { r_mm } => {
             let shape = geometry::occt_ffi::OcctShape::make_sphere(*r_mm)
                 .map_err(|e| KernelError::Planning(format!("sphere export failed: {e}")))?;
-            shape.to_step_bytes().map_err(|e| KernelError::Planning(format!("sphere STEP export failed: {e}")))
+            shape
+                .to_step_bytes()
+                .map_err(|e| KernelError::Planning(format!("sphere STEP export failed: {e}")))
         }
         PlannedOperation::CreateCone { r1_mm, r2_mm, h_mm } => {
             let shape = geometry::occt_ffi::OcctShape::make_cone(*r1_mm, *r2_mm, *h_mm)
                 .map_err(|e| KernelError::Planning(format!("cone export failed: {e}")))?;
-            shape.to_step_bytes().map_err(|e| KernelError::Planning(format!("cone STEP export failed: {e}")))
+            shape
+                .to_step_bytes()
+                .map_err(|e| KernelError::Planning(format!("cone STEP export failed: {e}")))
         }
-        PlannedOperation::CreateTorus { r_major_mm, r_minor_mm } => {
+        PlannedOperation::CreateTorus {
+            r_major_mm,
+            r_minor_mm,
+        } => {
             let shape = geometry::occt_ffi::OcctShape::make_torus(*r_major_mm, *r_minor_mm)
                 .map_err(|e| KernelError::Planning(format!("torus export failed: {e}")))?;
-            shape.to_step_bytes().map_err(|e| KernelError::Planning(format!("torus STEP export failed: {e}")))
+            shape
+                .to_step_bytes()
+                .map_err(|e| KernelError::Planning(format!("torus STEP export failed: {e}")))
         }
         PlannedOperation::TranslateActive { .. } => Err(KernelError::Planning(
             "TranslateActive export requires the document's active body".into(),
@@ -2116,10 +2255,11 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
             Err(modelling_needs_session(modelling_operation_name(&other)))
         }
         // Metadata-only: no geometry to export.
-        PlannedOperation::CreateWorkPlane { .. }
-        | PlannedOperation::CreateWorkAxis { .. } => Err(KernelError::Planning(
-            "work plane/axis are metadata-only; they do not produce geometry to export".into(),
-        )),
+        PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
+            Err(KernelError::Planning(
+                "work plane/axis are metadata-only; they do not produce geometry to export".into(),
+            ))
+        }
     }
 }
 
@@ -2473,9 +2613,11 @@ mod tests {
                 dz_mm,
             } => [dx_mm, dy_mm, dz_mm],
             PlannedOperation::CreateCylinder { r_mm, h_mm } => [r_mm, h_mm, 0.0],
-            PlannedOperation::TranslateActive { dx_mm, dy_mm, dz_mm } => {
-                [dx_mm, dy_mm, dz_mm]
-            }
+            PlannedOperation::TranslateActive {
+                dx_mm,
+                dy_mm,
+                dz_mm,
+            } => [dx_mm, dy_mm, dz_mm],
             ref other => panic!(
                 "dims() is only meaningful for scalar operations, not {}",
                 modelling_operation_name(other)
@@ -2768,11 +2910,14 @@ mod tests {
 
     #[test]
     fn plans_a_cylinder_from_radius_and_height() {
-        let plan = plan_from_request("Create a cylinder with radius 50 mm and height 200 mm")
-            .unwrap();
+        let plan =
+            plan_from_request("Create a cylinder with radius 50 mm and height 200 mm").unwrap();
         assert!(matches!(
             plan.operation,
-            PlannedOperation::CreateCylinder { r_mm: 50.0, h_mm: 200.0 }
+            PlannedOperation::CreateCylinder {
+                r_mm: 50.0,
+                h_mm: 200.0
+            }
         ));
         assert!(plan.summary.contains("radius 50 mm"));
         assert!(plan.summary.contains("height 200 mm"));
@@ -2850,11 +2995,9 @@ mod tests {
         let first_label = doc.active_body().unwrap().label.clone();
 
         // Turn 2: translate the active body — the box must persist and move.
-        let plan2 = plan_geometry_operation(
-            "translate the active body by 0, 0, 100 mm",
-            &authority,
-        )
-        .unwrap();
+        let plan2 =
+            plan_geometry_operation("translate the active body by 0, 0, 100 mm", &authority)
+                .unwrap();
         let approved2 = ApprovedOperation::from(&plan2);
         let shape2 = execute_with_document(&approved2, &authority, &mut doc).unwrap();
         // Volume unchanged by a rigid transform; center moved up by 100 mm.
@@ -2900,11 +3043,8 @@ mod tests {
     #[test]
     fn translate_with_no_active_body_is_a_typed_planning_error() {
         let authority = ApprovalAuthority::generate();
-        let plan = plan_geometry_operation(
-            "translate the active body by 0, 0, 100 mm",
-            &authority,
-        )
-        .unwrap();
+        let plan = plan_geometry_operation("translate the active body by 0, 0, 100 mm", &authority)
+            .unwrap();
         let approved = ApprovedOperation::from(&plan);
         let mut doc = GeometryDocument::default();
         assert!(matches!(
@@ -2919,21 +3059,11 @@ mod tests {
         let mut doc = GeometryDocument::default();
 
         let plan = plan_geometry_operation("box 100x50x20", &authority).unwrap();
-        execute_with_document(
-            &ApprovedOperation::from(&plan),
-            &authority,
-            &mut doc,
-        )
-        .unwrap();
+        execute_with_document(&ApprovedOperation::from(&plan), &authority, &mut doc).unwrap();
         let first = doc.active_body_id.clone().unwrap();
 
         let plan2 = plan_geometry_operation("cylinder radius 50 height 100", &authority).unwrap();
-        execute_with_document(
-            &ApprovedOperation::from(&plan2),
-            &authority,
-            &mut doc,
-        )
-        .unwrap();
+        execute_with_document(&ApprovedOperation::from(&plan2), &authority, &mut doc).unwrap();
         assert_ne!(doc.active_body_id.as_deref(), Some(first.as_str()));
         assert!(doc.active_body().unwrap().label.contains("Cylinder"));
     }
@@ -2951,7 +3081,9 @@ mod tests {
             .unwrap();
         assert!((vol.value - 6000.0).abs() < 1e-9);
         assert_eq!(vol.unit, "mm3");
-        assert!(facts.iter().any(|f| f.quantity == ConstraintQuantity::Length));
+        assert!(facts
+            .iter()
+            .any(|f| f.quantity == ConstraintQuantity::Length));
     }
 
     #[test]
@@ -3388,11 +3520,7 @@ mod tests {
                     [-5.0, 5.0, 0.0],
                 ],
             },
-            spine_points_mm: vec![
-                [0.0, 0.0, 0.0],
-                [100.0, 0.0, 0.0],
-                [100.0, 0.0, 100.0],
-            ],
+            spine_points_mm: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [100.0, 0.0, 100.0]],
         };
         let mut plan = OperationPlan::for_operation(operation, "sweep square along L-path");
         authorize_plan(&mut plan, &authority).unwrap();
@@ -3528,7 +3656,11 @@ mod tests {
         let approved = ApprovedOperation::from(&plan);
         let mut doc = GeometryDocument::default();
         let result = execute_with_document(&approved, &authority, &mut doc);
-        assert!(result.is_ok(), "circle loft must succeed: {:?}", result.err());
+        assert!(
+            result.is_ok(),
+            "circle loft must succeed: {:?}",
+            result.err()
+        );
         let facts = result.unwrap();
         // Truncated cone: V = (π/3) * h * (R² + Rr + r²)
         // h=100, R=30, r=15 → V ≈ 164,934 mm³
@@ -3556,7 +3688,11 @@ mod tests {
         let approved = ApprovedOperation::from(&plan);
         let mut doc = GeometryDocument::default();
         let result = execute_with_document(&approved, &authority, &mut doc);
-        assert!(result.is_ok(), "offset circle sweep must succeed: {:?}", result.err());
+        assert!(
+            result.is_ok(),
+            "offset circle sweep must succeed: {:?}",
+            result.err()
+        );
         let facts = result.unwrap();
         // The sweep volume depends on path length × cross-section area.
         // Path ≈ 200mm, area = π × 5² ≈ 78.5 mm² → rough expected ≈ 15,700 mm³
@@ -3628,7 +3764,10 @@ mod tests {
         let box_face_ids: Vec<u64> = box_shape.faces.iter().map(|f| f.id).collect();
         let original_face_id = box_face_ids[0];
 
-        eprintln!("PRE-BOOLEAN: box has {} faces, IDs: {:?}", box_shape.face_count, box_face_ids);
+        eprintln!(
+            "PRE-BOOLEAN: box has {} faces, IDs: {:?}",
+            box_shape.face_count, box_face_ids
+        );
         eprintln!("Selected face ID for shell: {}", original_face_id);
 
         // Step 3: Create a cylinder at the box centre (r=10, h=25 to punch through).
@@ -3658,7 +3797,12 @@ mod tests {
         doc.active_body_id = Some(box_id.clone());
         eprintln!(
             "Cylinder translated to box centre, feature_id: f-cyl, volume: {}",
-            doc.bodies.iter().find(|b| b.feature_id.as_deref() == Some("f-cyl")).unwrap().shape.volume_mm3
+            doc.bodies
+                .iter()
+                .find(|b| b.feature_id.as_deref() == Some("f-cyl"))
+                .unwrap()
+                .shape
+                .volume_mm3
         );
 
         // Step 4: Boolean subtract the cylinder from the box.
@@ -3673,7 +3817,10 @@ mod tests {
             .expect("boolean subtract must succeed");
 
         let post_bool_ids: Vec<u64> = sub_shape.faces.iter().map(|f| f.id).collect();
-        eprintln!("POST-BOOLEAN: shape has {} faces, IDs: {:?}", sub_shape.face_count, post_bool_ids);
+        eprintln!(
+            "POST-BOOLEAN: shape has {} faces, IDs: {:?}",
+            sub_shape.face_count, post_bool_ids
+        );
         eprintln!("POST-BOOLEAN volume: {}", sub_shape.volume_mm3);
 
         assert!(
@@ -3690,7 +3837,10 @@ mod tests {
 
         // Step 5: Verify that the original face ID did NOT survive the boolean.
         let face_id_survived = post_bool_ids.contains(&original_face_id);
-        eprintln!("Face ID {} survived boolean: {}", original_face_id, face_id_survived);
+        eprintln!(
+            "Face ID {} survived boolean: {}",
+            original_face_id, face_id_survived
+        );
         assert!(
             !face_id_survived,
             "OCCT must reassign face IDs after boolean (this is the precondition for P0-1)"
@@ -3714,8 +3864,7 @@ mod tests {
                 eprintln!(
                     "P0-1 FIX VERIFIED: Shell succeeded via geometric key fallback. \
                      volume={}, faces={}",
-                    shell_shape.volume_mm3,
-                    shell_shape.face_count
+                    shell_shape.volume_mm3, shell_shape.face_count
                 );
                 assert!(
                     shell_shape.volume_mm3 > 0.0,
@@ -3738,5 +3887,209 @@ mod tests {
                 );
             }
         }
+    }
+
+    // ── P1-0: Replay bridge correctness for Scale/Rotate/Offset/Sew/Clean ──
+
+    /// Helper: create a box, plan+execute it, return the document.
+    fn make_box_doc(authority: &ApprovalAuthority, dx: f64, dy: f64, dz: f64) -> GeometryDocument {
+        let plan =
+            plan_geometry_operation(&format!("create a {dx}x{dy}x{dz} mm box"), authority).unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let mut doc = GeometryDocument::default();
+        execute_with_document(&approved, authority, &mut doc).unwrap();
+        doc
+    }
+
+    /// Helper: execute a PlannedOperation on a document via the full
+    /// authorize → execute_with_document path.
+    fn execute_op(
+        operation: PlannedOperation,
+        authority: &ApprovalAuthority,
+        doc: &mut GeometryDocument,
+    ) -> KernelResult<isolated_parser::ShapeData> {
+        let mut plan = OperationPlan::for_operation(operation, "test replay bridge operation");
+        authorize_plan(&mut plan, authority)?;
+        let approved = ApprovedOperation::from(&plan);
+        execute_with_document(&approved, authority, doc)
+    }
+
+    #[test]
+    fn p10_scale_active_through_replay_bridge() {
+        let authority = ApprovalAuthority::generate();
+        let mut doc = make_box_doc(&authority, 100.0, 50.0, 20.0);
+        let orig_vol = doc.active_body().unwrap().shape.volume_mm3;
+
+        let result = execute_op(
+            PlannedOperation::ScaleActive { factor: 2.0 },
+            &authority,
+            &mut doc,
+        );
+
+        match result {
+            Ok(shape) => {
+                // Scaling by 2x in all dims → volume = 8x
+                let ratio = shape.volume_mm3 / orig_vol;
+                assert!(
+                    (ratio - 8.0).abs() < 0.1,
+                    "scale 2x should yield 8x volume, got ratio {ratio}"
+                );
+                assert!(shape.is_watertight, "scaled shape must be watertight");
+            }
+            Err(e) => {
+                panic!("P1-0 DEFECT CONFIRMED: ScaleActive failed through replay bridge: {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn p10_rotate_active_through_replay_bridge() {
+        let authority = ApprovalAuthority::generate();
+        let mut doc = make_box_doc(&authority, 100.0, 50.0, 20.0);
+        let orig_vol = doc.active_body().unwrap().shape.volume_mm3;
+
+        // Rotate 90° around Z axis through the origin.
+        let result = execute_op(
+            PlannedOperation::RotateActive {
+                axis_origin: [0.0, 0.0, 0.0],
+                axis_direction: [0.0, 0.0, 1.0],
+                angle_rad: std::f64::consts::FRAC_PI_2,
+            },
+            &authority,
+            &mut doc,
+        );
+
+        match result {
+            Ok(shape) => {
+                // Volume must be preserved by rotation.
+                assert!(
+                    (shape.volume_mm3 - orig_vol).abs() < 1.0,
+                    "rotation must preserve volume: {} vs {}",
+                    shape.volume_mm3,
+                    orig_vol
+                );
+                // After 90° around Z: center (50, 25, 10) → (-25, 50, 10)
+                let cx = shape.center_mm[0];
+                let cy = shape.center_mm[1];
+                assert!(
+                    (cx - (-25.0)).abs() < 1.0 && (cy - 50.0).abs() < 1.0,
+                    "rotated center should be ~(-25, 50, 10), got ({cx}, {cy}, {})",
+                    shape.center_mm[2]
+                );
+                assert!(shape.is_watertight, "rotated shape must be watertight");
+            }
+            Err(e) => {
+                panic!("P1-0 DEFECT CONFIRMED: RotateActive failed through replay bridge: {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn p10_offset_active_through_replay_bridge() {
+        let authority = ApprovalAuthority::generate();
+        let mut doc = make_box_doc(&authority, 100.0, 50.0, 20.0);
+        let orig_vol = doc.active_body().unwrap().shape.volume_mm3;
+
+        // Offset by 1mm outward → box becomes 102×52×22, volume grows.
+        let result = execute_op(
+            PlannedOperation::OffsetActive { offset_mm: 1.0 },
+            &authority,
+            &mut doc,
+        );
+
+        match result {
+            Ok(shape) => {
+                assert!(
+                    shape.volume_mm3 > orig_vol,
+                    "positive offset must increase volume: {} vs {}",
+                    shape.volume_mm3,
+                    orig_vol
+                );
+                // OCCT offset rounds edges, so volume is less than the naive
+                // 102×52×22=116688 but clearly more than the original 100000.
+                assert!(
+                    shape.volume_mm3 > 110_000.0 && shape.volume_mm3 < 120_000.0,
+                    "offset volume should be between 110k and 120k, got {}",
+                    shape.volume_mm3
+                );
+                assert!(shape.is_watertight, "offset shape must be watertight");
+            }
+            Err(e) => {
+                panic!("P1-0 DEFECT CONFIRMED: OffsetActive failed through replay bridge: {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn p10_sew_active_through_replay_bridge() {
+        let authority = ApprovalAuthority::generate();
+        let mut doc = make_box_doc(&authority, 100.0, 50.0, 20.0);
+
+        let result = execute_op(
+            PlannedOperation::SewActive { tolerance_mm: 0.01 },
+            &authority,
+            &mut doc,
+        );
+
+        match result {
+            Ok(shape) => {
+                // Sew (proxied to clean) must return valid geometry.
+                assert!(shape.volume_mm3 > 0.0, "sew must preserve positive volume");
+                assert!(shape.is_watertight, "sewed shape must be watertight");
+            }
+            Err(e) => {
+                panic!("P1-0 DEFECT CONFIRMED: SewActive failed through replay bridge: {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn p10_clean_active_through_replay_bridge() {
+        let authority = ApprovalAuthority::generate();
+        let mut doc = make_box_doc(&authority, 100.0, 50.0, 20.0);
+
+        let result = execute_op(PlannedOperation::CleanActive, &authority, &mut doc);
+
+        match result {
+            Ok(shape) => {
+                assert!(
+                    shape.volume_mm3 > 0.0,
+                    "clean must preserve positive volume"
+                );
+                assert!(shape.is_watertight, "cleaned shape must be watertight");
+            }
+            Err(e) => {
+                panic!("P1-0 DEFECT CONFIRMED: CleanActive failed through replay bridge: {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn p10_draftangle_produces_explicit_error() {
+        let authority = ApprovalAuthority::generate();
+        let mut doc = make_box_doc(&authority, 100.0, 50.0, 20.0);
+        // Pick a face ID from the box.
+        let face_id = doc.active_body().unwrap().shape.faces[0].id;
+
+        let result = execute_op(
+            PlannedOperation::DraftAngle {
+                face_ids: vec![face_id],
+                angle_rad: 0.1,
+                pull_direction: [0.0, 0.0, 1.0],
+            },
+            &authority,
+            &mut doc,
+        );
+
+        // Must fail — but with a meaningful error, not a misleading catch-all.
+        assert!(result.is_err(), "DraftAngle must not succeed (stubbed)");
+        let msg = result.unwrap_err().to_string();
+        // Should mention that the operation is not supported/implemented,
+        // NOT say "has no stateless v1 execution path. Execute it through
+        // `execute_with_document`" (which is self-referential).
+        assert!(
+            !msg.contains("has no stateless v1 execution path"),
+            "DraftAngle error must not be the self-referential catch-all: {msg}"
+        );
     }
 }

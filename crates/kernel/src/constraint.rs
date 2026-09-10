@@ -481,7 +481,10 @@ impl ConstraintEvaluator {
                 reason: format!("{:?} has no canonical unit", bound.quantity),
             };
         };
-        let Some(fact_value) = bound.quantity.normalize_to_canonical(fact.value, &fact.unit) else {
+        let Some(fact_value) = bound
+            .quantity
+            .normalize_to_canonical(fact.value, &fact.unit)
+        else {
             return ConstraintEvaluation {
                 constraint_id: base_id,
                 constraint_type: constraint.constraint_type.clone(),
@@ -493,7 +496,10 @@ impl ConstraintEvaluator {
                 reason: format!("Fact unit '{}' is not a known {:?} unit", fact.unit, bound.quantity),
             };
         };
-        let Some(bound_value) = bound.quantity.normalize_to_canonical(bound.value, &bound.unit) else {
+        let Some(bound_value) = bound
+            .quantity
+            .normalize_to_canonical(bound.value, &bound.unit)
+        else {
             return ConstraintEvaluation {
                 constraint_id: base_id,
                 constraint_type: constraint.constraint_type.clone(),
@@ -518,8 +524,14 @@ impl ConstraintEvaluator {
         } else {
             format!(
                 " ({} {}({} -> {}), {} {}({} -> {}))",
-                fact.value, fact.unit, fact.unit, fact_value,
-                bound.value, bound.unit, bound.unit, bound_value,
+                fact.value,
+                fact.unit,
+                fact.unit,
+                fact_value,
+                bound.value,
+                bound.unit,
+                bound.unit,
+                bound_value,
             )
         };
 
@@ -601,7 +613,12 @@ mod tests {
     fn mass_less_than_satisfied() {
         let ev = ConstraintEvaluator::evaluate_constraint(
             &constraint("c1", ConstraintType::Manufacturing, "mass < 500g"),
-            &[EngineeringFact::new(ConstraintQuantity::Mass, 400.0, "g", "measure")],
+            &[EngineeringFact::new(
+                ConstraintQuantity::Mass,
+                400.0,
+                "g",
+                "measure",
+            )],
         );
         assert_eq!(ev.status, ConstraintStatus::Satisfied);
         assert!(ev.evidence.iter().any(|e| e.contains("400")));
@@ -611,7 +628,12 @@ mod tests {
     fn mass_less_than_violated() {
         let ev = ConstraintEvaluator::evaluate_constraint(
             &constraint("c1", ConstraintType::Manufacturing, "mass < 500g"),
-            &[EngineeringFact::new(ConstraintQuantity::Mass, 600.0, "g", "measure")],
+            &[EngineeringFact::new(
+                ConstraintQuantity::Mass,
+                600.0,
+                "g",
+                "measure",
+            )],
         );
         assert_eq!(ev.status, ConstraintStatus::Violated);
     }
@@ -623,7 +645,10 @@ mod tests {
             &[],
         );
         assert_eq!(ev.status, ConstraintStatus::Unknown);
-        assert!(ev.evidence.iter().any(|e| e.contains("no engineering fact")));
+        assert!(ev
+            .evidence
+            .iter()
+            .any(|e| e.contains("no engineering fact")));
     }
 
     #[test]
@@ -639,7 +664,12 @@ mod tests {
     fn unknown_quantity_is_unknown() {
         let ev = ConstraintEvaluator::evaluate_constraint(
             &constraint("c1", ConstraintType::Cost, "budget <= 100"),
-            &[EngineeringFact::new(ConstraintQuantity::Cost, 50.0, "", "estimate")],
+            &[EngineeringFact::new(
+                ConstraintQuantity::Cost,
+                50.0,
+                "",
+                "estimate",
+            )],
         );
         // Budget is not a supported quantity keyword => Unknown (not coerced to a guess).
         assert_eq!(ev.status, ConstraintStatus::Unknown);
@@ -649,7 +679,12 @@ mod tests {
     fn volume_le_bound_satisfied() {
         let ev = ConstraintEvaluator::evaluate_constraint(
             &constraint("c1", ConstraintType::Dimensional, "volume <= 100000 mm3"),
-            &[EngineeringFact::new(ConstraintQuantity::Volume, 80000.0, "mm3", "occt:volume_mm3")],
+            &[EngineeringFact::new(
+                ConstraintQuantity::Volume,
+                80000.0,
+                "mm3",
+                "occt:volume_mm3",
+            )],
         );
         assert_eq!(ev.status, ConstraintStatus::Satisfied);
     }
@@ -658,7 +693,12 @@ mod tests {
     fn yield_ge_mpa_satisfied() {
         let ev = ConstraintEvaluator::evaluate_constraint(
             &constraint("c1", ConstraintType::Material, "yield >= 200 MPa"),
-            &[EngineeringFact::new(ConstraintQuantity::YieldStrength, 503.0, "MPa", "material:7075")],
+            &[EngineeringFact::new(
+                ConstraintQuantity::YieldStrength,
+                503.0,
+                "MPa",
+                "material:7075",
+            )],
         );
         assert_eq!(ev.status, ConstraintStatus::Satisfied);
     }
@@ -716,7 +756,11 @@ mod tests {
 
     #[test]
     fn deterministic_repeated_evaluation() {
-        let cs = vec![constraint("c1", ConstraintType::Dimensional, "volume <= 100000 mm3")];
+        let cs = vec![constraint(
+            "c1",
+            ConstraintType::Dimensional,
+            "volume <= 100000 mm3",
+        )];
         let facts = vec![EngineeringFact::new(
             ConstraintQuantity::Volume,
             80000.0,
@@ -727,8 +771,7 @@ mod tests {
         let b = ConstraintEvaluator::evaluate(&cs, &facts);
         assert_eq!(a.overall, b.overall);
         assert_eq!(
-            a.evaluations[0].status,
-            b.evaluations[0].status,
+            a.evaluations[0].status, b.evaluations[0].status,
             "deterministic: same input => same output"
         );
     }
@@ -737,7 +780,12 @@ mod tests {
     fn evidence_is_attached_and_readable() {
         let ev = ConstraintEvaluator::evaluate_constraint(
             &constraint("c1", ConstraintType::Dimensional, "volume <= 100000 mm3"),
-            &[EngineeringFact::new(ConstraintQuantity::Volume, 80000.0, "mm3", "occt:volume_mm3")],
+            &[EngineeringFact::new(
+                ConstraintQuantity::Volume,
+                80000.0,
+                "mm3",
+                "occt:volume_mm3",
+            )],
         );
         assert!(!ev.evidence.is_empty());
         assert!(ev.reason.contains("Satisfied"));
@@ -747,19 +795,27 @@ mod tests {
     #[test]
     fn operator_parsing_two_char_variants() {
         assert_eq!(
-            ConstraintBound::from_expression("length <= 100 mm").unwrap().operator,
+            ConstraintBound::from_expression("length <= 100 mm")
+                .unwrap()
+                .operator,
             ComparisonOperator::Le
         );
         assert_eq!(
-            ConstraintBound::from_expression("length >= 50 mm").unwrap().operator,
+            ConstraintBound::from_expression("length >= 50 mm")
+                .unwrap()
+                .operator,
             ComparisonOperator::Ge
         );
         assert_eq!(
-            ConstraintBound::from_expression("length < 100 mm").unwrap().operator,
+            ConstraintBound::from_expression("length < 100 mm")
+                .unwrap()
+                .operator,
             ComparisonOperator::Lt
         );
         assert_eq!(
-            ConstraintBound::from_expression("length > 50 mm").unwrap().operator,
+            ConstraintBound::from_expression("length > 50 mm")
+                .unwrap()
+                .operator,
             ComparisonOperator::Gt
         );
     }
@@ -821,15 +877,33 @@ mod tests {
     fn surface_area_satisfied_and_violated() {
         // 600 mm² fact vs `surface_area <= 1000 mm2` → SATISFIED.
         let ok = ConstraintEvaluator::evaluate_constraint(
-            &constraint("c1", ConstraintType::Dimensional, "surface_area <= 1000 mm2"),
-            &[EngineeringFact::new(ConstraintQuantity::SurfaceArea, 600.0, "mm2", "occt:area_mm2")],
+            &constraint(
+                "c1",
+                ConstraintType::Dimensional,
+                "surface_area <= 1000 mm2",
+            ),
+            &[EngineeringFact::new(
+                ConstraintQuantity::SurfaceArea,
+                600.0,
+                "mm2",
+                "occt:area_mm2",
+            )],
         );
         assert_eq!(ok.status, ConstraintStatus::Satisfied);
 
         // 2000 mm² fact vs `surface_area <= 1000 mm2` → VIOLATED.
         let bad = ConstraintEvaluator::evaluate_constraint(
-            &constraint("c2", ConstraintType::Dimensional, "surface_area <= 1000 mm2"),
-            &[EngineeringFact::new(ConstraintQuantity::SurfaceArea, 2000.0, "mm2", "occt:area_mm2")],
+            &constraint(
+                "c2",
+                ConstraintType::Dimensional,
+                "surface_area <= 1000 mm2",
+            ),
+            &[EngineeringFact::new(
+                ConstraintQuantity::SurfaceArea,
+                2000.0,
+                "mm2",
+                "occt:area_mm2",
+            )],
         );
         assert_eq!(bad.status, ConstraintStatus::Violated);
     }
@@ -838,8 +912,17 @@ mod tests {
     fn surface_area_cross_unit_comparison_normalizes() {
         // Fact in cm² (0.06 m² = 600 cm² = 60000 mm²) vs bound 1000 mm² → VIOLATED.
         let ev = ConstraintEvaluator::evaluate_constraint(
-            &constraint("c1", ConstraintType::Dimensional, "surface_area <= 1000 mm2"),
-            &[EngineeringFact::new(ConstraintQuantity::SurfaceArea, 600.0, "cm2", "occt")],
+            &constraint(
+                "c1",
+                ConstraintType::Dimensional,
+                "surface_area <= 1000 mm2",
+            ),
+            &[EngineeringFact::new(
+                ConstraintQuantity::SurfaceArea,
+                600.0,
+                "cm2",
+                "occt",
+            )],
         );
         // 600 cm² = 60000 mm²; 60000 <= 1000 is false → VIOLATED.
         assert_eq!(ev.status, ConstraintStatus::Violated);
@@ -849,23 +932,45 @@ mod tests {
     fn surface_area_missing_fact_and_incompatible_unit_are_unknown() {
         // Missing fact → UNKNOWN (never coerced).
         let missing = ConstraintEvaluator::evaluate_constraint(
-            &constraint("c1", ConstraintType::Dimensional, "surface_area <= 1000 mm2"),
+            &constraint(
+                "c1",
+                ConstraintType::Dimensional,
+                "surface_area <= 1000 mm2",
+            ),
             &[],
         );
         assert_eq!(missing.status, ConstraintStatus::Unknown);
 
         // Fact in an incompatible unit → UNKNOWN (fail-closed).
         let incompatible = ConstraintEvaluator::evaluate_constraint(
-            &constraint("c2", ConstraintType::Dimensional, "surface_area <= 1000 mm2"),
-            &[EngineeringFact::new(ConstraintQuantity::SurfaceArea, 5.0, "N", "bogus")],
+            &constraint(
+                "c2",
+                ConstraintType::Dimensional,
+                "surface_area <= 1000 mm2",
+            ),
+            &[EngineeringFact::new(
+                ConstraintQuantity::SurfaceArea,
+                5.0,
+                "N",
+                "bogus",
+            )],
         );
         assert_eq!(incompatible.status, ConstraintStatus::Unknown);
     }
 
     #[test]
     fn surface_area_evaluation_is_deterministic() {
-        let c = constraint("c1", ConstraintType::Dimensional, "surface_area <= 1000 mm2");
-        let facts = [EngineeringFact::new(ConstraintQuantity::SurfaceArea, 600.0, "mm2", "occt")];
+        let c = constraint(
+            "c1",
+            ConstraintType::Dimensional,
+            "surface_area <= 1000 mm2",
+        );
+        let facts = [EngineeringFact::new(
+            ConstraintQuantity::SurfaceArea,
+            600.0,
+            "mm2",
+            "occt",
+        )];
         let a = ConstraintEvaluator::evaluate_constraint(&c, &facts);
         let b = ConstraintEvaluator::evaluate_constraint(&c, &facts);
         assert_eq!(a.status, b.status);
@@ -875,8 +980,16 @@ mod tests {
     #[test]
     fn evaluate_triples_bridges_gate_constraint_shape() {
         let triples = vec![
-            ("c1".to_string(), "manufacturing".to_string(), "mass < 500g".to_string()),
-            ("c2".to_string(), "dimensional".to_string(), "volume <= 100000 mm3".to_string()),
+            (
+                "c1".to_string(),
+                "manufacturing".to_string(),
+                "mass < 500g".to_string(),
+            ),
+            (
+                "c2".to_string(),
+                "dimensional".to_string(),
+                "volume <= 100000 mm3".to_string(),
+            ),
         ];
         let facts = vec![
             EngineeringFact::new(ConstraintQuantity::Mass, 600.0, "g", "measure"),
@@ -909,7 +1022,12 @@ mod tests {
         // is correctly SATISFIED.
         let ev = ConstraintEvaluator::evaluate_constraint(
             &constraint("c1", ConstraintType::Manufacturing, "mass < 500g"),
-            &[EngineeringFact::new(ConstraintQuantity::Mass, 0.0162, "kg", "derived")],
+            &[EngineeringFact::new(
+                ConstraintQuantity::Mass,
+                0.0162,
+                "kg",
+                "derived",
+            )],
         );
         // 0.0162 kg = 16.2 g < 500 g → satisfied (was SATISFIED even pre-fix by
         // coincidence: 0.0162 < 500 is true). This locks in the canonical path.
@@ -923,7 +1041,12 @@ mod tests {
         // (0.0162 < 5 = true) and wrongly returned SATISFIED.
         let ev = ConstraintEvaluator::evaluate_constraint(
             &constraint("c1", ConstraintType::Manufacturing, "mass < 5g"),
-            &[EngineeringFact::new(ConstraintQuantity::Mass, 0.0162, "kg", "derived")],
+            &[EngineeringFact::new(
+                ConstraintQuantity::Mass,
+                0.0162,
+                "kg",
+                "derived",
+            )],
         );
         // 0.0162 kg = 16.2 g, and 16.2 < 5 is false → VIOLATED.
         assert_eq!(ev.status, ConstraintStatus::Violated);
@@ -934,7 +1057,12 @@ mod tests {
         // A fact already in the canonical unit (g) compares directly to a g bound.
         let ev = ConstraintEvaluator::evaluate_constraint(
             &constraint("c1", ConstraintType::Manufacturing, "mass <= 20g"),
-            &[EngineeringFact::new(ConstraintQuantity::Mass, 16.2, "g", "derived")],
+            &[EngineeringFact::new(
+                ConstraintQuantity::Mass,
+                16.2,
+                "g",
+                "derived",
+            )],
         );
         assert_eq!(ev.status, ConstraintStatus::Satisfied);
     }
@@ -945,7 +1073,12 @@ mod tests {
         // canonical unit is mass must be UNKNOWN — never coerced into SATISFIED.
         let ev = ConstraintEvaluator::evaluate_constraint(
             &constraint("c1", ConstraintType::Manufacturing, "mass < 500g"),
-            &[EngineeringFact::new(ConstraintQuantity::Mass, 5.0, "N", "bogus")],
+            &[EngineeringFact::new(
+                ConstraintQuantity::Mass,
+                5.0,
+                "N",
+                "bogus",
+            )],
         );
         assert_eq!(ev.status, ConstraintStatus::Unknown);
     }
@@ -956,7 +1089,12 @@ mod tests {
         // so a fact in a bare unit still resolves UNKNOWN rather than SATISFIED.
         let ev = ConstraintEvaluator::evaluate_constraint(
             &constraint("c1", ConstraintType::Load, "load < 100"),
-            &[EngineeringFact::new(ConstraintQuantity::Load, 50.0, "", "estimate")],
+            &[EngineeringFact::new(
+                ConstraintQuantity::Load,
+                50.0,
+                "",
+                "estimate",
+            )],
         );
         assert_eq!(ev.status, ConstraintStatus::Unknown);
     }
@@ -966,7 +1104,12 @@ mod tests {
         // Volume bound in cm³ is normalized to canonical mm³ before comparison.
         let ev = ConstraintEvaluator::evaluate_constraint(
             &constraint("c1", ConstraintType::Dimensional, "volume <= 100 cm3"),
-            &[EngineeringFact::new(ConstraintQuantity::Volume, 80000.0, "mm3", "occt")],
+            &[EngineeringFact::new(
+                ConstraintQuantity::Volume,
+                80000.0,
+                "mm3",
+                "occt",
+            )],
         );
         // 100 cm³ = 100_000 mm³; 80_000 <= 100_000 → satisfied.
         assert_eq!(ev.status, ConstraintStatus::Satisfied);

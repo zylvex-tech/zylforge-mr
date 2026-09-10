@@ -37,8 +37,7 @@ type HmacSha256 = Hmac<Sha256>;
 const MIN_AUDIT_KEY_BYTES: usize = 32;
 
 /// The parent hash of the first record: 64 zero hex chars.
-pub const GENESIS_HASH: &str =
-    "0000000000000000000000000000000000000000000000000000000000000000";
+pub const GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuditRecord {
@@ -61,7 +60,6 @@ pub struct AuditRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry_mac: Option<String>,
 }
-
 
 /// Lower-hex SHA-256 of `input`, matching the kernel's existing convention.
 fn hash_hex(input: &[u8]) -> String {
@@ -244,7 +242,6 @@ impl AuthenticityReport {
     }
 }
 
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AuditChain {
     pub records: Vec<AuditRecord>,
@@ -379,7 +376,6 @@ impl AuditChain {
         Ok(report)
     }
 
-
     /// Verify the whole chain: sequential ids, intact parent links, and a
     /// recomputed `entry_hash` for every record. Any tamper returns `false`.
     /// An empty chain is trivially valid.
@@ -482,7 +478,13 @@ mod tests {
     #[test]
     fn round_trips_through_json_and_still_verifies() {
         let mut chain = AuditChain::new();
-        chain.append("u", "administrator", "policy_edit", b"{\"max_rpm\":9000}", 7);
+        chain.append(
+            "u",
+            "administrator",
+            "policy_edit",
+            b"{\"max_rpm\":9000}",
+            7,
+        );
         let json = serde_json::to_string(&chain).unwrap();
         let restored: AuditChain = serde_json::from_str(&json).unwrap();
         assert!(restored.verify_integrity());
@@ -612,7 +614,10 @@ mod tests {
         let restored: AuditChain =
             serde_json::from_str(&serde_json::to_string(&chain).unwrap()).unwrap();
         assert!(restored.verify_integrity());
-        assert!(restored.verify_authenticity(KEY).unwrap().is_fully_authentic());
+        assert!(restored
+            .verify_authenticity(KEY)
+            .unwrap()
+            .is_fully_authentic());
     }
 
     #[test]
@@ -622,4 +627,3 @@ mod tests {
         assert!(report.is_fully_authentic());
     }
 }
-

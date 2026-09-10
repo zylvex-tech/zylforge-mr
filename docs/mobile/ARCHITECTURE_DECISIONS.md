@@ -70,13 +70,16 @@ The free tier must provide real educational value, not be a crippled demo.
 
 The Free tier includes:
 - Onboarding and orientation
-- ONE complete foundational learning path per domain
+- Selected introductory lessons across curriculum domains
+- ONE complete foundational learning path overall (not per domain)
 - All demonstrations and exercises within the free path
-- 3D viewport with all 23 operations (6 geometry preview + 17 educational visualization)
+- Introductory Engineering Playground (3D viewport with all 23 operations)
+- Selected reference/material content
 - Quiz-based assessments (automatic grading)
 - Local progress tracking
 - Local evidence collection (HMAC-signed, not portable)
-- Full offline capability
+- Full offline capability for free content
+- One sample practical project
 - Light and dark themes
 
 ### Consequences

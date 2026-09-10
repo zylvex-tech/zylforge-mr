@@ -25,7 +25,7 @@
 
 | Tier | Illustrative Price | Target | Content Access | Assessments | Evidence | Offline |
 |---|---|---|---|---|---|---|
-| **Free** | $0 | Self-learners, students exploring | 1 full path per domain | Quizzes only | Basic (local only) | Full |
+| **Free** | $0 | Self-learners, students exploring | 1 full path overall | Quizzes only | Basic (local only) | Full |
 | **Individual** | ~$10/mo (illustrative) | Serious learners, career builders | All paths, all domains | Full (quizzes + practicals) | Full (signed + portable) | Full |
 | **Institution** | Per-seat (illustrative) | Universities, training centres | Custom curriculum, all domains | Full + instructor grading | Full + institutional attestation | Full |
 | **Enterprise** | Custom | Companies, government, military | Custom content, all domains | Full + compliance reporting | Full + audit trail | Full |
@@ -33,7 +33,7 @@
 ### 2.2 Free Tier — "Learn"
 
 **What's included:**
-- 1 complete learning path per domain (e.g., "CAD Fundamentals" in Mechanical)
+- 1 complete learning path overall (currently: "CAD Fundamentals" in Mechanical)
 - All demonstrations and exercises within the free path
 - 3D viewport with all 23 operations (6 geometry + 17 educational preview)
 - Quiz-based assessments (automatic grading)
@@ -179,7 +179,7 @@ For the current implementation (Free tier only), the entitlement is hardcoded an
 
 | Content | Free | Individual | Institution |
 |---|---|---|---|
-| First learning path per domain | ✅ | ✅ | ✅ |
+| First learning path (one overall) | ✅ | ✅ | ✅ |
 | Additional learning paths | ❌ | ✅ | ✅ |
 | All demonstrations | ✅ (free paths) | ✅ | ✅ |
 | All exercises | ✅ (free paths) | ✅ | ✅ |

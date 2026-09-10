@@ -13,14 +13,14 @@ pub mod fea;
 pub mod gate;
 pub mod geometry;
 pub mod institution;
-pub mod model;
 pub mod measurement;
+pub mod model;
 pub mod plan;
 pub mod release;
 pub mod sync;
 
-pub use error::{KernelError, KernelResult};
 pub use decision::log::DecisionLog;
+pub use error::{KernelError, KernelResult};
 
 /// Initialize kernel with logging
 pub fn init() -> KernelResult<()> {
