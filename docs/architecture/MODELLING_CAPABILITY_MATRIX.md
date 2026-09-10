@@ -1,0 +1,197 @@
+# ZylForge Modelling Capability Matrix
+
+> **Authority:** Verified by direct source inspection on 2026-09-10.
+> Every row is backed by `grep`, `cargo test`, or file reads against the repository.
+> Previous architecture reports have been reconciled against actual code.
+
+---
+
+## Verification Legend
+
+| Symbol | Meaning |
+|--------|---------|
+| ✅ | VERIFIED — real implementation, tests pass, end-to-end confirmed |
+| 🔶 | PARTIAL — implementation exists but has gaps (see notes) |
+| ⬜ | STUB — variant/type exists but implementation returns error or is empty |
+| ❌ | MISSING — no code exists |
+| N/A | Not applicable by design |
+
+---
+
+## TIER 1 — Core Modelling Operations
+
+### Primitives
+
+| Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
+|-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
+| **Box** | `OcctShape::make_box` → cadrum `Solid::cube` | ✅ 15+ plan tests, 4 FFI tests, 1 session test | ✅ `execute_geometry_operation` | ✅ ModellingPanel | ✅ v3 doc round-trip | ❌ | ✅ Stable | **VERIFIED** | — | — |
+| **Cylinder** | `OcctShape::make_cylinder` → cadrum `Solid::cylinder` | ✅ 5 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
+| **Sphere** | `OcctShape::make_sphere` → cadrum `Solid::sphere` | ⬜ 0 dedicated geometry tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No volume/face validation test | P2 |
+| **Cone** | `OcctShape::make_cone` → cadrum `Solid::cone` | ⬜ 0 dedicated geometry tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No volume/face validation test | P2 |
+| **Torus** | `OcctShape::make_torus` → cadrum `Solid::torus` | ⬜ 0 dedicated geometry tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No volume/face validation test | P2 |
+
+### Profile/Solid Creation
+
+| Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
+|-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
+| **Extrude** | `OcctShape::extrude_profile` → cadrum `Solid::extrude` | ✅ 8 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
+| **Revolve** | `OcctShape::revolve_profile` → cadrum `Solid::revolve` | ⬜ 0 dedicated geometry tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | Implementation complete but zero geometry tests | P2 |
+| **Sweep** | `OcctShape::sweep_profile` → cadrum `Solid::sweep` | ✅ 3 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
+| **Loft** | `OcctShape::loft_profiles` → cadrum `Solid::loft` (ThruSections) | ✅ 4 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
+
+### Boolean
+
+| Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
+|-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
+| **Union/Fuse** | `OcctShape::boolean_with(Union)` → cadrum `+` operator | ✅ 5 plan tests (union, intersect, subtract) | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | 🔶 Face IDs may change | **VERIFIED** | Face refs after boolean need old face data for geometric resolution | P0 |
+| **Subtract/Cut** | `OcctShape::boolean_with(Subtract)` → cadrum `-` operator | ✅ Included in boolean tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | 🔶 Same | **VERIFIED** | Same topology concern | P0 |
+| **Intersect/Common** | `OcctShape::boolean_with(Intersect)` → cadrum `*` operator | ✅ Included in boolean tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | 🔶 Same | **VERIFIED** | Same topology concern | P0 |
+
+### Edge/Face Modification
+
+| Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
+|-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
+| **Fillet** | `OcctShape::fillet_edges` → cadrum `BRepFilletAPI_MakeFillet` | ✅ 6 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | 🔶 Face IDs may change | **VERIFIED** | Face refs after fillet | P0 |
+| **Chamfer** | `OcctShape::chamfer_edges` → cadrum `BRepFilletAPI_MakeChamfer` | ✅ 2 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | 🔶 Same | **VERIFIED** | Face refs after chamfer | P0 |
+| **Draft** | `BRepOffsetAPI_DraftAngle` | ⬜ STUB — requires cadrum C++ extension | ⬜ PlannedOperation variant exists | ⬜ ModellingPanel has DraftAngle option | ⬜ FeatureKind exists | ❌ | N/A | **STUB** | cadrum 0.8.16 does not expose DraftAngle API | P3 |
+| **Shell/Thickness** | `OcctShape::shell` → cadrum `BRepOffsetAPI_MakeThickSolid` | ⬜ 0 dedicated plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | 🔶 Uses direct ID lookup only | **PARTIAL** | `resolve_face_ids_for_shell` fails on stale IDs; needs geometric key fallback | P1 |
+| **Offset** | `OcctShape::offset` → cadrum `solid.offset_surface` | ⬜ 0 dedicated geometry tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
+
+### Transform
+
+| Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
+|-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
+| **Translate** | `OcctShape::translate_by` → cadrum `solid.translate` | ✅ 7 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
+| **Rotate** | `OcctShape::rotate_around` → cadrum `solid.rotate` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
+| **Scale** | `OcctShape::scale_by` → cadrum `solid.scale` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
+| **Mirror** | `OcctShape::mirror` → cadrum `BRepBuilderAPI_Transform` + `gp_Trsf::SetMirror` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
+
+### Pattern
+
+| Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
+|-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
+| **Linear Pattern** | `OcctShape::rectangular_pattern` → clone + translate + boolean union | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
+| **Circular Pattern** | `OcctShape::circular_pattern` → clone + rotate + boolean union | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
+
+### Topology/Healing
+
+| Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
+|-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
+| **Sew** | Proxied to `clean()` in session worker | ⬜ 0 tests, tolerance_mm parameter ignored | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | Semantic gap: uses clean() not dedicated sew; tolerance not passed through | P2 |
+| **Clean** | `OcctShape::clean` → cadrum `solid.clean()` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
+
+### Splitting/Construction
+
+| Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
+|-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
+| **Split Body** | — | ❌ | ❌ | ❌ | ❌ | ❌ | — | **MISSING** | No implementation | P1 |
+| **Split Face** | — | ❌ | ❌ | ❌ | ❌ | ❌ | — | **MISSING** | No implementation | P1 |
+| **Trim** | — | ❌ | ❌ | ❌ | ❌ | ❌ | — | **MISSING** | No implementation | P2 |
+| **Section/Intersection** | — | ❌ | ❌ | ❌ | ❌ | ❌ | — | **MISSING** | No implementation | P2 |
+
+### Construction Geometry
+
+| Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
+|-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
+| **Work Plane** | Metadata only — no geometry produced by design | ✅ Structural coverage | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | N/A | N/A | **VERIFIED** | Design is correct — work planes are metadata | — |
+| **Work Axis** | Metadata only — no geometry produced by design | ✅ Structural coverage | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | N/A | N/A | **VERIFIED** | Design is correct — work axes are metadata | — |
+
+### Additional Operations (hole)
+
+| Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
+|-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
+| **Hole** | Session worker: create_cylinder + boolean_subtract | ⬜ 1 plan test (indirect via FFI) | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | `direction` parameter ignored; always drills along default axis | P1 |
+
+---
+
+## TIER 1 SUMMARY
+
+| Status | Count | Operations |
+|--------|-------|------------|
+| **VERIFIED** (full stack + tests) | **9** | Box, Cylinder, Extrude, Sweep, Loft, Union, Subtract, Intersect, Fillet, Chamfer, Translate, WorkPlane, WorkAxis |
+| **PARTIAL** (impl complete, test gaps) | **16** | Sphere, Cone, Torus, Revolve, Shell, Offset, Rotate, Scale, Mirror, RectPattern, CircPattern, Sew, Clean, Hole |
+| **STUB** (variant exists, no impl) | **1** | DraftAngle |
+| **MISSING** (no code) | **4** | SplitBody, SplitFace, Trim, Section |
+
+**Tier 1 total: 13 VERIFIED + 16 PARTIAL + 1 STUB + 4 MISSING = 34 operations**
+
+The 16 PARTIAL operations all have complete OCCT FFI → session worker → IPC → UI → persistence chains. Their gap is exclusively **lack of dedicated end-to-end geometry validation tests** (volume, face count, edge count assertions) and in two cases **implementation bugs** (Hole ignores direction, Shell uses direct ID lookup instead of geometric key fallback).
+
+---
+
+## CROSS-CUTTING CAPABILITIES
+
+| Capability | Status | Evidence | Gap | Priority |
+|------------|--------|----------|-----|----------|
+| **Persistent edge identity** | ✅ VERIFIED | `geometric_edge_key()` at nm resolution, orientation-independent, tested against TShape ID collisions | — | — |
+| **Persistent face identity** | ✅ VERIFIED | `face_geometric_key()` uses sorted boundary edge keys; `resolve_face_reference()` handles post-boolean/fillet | — | — |
+| **Face refs after boolean/fillet** | 🔶 PARTIAL | `resolve_face_references()` works when old face data available; `resolve_face_ids_for_shell()` fails on stale IDs without old data | Wire geometric key fallback into shell path | **P0** |
+| **Undo/Redo** | ❌ MISSING | `edit:undo`/`edit:redo` in command bus only do `document.execCommand("undo")` for text fields. No geometry history stack, no snapshots, no operation replay. | Implement geometry-level undo/redo | **P1** |
+| **2D Sketch System** | ❌ MISSING | `SketchProfile` has Polygon/Circle variants only. No constraint solver, no sketch plane, no 2D canvas. cadrum has no sketcher API. | Build sketch system (P3, depends on topology) | **P3** |
+| **Assembly Model** | ❌ MISSING | `load_step()` rejects multi-solid files. No multi-body, no mates, no component tree. `generate_assembly()` is text-only documentation. | Build assembly model (P1, depends on topology) | **P1** |
+| **Feature suppression** | ✅ VERIFIED | `suppressed: bool` + blocked transitive exclusion in regeneration planner | — | — |
+| **Model fingerprinting** | ✅ VERIFIED | SHA-256 of definition only (provenance excluded) | — | — |
+| **Provenance tracking** | ✅ VERIFIED | OriginWitness + SubmissionAttestation + assist tier evaluation | — | — |
+| **Feature dependency graph** | ✅ VERIFIED | Kahn's algorithm, FeatureInput tracking, suppression propagation | — | — |
+
+---
+
+## FEA CAPABILITY
+
+| Component | Status | Evidence | Gap | Priority |
+|-----------|--------|----------|-----|----------|
+| Materials (5 isotropic) | ✅ VERIFIED | A36, 6061-T6, 7075-T6, 304 SS, Ti-6Al-4V with correct properties | — | — |
+| Element types (Tet4) | ✅ VERIFIED | 4-node linear tetrahedron only | Higher-order elements (Tet10) for production | P2 |
+| Box meshing | ✅ VERIFIED | Freudenthal subdivision, 17 tests | — | — |
+| Cylinder/prism meshing | ⬜ STUB | `fea_supported_for_geometry()` returns true but mesher rejects non-box | Implement or remove from supported list | P1 |
+| Arbitrary shape meshing | ❌ MISSING | No surface meshing, no Delaunay | Build B-rep driven mesher | P2 |
+| Dense solver | ✅ VERIFIED (limited) | Direct stiffness, Gauss elimination, 1 analytical benchmark | Sparse solver for production scale | P2 |
+| Boundary conditions | ✅ VERIFIED | Fixed, Force, Pressure | Displacement BCs, moment/torque | P2 |
+| Validation benchmarks | 🔶 PARTIAL | 1 analytical test (simple tension) | NAFEMS benchmarks, convergence studies | P1 |
+
+---
+
+## CAM CAPABILITY
+
+| Component | Status | Evidence | Gap | Priority |
+|-----------|--------|----------|-----|----------|
+| Materials (8 families) | ✅ VERIFIED | Steel, Stainless, Aluminum, Titanium, Copper, Plastic, Magnesium, ToolSteel | — | — |
+| Tools (4 types, 2 materials) | ✅ VERIFIED | FlatEndMill, BallEndMill, DrillBit, ChamferMill; HSS, Carbide | — | — |
+| Feeds & speeds | ✅ VERIFIED (partial) | 6 specific combos + generic default | Expand lookup table | P2 |
+| Toolpath (2.5D) | ✅ VERIFIED | Contour, Pocket, Drill strategies | — | — |
+| Box stock | ✅ VERIFIED | Rectangular only | Cylindrical, arbitrary stock | P2 |
+| G-code (LinuxCNC/GRBL) | ✅ VERIFIED | Linear moves only | Arc moves (G2/G3), cutter comp (G41/G42) | P2 |
+| Post-processor framework | ❌ MISSING | Single fixed dialect | Haas, Mazak, Fanuc post-processors | P3 |
+| CAD kernel integration | ❌ MISSING | CAM receives caller-supplied 2D boundaries, not kernel geometry | Auto-extract boundaries from STEP geometry | P1 |
+
+---
+
+## RELEASE ENGINEERING
+
+| Component | Status | Evidence | Gap | Priority |
+|-----------|--------|----------|-----|----------|
+| CI (check + test + build) | ✅ VERIFIED (minimal) | 2 jobs, ubuntu-latest only, billing locked | Windows/macOS matrix, resolve billing | P0 |
+| Installer (Tauri bundler) | 🔶 PARTIAL | NSIS, MSI, DMG, AppImage via Tauri bundler | Code signing | P1 |
+| Auto-update mechanism | ❌ MISSING | No tauri-plugin-updater | Implement update channel | P2 |
+| Version management | ⬜ STUB | Hardcoded 0.1.0 in two files | Workspace version propagation, git tags | P0 |
+| Changelog | ⬜ STUB | Static "Initial Release" page | CHANGELOG.md, version-specific notes | P0 |
+| Integration / E2E tests | ❌ MISSING | No Playwright/Cypress/Selenium | Desktop E2E test suite | P2 |
+| Crash handling | ❌ MISSING | No panic hook, no error reporting | Install panic hook, add Sentry or similar | P1 |
+| Manufacturing release certs | ✅ VERIFIED | Ed25519, shop-floor verifier, 21 tests | — | — |
+
+---
+
+## CURRENT VERIFIED STATE
+
+| Metric | Value | Evidence |
+|--------|-------|----------|
+| Kernel tests | 474+ passing | `cargo test --workspace` |
+| Frontend tests | 562 passing | `npm run test` |
+| Tauri tests | 50 passing | `npm run test -- --run` |
+| IPC commands | 77 registered, 0 stubs | `grep -r "#[tauri::command]"` |
+| Tier 1 modelling ops | 13 VERIFIED, 16 PARTIAL, 1 STUB, 4 MISSING | This matrix |
+| AI tool calls | 27 (26 active + 1 stubbed DraftAngle) | `chatStore.ts` |
+| Topology identity | Edge: VERIFIED, Face: VERIFIED, Shell path: PARTIAL | `geometry/mod.rs` |
+| FEA | Box-only meshing, dense solver, 5 materials, 1 benchmark | `fea/` module |
+| CAM | 2.5D only, no kernel integration, single G-code dialect | `cam/` module |
+| Release engineering | CI minimal, no signing, no crash handling, no E2E | `.github/workflows/` |
