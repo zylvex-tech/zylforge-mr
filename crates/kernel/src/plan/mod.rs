@@ -4092,4 +4092,443 @@ mod tests {
             "DraftAngle error must not be the self-referential catch-all: {msg}"
         );
     }
+
+    // ── P1-1: Topology ambiguity regression tests ──────────────────────────────
+    //
+    // The P0-1 fix added a 3-strategy face resolver:
+    //   1. Direct ID match (fast path)
+    //   2. Geometric key match (boundary edge hash)
+    //   3. Edge overlap heuristic (most shared boundary edges)
+    //
+    // These tests verify that symmetric, patterned, and repeated geometry
+    // does not cause the resolver to silently select the wrong face.
+    // CRITICAL INVARIANT: if a stale reference cannot be resolved uniquely,
+    // resolution MUST return an explicit ambiguity error.
+
+    /// Helper: build a ShapeData from pre-existing face/edge snapshots for the
+    /// resolver.  The mesh/topology fields are irrelevant for resolution.
+    fn make_old_shape(
+        faces: Vec<geometry::FaceData>,
+        edges: Vec<geometry::EdgeData>,
+    ) -> isolated_parser::ShapeData {
+        isolated_parser::ShapeData {
+            volume_mm3: 0.0,
+            area_mm2: 0.0,
+            center_mm: [0.0, 0.0, 0.0],
+            bounding_box_mm: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            is_watertight: false,
+            face_count: faces.len(),
+            edge_count: edges.len(),
+            faces,
+            edges,
+            mesh: geometry::MeshData {
+                schema_version: 1,
+                vertices: Vec::new(),
+                normals: Vec::new(),
+                indices: Vec::new(),
+                face_ids: Vec::new(),
+                edges: Vec::new(),
+                bounds_mm: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            },
+            topology: None,
+            source_file: String::new(),
+        }
+    }
+
+    /// Helper: construct an EdgeData matching the isolated_parser schema.
+    fn mk_edge(id: u64, start: [f64; 3], end: [f64; 3], length: f64) -> geometry::EdgeData {
+        geometry::EdgeData {
+            id,
+            start_mm: start,
+            end_mm: end,
+            is_closed: false,
+            length_mm: length,
+            polyline_mm: vec![start, end],
+        }
+    }
+
+    /// Helper: construct a FaceData with auto-computed edge_keys.
+    fn mk_face(id: u64, edges: &[geometry::EdgeData]) -> geometry::FaceData {
+        geometry::FaceData {
+            id,
+            edge_ids: edges.iter().map(|e| e.id).collect(),
+            edge_keys: edges
+                .iter()
+                .map(|e| geometry::geometric_edge_key(&e.start_mm, &e.end_mm, e.length_mm))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn p01_topology_symmetric_face_after_boolean() {
+        // A 100x100x100 box has3 pairs of symmetric faces. After boolean-
+        // subtracting a cylinder from the top face, a face from the opposite
+        // side is unmodified and should resolve via geometric key.
+        let authority = ApprovalAuthority::generate();
+
+        let op_box = PlannedOperation::CreateBox {
+            dx_mm: 100.0,
+            dy_mm: 100.0,
+            dz_mm: 100.0,
+        };
+        let mut plan = OperationPlan::for_operation(op_box, "base cube");
+        authorize_plan(&mut plan, &authority).unwrap();
+        let mut doc = GeometryDocument::default();
+        let box_shape =
+            execute_with_document(&ApprovedOperation::from(&plan), &authority, &mut doc)
+                .expect("box creation must succeed");
+        let box_id = doc.active_body_id.clone().unwrap();
+        let box_volume = box_shape.volume_mm3;
+        let pre_bool_faces = box_shape.faces.clone();
+        let pre_bool_edges = box_shape.edges.clone();
+        let target_face_id = pre_bool_faces[0].id;
+
+        // Create + translate cylinder to top face centre.
+        let op_cyl = PlannedOperation::CreateCylinder {
+            r_mm: 15.0,
+            h_mm: 120.0,
+        };
+        let mut pc = OperationPlan::for_operation(op_cyl, "tool cylinder");
+        authorize_plan(&mut pc, &authority).unwrap();
+        execute_with_document(&ApprovedOperation::from(&pc), &authority, &mut doc).unwrap();
+        let op_move = PlannedOperation::TranslateActive {
+            dx_mm: 50.0,
+            dy_mm: 50.0,
+            dz_mm: -10.0,
+        };
+        let mut pm = OperationPlan::for_operation(op_move, "move cyl");
+        authorize_plan(&mut pm, &authority).unwrap();
+        execute_with_document(&ApprovedOperation::from(&pm), &authority, &mut doc).unwrap();
+        doc.bodies.last_mut().unwrap().feature_id = Some("f-cut".into());
+        doc.active_body_id = Some(box_id.clone());
+
+        // Boolean subtract.
+        let op_sub = PlannedOperation::BooleanActive {
+            kind: BooleanKind::Subtract,
+            tool_feature: "f-cut".into(),
+        };
+        let mut ps = OperationPlan::for_operation(op_sub, "subtract");
+        authorize_plan(&mut ps, &authority).unwrap();
+        let sub_shape = execute_with_document(&ApprovedOperation::from(&ps), &authority, &mut doc)
+            .expect("boolean subtract must succeed");
+        assert!(
+            sub_shape.volume_mm3 < box_volume,
+            "subtract must reduce volume"
+        );
+        assert!(sub_shape.face_count > 6, "cut adds faces");
+
+        // The target face ID should NOT exist directly (OCCT reassigns all IDs).
+        assert!(
+            !sub_shape.faces.iter().any(|f| f.id == target_face_id),
+            "pre-boolean face ID must be gone (precondition for resolver test)"
+        );
+
+        // Resolve via the P0-1 resolver.
+        let old_shape = make_old_shape(pre_bool_faces, pre_bool_edges);
+        let resolved =
+            geometry::resolve_face_ids_with_shape(&[target_face_id], &old_shape, &sub_shape);
+        assert!(
+            resolved.is_ok(),
+            "symmetric face must resolve unambiguously: {:?}",
+            resolved.err()
+        );
+    }
+
+    #[test]
+    fn p01_topology_repeated_holes_face_resolution() {
+        // A box with two identical cylinder subtractions at different positions.
+        // Shell using a face from the original box (away from the holes).
+        let authority = ApprovalAuthority::generate();
+
+        let op_box = PlannedOperation::CreateBox {
+            dx_mm: 200.0,
+            dy_mm: 100.0,
+            dz_mm: 50.0,
+        };
+        let mut plan = OperationPlan::for_operation(op_box, "wide box");
+        authorize_plan(&mut plan, &authority).unwrap();
+        let mut doc = GeometryDocument::default();
+        let box_shape =
+            execute_with_document(&ApprovedOperation::from(&plan), &authority, &mut doc)
+                .expect("box creation must succeed");
+        let box_id = doc.active_body_id.clone().unwrap();
+        let pre_bool_faces = box_shape.faces.clone();
+        let pre_bool_edges = box_shape.edges.clone();
+        let target_face_id = pre_bool_faces[0].id;
+
+        // Hole 1 at (50, 50).
+        let op_cyl1 = PlannedOperation::CreateCylinder {
+            r_mm: 10.0,
+            h_mm: 60.0,
+        };
+        let mut p1 = OperationPlan::for_operation(op_cyl1, "cyl1");
+        authorize_plan(&mut p1, &authority).unwrap();
+        execute_with_document(&ApprovedOperation::from(&p1), &authority, &mut doc).unwrap();
+        let op_m1 = PlannedOperation::TranslateActive {
+            dx_mm: 50.0,
+            dy_mm: 50.0,
+            dz_mm: -5.0,
+        };
+        let mut pm1 = OperationPlan::for_operation(op_m1, "move1");
+        authorize_plan(&mut pm1, &authority).unwrap();
+        execute_with_document(&ApprovedOperation::from(&pm1), &authority, &mut doc).unwrap();
+        doc.bodies.last_mut().unwrap().feature_id = Some("f-h1".into());
+        doc.active_body_id = Some(box_id.clone());
+        let op_sub1 = PlannedOperation::BooleanActive {
+            kind: BooleanKind::Subtract,
+            tool_feature: "f-h1".into(),
+        };
+        let mut ps1 = OperationPlan::for_operation(op_sub1, "sub1");
+        authorize_plan(&mut ps1, &authority).unwrap();
+        execute_with_document(&ApprovedOperation::from(&ps1), &authority, &mut doc).unwrap();
+
+        // Hole 2 at (150, 50).
+        let op_cyl2 = PlannedOperation::CreateCylinder {
+            r_mm: 10.0,
+            h_mm: 60.0,
+        };
+        let mut p2 = OperationPlan::for_operation(op_cyl2, "cyl2");
+        authorize_plan(&mut p2, &authority).unwrap();
+        execute_with_document(&ApprovedOperation::from(&p2), &authority, &mut doc).unwrap();
+        let op_m2 = PlannedOperation::TranslateActive {
+            dx_mm: 150.0,
+            dy_mm: 50.0,
+            dz_mm: -5.0,
+        };
+        let mut pm2 = OperationPlan::for_operation(op_m2, "move2");
+        authorize_plan(&mut pm2, &authority).unwrap();
+        execute_with_document(&ApprovedOperation::from(&pm2), &authority, &mut doc).unwrap();
+        doc.bodies.last_mut().unwrap().feature_id = Some("f-h2".into());
+        doc.active_body_id = Some(box_id.clone());
+        let op_sub2 = PlannedOperation::BooleanActive {
+            kind: BooleanKind::Subtract,
+            tool_feature: "f-h2".into(),
+        };
+        let mut ps2 = OperationPlan::for_operation(op_sub2, "sub2");
+        authorize_plan(&mut ps2, &authority).unwrap();
+        let final_shape =
+            execute_with_document(&ApprovedOperation::from(&ps2), &authority, &mut doc)
+                .expect("second subtract must succeed");
+
+        // Resolve the stale face ID.
+        let old_shape = make_old_shape(pre_bool_faces, pre_bool_edges);
+        let resolved =
+            geometry::resolve_face_ids_with_shape(&[target_face_id], &old_shape, &final_shape);
+        assert!(
+            resolved.is_ok(),
+            "face must resolve after repeated holes: {:?}",
+            resolved.err()
+        );
+
+        // Shell with the resolved face.
+        let resolved_id = resolved.unwrap()[0];
+        let op_shell = PlannedOperation::ShellActive {
+            thickness_mm: 2.0,
+            open_face_ids: vec![resolved_id],
+        };
+        let mut psh = OperationPlan::for_operation(op_shell, "shell after holes");
+        authorize_plan(&mut psh, &authority).unwrap();
+        let shell_result =
+            execute_with_document(&ApprovedOperation::from(&psh), &authority, &mut doc);
+        match shell_result {
+            Ok(shell_shape) => {
+                assert!(
+                    shell_shape.volume_mm3 > 0.0,
+                    "shell must produce positive volume"
+                );
+                assert!(shell_shape.is_watertight, "shell must be watertight");
+            }
+            Err(e) => panic!("Shell failed after repeated holes: {e}"),
+        }
+    }
+
+    #[test]
+    fn p01_topology_boolean_then_shell_cut_face() {
+        // After boolean subtract, shell the face that WAS cut.
+        // Edge overlap heuristic should find it (3+ surviving boundary edges).
+        let authority = ApprovalAuthority::generate();
+
+        let op_box = PlannedOperation::CreateBox {
+            dx_mm: 100.0,
+            dy_mm: 50.0,
+            dz_mm: 30.0,
+        };
+        let mut plan = OperationPlan::for_operation(op_box, "box");
+        authorize_plan(&mut plan, &authority).unwrap();
+        let mut doc = GeometryDocument::default();
+        let box_shape =
+            execute_with_document(&ApprovedOperation::from(&plan), &authority, &mut doc)
+                .expect("box must succeed");
+        let box_id = doc.active_body_id.clone().unwrap();
+        let pre_bool_faces = box_shape.faces.clone();
+        let pre_bool_edges = box_shape.edges.clone();
+
+        // Pick the last face as the shell target (arbitrary — all faces change
+        // after boolean, so any stale ID exercises the resolver).
+        let top_face_id = pre_bool_faces.last().unwrap().id;
+
+        // Drill through the box.
+        let op_cyl = PlannedOperation::CreateCylinder {
+            r_mm: 8.0,
+            h_mm: 40.0,
+        };
+        let mut pc = OperationPlan::for_operation(op_cyl, "cyl");
+        authorize_plan(&mut pc, &authority).unwrap();
+        execute_with_document(&ApprovedOperation::from(&pc), &authority, &mut doc).unwrap();
+        let op_mv = PlannedOperation::TranslateActive {
+            dx_mm: 50.0,
+            dy_mm: 25.0,
+            dz_mm: -5.0,
+        };
+        let mut pm = OperationPlan::for_operation(op_mv, "move");
+        authorize_plan(&mut pm, &authority).unwrap();
+        execute_with_document(&ApprovedOperation::from(&pm), &authority, &mut doc).unwrap();
+        doc.bodies.last_mut().unwrap().feature_id = Some("f-drill".into());
+        doc.active_body_id = Some(box_id);
+
+        let op_sub = PlannedOperation::BooleanActive {
+            kind: BooleanKind::Subtract,
+            tool_feature: "f-drill".into(),
+        };
+        let mut ps = OperationPlan::for_operation(op_sub, "sub");
+        authorize_plan(&mut ps, &authority).unwrap();
+        let sub_shape = execute_with_document(&ApprovedOperation::from(&ps), &authority, &mut doc)
+            .expect("subtract must succeed");
+
+        // Resolve the cut face.
+        let old_shape = make_old_shape(pre_bool_faces, pre_bool_edges);
+        let resolved =
+            geometry::resolve_face_ids_with_shape(&[top_face_id], &old_shape, &sub_shape);
+        match resolved {
+            Ok(ids) => {
+                let op_shell = PlannedOperation::ShellActive {
+                    thickness_mm: 2.0,
+                    open_face_ids: ids,
+                };
+                let mut psh = OperationPlan::for_operation(op_shell, "shell top");
+                authorize_plan(&mut psh, &authority).unwrap();
+                let shell_result =
+                    execute_with_document(&ApprovedOperation::from(&psh), &authority, &mut doc);
+                assert!(
+                    shell_result.is_ok(),
+                    "shell with resolved cut face must succeed: {:?}",
+                    shell_result.err()
+                );
+                let shell = shell_result.unwrap();
+                assert!(shell.volume_mm3 > 0.0);
+                assert!(shell.is_watertight);
+            }
+            Err(e) => panic!("Cut face must resolve via edge overlap: {e}"),
+        }
+    }
+
+    #[test]
+    fn p01_topology_ambiguous_geometric_key_returns_error() {
+        // Two old faces with different IDs but identical geometry, mapped to
+        // two new faces with the same geometric key. Resolver MUST return
+        // an ambiguity error — never silently pick one.
+        use crate::geometry::resolve_face_references;
+
+        let e1 = mk_edge(1001, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0);
+        let old_face_a = mk_face(9001, &[e1.clone()]);
+        let old_face_b = mk_face(9002, &[e1.clone()]);
+
+        // New shape: two faces with the same geometric key (same edge geometry).
+        let ne1 = mk_edge(2001, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0);
+        let ne2 = mk_edge(2002, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0);
+        let new_face_x = mk_face(8001, &[ne1.clone()]);
+        let new_face_y = mk_face(8002, &[ne2.clone()]);
+
+        let new_shape = make_old_shape(vec![new_face_x, new_face_y], vec![ne1, ne2]);
+
+        let result = resolve_face_references(&[old_face_a, old_face_b], &[e1], &[9001], &new_shape);
+        assert!(
+            result.is_err(),
+            "resolver must return error for ambiguous geometric key match"
+        );
+        let msg = result.unwrap_err();
+        assert!(
+            msg.contains("ambiguous"),
+            "error must mention ambiguity, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn p01_topology_low_overlap_returns_explicit_error() {
+        // When edge overlap < 2, the resolver must return an explicit error
+        // rather than accepting a weak match.
+        use crate::geometry::resolve_face_references;
+
+        let e1 = mk_edge(3001, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0);
+        let e2 = mk_edge(3002, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0);
+        let e3 = mk_edge(3003, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0);
+        let e4 = mk_edge(3004, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0);
+        let old_face = mk_face(9003, &[e1.clone(), e2.clone(), e3.clone(), e4.clone()]);
+
+        // New face shares only 1 edge with old face (below threshold of 2).
+        let ne1 = mk_edge(4001, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0);
+        let ne2 = mk_edge(4002, [10.0, 0.0, 0.0], [10.0, 0.0, 5.0], 5.0);
+        let ne3 = mk_edge(4003, [10.0, 0.0, 5.0], [0.0, 0.0, 0.0], 11.18);
+        let new_face = mk_face(8003, &[ne1.clone(), ne2.clone(), ne3.clone()]);
+
+        let new_shape = make_old_shape(vec![new_face], vec![ne1, ne2, ne3]);
+        let result = resolve_face_references(&[old_face], &[e1, e2, e3, e4], &[9003], &new_shape);
+        assert!(
+            result.is_err(),
+            "resolver must reject match with < 2 shared edges"
+        );
+        let msg = result.unwrap_err();
+        assert!(
+            msg.contains("invalidated") || msg.contains("overlap"),
+            "error must indicate weak overlap, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn p01_topology_edge_overlap_selects_best_match() {
+        // Two candidates: A shares 3/4 edges, B shares 1/4.
+        // The edge-overlap heuristic must select A.
+        use crate::geometry::resolve_face_references;
+
+        // Old face: a square with 4 edges.
+        let e1 = mk_edge(5001, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0);
+        let e2 = mk_edge(5002, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0);
+        let e3 = mk_edge(5003, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0);
+        let e4 = mk_edge(5004, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0);
+        let old_face = mk_face(9004, &[e1.clone(), e2.clone(), e3.clone(), e4.clone()]);
+
+        // Candidate A: shares 3 of 4 boundary edges (boolean cut a corner).
+        let a1 = mk_edge(6001, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0);
+        let a2 = mk_edge(6002, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0);
+        let a3 = mk_edge(6003, [10.0, 10.0, 0.0], [0.0, 10.0, 0.0], 10.0);
+        let a4 = mk_edge(6004, [0.0, 10.0, 0.0], [0.0, 5.0, 0.0], 5.0);
+        let a5 = mk_edge(6005, [0.0, 5.0, 0.0], [0.0, 0.0, 0.0], 5.0);
+        let candidate_a = mk_face(
+            8004,
+            &[a1.clone(), a2.clone(), a3.clone(), a4.clone(), a5.clone()],
+        );
+
+        // Candidate B: shares only 1 edge (different face entirely).
+        let b1 = mk_edge(7001, [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], 10.0);
+        let b2 = mk_edge(7002, [10.0, 10.0, 0.0], [20.0, 10.0, 0.0], 10.0);
+        let b3 = mk_edge(7003, [20.0, 10.0, 0.0], [20.0, 0.0, 0.0], 10.0);
+        let candidate_b = mk_face(8005, &[b1.clone(), b2.clone(), b3.clone()]);
+
+        let new_shape = make_old_shape(
+            vec![candidate_a, candidate_b],
+            vec![a1, a2, a3, a4, a5, b1, b2, b3],
+        );
+
+        let result = resolve_face_references(&[old_face], &[e1, e2, e3, e4], &[9004], &new_shape);
+        match result {
+            Ok(ids) => {
+                assert_eq!(
+                    ids[0], 8004,
+                    "edge overlap must select candidate A (3 shared edges), got {}",
+                    ids[0]
+                );
+            }
+            Err(e) => panic!("Edge overlap should have found candidate A: {e}"),
+        }
+    }
 }
