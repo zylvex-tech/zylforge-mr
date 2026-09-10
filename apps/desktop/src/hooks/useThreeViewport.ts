@@ -21,10 +21,8 @@ import {
   configureRendererPBR,
   createGroundPlane,
   createLightRig,
-  createSolidMaterial,
   createViewportEnvironment,
   frameGroundPlane,
-  frameKeyLight,
   VIEWPORT_BRAND,
   type ViewportEnvironment,
 } from "../components/viewport/pbrMaterials";
@@ -70,7 +68,6 @@ export type ThreeViewportHandle = {
 };
 
 const SOLID_COLOR = VIEWPORT_BRAND.steel;
-const SELECTED_COLOR = VIEWPORT_BRAND.teal;
 const EDGE_COLOR = VIEWPORT_BRAND.edge;
 const GHOST_COLOR = VIEWPORT_BRAND.teal;
 

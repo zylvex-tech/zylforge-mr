@@ -259,20 +259,20 @@ fn strain_displacement_matrix(coords: &[[f64; 3]], volume: f64) -> KernelResult<
     for i in 0..4 {
         let col = i * 3;
         // ε_xx = du/dx
-        b[0 * 12 + col] = dn[i][0];
+        b[col] = dn[i][0];
         // ε_yy = dv/dy
-        b[1 * 12 + col + 1] = dn[i][1];
+        b[12 + col + 1] = dn[i][1];
         // ε_zz = dw/dz
-        b[2 * 12 + col + 2] = dn[i][2];
+        b[24 + col + 2] = dn[i][2];
         // γ_yz = dv/dz + dw/dy
-        b[3 * 12 + col + 1] = dn[i][2];
-        b[3 * 12 + col + 2] = dn[i][1];
+        b[36 + col + 1] = dn[i][2];
+        b[36 + col + 2] = dn[i][1];
         // γ_xz = du/dz + dw/dx
-        b[4 * 12 + col] = dn[i][2];
-        b[4 * 12 + col + 2] = dn[i][0];
+        b[48 + col] = dn[i][2];
+        b[48 + col + 2] = dn[i][0];
         // γ_xy = du/dy + dv/dx
-        b[5 * 12 + col] = dn[i][1];
-        b[5 * 12 + col + 1] = dn[i][0];
+        b[60 + col] = dn[i][1];
+        b[60 + col + 1] = dn[i][0];
     }
 
     Ok(b)

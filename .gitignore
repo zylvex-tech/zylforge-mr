@@ -102,8 +102,8 @@ build-university-deck.js
 zylforge_research.md
 ZYLFORGE_BOOTSTRAP_REPORT.md
 
-# Vendor (except OCCT which is covered above)
-vendor/cadrum-*/
+# Vendor: OCCT binaries are platform-specific and downloaded by cadrum build.rs.
+# The cadrum source vendor IS committed (contains thread-safety patches).
 
 # Tasks / agent working files
 tasks/
