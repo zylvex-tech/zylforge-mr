@@ -37,6 +37,7 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
+      .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
     render(<ModellingPanel invoke={invoke} />);
@@ -56,6 +57,7 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
+      .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
     render(<ModellingPanel invoke={invoke} />);
@@ -101,6 +103,7 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
+      .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
     render(<ModellingPanel invoke={invoke} />);
@@ -124,6 +127,7 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
+      .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockRejectedValueOnce(new Error("AUTHOR_REQUEST_INVALID"));
     render(<ModellingPanel invoke={invoke} />);
@@ -143,6 +147,7 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
+      .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
     render(<ModellingPanel invoke={invoke} />);
@@ -185,6 +190,7 @@ describe("ModellingPanel — approval gate", () => {
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
+      .mockResolvedValueOnce("42") // undo_snapshot returns frame ID
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValue(AUTHORING);
     render(<ModellingPanel invoke={invoke} />);
@@ -292,6 +298,7 @@ describe("ModellingPanel — local validation blocks a doomed round trip", () =>
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
+      .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValue(AUTHORING);
     render(<ModellingPanel invoke={invoke} />);
