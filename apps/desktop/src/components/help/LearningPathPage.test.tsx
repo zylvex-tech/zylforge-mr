@@ -26,7 +26,7 @@ describe("LearningPathPage", () => {
   it("does not silently fall back for an unknown topic", async () => {
     topicState.activeTopic = "missing-topic";
     render(<LearningPathPage />);
-    expect(screen.getByRole("heading", { name: "Destination unavailable" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Page not found" })).toBeTruthy();
     topicState.activeTopic = "getting-started";
   });
 });

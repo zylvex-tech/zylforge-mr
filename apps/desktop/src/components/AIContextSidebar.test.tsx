@@ -35,7 +35,7 @@ describe("AIContextSidebar", () => {
   it("shows the copilot heading and a collapsed-accessible control", async () => {
     render(<AIContextSidebar collapsed={false} onToggle={() => undefined} />);
     expect(screen.getByText("Engineering Copilot")).toBeTruthy();
-    expect(screen.getByText("NOT_CONFIGURED")).toBeTruthy();
+    expect(screen.getByText("Unavailable")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Ask about this" }) as HTMLButtonElement).disabled).toBe(false);
   });
   it("disables the Send button when no provider is configured", () => {

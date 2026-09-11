@@ -192,8 +192,8 @@ export default function AIContextSidebar({ collapsed, onToggle }: Props) {
         {chat.lastSendError && <p className="ai-composer-notice" role="alert">{chat.lastSendError}</p>}
       </section>
 
-      <section className="ai-context-section"><h3>Voice</h3><div className="ai-unavailable">NOT_CONFIGURED<span>Speech-to-text and realtime voice are not connected in this build.</span></div></section>
-      <div className="ai-sidebar-footer">Model responses, tool results, and kernel evidence remain separate until tool execution is enabled.</div>
+      <section className="ai-context-section"><h3>Voice</h3><div className="ai-unavailable">Unavailable<span>Voice input requires a configured speech provider.</span></div></section>
+      <div className="ai-sidebar-footer">Model responses and tool results remain separate until tool execution is enabled.</div>
     </aside>
   );
 }

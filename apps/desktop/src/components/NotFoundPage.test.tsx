@@ -14,8 +14,8 @@ describe("NotFoundPage", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole("heading", { name: "Destination unavailable" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Page not found" })).toBeTruthy();
     expect(screen.getByText("/help/missing-topic")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open Learning Center" }).getAttribute("href")).toBe("/help/learning");
+    expect(screen.getByRole("link", { name: "Learning Center" }).getAttribute("href")).toBe("/help/learning");
   });
 });

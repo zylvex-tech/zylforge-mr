@@ -6,23 +6,21 @@ export default function NotFoundPage() {
   return (
     <main className="help-page" aria-labelledby="not-found-title">
       <div className="help-header">
-        <p className="help-kicker">Navigation diagnostic</p>
-        <h1 id="not-found-title">Destination unavailable</h1>
-        <p className="help-subtitle">ZylForge could not resolve the requested destination.</p>
+        <h1 id="not-found-title">Page not found</h1>
+        <p className="help-subtitle">The address you entered doesn't match any page in ZylForge.</p>
       </div>
       <div className="help-content">
         <section className="help-section">
-          <h2>Requested path</h2>
+          <h2>Requested address</h2>
           <code>{location.pathname}{location.search}{location.hash}</code>
-          <p>This is an explicit routing state. No work has been redirected or discarded.</p>
         </section>
         <section className="help-section">
-          <h2>Current capability status</h2>
-          <p>The requested destination is not registered in this build. Use a supported destination below, or return to the Engineering Workbench for local CAD workflows.</p>
+          <p>You can go to one of these places instead:</p>
         </section>
         <nav aria-label="Recovery destinations">
-          <Link className="button" to="/help/learning">Open Learning Center</Link>{" "}
-          <Link className="button" to="/app/engineering/workbench">Open Engineering Workbench</Link>
+          <Link className="button" to="/app/engineering/workbench">Engineering Workbench</Link>{" "}
+          <Link className="button" to="/app/education">Education</Link>{" "}
+          <Link className="button" to="/help/learning">Learning Center</Link>
         </nav>
       </div>
     </main>
