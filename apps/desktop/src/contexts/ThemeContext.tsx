@@ -27,15 +27,28 @@ type ThemeContextValue = {
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
 function readStoredTheme(): ThemeId {
-  if (typeof window === "undefined") return "core";
+  if (typeof window === "undefined") return "forge";
   const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-  return isThemeId(stored) ? stored : "core";
+  // Migrate old theme IDs to new ones
+  const migrated = migrateOldThemeId(stored);
+  return isThemeId(migrated) ? migrated : "forge";
+}
+
+function migrateOldThemeId(id: string | null): string | null {
+  if (!id) return null;
+  const map: Record<string, string> = {
+    core: "forge",
+    arctic: "aurora",
+    graphite: "alloy",
+    light: "precision",
+  };
+  return map[id] ?? id;
 }
 
 function applyTheme(theme: ThemeId): void {
   const root = document.documentElement;
   root.dataset.theme = theme;
-  root.style.colorScheme = theme === "light" ? "light" : "dark";
+  root.style.colorScheme = theme === "precision" ? "light" : "dark";
 
   const tokens = THEME_TOKENS[theme];
   for (const token of REQUIRED_THEME_TOKENS) {

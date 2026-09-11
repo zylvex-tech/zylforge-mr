@@ -23,18 +23,24 @@ afterEach(() => {
 describe("ZylForge theme domain", () => {
   it("defines exactly the six supported theme IDs", () => {
     expect(THEME_IDS).toEqual([
-      "core",
-      "arctic",
+      "forge",
+      "precision",
       "blueprint",
-      "graphite",
+      "alloy",
+      "field",
       "aurora",
-      "light",
     ] satisfies ThemeId[]);
   });
 
-  it("defines the Core theme as the default ZylForge identity", () => {
-    expect(THEME_TOKENS.core["--zf-surface-app"]).toBe("#09090b");
-    expect(THEME_TOKENS.core["--zf-accent"]).toBe("#00d4c8");
+  it("defines the Forge theme with warm copper accent", () => {
+    expect(THEME_TOKENS.forge["--zf-surface-app"]).toBe("#1e1e20");
+    expect(THEME_TOKENS.forge["--zf-accent"]).toBe("#d97706");
+  });
+
+  it("defines Precision Light as a genuine light theme", () => {
+    expect(THEME_TOKENS.precision["--zf-surface-app"]).toBe("#f5f7fa");
+    expect(THEME_TOKENS.precision["--zf-text-primary"]).toBe("#1a1a2e");
+    expect(THEME_TOKENS.precision["--zf-accent"]).toBe("#2563eb");
   });
 
   it("provides every required semantic token for every theme", () => {
@@ -84,9 +90,9 @@ describe("ZylForge theme domain", () => {
     );
 
     const before = canCreateProjects;
-    act(() => setTheme!("arctic"));
+    act(() => setTheme!("aurora"));
 
-    expect(theme).toBe("arctic");
+    expect(theme).toBe("aurora");
     expect(canCreateProjects).toBe(before);
   });
 
@@ -169,12 +175,29 @@ describe("ZylForge theme domain", () => {
         <Probe />
       </ThemeProvider>,
     );
-    act(() => setTheme!("graphite"));
-    expect(document.documentElement.dataset.theme).toBe("graphite");
+    act(() => setTheme!("alloy"));
+    expect(document.documentElement.dataset.theme).toBe("alloy");
     for (const token of REQUIRED_THEME_TOKENS) {
       expect(document.documentElement.style.getPropertyValue(token)).toBe(
-        THEME_TOKENS.graphite[token],
+        THEME_TOKENS.alloy[token],
       );
     }
+  });
+
+  it("migrates old theme IDs to new ones", () => {
+    // Simulate old theme stored in localStorage
+    localStorage.setItem("zf-theme", "core");
+    let theme: ThemeId | undefined;
+    function Probe() {
+      theme = useTheme().theme;
+      return null;
+    }
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+    // "core" should migrate to "forge"
+    expect(theme).toBe("forge");
   });
 });

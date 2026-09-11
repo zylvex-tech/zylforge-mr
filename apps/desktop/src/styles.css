@@ -819,12 +819,12 @@ body {
 .icon-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .icon-btn:hover:not(:disabled) { color: var(--zf-text-primary); border-color: var(--zf-border-strong); }
 .icon-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-[data-theme="light"] .icon-sun { display: none; }
-[data-theme="core"] .icon-sun,
-[data-theme="arctic"] .icon-sun,
+[data-theme="precision"] .icon-sun { display: none; }
+[data-theme="forge"] .icon-sun,
+[data-theme="aurora"] .icon-sun,
 [data-theme="blueprint"] .icon-sun,
-[data-theme="graphite"] .icon-sun,
-[data-theme="aurora"] .icon-sun { display: block; }
+[data-theme="alloy"] .icon-sun,
+[data-theme="field"] .icon-sun { display: block; }
 
 .preview-banner {
     flex: 0 0 auto;

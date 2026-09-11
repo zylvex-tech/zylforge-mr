@@ -124,7 +124,7 @@ export default function SettingsScreen() {
         <section className="domain-card">
           <h2>Reset local preferences</h2>
           <p>Reset appearance and engineering preferences stored on this device.</p>
-          <button type="button" onClick={() => { setSettings({ ...DEFAULT_LOCAL_SETTINGS }); setTheme("core"); }}>Reset preferences</button>
+          <button type="button" onClick={() => { setSettings({ ...DEFAULT_LOCAL_SETTINGS }); setTheme("forge"); }}>Reset preferences</button>
         </section>
         <section className="domain-card">
           <h2>AI Auto-Mode</h2>
