@@ -1585,45 +1585,49 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
           <p id="geometry-detail" className="detail-line mono">&nbsp;</p>
           <p id="topology-detail" className="detail-line mono">&nbsp;</p>
 
-          <details className="modelling-panel-section" open>
+          <details className="modelling-panel-section">
             <summary className="load-divider" role="separator" style={{ cursor: "pointer" }}>
-              23 Modelling Operations
+              Modelling Operations
             </summary>
             <div style={{ padding: "4px 0" }}>
               <ModellingPanel invoke={invoke} />
             </div>
           </details>
 
-          <div className="load-divider" role="separator" aria-label="Load a different model">Load a model</div>
+          <details className="file-load-section">
+            <summary className="load-divider" role="separator" style={{ cursor: "pointer" }}>
+              Load a model
+            </summary>
 
-          <div id="drop-zone" className="drop-zone" role="button" tabIndex={0}
-               aria-label="Drop a ZylForge project or STEP file here, or use the path fields below">
-            <p className="drop-main">Drop a <code>.zylforge.json</code>, <code>.step</code>, or <code>.stp</code> file here</p>
-            <p className="drop-sub">Projects verify their source fingerprint; STEP files are parsed in an isolated process</p>
-          </div>
+            <div id="drop-zone" className="drop-zone" role="button" tabIndex={0}
+                 aria-label="Drop a ZylForge project or STEP file here, or use the path fields below">
+              <p className="drop-main">Drop a <code>.zylforge.json</code>, <code>.step</code>, or <code>.stp</code> file here</p>
+              <p className="drop-sub">Projects verify their source fingerprint; STEP files are parsed in an isolated process</p>
+            </div>
 
-          <div className="path-row">
-            <label className="sr-only" htmlFor="step-path">STEP file path</label>
-            <input type="text" id="step-path" spellCheck={false} placeholder="C:/parts/client-part.step" />
-            <button id="load-btn" className="btn primary">Load STEP</button>
-            <button id="upload-btn" className="btn" title="Choose a STEP file to open (parsed by the real OCCT kernel)">Open file…</button>
-            <button id="sample-btn" className="btn" title="Load the bundled sample solid (real OCCT geometry)">Load sample</button>
-            <input type="file" id="file-input" accept=".step,.stp" hidden aria-hidden="true" />
-          </div>
+            <div className="path-row">
+              <label className="sr-only" htmlFor="step-path">STEP file path</label>
+              <input type="text" id="step-path" spellCheck={false} placeholder="C:/parts/client-part.step" />
+              <button id="load-btn" className="btn primary">Load STEP</button>
+              <button id="upload-btn" className="btn" title="Choose a STEP file to open (parsed by the real OCCT kernel)">Open file…</button>
+              <button id="sample-btn" className="btn" title="Load the bundled sample solid (real OCCT geometry)">Load sample</button>
+              <input type="file" id="file-input" accept=".step,.stp" hidden aria-hidden="true" />
+            </div>
 
-          <div className="path-row project-path-row">
-            <label className="sr-only" htmlFor="project-path">ZylForge project file path</label>
-            <input type="text" id="project-path" spellCheck={false}
-                   placeholder="C:/projects/bracket.zylforge.json" />
-            <button id="open-project-btn" className="btn" disabled>Open Project</button>
-            <button id="save-project-btn" className="btn" disabled>Save Project</button>
-          </div>
-          <p className="project-save-note">Saves a local <code>.zylforge.json</code> reference. Updating an existing project preserves its prior document as <code>.bak</code>.</p>
-          <RecentProjects
-            enabled={"__TAURI_INTERNALS__" in window}
-            refreshToken={recentRefreshToken}
-            onOpen={setRecentOpenPath}
-          />
+            <div className="path-row project-path-row">
+              <label className="sr-only" htmlFor="project-path">ZylForge project file path</label>
+              <input type="text" id="project-path" spellCheck={false}
+                     placeholder="C:/projects/bracket.zylforge.json" />
+              <button id="open-project-btn" className="btn" disabled>Open Project</button>
+              <button id="save-project-btn" className="btn" disabled>Save Project</button>
+            </div>
+            <p className="project-save-note">Saves a local <code>.zylforge.json</code> reference. Updating an existing project preserves its prior document as <code>.bak</code>.</p>
+            <RecentProjects
+              enabled={"__TAURI_INTERNALS__" in window}
+              refreshToken={recentRefreshToken}
+              onOpen={setRecentOpenPath}
+            />
+          </details>
         </section>
 
         <section className="panel ai-panel" aria-labelledby="ai-title">
@@ -1664,39 +1668,41 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
             <p id="op-status" className="note" aria-live="polite"></p>
           </div>
 
-          <div className="load-divider">Natural-language intent</div>
+          <details className="intent-section">
+            <summary className="load-divider" style={{ cursor: "pointer" }}>Natural-language intent</summary>
 
-          <div className="subhead">
-            <h3>Intent parser</h3>
-            <span className="panel-tag warn">provider-aware &mdash; kernel remains authoritative</span>
-          </div>
-          <label className="field-label" htmlFor="nl-prompt">Describe the part in plain language</label>
-          <textarea id="nl-prompt" rows={3}
-                    placeholder="Example: bracket for a 5 kg motor mount, aluminium, 3 mm walls"></textarea>
-          <div className="button-row">
-            <button id="parse-btn" className="btn primary">Parse intent</button>
-            <button id="voice-btn" className="btn" disabled
-                    title="Checking voice availability…">🎙 Voice</button>
-            <button id="live-btn" className="btn" disabled
-                    title="Checking live availability…">● Live</button>
-            <button id="refine-btn" className="btn" disabled
-                    title="Iterative refinement requires the real local model (Phase 2)">Refine intent</button>
-          </div>
-          <p id="modality-note" className="note" aria-live="polite">Checking AI input capabilities…</p>
-
-          <div className="confidence-block">
-            <div className="confidence-head">
-              <span className="field-label">Confidence</span>
-              <span id="confidence-value" className="mono">&mdash;</span>
+            <div className="subhead">
+              <h3>Intent parser</h3>
+              <span className="panel-tag warn">provider-aware &mdash; kernel remains authoritative</span>
             </div>
-            <div className="meter" role="meter" aria-label="Intent confidence" aria-valuemin={0}
-                 aria-valuemax={100} aria-valuenow={0} aria-valuetext="No result yet">
-              <div id="confidence-fill" className="meter-fill" style={{ width: "0%" }}></div>
+            <label className="field-label" htmlFor="nl-prompt">Describe the part in plain language</label>
+            <textarea id="nl-prompt" rows={3}
+                      placeholder="Example: bracket for a 5 kg motor mount, aluminium, 3 mm walls"></textarea>
+            <div className="button-row">
+              <button id="parse-btn" className="btn primary">Parse intent</button>
+              <button id="voice-btn" className="btn" disabled
+                      title="Checking voice availability…">🎙 Voice</button>
+              <button id="live-btn" className="btn" disabled
+                      title="Checking live availability…">● Live</button>
+              <button id="refine-btn" className="btn" disabled
+                      title="Iterative refinement requires the real local model (Phase 2)">Refine intent</button>
             </div>
-            <p id="confidence-note" className="note">No result yet.</p>
-          </div>
+            <p id="modality-note" className="note" aria-live="polite">Checking AI input capabilities…</p>
 
-          <div id="intent-badges" className="badges" aria-live="polite"></div>
+            <div className="confidence-block">
+              <div className="confidence-head">
+                <span className="field-label">Confidence</span>
+                <span id="confidence-value" className="mono">&mdash;</span>
+              </div>
+              <div className="meter" role="meter" aria-label="Intent confidence" aria-valuemin={0}
+                   aria-valuemax={100} aria-valuenow={0} aria-valuetext="No result yet">
+                <div id="confidence-fill" className="meter-fill" style={{ width: "0%" }}></div>
+              </div>
+              <p id="confidence-note" className="note">No result yet.</p>
+            </div>
+
+            <div id="intent-badges" className="badges" aria-live="polite"></div>
+          </details>
         </section>
       </main>
 

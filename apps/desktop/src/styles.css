@@ -145,8 +145,8 @@ body {
     flex-direction: column;
     height: 100vh;
     width: 100vw;
-    background-image: linear-gradient(var(--zf-grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--zf-grid-line) 1px, transparent 1px), var(--zf-app-background);
-    background-size: 32px 32px, 32px 32px, auto;
+    background-image: none;
+    background: var(--zf-app-background);
 }
 
 .shell-header {
@@ -1026,13 +1026,13 @@ textarea::placeholder { color: var(--zf-text-muted); }
     font-size: 11px; font-weight: 600;
     padding: 3px 9px;
     border-radius: 999px;
-    border: 1px solid var(--zf-border-default);
-    background: var(--zf-surface-panel-raised);
-    color: var(--zf-text-primary);
+    border: 1px solid var(--zf-border-subtle);
+    background: transparent;
+    color: var(--zf-text-secondary);
 }
-.badge.ok { border-color: var(--zf-status-success); color: var(--zf-status-success); }
-.badge.err { border-color: var(--zf-status-error); color: var(--zf-status-error); }
-.badge.warn { border-color: var(--zf-status-warning); color: var(--zf-status-warning); }
+.badge.ok { color: var(--zf-status-success); }
+.badge.err { color: var(--zf-status-error); }
+.badge.warn { color: var(--zf-status-warning); }
 
 /* ---------- metrics ---------- */
 .metrics {
@@ -1041,8 +1041,8 @@ textarea::placeholder { color: var(--zf-text-muted); }
     gap: 6px;
 }
 .metric {
-    background: var(--zf-surface-panel-raised);
-    border: 1px solid var(--zf-border-default);
+    background: transparent;
+    border: none;
     border-radius: var(--radius);
     padding: 7px 9px;
     display: flex; flex-direction: column;
@@ -1095,7 +1095,7 @@ textarea::placeholder { color: var(--zf-text-muted); }
 
 /* ---------- output panel ---------- */
 .output-panel {
-    flex: 0 0 260px;
+    flex: 0 0 180px;
     margin: 0 10px 10px;
     gap: 6px;
 }
