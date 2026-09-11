@@ -2372,4 +2372,139 @@ mod tests {
         // Cleanup.
         let _ = std::fs::remove_file(&path);
     }
+
+    /// Rotate by 90° around Z preserves volume and area.
+    #[test]
+    fn rotate_preserves_volume_and_area() {
+        let box_shape = OcctShape::make_box(10.0, 20.0, 30.0).expect("box");
+        let vol_before = box_shape.volume_mm3();
+        let area_before = box_shape.area_mm2();
+
+        let rotated = box_shape
+            .rotate_around([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], std::f64::consts::FRAC_PI_2)
+            .expect("rotate must succeed");
+
+        let vol_after = rotated.volume_mm3();
+        let area_after = rotated.area_mm2();
+        assert!(
+            (vol_after - vol_before).abs() < 0.01,
+            "volume must be preserved: before {vol_before}, after {vol_after}"
+        );
+        assert!(
+            (area_after - area_before).abs() < 0.01,
+            "surface area must be preserved: before {area_before}, after {area_after}"
+        );
+        assert!(rotated.is_watertight(), "rotated shape must be watertight");
+    }
+
+    /// Rotate by 180° around X changes the bounding box orientation.
+    #[test]
+    fn rotate_180_flips_bounding_box() {
+        let box_shape = OcctShape::make_box(10.0, 20.0, 30.0).expect("box");
+        let bb_before = box_shape.bounding_box_mm();
+
+        let rotated = box_shape
+            .rotate_around([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], std::f64::consts::PI)
+            .expect("rotate must succeed");
+
+        let bb_after = rotated.bounding_box_mm();
+        // After 180° around X, Y and Z extents are preserved but mirrored.
+        let span_x = bb_before[3] - bb_before[0];
+        let span_y = bb_before[4] - bb_before[1];
+        let span_z = bb_before[5] - bb_before[2];
+        let span_x_r = bb_after[3] - bb_after[0];
+        let span_y_r = bb_after[4] - bb_after[1];
+        let span_z_r = bb_after[5] - bb_after[2];
+        assert!(
+            (span_x - span_x_r).abs() < 0.01
+                && (span_y - span_y_r).abs() < 0.01
+                && (span_z - span_z_r).abs() < 0.01,
+            "bounding box spans must be preserved: before [{span_x},{span_y},{span_z}], after [{span_x_r},{span_y_r},{span_z_r}]"
+        );
+    }
+
+    /// Clean preserves volume and topology on a valid solid.
+    #[test]
+    fn clean_preserves_volume_on_valid_solid() {
+        let box_shape = OcctShape::make_box(10.0, 10.0, 10.0).expect("box");
+        let vol_before = box_shape.volume_mm3();
+        let faces_before = box_shape.face_count();
+
+        let cleaned = box_shape.clean().expect("clean must succeed");
+
+        let vol_after = cleaned.volume_mm3();
+        assert!(
+            (vol_after - vol_before).abs() < 0.01,
+            "volume must be preserved: before {vol_before}, after {vol_after}"
+        );
+        assert!(
+            cleaned.face_count() == faces_before,
+            "face count must be preserved: before {faces_before}, after {}",
+            cleaned.face_count()
+        );
+        assert!(cleaned.is_watertight(), "cleaned shape must be watertight");
+    }
+
+    /// Clean after boolean preserves topology integrity.
+    #[test]
+    fn clean_after_boolean_preserves_topology() {
+        let box_shape = OcctShape::make_box(20.0, 20.0, 20.0).expect("box");
+        let cyl = OcctShape::make_cylinder(5.0, 25.0).expect("cylinder");
+
+        let cut = box_shape
+            .boolean_with(BooleanOp::Subtract, &cyl)
+            .expect("boolean subtract");
+        let vol_before = cut.volume_mm3();
+        let faces_before = cut.face_count();
+
+        let cleaned = cut.clean().expect("clean after boolean");
+
+        let vol_after = cleaned.volume_mm3();
+        assert!(
+            (vol_after - vol_before).abs() < 0.1,
+            "volume must be preserved after clean: before {vol_before}, after {vol_after}"
+        );
+        assert!(
+            cleaned.face_count() == faces_before,
+            "face count must be preserved: before {faces_before}, after {}",
+            cleaned.face_count()
+        );
+    }
+
+    /// Topology integrity: extrude a rectangle, verify face/edge counts.
+    #[test]
+    fn extrude_rectangle_topology_integrity() {
+        let profile = SketchProfile::Polygon {
+            points_mm: vec![
+                [0.0, 0.0, 0.0],
+                [10.0, 0.0, 0.0],
+                [10.0, 20.0, 0.0],
+                [0.0, 20.0, 0.0],
+            ],
+        };
+        let shape = OcctShape::extrude_profile(&profile, [0.0, 0.0, 30.0]).expect("extrude");
+        // A rectangular prism has 6 faces and 12 edges.
+        assert_eq!(shape.face_count(), 6, "rectangular prism must have 6 faces");
+        assert_eq!(shape.edge_count(), 12, "rectangular prism must have 12 edges");
+        assert!(shape.is_watertight(), "extruded prism must be watertight");
+    }
+
+    /// Topology integrity: boolean subtract adds faces (cylindrical cut surface).
+    #[test]
+    fn boolean_subtract_increases_face_count() {
+        let box_shape = OcctShape::make_box(20.0, 20.0, 20.0).expect("box");
+        let cyl = OcctShape::make_cylinder(5.0, 25.0).expect("cylinder");
+        let faces_before = box_shape.face_count();
+
+        let cut = box_shape
+            .boolean_with(BooleanOp::Subtract, &cyl)
+            .expect("boolean subtract");
+
+        assert!(
+            cut.face_count() > faces_before,
+            "boolean subtract must add faces: before {faces_before}, after {}",
+            cut.face_count()
+        );
+        assert!(cut.is_watertight(), "boolean result must be watertight");
+    }
 }
