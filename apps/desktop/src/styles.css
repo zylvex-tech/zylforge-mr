@@ -3,44 +3,45 @@
  * local stacks — no CDN, no runtime fetches. Subtle motion only. */
 
 :root {
-    /* Semantic ZylForge tokens. ThemeProvider supplies the active theme values. */
-    --zf-surface-app: #0b0e14;
-    --zf-surface-panel: #151a21;
-    --zf-surface-panel-raised: #1a202c;
-    --zf-surface-panel-sunken: #070a0f;
-    --zf-surface-overlay: #10151dcc;
-    --zf-surface-input: #0f172a;
-    --zf-surface-glass: rgba(21, 26, 33, 0.88);
-    --zf-app-background: #0b0e14;
-    --zf-panel-highlight: linear-gradient(135deg, rgba(255, 255, 255, 0.045), transparent 42%);
-    --zf-grid-line: rgba(0, 212, 200, 0.055);
-    --zf-shadow-overlay: 0 18px 54px rgba(0, 0, 0, 0.52);
-    --zf-accent-glow: 0 0 24px rgba(0, 212, 200, 0.22);
-    --zf-text-primary: #ffffff;
-    --zf-text-secondary: #cbd5e1;
-    --zf-text-muted: #94a3b8;
-    --zf-text-disabled: #64748b;
-    --zf-text-inverse: #082f49;
-    --zf-border-subtle: #1e293b;
-    --zf-border-default: #2d3748;
-    --zf-border-strong: #4a5568;
-    --zf-border-focus: #00d4c8;
-    --zf-accent: #00d4c8;
-    --zf-accent-hover: #38bdf8;
-    --zf-accent-active: #0891b2;
-    --zf-accent-muted: #0c4a6e;
-    --zf-accent-contrast: #082f49;
+    /* Semantic ZylForge tokens. ThemeProvider supplies the active theme values.
+       Fallbacks match the Forge theme (warm graphite + copper). */
+    --zf-surface-app: #1e1e20;
+    --zf-surface-panel: #2a2a2d;
+    --zf-surface-panel-raised: #363639;
+    --zf-surface-panel-sunken: #161618;
+    --zf-surface-overlay: #2a2a2dcc;
+    --zf-surface-input: #222225;
+    --zf-surface-glass: rgba(30, 30, 32, 0.88);
+    --zf-app-background: #1e1e20;
+    --zf-panel-highlight: linear-gradient(135deg, rgba(255, 255, 255, 0.04), transparent 40%);
+    --zf-grid-line: rgba(217, 119, 6, 0.04);
+    --zf-shadow-overlay: 0 16px 48px rgba(0, 0, 0, 0.45);
+    --zf-accent-glow: 0 0 24px rgba(217, 119, 6, 0.15);
+    --zf-text-primary: #f0ece6;
+    --zf-text-secondary: #b8b2a8;
+    --zf-text-muted: #8a8478;
+    --zf-text-disabled: #5c5850;
+    --zf-text-inverse: #1e1e20;
+    --zf-border-subtle: #333336;
+    --zf-border-default: #484848;
+    --zf-border-strong: #6b6b6b;
+    --zf-border-focus: #d97706;
+    --zf-accent: #d97706;
+    --zf-accent-hover: #ea9a24;
+    --zf-accent-active: #b45309;
+    --zf-accent-muted: #451a03;
+    --zf-accent-contrast: #1e1e20;
     --zf-status-success: #22c55e;
     --zf-status-warning: #f59e0b;
     --zf-status-error: #ef4444;
     --zf-status-info: #3b82f6;
     --zf-status-neutral: #64748b;
     --zf-status-warning-contrast: #1c1917;
-    --zf-focus-ring: #00d4c8;
-    --zf-selection: #0c4a6e;
-    --zf-hover: #1a202c;
-    --zf-active: #164e63;
-    --zf-disabled: #1e293b;
+    --zf-focus-ring: #d97706;
+    --zf-selection: #451a03;
+    --zf-hover: #363639;
+    --zf-active: #451a03;
+    --zf-disabled: #2a2a2d;
     --zf-engineering-valid: #22c55e;
     --zf-engineering-invalid: #ef4444;
     --zf-engineering-warning: #f59e0b;
@@ -50,24 +51,24 @@
     --zf-engineering-planned: #94a3b8;
     --zf-engineering-future: #38bdf8;
 
-    /* Glass (Zinc+teal glass system, ported from the website) */
-    --zf-glass-bg: rgba(9, 9, 11, 0.85);
-    --zf-glass-border: rgba(63, 63, 70, 0.5);
-    --zf-glass-blur: blur(20px) saturate(180%);
+    /* Glass (Forge defaults) */
+    --zf-glass-bg: rgba(30, 30, 32, 0.88);
+    --zf-glass-border: rgba(82, 82, 82, 0.4);
+    --zf-glass-blur: blur(16px) saturate(140%);
 
     /* Glow */
-    --zf-glow-accent: 0 0 80px rgba(0, 212, 200, 0.12);
-    --zf-glow-accent-sm: 0 0 30px rgba(0, 212, 200, 0.15);
-    --zf-glow-accent-ring: 0 0 0 1px rgba(0, 212, 200, 0.4), 0 0 30px rgba(0, 212, 200, 0.15);
+    --zf-glow-accent: 0 0 60px rgba(217, 119, 6, 0.1);
+    --zf-glow-accent-sm: 0 0 24px rgba(217, 119, 6, 0.12);
+    --zf-glow-accent-ring: 0 0 0 1px rgba(217, 119, 6, 0.35), 0 0 24px rgba(217, 119, 6, 0.1);
 
     /* Motion */
-    --zf-ease: cubic-bezier(0.16, 1, 0.3, 1);
-    --zf-dur-fast: 150ms;
-    --zf-dur: 250ms;
-    --zf-dur-slow: 400ms;
+    --zf-ease: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    --zf-dur-fast: 120ms;
+    --zf-dur: 200ms;
+    --zf-dur-slow: 350ms;
 
     /* Focus ring (box-shadow form for use alongside outline) */
-    --zf-focus-ring-shadow: 0 0 0 3px rgba(0, 212, 200, 0.3);
+    --zf-focus-ring-shadow: 0 0 0 3px rgba(217, 119, 6, 0.3);
 
     /* Temporary compatibility aliases during the controlled migration. */
     --bg: var(--zf-surface-app);
