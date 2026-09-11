@@ -125,8 +125,11 @@ zylforge-mr/
 # Build first: geometry tests spawn the zylforge-step-parser binary
 cargo build --workspace
 
-# Kernel tests (380: geometry, modelling, provenance, release certificates)
+# Kernel tests (507: geometry, modelling, provenance, release, undo/redo)
 cargo test -p zylforge-kernel --lib
+
+# Daemon tests (6: ops list, provenance hash, distance, serialization)
+cargo test -p zylforge-daemon
 
 # Subprocess session tests (PR1–PR11, real worker). Slow (~12 min debug):
 # booleans/fillets are genuinely expensive OCCT work.
@@ -138,7 +141,7 @@ cargo test -p zylforge-desktop -- --test-threads=1
 # Release verifier
 cargo test -p zylforge-verify
 
-# Frontend (538 tests). tsc is part of the build.
+# Frontend (562 tests). tsc is part of the build.
 cd apps/desktop && npm test
 ```
 
