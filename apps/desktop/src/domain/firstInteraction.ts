@@ -272,7 +272,7 @@ export function resolveDestination(state: FirstInteractionRecord): AdaptiveResul
   ) {
     if (role === "student") return result("learning-workspace", "/app/education/student");
     if (role === "lecturer" || intent === "teach") return result("teaching-workspace", "/app/education/lecturer");
-    if (intent === "learn") return result("learning-workspace", "/app/education/learning");
+    if (intent === "learn") return result("learning-workspace", "/app/education");
     return result("learning-workspace", "/app/education");
   }
 

@@ -223,6 +223,8 @@ function App() {
                       <Route path="education/modules" element={<ModuleLibrary />} />
                       <Route path="education/modules/:moduleId" element={<ModulePlayer />} />
                       <Route path="education/engineering" element={<EducationScreen />} />
+                      <Route path="education/student" element={<EducationScreen />} />
+                      <Route path="education/lecturer" element={<EducationScreen />} />
                       {educationRoutes
                         .filter((s) => s.route !== "/app/education")
                         .map((s) => {
@@ -232,6 +234,7 @@ function App() {
 
                       {/* Institution — generated from the canonical screen registry
                           (`/app/institution` is INS-001). */}
+                      <Route path="institution" element={<InstitutionScreen />} />
                       {institutionRoutes.map((s) => {
                         const childPath = s.route.replace(/^\/app\//, "");
                         return <Route key={s.id} path={childPath} element={<InstitutionScreen />} />;
