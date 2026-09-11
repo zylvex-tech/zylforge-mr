@@ -35,12 +35,12 @@ function KeyboardShortcuts() {
               <tr>
                 <td><kbd>Ctrl</kbd> + <kbd>Z</kbd></td>
                 <td>Undo</td>
-                <td className="status-planned">PLANNED</td>
+                <td className="status-live">LIVE</td>
               </tr>
               <tr>
                 <td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd></td>
                 <td>Redo</td>
-                <td className="status-planned">PLANNED</td>
+                <td className="status-live">LIVE</td>
               </tr>
               <tr>
                 <td><kbd>F</kbd></td>

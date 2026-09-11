@@ -14,8 +14,9 @@ import { useAuthentication } from "../contexts/AuthenticationContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { useNotifications } from "../domain/notifications";
 import { commandByShortcut, shortcutFromKeyboardEvent } from "../domain/productRegistry";
-import { onCommand } from "../domain/commandBus";
+import { onCommand, dispatchCommand } from "../domain/commandBus";
 import { parseLocalSettings } from "../domain/settings";
+import { useUndoRedo } from "../hooks/useUndoRedo";
 import markUrl from "../assets/zylforge-mark.svg";
 import AIContextSidebar from "./AIContextSidebar";
 
@@ -52,6 +53,7 @@ function ApplicationShell() {
   const { authentication, signOut } = useAuthentication();
   const { workspace } = useWorkspace();
   const toggleNotifications = useNotifications((state) => state.toggleOpen);
+  const { canUndo, canRedo, undoDescription, redoDescription } = useUndoRedo();
 
   const workspaceName =
     workspace.availableWorkspaces.find((w) => w.id === workspace.currentWorkspaceId)?.name ??
@@ -95,12 +97,16 @@ function ApplicationShell() {
     const onKey = (e: KeyboardEvent) => {
       const shortcut = shortcutFromKeyboardEvent(e);
       const command = shortcut ? commandByShortcut(shortcut) : undefined;
-      if (command?.action?.kind === "openCommandPalette") {
+      if (!command) return;
+      if (command.action?.kind === "openCommandPalette") {
         e.preventDefault();
         setPaletteOpen((open) => !open);
-      } else if (command?.action?.kind === "navigate") {
+      } else if (command.action?.kind === "navigate") {
         e.preventDefault();
         navigate(command.action.to);
+      } else if (command.action?.kind === "command") {
+        e.preventDefault();
+        dispatchCommand(command.action.event);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -121,6 +127,24 @@ function ApplicationShell() {
           <MainNavigation />
 
           <div className="shell-actions">
+            <button
+              className="shell-icon-btn"
+              disabled={!canUndo}
+              onClick={() => dispatchCommand({ kind: "edit:undo" })}
+              title={canUndo ? `Undo: ${undoDescription ?? "previous state"}` : "Nothing to undo"}
+              aria-label="Undo"
+            >
+              ↶
+            </button>
+            <button
+              className="shell-icon-btn"
+              disabled={!canRedo}
+              onClick={() => dispatchCommand({ kind: "edit:redo" })}
+              title={canRedo ? `Redo: ${redoDescription ?? "next state"}` : "Nothing to redo"}
+              aria-label="Redo"
+            >
+              ↷
+            </button>
             <ThemeSelector />
             <ExperienceModeSwitcher />
             <Notifications />
