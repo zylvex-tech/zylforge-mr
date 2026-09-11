@@ -2322,4 +2322,54 @@ mod tests {
             "sewn solid must have positive volume"
         );
     }
+
+    /// Multi-body roundtrip: write two solids to STEP, re-import with load_step_multi,
+    /// verify we get two distinct bodies with correct volumes.
+    #[test]
+    fn multi_body_step_roundtrip_two_boxes() {
+        use cadrum::Solid;
+        use std::io::Write;
+
+        let box_a = OcctShape::make_box(10.0, 20.0, 30.0).expect("box A");
+        let box_b = OcctShape::make_box(5.0, 5.0, 5.0).expect("box B");
+
+        // Write both solids to a single STEP file.
+        let mut buf: Vec<u8> = Vec::new();
+        Solid::write_step([&box_a.solid, &box_b.solid], &mut buf)
+            .expect("write_step with two solids must succeed");
+
+        // Write to a temp file and re-import with load_step_multi.
+        let dir = std::env::temp_dir().join("zylforge_test_multi_body");
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("two_boxes.step");
+        let mut file = std::fs::File::create(&path).expect("create temp STEP file");
+        file.write_all(&buf).expect("write STEP bytes");
+        drop(file);
+
+        let shapes = load_step_multi(&path).expect("load_step_multi must succeed");
+        assert!(
+            shapes.len() >= 2,
+            "expected at least 2 bodies, got {}",
+            shapes.len()
+        );
+
+        // Verify volumes: first body should be 10*20*30 = 6000, second 5*5*5 = 125.
+        let vol_a = shapes[0].volume_mm3();
+        let vol_b = shapes[1].volume_mm3();
+        assert!(
+            (vol_a - 6000.0).abs() < 1.0,
+            "body A volume: expected ~6000, got {vol_a}"
+        );
+        assert!(
+            (vol_b - 125.0).abs() < 1.0,
+            "body B volume: expected ~125, got {vol_b}"
+        );
+
+        // Verify both are watertight.
+        assert!(shapes[0].is_watertight(), "body A must be watertight");
+        assert!(shapes[1].is_watertight(), "body B must be watertight");
+
+        // Cleanup.
+        let _ = std::fs::remove_file(&path);
+    }
 }
