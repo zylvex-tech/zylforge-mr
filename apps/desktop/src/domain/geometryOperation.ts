@@ -223,3 +223,40 @@ export function exportableOperation(state: OperationState): OperationPlan | null
 export function isOperationBusy(state: OperationState): boolean {
   return state.status === "planning" || state.status === "building";
 }
+
+// ---------------------------------------------------------------------------
+// Multi-body STEP import
+// ---------------------------------------------------------------------------
+
+import type { ShapeResult } from "../components/engineering/geometry-contract";
+
+/** A single body returned by the multi-body STEP import. */
+export type MultiBodyEntry = {
+  index: number;
+  shape: ShapeResult;
+};
+
+/**
+ * Load a STEP file that may contain multiple solids. Each solid becomes a
+ * separate body in the geometry document. Returns the array of bodies.
+ *
+ * The backend also populates `GeometryDocument.bodies` so subsequent modelling
+ * operations can target a specific body by index.
+ */
+export async function loadStepMultiFile(
+  invokeFn: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>,
+  path: string,
+): Promise<MultiBodyEntry[]> {
+  const raw = await invokeFn<string>("load_step_multi_file", { path });
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) {
+    throw new Error("load_step_multi_file returned non-array");
+  }
+  return parsed.map((entry, i) => {
+    if (!entry || typeof entry !== "object" || typeof entry.index !== "number") {
+      throw new Error(`invalid multi-body entry at index ${i}`);
+    }
+    // The shape field is already the ShapeResult JSON object.
+    return { index: entry.index as number, shape: entry.shape as ShapeResult };
+  });
+}

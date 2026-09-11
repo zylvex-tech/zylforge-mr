@@ -4,6 +4,7 @@ members = [
     "crates/kernel",
     "crates/step-parser",
     "crates/release-verifier",
+    "crates/daemon",
     "apps/desktop/src-tauri",
 ]
 

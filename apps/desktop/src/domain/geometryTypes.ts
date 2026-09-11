@@ -42,3 +42,12 @@ export class GeometryPipelineError extends Error {
     this.stage = stage;
   }
 }
+
+/** A single body from a multi-body STEP file import. */
+export type MultiBodyEntry = {
+  index: number;
+  shape: import("../components/engineering/geometry-contract").ShapeResult;
+};
+
+/** Result of loading a multi-body STEP file via `load_step_multi_file`. */
+export type MultiBodyResult = MultiBodyEntry[];

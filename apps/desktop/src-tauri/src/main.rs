@@ -1,26 +1,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use sha2::{Digest, Sha256};
-use std::fs::{self, File, OpenOptions};
-use std::io::{BufReader, Read, Write};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, State};
-use zylforge_kernel::ai::provider::AiProvider;
+use tauri::{AppHandle, Manager, State};
 use zylforge_kernel::{
-    ai::{provider::ProviderStatus, AiRuntime},
+    ai::AiRuntime,
     approval::ApprovalAuthority,
     constraint::EvaluationSet,
     decision::{
         DecisionAction, DecisionAuthority, DecisionLog, DecisionProjectContext, DecisionSnapshot,
     },
-    geometry::{isolated_parser::ShapeData, EdgeData, FaceData, GeometryEngine, ShapeHandle},
+    geometry::{GeometryEngine, ShapeHandle},
     init as kernel_init,
-    institution::{
-        authorize as institution_authorize_action, ActionRequest as InstitutionActionRequest,
-        AuditChain, AuditRecord, SafetyPolicy, SystemRole,
-    },
-    measurement,
+    institution::SystemRole,
     plan::ApprovedOperation,
 };
 mod commands;
@@ -65,6 +59,8 @@ struct AppState {
     /// provenance — it can only request that a feature be authored, and the kernel
     /// decides what origin gets stamped.
     session_model: Mutex<zylforge_kernel::model::Model>,
+    /// Two-stack undo/redo for geometry state navigation (Gate 5).
+    undo_stack: Mutex<zylforge_kernel::plan::undo::UndoRedoStack>,
 }
 
 #[tauri::command]
@@ -86,6 +82,66 @@ const SAMPLE_FILE_NAME: &str = "box_10x20x30.step";
 #[tauri::command]
 fn load_step_file(state: State<'_, AppState>, path: String) -> Result<String, String> {
     load_and_serialize(state.inner(), Path::new(&path))
+}
+
+/// Load a multi-body STEP file and return JSON array of `{index, shape}` entries.
+/// Each solid in the file becomes a separate `DocumentBody` in the geometry document.
+#[tauri::command]
+fn load_step_multi_file(state: State<'_, AppState>, path: String) -> Result<String, String> {
+    let path = validated_existing_step_path(Path::new(&path))?;
+    let geometry = state.geometry.lock().map_err(|e| e.to_string())?;
+    let shapes = geometry.load_step_multi(&path).map_err(|e| e.to_string())?;
+    let mut bodies_json = Vec::with_capacity(shapes.len());
+    for (i, handle) in shapes.iter().enumerate() {
+        let serialized = serialize_shape(handle, handle.volume_mm3)?;
+        bodies_json.push(serde_json::json!({
+            "index": i,
+            "shape": serde_json::from_str::<serde_json::Value>(&serialized)
+                .map_err(|e| format!("serialize body {i}: {e}"))?,
+        }));
+    }
+
+    // Populate the geometry document with one DocumentBody per solid.
+    {
+        let mut doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+        *doc = zylforge_kernel::plan::GeometryDocument::default();
+        for (i, handle) in shapes.iter().enumerate() {
+            let shape_data = zylforge_kernel::geometry::isolated_parser::ShapeData {
+                volume_mm3: handle.volume_mm3,
+                area_mm2: handle.area_mm2,
+                center_mm: handle.center_mm,
+                bounding_box_mm: handle.bounding_box_mm,
+                is_watertight: handle.is_watertight,
+                face_count: handle.face_count,
+                edge_count: handle.edge_count,
+                faces: handle.faces.clone(),
+                edges: handle.edges.clone(),
+                mesh: handle.mesh.clone(),
+                topology: Some(handle.topology.clone()),
+                source_file: handle.source_file.clone(),
+            };
+            let body = zylforge_kernel::plan::DocumentBody {
+                id: format!("body-{i}"),
+                label: format!("Body {}", i + 1),
+                step_bytes: Vec::new(),
+                shape: shape_data,
+                feature_id: None,
+                topology_digest: String::new(),
+            };
+            doc.bodies.push(body);
+        }
+        if !doc.bodies.is_empty() {
+            doc.active_body_id = Some("body-0".into());
+        }
+    }
+
+    // Also set loaded_shape to the first body for backward compat.
+    if shapes.first().is_some() {
+        let mut loaded_shape = state.loaded_shape.lock().map_err(|e| e.to_string())?;
+        *loaded_shape = Some(shapes.into_iter().next().unwrap());
+    }
+
+    serde_json::to_string(&bodies_json).map_err(|e| format!("serialize multi-body result: {e}"))
 }
 
 /// Stage the embedded sample to a stable temp path and load it through the real
@@ -330,7 +386,7 @@ fn release_verify_certificate(certificate: String, step_path: String) -> Result<
         serde_json::from_str(&certificate)
             .or_else(|_| {
                 zylforge_kernel::release::parse_qr_payload(&certificate)
-                    .ok_or_else(|| "RELEASE_CERTIFICATE_INVALID: neither JSON nor a QR payload")
+                    .ok_or("RELEASE_CERTIFICATE_INVALID: neither JSON nor a QR payload")
             })
             .map_err(|e| e.to_string())?;
     let keys = release_keypair().ok_or_else(|| {
@@ -942,10 +998,7 @@ fn decision_role_set(state: State<'_, AppState>, role: String) -> Result<String,
         .lock()
         .map_err(|e| format!("decision authority lock failed: {e}"))?;
     authority.set_human_role(Some(parsed));
-    Ok(
-        serde_json::to_string(&serde_json::json!({ "role": parsed.label() }))
-            .map_err(|e| e.to_string())?,
-    )
+    serde_json::to_string(&serde_json::json!({ "role": parsed.label() })).map_err(|e| e.to_string())
 }
 
 /// Clear the current human role (ends the authority context; no decisions can
@@ -973,7 +1026,7 @@ fn decision_role_status(state: State<'_, AppState>) -> Result<String, String> {
         .human_role()
         .map(|r| r.label().to_string())
         .unwrap_or_else(|| "none".to_string());
-    Ok(serde_json::to_string(&serde_json::json!({ "role": role })).map_err(|e| e.to_string())?)
+    serde_json::to_string(&serde_json::json!({ "role": role })).map_err(|e| e.to_string())
 }
 
 /// Compute the CURRENT source-geometry fingerprint for the session: sha256 of
@@ -1415,10 +1468,10 @@ fn engdoc_generate_drawing(
         .edges
         .iter()
         .map(|e| {
-            let mut poly = Vec::new();
-            poly.push([e.start_mm[0], e.start_mm[1], e.start_mm[2]]);
-            poly.push([e.end_mm[0], e.end_mm[1], e.end_mm[2]]);
-            poly
+            vec![
+                [e.start_mm[0], e.start_mm[1], e.start_mm[2]],
+                [e.end_mm[0], e.end_mm[1], e.end_mm[2]],
+            ]
         })
         .collect();
 
@@ -1460,6 +1513,7 @@ fn main() {
                 session_model: Mutex::new(zylforge_kernel::model::Model::new(
                     zylforge_kernel::model::ModelId::from_string("session-model"),
                 )),
+                undo_stack: Mutex::new(zylforge_kernel::plan::undo::UndoRedoStack::default()),
             });
 
             Ok(())
@@ -1468,6 +1522,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_kernel_status,
             load_step_file,
+            load_step_multi_file,
             load_step_bytes,
             load_sample_model,
             save_project_file,
@@ -1542,7 +1597,11 @@ fn main() {
             engdoc_generate_bom,
             engdoc_generate_cut_list,
             engdoc_generate_assembly,
-            engdoc_generate_drawing
+            engdoc_generate_drawing,
+            undo_snapshot,
+            undo_operation,
+            redo_operation,
+            undo_redo_summary
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1598,6 +1657,7 @@ mod tests {
             session_model: Mutex::new(zylforge_kernel::model::Model::new(
                 zylforge_kernel::model::ModelId::from_string("test-session-model"),
             )),
+            undo_stack: Mutex::new(zylforge_kernel::plan::undo::UndoRedoStack::default()),
         }
     }
 

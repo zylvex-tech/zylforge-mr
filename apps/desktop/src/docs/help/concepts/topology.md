@@ -170,6 +170,24 @@ These checks run on the topological structure, not on rendered triangles.
 A mesh that *looks* closed may have topological gaps that break downstream
 operations.
 
+### Orientation Consistency
+
+ZylForge derives orientation consistency from topology evidence rather than
+relying on a separate analysis pass. The heuristic:
+
+- **Consistent**: The shell is closed, has zero boundary edges, zero non-manifold
+  edges, and zero invalid references. This indicates a topologically valid shell
+  where every edge is shared by exactly two faces. It does **not** directly verify
+  that face normals are outward-pointing — that would require OCCT's
+  `ShapeAnalysis_Shell`, which is not yet exposed through the kernel. The check
+  is a necessary but not sufficient condition for correct orientation.
+- **Inconsistent**: The shell has boundary edges or non-manifold edges, indicating
+  gaps or overlaps in the face connectivity.
+- **Not evaluated**: Topology data is insufficient to determine (e.g., empty solid).
+
+This derivation runs automatically as part of the topology summary produced after
+every operation.
+
 ### Operations
 
 Every modelling operation operates on topology:

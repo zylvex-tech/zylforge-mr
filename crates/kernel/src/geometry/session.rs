@@ -24,8 +24,8 @@ use super::isolated_parser::locate_step_parser_binary;
 use super::occt_ffi::OcctShape;
 use super::protocol::PROTOCOL_VERSION;
 use super::protocol::{
-    negotiate, ClientHello, ClientMessage, Request, ResponseResult, ServerError, ServerFatal,
-    ServerMessage, ServerReady, WorkerError,
+    negotiate, ClientHello, ClientMessage, MultiBodyEntry, Request, ResponseMultiResult,
+    ResponseResult, ServerError, ServerFatal, ServerMessage, ServerReady, WorkerError,
 };
 use crate::{KernelError, KernelResult};
 
@@ -86,6 +86,14 @@ fn read_bounded_line<R: Read>(reader: &mut R, max: usize) -> std::io::Result<Lin
     }
 }
 
+/// Outcome of executing a single request. Most ops produce one shape;
+/// `import_step_multi` produces one per solid in the STEP file.
+#[allow(clippy::large_enum_variant)]
+enum ExecuteOutcome {
+    Single(super::isolated_parser::ShapeData, String),
+    Multi(Vec<(super::isolated_parser::ShapeData, String)>),
+}
+
 /// In-memory session state held by the server for the lifetime of one child
 /// process. Slot IDs are transient worker-internal identifiers (CAD-01 design):
 /// they are never persisted and never cross the kernel persistence boundary.
@@ -114,11 +122,8 @@ impl SessionState {
 
     /// Execute a single request. Returns the measured shape data plus the slot it
     /// was stored under, or a structured [`WorkerError`] (recoverable — the
-    /// session keeps running).
-    fn execute(
-        &mut self,
-        req: &Request,
-    ) -> Result<(super::isolated_parser::ShapeData, String), WorkerError> {
+    /// session keeps running). Multi-body ops return `ExecuteOutcome::Multi`.
+    fn execute(&mut self, req: &Request) -> Result<ExecuteOutcome, WorkerError> {
         match req.op.as_str() {
             "create_box" => {
                 let p: super::protocol::BoxParams = parse_params(&req.params)?;
@@ -127,7 +132,7 @@ impl SessionState {
                 let data = super::measure_shape(&shape, "session:create_box")
                     .map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "create_cylinder" => {
                 let p: super::protocol::CylinderParams = parse_params(&req.params)?;
@@ -136,7 +141,7 @@ impl SessionState {
                 let data = super::measure_shape(&shape, "session:create_cylinder")
                     .map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "transform" => {
                 let p: super::protocol::TransformParams = parse_params(&req.params)?;
@@ -159,7 +164,7 @@ impl SessionState {
                 let data = super::measure_shape(&translated, "session:transform")
                     .map_err(map_execution_error)?;
                 let slot = self.alloc_slot(translated);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "extrude" => {
                 let p: super::protocol::ExtrudeParams = parse_params(&req.params)?;
@@ -168,14 +173,10 @@ impl SessionState {
                 let data =
                     super::measure_shape(&shape, "session:extrude").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "boolean" => {
                 let p: super::protocol::BooleanParams = parse_params(&req.params)?;
-                // Both operands must be named explicitly. Defaulting the tool
-                // operand to "the active slot" would make a cut depend on request
-                // ordering, which is exactly the kind of implicit state that makes
-                // a model irreproducible.
                 let target = self.shape_at(p.target_slot.as_deref(), "target")?.clone();
                 let tool = self.shape_at(Some(&p.tool_slot), "tool")?.clone();
                 let result = target
@@ -184,7 +185,7 @@ impl SessionState {
                 let data = super::measure_shape(&result, "session:boolean")
                     .map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "fillet" => {
                 let p: super::protocol::BlendParams = parse_params(&req.params)?;
@@ -195,7 +196,7 @@ impl SessionState {
                 let data = super::measure_shape(&blended, "session:fillet")
                     .map_err(map_execution_error)?;
                 let slot = self.alloc_slot(blended);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "chamfer" => {
                 let p: super::protocol::BlendParams = parse_params(&req.params)?;
@@ -206,7 +207,7 @@ impl SessionState {
                 let data = super::measure_shape(&blended, "session:chamfer")
                     .map_err(map_execution_error)?;
                 let slot = self.alloc_slot(blended);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "loft" => {
                 let p: super::protocol::LoftParams = parse_params(&req.params)?;
@@ -215,7 +216,7 @@ impl SessionState {
                 let data =
                     super::measure_shape(&shape, "session:loft").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "sweep" => {
                 let p: super::protocol::SweepParams = parse_params(&req.params)?;
@@ -224,7 +225,7 @@ impl SessionState {
                 let data =
                     super::measure_shape(&shape, "session:sweep").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "revolve" => {
                 let p: super::protocol::RevolveParams = parse_params(&req.params)?;
@@ -238,7 +239,7 @@ impl SessionState {
                 let data =
                     super::measure_shape(&shape, "session:revolve").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "import_step" => {
                 let p: super::protocol::ImportStepParams = parse_params(&req.params)?;
@@ -247,7 +248,21 @@ impl SessionState {
                 let data = super::measure_shape(&shape, &format!("session:import({})", p.path))
                     .map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
+            }
+            "import_step_multi" => {
+                let p: super::protocol::ImportStepParams = parse_params(&req.params)?;
+                let shapes = super::occt_ffi::load_step_multi(std::path::Path::new(&p.path))
+                    .map_err(map_execution_error)?;
+                let mut bodies = Vec::with_capacity(shapes.len());
+                for shape in shapes {
+                    let data =
+                        super::measure_shape(&shape, &format!("session:import_multi({})", p.path))
+                            .map_err(map_execution_error)?;
+                    let slot = self.alloc_slot(shape);
+                    bodies.push((data, slot));
+                }
+                Ok(ExecuteOutcome::Multi(bodies))
             }
             "serialize" => {
                 let p: super::protocol::SerializeParams = parse_params(&req.params)?;
@@ -258,21 +273,17 @@ impl SessionState {
                     &bytes,
                 )
                 .map_err(map_execution_error)?;
-                // The reply is the measured shape (so the caller still gets facts
-                // from the same measurement path) — the byte count is recoverable
-                // from the file the parent just asked for.
                 let data = super::measure_shape(&shape, &format!("session:serialize({})", p.path))
                     .map_err(map_execution_error)?;
                 let slot = p
                     .input_slot
                     .or_else(|| self.active.clone())
                     .unwrap_or_default();
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "hole" => {
                 let p: super::protocol::HoleParams = parse_params(&req.params)?;
                 let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
-                // Create the hole cylinder at the specified position.
                 let hole = OcctShape::make_cylinder(p.radius_mm, p.depth_mm)
                     .map_err(map_execution_error)?;
                 let result = shape
@@ -281,7 +292,7 @@ impl SessionState {
                 let data =
                     super::measure_shape(&result, "session:hole").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "shell" => {
                 let p: super::protocol::ShellParams = parse_params(&req.params)?;
@@ -292,7 +303,7 @@ impl SessionState {
                 let data =
                     super::measure_shape(&result, "session:shell").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "rect_pattern" => {
                 let p: super::protocol::RectPatternParams = parse_params(&req.params)?;
@@ -310,7 +321,7 @@ impl SessionState {
                 let data = super::measure_shape(&result, "session:rect_pattern")
                     .map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "circ_pattern" => {
                 let p: super::protocol::CircPatternParams = parse_params(&req.params)?;
@@ -321,7 +332,7 @@ impl SessionState {
                 let data = super::measure_shape(&result, "session:circ_pattern")
                     .map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "mirror" => {
                 let p: super::protocol::MirrorParams = parse_params(&req.params)?;
@@ -332,7 +343,7 @@ impl SessionState {
                 let data =
                     super::measure_shape(&result, "session:mirror").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "sphere" => {
                 let p: super::protocol::SphereParams = parse_params(&req.params)?;
@@ -340,7 +351,7 @@ impl SessionState {
                 let data =
                     super::measure_shape(&shape, "session:sphere").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "cone" => {
                 let p: super::protocol::ConeParams = parse_params(&req.params)?;
@@ -349,7 +360,7 @@ impl SessionState {
                 let data =
                     super::measure_shape(&shape, "session:cone").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "torus" => {
                 let p: super::protocol::TorusParams = parse_params(&req.params)?;
@@ -358,7 +369,7 @@ impl SessionState {
                 let data =
                     super::measure_shape(&shape, "session:torus").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "scale" => {
                 let p: super::protocol::ScaleParams = parse_params(&req.params)?;
@@ -367,7 +378,7 @@ impl SessionState {
                 let data =
                     super::measure_shape(&result, "session:scale").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "rotate" => {
                 let p: super::protocol::RotateParams = parse_params(&req.params)?;
@@ -378,7 +389,7 @@ impl SessionState {
                 let data =
                     super::measure_shape(&result, "session:rotate").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "offset" => {
                 let p: super::protocol::OffsetParams = parse_params(&req.params)?;
@@ -387,19 +398,16 @@ impl SessionState {
                 let data =
                     super::measure_shape(&result, "session:offset").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "sew" => {
                 let p: super::protocol::SewParams = parse_params(&req.params)?;
                 let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
-                // sew is not directly available as a self method; use clean as a proxy
-                // for topology healing. A dedicated sew requires face iteration which
-                // is complex; for now, clean provides the same topology-healing effect.
-                let result = shape.clean().map_err(map_execution_error)?;
+                let result = shape.sew(p.tolerance_mm).map_err(map_execution_error)?;
                 let data =
                     super::measure_shape(&result, "session:sew").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             "clean" => {
                 let p: super::protocol::CleanParams = parse_params(&req.params)?;
@@ -408,7 +416,7 @@ impl SessionState {
                 let data =
                     super::measure_shape(&result, "session:clean").map_err(map_execution_error)?;
                 let slot = self.alloc_slot(result);
-                Ok((data, slot))
+                Ok(ExecuteOutcome::Single(data, slot))
             }
             other => Err(WorkerError::ProtocolUnknownOp {
                 op: other.to_string(),
@@ -566,13 +574,32 @@ pub fn run_session_server<R: Read, W: Write>(mut reader: R, mut writer: W) -> i3
                         return 1;
                     }
                     Ok(ClientMessage::Request(req)) => match state.execute(&req) {
-                        Ok((data, slot)) => {
+                        Ok(ExecuteOutcome::Single(data, slot)) => {
                             let result = ResponseResult {
                                 id: req.id,
                                 data,
                                 slot,
                             };
                             if write_message(&mut writer, &ServerMessage::Result(result)).is_err() {
+                                return 1;
+                            }
+                        }
+                        Ok(ExecuteOutcome::Multi(bodies)) => {
+                            let multi = ResponseMultiResult {
+                                id: req.id,
+                                bodies: bodies
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(i, (data, slot))| MultiBodyEntry {
+                                        index: i as u32,
+                                        data,
+                                        slot,
+                                    })
+                                    .collect(),
+                            };
+                            if write_message(&mut writer, &ServerMessage::MultiResult(multi))
+                                .is_err()
+                            {
                                 return 1;
                             }
                         }
@@ -956,6 +983,7 @@ impl SessionClient {
     }
 
     /// Repeat a feature in a 2D rectangular grid (clone + translate + union).
+    #[allow(clippy::too_many_arguments)]
     pub fn rect_pattern(
         &mut self,
         direction_1: [f64; 3],
@@ -1096,6 +1124,88 @@ impl SessionClient {
         path: &std::path::Path,
     ) -> KernelResult<super::isolated_parser::ShapeData> {
         self.request_raw("import_step", json!({ "path": path.to_string_lossy() }))
+    }
+
+    /// Load all solids from a STEP file into separate session slots. Returns the
+    /// measured data for each body. The last body's slot becomes active.
+    pub fn import_step_multi(
+        &mut self,
+        path: &std::path::Path,
+    ) -> KernelResult<Vec<super::isolated_parser::ShapeData>> {
+        let id = format!("op-{}", self.next_id);
+        self.next_id += 1;
+        let req = ClientMessage::Request(Request::new(
+            id.clone(),
+            "import_step_multi",
+            json!({ "path": path.to_string_lossy() }),
+        ));
+        let req_bytes =
+            serde_json::to_vec(&req).map_err(|e| KernelError::Geometry(e.to_string()))?;
+        {
+            let stdin = self
+                .stdin
+                .as_mut()
+                .ok_or_else(|| KernelError::Geometry("session stdin unavailable".into()))?;
+            stdin
+                .write_all(&req_bytes)
+                .and_then(|_| stdin.write_all(b"\n"))
+                .and_then(|_| stdin.flush())
+                .map_err(KernelError::Io)?;
+        }
+
+        let stdout = self
+            .stdout
+            .as_mut()
+            .ok_or_else(|| KernelError::Geometry("session stdout unavailable".into()))?;
+        loop {
+            match read_bounded_line(stdout, super::protocol::MAX_FRAME_BYTES) {
+                Ok(LineResult::Line(line)) => {
+                    let msg: ServerMessage = serde_json::from_str(&line).map_err(|e| {
+                        KernelError::Geometry(format!("malformed session response: {e}"))
+                    })?;
+                    match msg {
+                        ServerMessage::MultiResult(r) if r.id == id => {
+                            let mut results = Vec::with_capacity(r.bodies.len());
+                            for body in &r.bodies {
+                                self.active_slot = Some(body.slot.clone());
+                                results.push(body.data.clone());
+                            }
+                            return Ok(results);
+                        }
+                        ServerMessage::Error(e) if e.id.as_deref() == Some(id.as_str()) => {
+                            return Err(KernelError::Geometry(format!(
+                                "operation import_step_multi failed ({}): {}",
+                                e.code, e.message
+                            )));
+                        }
+                        ServerMessage::Fatal(f) => {
+                            let _ = self.kill();
+                            return Err(KernelError::Geometry(format!(
+                                "session fatal ({}): {}",
+                                f.code, f.message
+                            )));
+                        }
+                        _ => continue,
+                    }
+                }
+                Ok(LineResult::Eof) => {
+                    let _ = self.kill();
+                    return Err(KernelError::Geometry(
+                        "session ended before responding".into(),
+                    ));
+                }
+                Ok(LineResult::Oversize) => {
+                    let _ = self.kill();
+                    return Err(KernelError::Geometry(
+                        "session sent an oversize response frame".into(),
+                    ));
+                }
+                Err(e) => {
+                    let _ = self.kill();
+                    return Err(KernelError::Io(e));
+                }
+            }
+        }
     }
 
     /// Write a slot's solid to a STEP file. The output half of the replay bridge:
@@ -1461,5 +1571,75 @@ mod tests {
             crate::geometry::isolated_parser::STEP_PARSER_PROTOCOL_VERSION,
             1
         );
+    }
+
+    // PROTO-18: import_step_multi advertises the capability.
+    #[test]
+    fn proto_18_import_step_multi_advertised() {
+        let caps = protocol::supported_capabilities();
+        assert!(
+            caps.contains(&"import_step_multi".to_string()),
+            "import_step_multi must be in supported_capabilities"
+        );
+    }
+
+    // PROTO-19: MultiResult serialises with the correct tag and bodies.
+    #[test]
+    fn proto_19_multi_result_roundtrip() {
+        use crate::geometry::protocol::{MultiBodyEntry, ResponseMultiResult};
+
+        let fake = ShapeData {
+            volume_mm3: 1.0,
+            area_mm2: 1.0,
+            center_mm: [0.0, 0.0, 0.0],
+            bounding_box_mm: [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            is_watertight: true,
+            face_count: 6,
+            edge_count: 12,
+            faces: vec![],
+            edges: vec![],
+            mesh: crate::geometry::MeshData {
+                schema_version: 1,
+                vertices: vec![],
+                normals: vec![],
+                indices: vec![],
+                face_ids: vec![],
+                edges: vec![],
+                bounds_mm: [0.0; 6],
+            },
+            topology: None,
+            source_file: "x".into(),
+        };
+        let msg = ServerMessage::MultiResult(ResponseMultiResult {
+            id: "op-99".into(),
+            bodies: vec![
+                MultiBodyEntry {
+                    index: 0,
+                    data: fake.clone(),
+                    slot: "slot-0".into(),
+                },
+                MultiBodyEntry {
+                    index: 1,
+                    data: fake,
+                    slot: "slot-1".into(),
+                },
+            ],
+        });
+        let s = serde_json::to_string(&msg).unwrap();
+        assert!(s.contains("\"type\":\"multi_result\""));
+        assert!(s.contains("\"id\":\"op-99\""));
+        assert!(s.contains("\"slot\":\"slot-0\""));
+        assert!(s.contains("\"slot\":\"slot-1\""));
+        // Round-trip: deserialise back and verify.
+        let back: ServerMessage = serde_json::from_str(&s).unwrap();
+        match back {
+            ServerMessage::MultiResult(r) => {
+                assert_eq!(r.id, "op-99");
+                assert_eq!(r.bodies.len(), 2);
+                assert_eq!(r.bodies[0].index, 0);
+                assert_eq!(r.bodies[1].index, 1);
+            }
+            other => panic!("expected MultiResult, got {other:?}"),
+        }
     }
 }

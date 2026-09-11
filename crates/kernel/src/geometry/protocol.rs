@@ -58,6 +58,7 @@ pub const CAP_LOFT: &str = "loft";
 pub const CAP_SWEEP: &str = "sweep";
 pub const CAP_REVOLVE: &str = "revolve";
 pub const CAP_IMPORT_STEP: &str = "import_step";
+pub const CAP_IMPORT_STEP_MULTI: &str = "import_step_multi";
 pub const CAP_SERIALIZE: &str = "serialize";
 pub const CAP_HOLE: &str = "hole";
 pub const CAP_SHELL: &str = "shell";
@@ -88,6 +89,7 @@ pub fn supported_capabilities() -> Vec<String> {
         CAP_SWEEP.to_string(),
         CAP_REVOLVE.to_string(),
         CAP_IMPORT_STEP.to_string(),
+        CAP_IMPORT_STEP_MULTI.to_string(),
         CAP_SERIALIZE.to_string(),
         CAP_HOLE.to_string(),
         CAP_SHELL.to_string(),
@@ -412,9 +414,11 @@ impl Request {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub enum ServerMessage {
     Ready(ServerReady),
     Result(ResponseResult),
+    MultiResult(ResponseMultiResult),
     Error(ServerError),
     Fatal(ServerFatal),
 }
@@ -436,6 +440,22 @@ pub struct ResponseResult {
     /// client may reference it in a later `transform` `input_slot`. Slot IDs are
     /// worker-internal and never persisted (transient by CAD-01 design).
     pub slot: String,
+}
+
+/// Single body entry in a multi-body response.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MultiBodyEntry {
+    pub index: u32,
+    pub data: ShapeData,
+    pub slot: String,
+}
+
+/// Result for `import_step_multi`: all bodies found in a STEP file, each in
+/// its own transient slot.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResponseMultiResult {
+    pub id: String,
+    pub bodies: Vec<MultiBodyEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
