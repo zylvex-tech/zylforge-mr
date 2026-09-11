@@ -6,7 +6,7 @@ authors.workspace = true
 license.workspace = true
 
 [build-dependencies]
-tauri-build = { version = "2.0.0-beta.19", features = [] }
+tauri-build = { version = "2.6.3", features = [] }
 
 [dependencies]
 # `cloud-http` compiles the real network transport so the local offline-first AI
@@ -16,7 +16,7 @@ tauri-build = { version = "2.0.0-beta.19", features = [] }
 # verification. Absent Ollama or cloud credentials, providers report truthful
 # unavailable states rather than fabricating "AI Online".
 zylforge-kernel = { path = "../../../crates/kernel", features = ["cloud-http"] }
-tauri = { version = "2.0.0-beta.24", features = [] }
+tauri = { version = "2.11.5", features = [] }
 tauri-plugin-dialog = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
