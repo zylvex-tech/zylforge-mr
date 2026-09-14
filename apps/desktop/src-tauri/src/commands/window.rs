@@ -2,8 +2,6 @@
 
 use tauri::{AppHandle, Manager};
 
-use crate::AppState;
-
 /// Validate a window-control action without touching a window (pure, testable).
 pub fn validate_window_action(action: &str) -> Result<(), String> {
     match action {

@@ -73,6 +73,7 @@ pub const CAP_ROTATE: &str = "rotate";
 pub const CAP_OFFSET: &str = "offset";
 pub const CAP_SEW: &str = "sew";
 pub const CAP_CLEAN: &str = "clean";
+pub const CAP_DRAFT_ANGLE: &str = "draft_angle";
 
 /// Operations this worker advertises. Keep in sync with `execute_op` in
 /// `session.rs`; an advertised-but-unimplemented op is a protocol bug.
@@ -104,6 +105,7 @@ pub fn supported_capabilities() -> Vec<String> {
         CAP_OFFSET.to_string(),
         CAP_SEW.to_string(),
         CAP_CLEAN.to_string(),
+        CAP_DRAFT_ANGLE.to_string(),
     ]
 }
 
@@ -367,6 +369,23 @@ pub struct SewParams {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct CleanParams {
+    #[serde(default)]
+    pub input_slot: Option<String>,
+}
+
+/// Parameters for draft_angle operation.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DraftAngleParams {
+    /// TShape address of each face to draft.
+    pub face_tshape_ids: Vec<u64>,
+    /// Pull direction [x, y, z].
+    pub pull_direction: [f64; 3],
+    /// Draft angle in radians.
+    pub angle_rad: f64,
+    /// Neutral plane origin [x, y, z].
+    pub neutral_plane_origin: [f64; 3],
+    /// Neutral plane normal [x, y, z].
+    pub neutral_plane_normal: [f64; 3],
     #[serde(default)]
     pub input_slot: Option<String>,
 }

@@ -116,6 +116,17 @@ export default function CamPanel() {
             safe_height_mm: 5,
             feed_rate_mm_min: feedRate,
             spindle_speed_rpm: rpm,
+            cutter_compensation: "Off",
+            work_coordinate: "G54",
+            multi_axis: {
+              enable_4th_axis: false,
+              enable_5th_axis: false,
+              a_angle_deg: 0,
+              b_angle_deg: 0,
+              max_angular_velocity: 0,
+            },
+            tool_length_compensation: false,
+            tool_length_offset_mm: 0,
           },
         ],
       };

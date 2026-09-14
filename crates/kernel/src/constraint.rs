@@ -131,7 +131,7 @@ fn split_quantity(s: &str) -> Option<(&str, &str)> {
     if idx == 0 {
         return None;
     }
-    Some((&s[..idx], &s[idx..].trim_start()))
+    Some((&s[..idx], s[idx..].trim_start()))
 }
 
 fn is_operator_char(c: char) -> bool {
@@ -560,6 +560,7 @@ impl ConstraintEvaluator {
 }
 
 impl ConstraintType {
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> ConstraintType {
         match s.trim().to_ascii_lowercase().as_str() {
             "dimensional" => ConstraintType::Dimensional,

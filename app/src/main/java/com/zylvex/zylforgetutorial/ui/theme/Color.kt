@@ -12,8 +12,12 @@ val ZfZinc950 = Color(0xFF09090B)
 val ZfZinc900 = Color(0xFF18181B)
 val ZfZinc800 = Color(0xFF27272A)
 val ZfZinc700 = Color(0xFF3F3F46)
+val ZfZinc600 = Color(0xFF52525B)
+val ZfZinc500 = Color(0xFF71717A)
 val ZfZinc400 = Color(0xFFA1A1AA)
+val ZfZinc300 = Color(0xFFD4D4D8)
 val ZfZinc200 = Color(0xFFE4E4E7)
+val ZfZinc100 = Color(0xFFF4F4F5)
 val ZfZinc50 = Color(0xFFFAFAFA)
 
 // ── Glass Surface Colours ─────────────────────────────────────────────
@@ -89,4 +93,21 @@ object SunsetPalette {
     val outline = Color(0xFF57534E)       // Stone-600
     val cardGradientStart = Color(0xFF78350F) // Amber-900
     val cardGradientEnd = Color(0xFF92400E)   // Amber-800
+}
+
+/** Rose: Deep mauve/rose with pink accent */
+object RosePalette {
+    val primary = Color(0xFFEC4899)       // Pink-500
+    val primaryDark = Color(0xFFDB2777)   // Pink-600
+    val primaryLight = Color(0xFFF9A8D4)  // Pink-300
+    val accent = Color(0xFFF472B6)        // Pink-400
+    val background = Color(0xFF1A0F17)    // Deep rose
+    val surface = Color(0xFF2A1725)       // Rose surface
+    val surfaceVariant = Color(0xFF3D2235) // Rose elevated
+    val onPrimary = Color(0xFFFFFFFF)
+    val onBackground = Color(0xFFFCE7F3)  // Pink-100
+    val onSurface = Color(0xFFFBCFE8)     // Pink-200
+    val outline = Color(0xFF6B5B6B)       // Muted mauve
+    val cardGradientStart = Color(0xFF831843) // Rose-900
+    val cardGradientEnd = Color(0xFF9D174D)   // Rose-800
 }

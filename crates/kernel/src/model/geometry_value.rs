@@ -22,9 +22,12 @@ pub const MIN_PROFILE_POINTS: usize = 3;
 pub const MAX_PROFILE_POINTS: usize = 10_000;
 
 /// A closed planar sketch profile, as authored.
-
 fn default_center() -> [f64; 3] {
     [0.0, 0.0, 0.0]
+}
+
+fn default_degree() -> usize {
+    3
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,6 +42,30 @@ pub enum ProfileValue {
         normal: [f64; 3],
         #[serde(default = "default_center")]
         center_mm: [f64; 3],
+    },
+    /// Ellipse with semi-major `a_mm` and semi-minor `b_mm` in the plane with
+    /// this normal, centred on `center_mm`. The major axis is along the first
+    /// basis vector of the plane (Gate 8).
+    Ellipse {
+        a_mm: f64,
+        b_mm: f64,
+        normal: [f64; 3],
+        #[serde(default = "default_center")]
+        center_mm: [f64; 3],
+    },
+    /// B-spline curve through control points with weights for NURBS.
+    /// `degree` is the spline degree (typically 3 for cubic).
+    /// `knots` is the knot vector; `weights` are per-control-point weights
+    /// (all 1.0 for uniform B-spline). The curve is closed if the first and
+    /// last control points coincide (Gate 8).
+    Spline {
+        control_points_mm: Vec<[f64; 3]>,
+        #[serde(default = "default_degree")]
+        degree: usize,
+        #[serde(default)]
+        knots: Vec<f64>,
+        #[serde(default)]
+        weights: Vec<f64>,
     },
 }
 
@@ -84,6 +111,66 @@ impl ProfileValue {
                 if magnitude < 1e-9 {
                     return Err(ModelError::V3Schema(
                         "PROFILE_NORMAL_DEGENERATE: circle plane normal must be non-zero".into(),
+                    ));
+                }
+                Ok(())
+            }
+            ProfileValue::Ellipse {
+                a_mm,
+                b_mm,
+                normal,
+                center_mm,
+            } => {
+                if !a_mm.is_finite()
+                    || !b_mm.is_finite()
+                    || normal.iter().any(|value| !value.is_finite())
+                    || center_mm.iter().any(|value| !value.is_finite())
+                {
+                    return Err(ModelError::NotFinite);
+                }
+                if *a_mm <= 0.0 || *b_mm <= 0.0 {
+                    return Err(ModelError::V3Schema(
+                        "PROFILE_ELLIPSE_AXES: both semi-axes must be positive".into(),
+                    ));
+                }
+                let magnitude =
+                    (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+                if magnitude < 1e-9 {
+                    return Err(ModelError::V3Schema(
+                        "PROFILE_NORMAL_DEGENERATE: ellipse plane normal must be non-zero".into(),
+                    ));
+                }
+                Ok(())
+            }
+            ProfileValue::Spline {
+                control_points_mm,
+                degree,
+                knots,
+                weights,
+            } => {
+                if control_points_mm.len() < 2 {
+                    return Err(ModelError::V3Schema(
+                        "PROFILE_SPLINE_TOO_FEW_POINTS: spline needs at least 2 control points"
+                            .into(),
+                    ));
+                }
+                if control_points_mm
+                    .iter()
+                    .any(|p| p.iter().any(|v| !v.is_finite()))
+                {
+                    return Err(ModelError::NotFinite);
+                }
+                if *degree == 0 || *degree > 10 {
+                    return Err(ModelError::V3Schema(
+                        "PROFILE_SPLINE_DEGREE: degree must be 1..=10".into(),
+                    ));
+                }
+                if !knots.is_empty() && knots.iter().any(|k| !k.is_finite()) {
+                    return Err(ModelError::NotFinite);
+                }
+                if !weights.is_empty() && weights.iter().any(|w| !w.is_finite() || *w <= 0.0) {
+                    return Err(ModelError::V3Schema(
+                        "PROFILE_SPLINE_WEIGHTS: weights must be positive finite numbers".into(),
                     ));
                 }
                 Ok(())

@@ -152,6 +152,7 @@ fn every_signed_field_is_covered_by_the_signature() {
     let keys = generate_release_keypair().unwrap();
     let cert = issue(&keys.private_pkcs8, STEP);
 
+    #[allow(clippy::type_complexity)]
     let mutations: Vec<(&str, fn(&mut ReleaseCertificate))> = vec![
         ("certificate_id", |c| c.certificate_id = "cert-9999".into()),
         ("project_id", |c| c.project_id = "proj-other".into()),

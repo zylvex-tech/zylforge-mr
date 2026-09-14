@@ -31,6 +31,11 @@ Shape
                     └── Vertex
 ```
 
+This hierarchy is not just a data structure — it is the mathematical
+foundation that makes Boolean operations, fillet, chamfer, and every other
+modelling operation possible. Understanding it is the key to understanding
+why some models fail and others succeed.
+
 ## The Hierarchy in Detail
 
 ### Shape
@@ -82,6 +87,22 @@ inner shell), but ZylForge's current operations produce single-shell solids.
 A Shell is **closed** when its faces form a watertight boundary with no gaps.
 A Shell is **open** when it has boundary edges — edges shared by only one face.
 
+#### Multi-Shell Solids
+
+A hollow box (a box with a box-shaped cavity inside) has two shells:
+
+```text
+Hollow box:
+Solid
+├── Shell 1 (outer boundary, 6 faces)
+└── Shell 2 (inner cavity, 6 faces, normals point inward toward the cavity)
+```
+
+The inner shell's normals point inward (toward the cavity) because the
+solid material is between the two shells. The kernel handles this
+automatically — you don't need to manually flip normals when creating
+cavities via Boolean subtract.
+
 ### Face
 
 A Face is a region of a geometric surface, bounded by one or more Wires. The
@@ -103,6 +124,19 @@ Each face has:
 - **Bounds**: The parametric domain (UV coordinates)
 - **Wires**: Closed loops of edges that bound the face
 
+#### Face Parametric Domain
+
+Every face exists in a 2D parametric space (U, V) that maps to 3D space.
+For a plane, this is trivial: (U, V) maps directly to (x, y) in the
+plane's local coordinate system. For a cylinder, U wraps around the
+circumference (0 to 2π) and V runs along the axis (0 to height).
+
+The kernel uses this parametric domain for:
+
+- **Point-in-face tests**: Is a UV coordinate inside the face's wire boundary?
+- **Normal computation**: The normal at any UV point on the surface
+- **Tessellation**: Generating render triangles by sampling the UV domain
+
 ### Wire
 
 A Wire is a closed loop of Edges that bounds a Face. Most faces have one
@@ -113,6 +147,10 @@ Face with a hole:
 ├── Wire 1 (outer boundary) — 4 edges forming a rectangle
 └── Wire 2 (hole boundary) — 1 edge forming a circle
 ```
+
+The outer wire runs **counter-clockwise** when viewed from the face's
+normal direction. Inner wires (holes) run **clockwise**. This convention
+lets the kernel determine which side of a wire is "inside" the face.
 
 ### Edge
 
@@ -131,6 +169,24 @@ Each edge has:
 - **Length**: The kernel-measured length in mm
 - **Connected faces**: The 1 or 2 faces sharing this edge
 - **Vertices**: The start and end points (or none if closed)
+- **Orientation**: The direction from start vertex to end vertex
+
+#### Edge Orientation
+
+Every edge has a direction — from its start vertex to its end vertex. When
+an edge is part of a wire, the wire specifies whether the edge is used
+**forward** (start→end) or **reversed** (end→start). This lets the kernel
+trace a consistent loop around the face.
+
+For a box's top face (viewed from above), the wire might be:
+
+```text
+Wire (counter-clockwise):
+  Edge 1: forward  (left → right, along front)
+  Edge 2: forward  (front → back, along right)
+  Edge 3: reversed (right → left, along back)
+  Edge 4: reversed (back → front, along left)
+```
 
 ### Vertex
 
@@ -138,6 +194,9 @@ A Vertex is a point in 3D space. It bounds an Edge and has:
 
 - **Coordinates**: (x, y, z) in world space
 - **Connected edges**: All edges that meet at this vertex
+
+Vertices are the simplest topological entity. They are the "corners" where
+edges meet.
 
 ## Why Topology Matters
 
@@ -230,6 +289,24 @@ ZylForge distinguishes a seam (incidence-1 but internal, on a closed shell)
 from a genuine boundary edge (incidence-1 on an open shell), so cylinders
 validate as watertight while open boxes are reported as open.
 
+### Why Seams Exist
+
+OCCT represents a cylinder surface parametrically as:
+
+```text
+S(u, v) = (r·cos(u), r·sin(u), v)
+where u ∈ [0, 2π], v ∈ [0, height]
+```
+
+At `u = 0` and `u = 2π`, the surface wraps around to the same 3D point.
+The seam is the edge at `u = 0` (or `u = 2π`) that connects the surface
+to itself. It has zero width and zero area — it is purely topological.
+
+The seam exists because OCCT uses a rectangular parametric domain for
+every surface. A sphere has two seams (at the poles), a torus has two
+seams (inner and outer), and a cone has one seam. These are all
+topological artifacts, not geometric defects.
+
 ## Topology Invariants
 
 Certain topological properties are invariant for common shapes:
@@ -249,6 +326,42 @@ closed, orientable surfaces:
 - **Double torus (two holes)**: χ = -2
 
 This invariant helps verify that topology is consistent after operations.
+
+### Euler's Formula for Polyhedra
+
+For any convex polyhedron (or more generally, any solid homeomorphic to a
+sphere), Euler's formula states:
+
+```text
+V - E + F = 2
+
+where:
+  V = number of vertices
+  E = number of edges
+  F = number of faces
+```
+
+For a box: 8 - 12 + 6 = 2 ✓
+
+This formula is a necessary (but not sufficient) check on topology
+consistency. If a solid's Euler characteristic is not 2 (for a sphere-like
+shape) or 0 (for a torus-like shape), something is wrong with its topology.
+
+### Genus and Handles
+
+The **genus** of a surface is the number of "handles" it has:
+
+```text
+Sphere: genus 0, χ = 2
+Torus:  genus 1, χ = 0
+Double torus: genus 2, χ = -2
+```
+
+The relationship is: χ = 2 - 2g (for closed orientable surfaces).
+
+When you drill a hole through a box (Boolean subtract a cylinder), you
+increase the genus from 0 to 1, and the Euler characteristic drops from 2
+to 0. The kernel tracks this automatically.
 
 ## Topology Digest
 
@@ -270,6 +383,12 @@ interface TopologyDigest {
 The digest changes when topology changes (e.g., adding a fillet creates new
 faces) but stays the same for purely geometric changes (e.g., translation).
 
+This is used for:
+
+- **Provenance tracking**: Detecting when a model's topology has changed
+- **Caching**: Skipping expensive re-computation when topology is unchanged
+- **Audit**: Recording topology state at approval and execution time
+
 ## Common Patterns
 
 ### Pattern: Predicting Fillet Results
@@ -285,6 +404,11 @@ Fillet all edges with radius r:
   → New edge count: 12 + 24 = 36 (approximate)
 ```
 
+The exact count depends on how edges connect at vertices. At each vertex
+where 3 edges meet, the fillet creates a blend face (a spherical triangle)
+that replaces the vertex. This adds faces and edges beyond the simple
+per-edge count.
+
 ### Pattern: Boolean Topology Changes
 
 Boolean subtract creates new faces where the tool intersects the base:
@@ -298,6 +422,12 @@ After subtract:
   → Face count depends on how the tool intersects the base
 ```
 
+A cylinder drilled through a box's top face creates:
+- The original 6 box faces (trimmed)
+- 1 new cylindrical face (the hole wall)
+- 2 new circular edges (where the cylinder meets the top and bottom faces)
+- Total: 7 faces, 14 edges, 8 vertices
+
 ### Pattern: Identifying Open Shells
 
 If a model fails the "closed shell" check:
@@ -305,6 +435,13 @@ If a model fails the "closed shell" check:
 1. Look for edges with only 1 connected face (boundary edges)
 2. These edges indicate gaps in the boundary
 3. The gap may be a missing face, a misaligned edge, or a tiny crack
+
+### Pattern: Loft Section Transitions
+
+When lofting between two profiles with different vertex counts, the kernel
+must create transition faces. A loft from a square (4 vertices) to a circle
+(0 vertices, 1 edge) creates 4 blend faces, each transitioning from a
+straight edge to a curved edge.
 
 ## Troubleshooting
 
@@ -316,6 +453,8 @@ An edge is shared by 3 or more faces. This happens when:
 - A face overlaps another face at an edge
 - The source CAD system exported non-manifold geometry
 
+Fix: Boolean union the bodies, or remove the overlapping faces.
+
 ### "Open shell: boundary edges found"
 
 The model has gaps. Check:
@@ -324,6 +463,8 @@ The model has gaps. Check:
 - Misaligned edges (faces don't share edges properly)
 - Tiny gaps below the tolerance (increase import tolerance)
 
+Fix: Use the Sew operation to close gaps within the topology tolerance.
+
 ### Face count doesn't match expectations
 
 After an operation, the face count may be higher or lower than expected:
@@ -331,6 +472,16 @@ After an operation, the face count may be higher or lower than expected:
 - **Higher**: Fillet/chamfer adds blend faces
 - **Lower**: Boolean union removes interior faces
 - **Different from hand calculation**: The kernel counts actual topology, not approximations
+
+### "Self-intersecting faces detected"
+
+A face overlaps itself. This is rare in well-modelled geometry but common in:
+
+- Imported STL/OBJ files with degenerate triangles
+- Revolves with angle > 360°
+- B-spline surfaces with bad control point placement
+
+Fix: Clean the source geometry, or use the kernel's repair commands.
 
 ## API Reference
 
@@ -365,6 +516,8 @@ interface TopologySummary {
 - [Validation Basics](/help/concepts/validation-basics) — How topology is validated
 - [CAD Operations](/help/user-guide/cad) — Operations that modify topology
 - [Inspecting Geometry](/help/tutorials/inspecting-geometry) — Topology inspection workflow
+- [Assembly Model](/help/concepts/assembly) — Multi-body topology management
+- [FEA Meshing](/help/concepts/fea-meshing) — Topology-to-mesh conversion
 
 ## Media Placeholders
 
@@ -374,3 +527,5 @@ interface TopologySummary {
 - `topology-fillet-before-after.png` — Topology change after fillet
 - `topology-boolean.png` — Topology change after boolean subtract
 - `topology-open-shell.png` — Example of an open shell with boundary edges
+- `topology-euler-characteristic.png` — Euler characteristic for sphere, torus, double torus
+- `topology-wire-orientation.png` — Wire direction (CCW outer, CW inner) illustration

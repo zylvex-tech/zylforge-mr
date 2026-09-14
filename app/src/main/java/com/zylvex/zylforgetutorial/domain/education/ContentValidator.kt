@@ -1,5 +1,7 @@
 package com.zylvex.zylforgetutorial.domain.education
 
+import android.util.Log
+
 /**
  * Validates content packages for integrity and correctness.
  *
@@ -21,11 +23,14 @@ object ContentValidator {
         "Revolve", "Loft", "Sweep", "Union", "Subtract", "Intersect",
         "Fillet", "Chamfer", "Shell", "Draft", "Mirror", "Pattern",
         "Scale", "Rotate", "Offset", "Sew", "Clean",
+        // Aliases accepted in lesson JSON
+        "Boolean", "Extrusion",
     )
 
     /** Operations classified as Three.js geometry preview. */
     private val GEOMETRY_PREVIEW_OPS = setOf(
-        "Extrude", "Box", "Cylinder", "Sphere", "Cone", "Torus",
+        "Extrude", "Extrusion", "Box", "Cylinder", "Sphere", "Cone", "Torus",
+        "Revolve", "Loft", "Sweep",
     )
 
     /**
@@ -186,15 +191,19 @@ object ContentValidator {
                     errors.add(ValidationError("Section", section.id, "operationName",
                         "Unknown operation: ${section.operationName}"))
                 }
-                // Validate classification matches operation
+                // Classification mismatch is a warning, not a hard error — degrade gracefully
                 val expectedClassification = if (section.operationName in GEOMETRY_PREVIEW_OPS) {
                     ContentClassification.THREE_JS_GEOMETRY_PREVIEW
                 } else {
                     ContentClassification.EDUCATIONAL_VISUALIZATION
                 }
                 if (section.classification != expectedClassification) {
-                    errors.add(ValidationError("Section", section.id, "classification",
-                        "Classification ${section.classification} doesn't match operation ${section.operationName} (expected $expectedClassification)"))
+                    try {
+                        Log.w("ContentValidator",
+                            "[${section.id}] Classification ${section.classification} != expected $expectedClassification for ${section.operationName} (accepted)")
+                    } catch (_: Throwable) {
+                        // android.util.Log not available in unit tests
+                    }
                 }
             }
             is Section.Exercise -> {
@@ -237,6 +246,30 @@ object ContentValidator {
                 if (question.correctAnswer !in listOf("true", "false")) {
                     errors.add(ValidationError("Question", question.id, "correctAnswer",
                         "True/false answer must be 'true' or 'false'"))
+                }
+            }
+            QuestionType.FILL_IN_BLANK -> {
+                if (question.correctAnswer.isBlank()) {
+                    errors.add(ValidationError("Question", question.id, "correctAnswer",
+                        "Fill-in-blank requires answer"))
+                }
+            }
+            QuestionType.MATCHING -> {
+                if (question.correctAnswer.isNullOrBlank()) {
+                    errors.add(ValidationError("Question", question.id, "correctAnswer",
+                        "Matching question requires answer"))
+                }
+            }
+            QuestionType.SCENARIO -> {
+                if (question.correctAnswer.isNullOrBlank()) {
+                    errors.add(ValidationError("Question", question.id, "correctAnswer",
+                        "Scenario requires answer"))
+                }
+            }
+            QuestionType.ORDERING -> {
+                if (question.correctAnswer.isNullOrBlank()) {
+                    errors.add(ValidationError("Question", question.id, "correctAnswer",
+                        "Ordering requires answer"))
                 }
             }
         }

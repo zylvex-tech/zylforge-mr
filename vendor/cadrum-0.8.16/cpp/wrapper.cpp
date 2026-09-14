@@ -61,6 +61,9 @@
 #include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <BRepTools_History.hxx>
 
+// --- Draft angle ---
+#include <BRepOffsetAPI_DraftAngle.hxx>
+
 // --- Sweep / pipe / loft ---
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
@@ -1548,6 +1551,73 @@ std::unique_ptr<TopoDS_Shape> builder_chamfer(
         // No copy, so relay keys are final faces (identity for untouched).
         std::unordered_map<uint64_t, uint64_t> relay;
         relay_from_builder(mk, solid, relay);
+        relay_into_history(&relay, nullptr, out_history);
+        return std::make_unique<TopoDS_Shape>(result);
+    } catch (const Standard_Failure&) {
+        return nullptr;
+    }
+}
+
+// Draft angle: taper faces of a solid along a pull direction by a given angle.
+// Uses BRepOffsetAPI_DraftAngle directly (available in OCCT 8.0.0).
+// face_tshape_ids: flat list of TShape* addresses identifying which faces to draft.
+// dx,dy,dz: pull direction (the "mold pull" axis).
+// angle: draft angle in radians (positive = remove material).
+// neutral_ox,oy,oz + neutral_nx,ny,nz: neutral plane (the parting plane).
+// out_history: [post_id, src_id, ...] pairs (same layout as other builders).
+std::unique_ptr<TopoDS_Shape> builder_draft_angle(
+    const TopoDS_Shape& solid,
+    const rust::Vec<uint64_t>& face_tshape_ids,
+    double dx, double dy, double dz,
+    double angle,
+    double neutral_ox, double neutral_oy, double neutral_oz,
+    double neutral_nx, double neutral_ny, double neutral_nz,
+    rust::Vec<uint64_t>& out_history)
+{
+    try {
+        if (face_tshape_ids.empty() || std::abs(angle) < 1e-12) {
+            // No-op: identity copy.
+            std::unordered_map<uint64_t, uint64_t> relay;
+            relay_from_pair(solid, solid, relay);
+            relay_into_history(&relay, nullptr, out_history);
+            return std::make_unique<TopoDS_Shape>(solid);
+        }
+
+        BRepOffsetAPI_DraftAngle drafter(solid);
+        gp_Dir direction(dx, dy, dz);
+        gp_Pln neutral_plane(gp_Pnt(neutral_ox, neutral_oy, neutral_oz),
+                             gp_Dir(neutral_nx, neutral_ny, neutral_nz));
+
+        // Collect target faces by TShape id.
+        std::unordered_set<uint64_t> target_ids(
+            face_tshape_ids.begin(), face_tshape_ids.end());
+
+        for (TopExp_Explorer ex(solid, TopAbs_FACE); ex.More(); ex.Next()) {
+            const TopoDS_Face& face = TopoDS::Face(ex.Current());
+            uint64_t fid = reinterpret_cast<uint64_t>(face.TShape().get());
+            if (target_ids.count(fid) == 0) continue;
+            drafter.Add(face, direction, angle, neutral_plane, true);
+            if (!drafter.AddDone()) {
+                // Face not draftable (not planar/cylindrical/conical).
+                // Remove the failed operation and continue with remaining faces.
+                drafter.Remove(face);
+            }
+        }
+
+        drafter.Build();
+        if (!drafter.IsDone()) return nullptr;
+        TopoDS_Shape result = drafter.Shape();
+        if (result.IsNull()) return nullptr;
+
+        // Extract first solid if wrapped in compound.
+        if (result.ShapeType() != TopAbs_SOLID) {
+            TopExp_Explorer ex(result, TopAbs_SOLID);
+            if (!ex.More()) return nullptr;
+            result = ex.Current();
+        }
+
+        std::unordered_map<uint64_t, uint64_t> relay;
+        relay_from_builder(drafter, solid, relay);
         relay_into_history(&relay, nullptr, out_history);
         return std::make_unique<TopoDS_Shape>(result);
     } catch (const Standard_Failure&) {

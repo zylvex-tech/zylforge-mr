@@ -1,0 +1,132 @@
+{
+  "id": "lesson-materials",
+  "contentVersion": "2.1.0",
+  "schemaVersion": 1,
+  "moduleId": "material-selection",
+  "title": "Material Selection: Choosing the Right Material",
+  "description": "Understanding material properties and selecting the right material for engineering applications.",
+  "domain": "mechanical",
+  "level": "ADVANCED",
+  "estimatedMinutes": 45,
+  "prerequisites": ["lesson-constraints"],
+  "learningObjectives": [
+    "Understand key material properties: yield strength, density, Young's modulus",
+    "Apply material selection criteria for engineering applications",
+    "Use the ZylForge Materials library",
+    "Understand the relationship between material and manufacturing process"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "mat-props",
+      "title": "Material Properties",
+      "content": "# Material Properties\n\nEvery material has mechanical properties that determine how it behaves under load.\n\n## Key Properties\n\n### Density (ρ)\nMass per unit volume. Measured in kg/m³ or g/cm³.\n\n- Aluminium: 2,700 kg/m³\n- Steel: 7,850 kg/m³\n- Titanium: 4,500 kg/m³\n- Nylon: 1,150 kg/m³\n\n### Yield Strength (σy)\nThe stress at which a material begins to deform permanently. Measured in MPa.\n\n- Mild steel: 250 MPa\n- Aluminium 6061-T6: 276 MPa\n- Titanium Grade 5: 880 MPa\n- Nylon: 70 MPa\n\n### Young's Modulus (E)\nStiffness — how much a material deforms under load. Measured in GPa.\n\n- Steel: 200 GPa\n- Aluminium: 70 GPa\n- Titanium: 114 GPa\n- Nylon: 2-4 GPa\n\n### Poisson's Ratio (ν)\nHow much a material expands laterally when stretched. Typically 0.2-0.35.\n\n### Thermal Conductivity (k)\nHow well a material conducts heat. Measured in W/(m·K).\n\n- Copper: 401 W/(m·K)\n- Aluminium: 237 W/(m·K)\n- Steel: 50 W/(m·K)\n- Nylon: 0.25 W/(m·K)"
+    },
+    {
+      "type": "text",
+      "id": "mat-selection",
+      "title": "Material Selection Criteria",
+      "content": "# Material Selection\n\n## The Material Selection Process\n\n1. **Define requirements**: strength, weight, temperature, cost, corrosion resistance\n2. **Identify candidate materials**: use material databases (ZylForge Materials library)\n3. **Compare properties**: create a comparison table\n4. **Consider manufacturing**: some materials can only be manufactured certain ways\n5. **Evaluate cost**: raw material cost + manufacturing cost + lifecycle cost\n\n## Common Engineering Materials\n\n| Material | Strength | Weight | Cost | Best For |\n|---|---|---|---|---|\n| **Mild Steel** | High | Heavy | Low | Structures, frames, brackets |\n| **Aluminium 6061** | Medium | Light | Medium | Aerospace, automotive, enclosures |\n| **Stainless Steel** | High | Heavy | Medium | Corrosive environments, food/medical |\n| **Titanium** | Very high | Medium | Very high | Aerospace, medical implants |\n| **Nylon** | Low | Very light | Low | Gears, bearings, prototypes |\n| **Carbon Fibre** | Very high | Very light | Very high | Racing, aerospace, sporting goods |\n\n## Material-Process Compatibility\n\nNot all materials can be manufactured the same way:\n\n- **Casting**: steel, aluminium, iron (not titanium easily)\n- **Machining**: all metals (easy), plastics (variable)\n- **Injection moulding**: plastics, some metals (MIM)\n- **3D printing**: plastics, some metals (DMLS/SLM)"
+    },
+    {
+      "type": "quiz",
+      "id": "mat-quiz",
+      "title": "Knowledge Check: Material Selection",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "Which material has the highest strength-to-weight ratio?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Mild steel"},
+            {"id": "b", "text": "Aluminium 6061"},
+            {"id": "c", "text": "Titanium Grade 5"},
+            {"id": "d", "text": "Nylon"}
+          ],
+          "correctAnswer": "c",
+          "explanation": "Titanium has excellent strength (880 MPa yield) with moderate density (4,500 kg/m³), giving it the best strength-to-weight ratio among common structural metals.",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "What does Young's Modulus measure?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "How strong a material is"},
+            {"id": "b", "text": "How stiff a material is"},
+            {"id": "c", "text": "How heavy a material is"},
+            {"id": "d", "text": "How well a material conducts heat"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Young's Modulus (E) measures stiffness — how much a material deforms under load. Higher E means stiffer material.",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "Calculate the mass of a steel block (density 7,850 kg/m³) with dimensions 100 × 50 × 25 mm.",
+          "type": "NUMERIC",
+          "correctAnswer": "0.98",
+          "tolerance": 0.01,
+          "unit": "kg",
+          "explanation": "Volume = 0.1 × 0.05 × 0.025 = 0.000125 m³. Mass = 7,850 × 0.000125 = 0.98125 kg ≈ 0.98 kg.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "Match each material to its best application:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Stainless steel"},
+            {"id": "b", "text": "Aluminium 6061"},
+            {"id": "c", "text": "Titanium Grade 5"},
+            {"id": "d", "text": "Nylon"}
+          ],
+          "correctAnswer": "a:food-equipment,b:aircraft-structure,c:medical-implant,d:prototype-gear",
+          "explanation": "Stainless steel resists corrosion for food/medical, aluminium is light for aerospace, titanium is strong and biocompatible for implants, and nylon is cheap for prototyping.",
+          "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "Which manufacturing process is NOT suitable for titanium?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Machining"},
+            {"id": "b", "text": "Casting"},
+            {"id": "c", "text": "3D printing (DMLS)"},
+            {"id": "d", "text": "Forging"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Titanium is difficult to cast because it reacts with mould materials at high temperatures. It's typically machined, forged, or 3D printed.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "mat-exercise",
+      "title": "Exercise: Material Selection for a Bracket",
+      "description": "Select the appropriate material for a bracket based on engineering requirements.",
+      "instructions": [
+        "A bracket must support 5,000 N with a safety factor of 2.0. It operates at room temperature.",
+        "Requirements: yield strength > 200 MPa, density < 5,000 kg/m³, cost < $50/kg.",
+        "Create a comparison table of at least 3 candidate materials.",
+        "Calculate the mass of the bracket (100 × 60 × 10 mm) in each material.",
+        "Select the best material and justify your choice.",
+        "Discuss what would change if the bracket operated at 500°C.",
+        "Discuss what would change if the bracket needed to be injection moulded."
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Comparison table with 3+ materials",
+        "Mass calculations correct for each material",
+        "Material selection justified with engineering reasoning",
+        "High-temperature scenario discussed",
+        "Manufacturing constraint discussed"
+      ]
+    }
+  ]
+}

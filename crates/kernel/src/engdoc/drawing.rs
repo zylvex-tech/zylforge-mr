@@ -65,12 +65,30 @@ pub struct TitleBlock {
     pub revision: String,
 }
 
+/// A section cut through the part: a plane defined by point + normal,
+/// producing a contour of intersection edges projected into 2D.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SectionCut {
+    /// Human-readable label (e.g. "Section A-A").
+    pub label: String,
+    /// A point on the cutting plane (mm, world coords).
+    pub plane_point: [f64; 3],
+    /// Normal of the cutting plane (mm, world coords, need not be unit).
+    pub plane_normal: [f64; 3],
+    /// The 2D projected contour of intersection (in section-plane-local coords).
+    pub contour: Vec<[f64; 2]>,
+    /// [xmin, ymin, xmax, ymax] of the contour.
+    pub extent_mm: [f64; 4],
+}
+
 /// A complete multi-view technical drawing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TechnicalDrawing {
     pub title_block: TitleBlock,
     pub views: Vec<ProjectedView>,
     pub dimensions: Vec<Dimension>,
+    /// Section cuts through the part.
+    pub sections: Vec<SectionCut>,
     /// [xmin, ymin, zmin, xmax, ymax, zmax] in mm.
     pub bbox_mm: [f64; 6],
 }
@@ -218,11 +236,131 @@ pub fn generate_drawing(
         revision: "A".to_string(),
     };
 
+    // Generate a default section cut at the part's Z midplane.
+    let z_mid = (bbox_mm[2] + bbox_mm[5]) / 2.0;
+    let section = generate_section_cut(edges, [0.0, 0.0, z_mid], [0.0, 0.0, 1.0], "A-A");
+
     Ok(TechnicalDrawing {
         title_block,
         views,
         dimensions,
+        sections: section.into_iter().collect(),
         bbox_mm,
+    })
+}
+
+/// Generate a section cut by intersecting edges with a plane.
+///
+/// For each 3D edge that crosses the cutting plane, compute the intersection
+/// point and project it into the section plane's local 2D coordinate system.
+/// The X axis of the section plane is the projection of world X onto the plane,
+/// and Y is the cross product of the normal with that X axis.
+pub fn generate_section_cut(
+    edges: &[Vec<[f64; 3]>],
+    plane_point: [f64; 3],
+    plane_normal: [f64; 3],
+    label: &str,
+) -> Option<SectionCut> {
+    // Normalize the plane normal.
+    let n_len = (plane_normal[0].powi(2) + plane_normal[1].powi(2) + plane_normal[2].powi(2)).sqrt();
+    if n_len < 1e-12 {
+        return None;
+    }
+    let n = [
+        plane_normal[0] / n_len,
+        plane_normal[1] / n_len,
+        plane_normal[2] / n_len,
+    ];
+
+    // Build section-plane-local coordinate system.
+    // X axis: component of world-X perpendicular to normal.
+    let dot_xn = n[0];
+    let sec_x = [1.0 - dot_xn * n[0], -dot_xn * n[1], -dot_xn * n[2]];
+    let sec_x_len = (sec_x[0].powi(2) + sec_x[1].powi(2) + sec_x[2].powi(2)).sqrt();
+    let sec_x = if sec_x_len > 1e-12 {
+        [sec_x[0] / sec_x_len, sec_x[1] / sec_x_len, sec_x[2] / sec_x_len]
+    } else {
+        // Normal is along X — use world Y instead.
+        let dot_yn = n[1];
+        let sy = [-dot_yn * n[0], 1.0 - dot_yn * n[1], -dot_yn * n[2]];
+        let sy_len = (sy[0].powi(2) + sy[1].powi(2) + sy[2].powi(2)).sqrt();
+        [sy[0] / sy_len, sy[1] / sy_len, sy[2] / sy_len]
+    };
+    // Y axis: n × x.
+    let sec_y = [
+        n[1] * sec_x[2] - n[2] * sec_x[1],
+        n[2] * sec_x[0] - n[0] * sec_x[2],
+        n[0] * sec_x[1] - n[1] * sec_x[0],
+    ];
+
+    // Project a 3D point into section-local 2D.
+    let to_2d = |p: [f64; 3]| -> [f64; 2] {
+        let d = [p[0] - plane_point[0], p[1] - plane_point[1], p[2] - plane_point[2]];
+        [
+            d[0] * sec_x[0] + d[1] * sec_x[1] + d[2] * sec_x[2],
+            d[0] * sec_y[0] + d[1] * sec_y[1] + d[2] * sec_y[2],
+        ]
+    };
+
+    // Signed distance from plane.
+    let signed_dist = |p: [f64; 3]| -> f64 {
+        (p[0] - plane_point[0]) * n[0]
+            + (p[1] - plane_point[1]) * n[1]
+            + (p[2] - plane_point[2]) * n[2]
+    };
+
+    let mut contour = Vec::new();
+    let mut xmin = f64::INFINITY;
+    let mut ymin = f64::INFINITY;
+    let mut xmax = f64::NEG_INFINITY;
+    let mut ymax = f64::NEG_INFINITY;
+
+    for edge in edges {
+        if edge.len() < 2 {
+            continue;
+        }
+        for window in edge.windows(2) {
+            let (a, b) = (window[0], window[1]);
+            let da = signed_dist(a);
+            let db = signed_dist(b);
+
+            // Check if edge crosses the plane (opposite signs or one on the plane).
+            if da * db < 0.0 {
+                // Linear interpolation to find intersection.
+                let t = da / (da - db);
+                let ip = [
+                    a[0] + t * (b[0] - a[0]),
+                    a[1] + t * (b[1] - a[1]),
+                    a[2] + t * (b[2] - a[2]),
+                ];
+                let p2d = to_2d(ip);
+                xmin = xmin.min(p2d[0]);
+                ymin = ymin.min(p2d[1]);
+                xmax = xmax.max(p2d[0]);
+                ymax = ymax.max(p2d[1]);
+                contour.push(p2d);
+            } else if da.abs() < 1e-6 {
+                // Point A is on the plane.
+                let p2d = to_2d(a);
+                xmin = xmin.min(p2d[0]);
+                ymin = ymin.min(p2d[1]);
+                xmax = xmax.max(p2d[0]);
+                ymax = ymax.max(p2d[1]);
+                contour.push(p2d);
+            }
+        }
+    }
+
+    if contour.is_empty() {
+        return None;
+    }
+
+    Some(SectionCut {
+        label: label.to_string(),
+        plane_point,
+        plane_normal,
+        contour,
+        extent_mm: [xmin, ymin, xmax, ymax],
     })
 }
 
@@ -311,6 +449,30 @@ mod tests {
         assert!((dwg.dimensions[2].value_mm - 5.0).abs() < 1e-9);
         assert_eq!(dwg.title_block.units, "mm");
         assert_eq!(dwg.title_block.revision, "A");
+        // The default section cut at Z midplane should intersect 4 vertical edges.
+        assert_eq!(dwg.sections.len(), 1);
+        assert_eq!(dwg.sections[0].label, "A-A");
+    }
+
+    #[test]
+    fn section_cut_at_z_midplane_intersects_verticals() {
+        let edges = box_edges();
+        let section = generate_section_cut(&edges, [0.0, 0.0, 2.5], [0.0, 0.0, 1.0], "A-A");
+        assert!(section.is_some());
+        let s = section.unwrap();
+        // A box section at Z=2.5 intersects 4 vertical edges, producing 4 points.
+        assert_eq!(s.contour.len(), 4);
+        assert!(s.extent_mm.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn section_cut_at_x_midplane() {
+        let edges = box_edges();
+        let section = generate_section_cut(&edges, [10.0, 0.0, 0.0], [1.0, 0.0, 0.0], "B-B");
+        assert!(section.is_some());
+        let s = section.unwrap();
+        // A box section at X=10 intersects 4 edges along the X axis.
+        assert_eq!(s.contour.len(), 4);
     }
 
     #[test]

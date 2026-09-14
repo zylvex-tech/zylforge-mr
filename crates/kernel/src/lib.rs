@@ -3,9 +3,11 @@
 
 pub mod ai;
 pub mod approval;
+pub mod assembly;
 pub mod cam;
 pub mod constraint;
 pub mod decision;
+pub mod digital_twin;
 pub mod eim;
 pub mod engdoc;
 pub mod error;
@@ -13,11 +15,16 @@ pub mod fea;
 pub mod gate;
 pub mod geometry;
 pub mod institution;
+pub mod interop;
+pub mod manufacturing;
+pub mod materials;
 pub mod measurement;
 pub mod model;
 pub mod plan;
 pub mod release;
+pub mod sketch;
 pub mod sync;
+pub mod topopt;
 
 pub use decision::log::DecisionLog;
 pub use error::{KernelError, KernelResult};

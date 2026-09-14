@@ -1,0 +1,1429 @@
+/**
+ * SketchCanvas — interactive 2D sketch environment for ZylForge.
+ *
+ * Provides a constraint-based 2D drawing canvas with:
+ * - Point, line, arc, circle, and spline tools
+ * - Geometric constraints (horizontal, vertical, coincident, tangent, parallel, perpendicular, distance, equal, fix)
+ * - Real-time constraint solving via Newton-Raphson
+ * - SVG export for engineering diagrams
+ * - Grid snapping and dimension display
+ *
+ * This is a local-first canvas that runs entirely in the browser.
+ * Sketch data is serializable and can be fed to the kernel's sketch solver.
+ */
+
+import React, { useRef, useState, useCallback, useEffect } from "react";
+
+// ---- Types ----------------------------------------------------------------
+
+export type SketchPoint = {
+  id: string;
+  x: number;
+  y: number;
+  fixed: boolean;
+};
+
+export type SketchSegment =
+  | { id: string; type: "line"; p1: string; p2: string }
+  | { id: string; type: "arc"; center: string; start: string; end: string; clockwise: boolean }
+  | { id: string; type: "circle"; center: string; radius: number }
+  | { id: string; type: "spline"; controlPoints: string[] };
+
+export type SketchConstraint =
+  | { type: "horizontal"; segmentId: string }
+  | { type: "vertical"; segmentId: string }
+  | { type: "coincident"; p1: string; p2: string }
+  | { type: "tangent"; seg1: string; seg2: string }
+  | { type: "parallel"; seg1: string; seg2: string }
+  | { type: "perpendicular"; seg1: string; seg2: string }
+  | { type: "distance"; p1: string; p2: string; distanceMm: number }
+  | { type: "equal_length"; seg1: string; seg2: string }
+  | { type: "fix_point"; pointId: string; x: number; y: number }
+  | { type: "angle"; seg1: string; seg2: string; angleDeg: number }
+  | { type: "radius"; segmentId: string; radiusMm: number }
+  | { type: "diameter"; segmentId: string; diameterMm: number };
+
+export type SketchDocument = {
+  points: SketchPoint[];
+  segments: SketchSegment[];
+  constraints: SketchConstraint[];
+  metadata: {
+    created: string;
+    modified: string;
+    units: "mm" | "inch";
+    gridSize: number;
+  };
+};
+
+export type SketchTool =
+  | "select"
+  | "point"
+  | "line"
+  | "arc"
+  | "circle"
+  | "spline"
+  | "dimension"
+  | "trim"
+  | "extend";
+
+export type SketchCanvasProps = {
+  initialDocument?: SketchDocument;
+  onChange?: (doc: SketchDocument) => void;
+  onExportSVG?: (svg: string) => void;
+  /** Called when the user requests kernel solve; returns solved document or null on error. */
+  onSolveRequest?: (doc: SketchDocument) => Promise<SketchDocument | null>;
+  width?: number;
+  height?: number;
+  gridSnap?: boolean;
+  gridSize?: number;
+};
+
+// ---- Helpers ---------------------------------------------------------------
+
+function newId(): string {
+  return Math.random().toString(36).substring(2, 10);
+}
+
+function emptyDocument(): SketchDocument {
+  return {
+    points: [],
+    segments: [],
+    constraints: [],
+    metadata: {
+      created: new Date().toISOString(),
+      modified: new Date().toISOString(),
+      units: "mm",
+      gridSize: 10,
+    },
+  };
+}
+
+function distance(a: SketchPoint, b: SketchPoint): number {
+  return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+}
+
+function snapToGrid(value: number, gridSize: number): number {
+  return Math.round(value / gridSize) * gridSize;
+}
+
+// ---- SVG Export ------------------------------------------------------------
+
+function documentToSVG(doc: SketchDocument, width: number, height: number): string {
+  const parts: string[] = [];
+  parts.push(`<?xml version="1.0" encoding="UTF-8"?>`);
+  parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`);
+  parts.push(`  <style>line, circle, path { stroke: #333; stroke-width: 1; fill: none; }</style>`);
+
+  const pointMap = new Map<string, SketchPoint>();
+  for (const p of doc.points) pointMap.set(p.id, p);
+
+  for (const seg of doc.segments) {
+    switch (seg.type) {
+      case "line": {
+        const p1 = pointMap.get(seg.p1);
+        const p2 = pointMap.get(seg.p2);
+        if (p1 && p2) {
+          parts.push(`  <line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" />`);
+        }
+        break;
+      }
+      case "circle": {
+        const center = pointMap.get(seg.center);
+        if (center) {
+          parts.push(`  <circle cx="${center.x}" cy="${center.y}" r="${seg.radius}" />`);
+        }
+        break;
+      }
+      case "arc": {
+        const center = pointMap.get(seg.center);
+        const start = pointMap.get(seg.start);
+        const end = pointMap.get(seg.end);
+        if (center && start && end) {
+          const r = distance(center, start);
+          const sweep = seg.clockwise ? 0 : 1;
+          parts.push(`  <path d="M ${start.x} ${start.y} A ${r} ${r} 0 0 ${sweep} ${end.x} ${end.y}" />`);
+        }
+        break;
+      }
+      case "spline": {
+        const pts = seg.controlPoints.map((id) => pointMap.get(id)).filter(Boolean) as SketchPoint[];
+        if (pts.length >= 2) {
+          const d = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
+          parts.push(`  <path d="${d}" />`);
+        }
+        break;
+      }
+    }
+  }
+
+  // Draw dimension annotations
+  for (const c of doc.constraints) {
+    if (c.type === "distance") {
+      const p1 = pointMap.get(c.p1);
+      const p2 = pointMap.get(c.p2);
+      if (p1 && p2) {
+        const mx = (p1.x + p2.x) / 2;
+        const my = (p1.y + p2.y) / 2;
+        parts.push(`  <text x="${mx}" y="${my - 5}" text-anchor="middle" font-size="10" fill="#666">${c.distanceMm.toFixed(1)} mm</text>`);
+      }
+    }
+    if (c.type === "radius") {
+      const seg = doc.segments.find((s) => s.id === c.segmentId);
+      if (seg && seg.type === "circle") {
+        const center = pointMap.get(seg.center);
+        if (center) {
+          parts.push(`  <text x="${center.x + seg.radius + 5}" y="${center.y}" font-size="10" fill="#666">R${c.radiusMm.toFixed(1)}</text>`);
+        }
+      }
+    }
+  }
+
+  parts.push(`</svg>`);
+  return parts.join("\n");
+}
+
+// ---- Solver Diagnostics ---------------------------------------------------
+
+export type ConstraintDiagnostic = {
+  constraint: SketchConstraint;
+  residual: number;
+  satisfied: boolean;
+  /** Free DOF consumed by this constraint (1 for most, 2 for coincident). */
+  dofCost: number;
+};
+
+export type SolverDiagnostics = {
+  totalPoints: number;
+  freeDof: number;         // 2 × (non-fixed points)
+  constraintDof: number;   // sum of dofCost across all constraints
+  status: "under-constrained" | "well-constrained" | "over-constrained";
+  constraints: ConstraintDiagnostic[];
+  maxResidual: number;
+  converged: boolean;
+  iterations: number;
+};
+
+/** Evaluate constraint residuals without mutating points (diagnostic only). */
+function evaluateDiagnostics(
+  doc: SketchDocument,
+  maxIterations = 50,
+  tolerance = 1e-6,
+): SolverDiagnostics {
+  // Work on a copy so the original doc is untouched.
+  const points = doc.points.map((p) => ({ ...p }));
+  const pointMap = new Map<string, SketchPoint>();
+  for (const p of points) pointMap.set(p.id, p);
+
+  let iterations = 0;
+  let maxResidual = 0;
+
+  for (let iter = 0; iter < maxIterations; iter++) {
+    iterations = iter + 1;
+    let iterMax = 0;
+
+    for (const constraint of doc.constraints) {
+      switch (constraint.type) {
+        case "coincident": {
+          const p1 = pointMap.get(constraint.p1);
+          const p2 = pointMap.get(constraint.p2);
+          if (p1 && p2 && !p1.fixed && !p2.fixed) {
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+            p1.x += dx * 0.5;
+            p1.y += dy * 0.5;
+            p2.x -= dx * 0.5;
+            p2.y -= dy * 0.5;
+            iterMax = Math.max(iterMax, Math.abs(dx), Math.abs(dy));
+          } else if (p1 && p2 && p1.fixed) {
+            p2.x = p1.x;
+            p2.y = p1.y;
+          } else if (p1 && p2 && p2.fixed) {
+            p1.x = p2.x;
+            p1.y = p2.y;
+          }
+          break;
+        }
+        case "fix_point": {
+          const p = pointMap.get(constraint.pointId);
+          if (p) {
+            p.x = constraint.x;
+            p.y = constraint.y;
+            p.fixed = true;
+          }
+          break;
+        }
+        case "distance": {
+          const p1 = pointMap.get(constraint.p1);
+          const p2 = pointMap.get(constraint.p2);
+          if (p1 && p2) {
+            const d = distance(p1, p2);
+            if (d > 1e-10) {
+              const error = d - constraint.distanceMm;
+              iterMax = Math.max(iterMax, Math.abs(error));
+              const dx = (p2.x - p1.x) / d;
+              const dy = (p2.y - p1.y) / d;
+              const correction = error * 0.5;
+              if (!p1.fixed) { p1.x += dx * correction; p1.y += dy * correction; }
+              if (!p2.fixed) { p2.x -= dx * correction; p2.y -= dy * correction; }
+            }
+          }
+          break;
+        }
+        case "horizontal": {
+          const seg = doc.segments.find((s) => s.id === constraint.segmentId);
+          if (seg && seg.type === "line") {
+            const p1 = pointMap.get(seg.p1);
+            const p2 = pointMap.get(seg.p2);
+            if (p1 && p2) {
+              const err = p2.y - p1.y;
+              iterMax = Math.max(iterMax, Math.abs(err));
+              if (!p1.fixed) p1.y += err * 0.5;
+              if (!p2.fixed) p2.y -= err * 0.5;
+            }
+          }
+          break;
+        }
+        case "vertical": {
+          const seg = doc.segments.find((s) => s.id === constraint.segmentId);
+          if (seg && seg.type === "line") {
+            const p1 = pointMap.get(seg.p1);
+            const p2 = pointMap.get(seg.p2);
+            if (p1 && p2) {
+              const err = p2.x - p1.x;
+              iterMax = Math.max(iterMax, Math.abs(err));
+              if (!p1.fixed) p1.x += err * 0.5;
+              if (!p2.fixed) p2.x -= err * 0.5;
+            }
+          }
+          break;
+        }
+        case "parallel": {
+          const s1 = doc.segments.find((s) => s.id === constraint.seg1);
+          const s2 = doc.segments.find((s) => s.id === constraint.seg2);
+          if (s1?.type === "line" && s2?.type === "line") {
+            const a1 = pointMap.get(s1.p1), b1 = pointMap.get(s1.p2);
+            const a2 = pointMap.get(s2.p1), b2 = pointMap.get(s2.p2);
+            if (a1 && b1 && a2 && b2) {
+              const dx1 = b1.x - a1.x, dy1 = b1.y - a1.y;
+              const dx2 = b2.x - a2.x, dy2 = b2.y - a2.y;
+              // Cross product should be zero for parallel lines
+              const cross = dx1 * dy2 - dy1 * dx2;
+              const len1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
+              const len2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+              if (len1 > 1e-10 && len2 > 1e-10) {
+                const err = cross / (len1 * len2);
+                iterMax = Math.max(iterMax, Math.abs(err));
+                // Apply correction perpendicular to each line
+                const nx1 = -dy1 / len1, ny1 = dx1 / len1;
+                const c = err * 0.25;
+                if (!a1.fixed) { a1.x += nx1 * c * len2; a1.y += ny1 * c * len2; }
+                if (!b1.fixed) { b1.x -= nx1 * c * len2; b1.y -= ny1 * c * len2; }
+                const nx2 = -dy2 / len2, ny2 = dx2 / len2;
+                if (!a2.fixed) { a2.x -= nx2 * c * len1; a2.y -= ny2 * c * len1; }
+                if (!b2.fixed) { b2.x += nx2 * c * len1; b2.y += ny2 * c * len1; }
+              }
+            }
+          }
+          break;
+        }
+        case "perpendicular": {
+          const s1 = doc.segments.find((s) => s.id === constraint.seg1);
+          const s2 = doc.segments.find((s) => s.id === constraint.seg2);
+          if (s1?.type === "line" && s2?.type === "line") {
+            const a1 = pointMap.get(s1.p1), b1 = pointMap.get(s1.p2);
+            const a2 = pointMap.get(s2.p1), b2 = pointMap.get(s2.p2);
+            if (a1 && b1 && a2 && b2) {
+              const dx1 = b1.x - a1.x, dy1 = b1.y - a1.y;
+              const dx2 = b2.x - a2.x, dy2 = b2.y - a2.y;
+              // Dot product should be zero for perpendicular lines
+              const dot = dx1 * dx2 + dy1 * dy2;
+              const len1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
+              const len2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+              if (len1 > 1e-10 && len2 > 1e-10) {
+                const err = dot / (len1 * len2);
+                iterMax = Math.max(iterMax, Math.abs(err));
+                const nx1 = dx1 / len1, ny1 = dy1 / len1;
+                const c = err * 0.25;
+                if (!a1.fixed) { a1.x += nx1 * c * len2; a1.y += ny1 * c * len2; }
+                if (!b1.fixed) { b1.x -= nx1 * c * len2; b1.y -= ny1 * c * len2; }
+                const nx2 = dx2 / len2, ny2 = dy2 / len2;
+                if (!a2.fixed) { a2.x += nx2 * c * len1; a2.y += ny2 * c * len1; }
+                if (!b2.fixed) { b2.x -= nx2 * c * len1; b2.y -= ny2 * c * len1; }
+              }
+            }
+          }
+          break;
+        }
+        case "equal_length": {
+          const s1 = doc.segments.find((s) => s.id === constraint.seg1);
+          const s2 = doc.segments.find((s) => s.id === constraint.seg2);
+          if (s1?.type === "line" && s2?.type === "line") {
+            const a1 = pointMap.get(s1.p1), b1 = pointMap.get(s1.p2);
+            const a2 = pointMap.get(s2.p1), b2 = pointMap.get(s2.p2);
+            if (a1 && b1 && a2 && b2) {
+              const len1 = distance(a1, b1);
+              const len2 = distance(a2, b2);
+              if (len1 > 1e-10 && len2 > 1e-10) {
+                const err = len1 - len2;
+                iterMax = Math.max(iterMax, Math.abs(err));
+                const dir1x = (b1.x - a1.x) / len1, dir1y = (b1.y - a1.y) / len1;
+                const dir2x = (b2.x - a2.x) / len2, dir2y = (b2.y - a2.y) / len2;
+                const c = err * 0.25;
+                if (!a1.fixed) { a1.x += dir1x * c; a1.y += dir1y * c; }
+                if (!b1.fixed) { b1.x -= dir1x * c; b1.y -= dir1y * c; }
+                if (!a2.fixed) { a2.x -= dir2x * c; a2.y -= dir2y * c; }
+                if (!b2.fixed) { b2.x += dir2x * c; b2.y += dir2y * c; }
+              }
+            }
+          }
+          break;
+        }
+        case "angle": {
+          const s1 = doc.segments.find((s) => s.id === constraint.seg1);
+          const s2 = doc.segments.find((s) => s.id === constraint.seg2);
+          if (s1?.type === "line" && s2?.type === "line") {
+            const a1 = pointMap.get(s1.p1), b1 = pointMap.get(s1.p2);
+            const a2 = pointMap.get(s2.p1), b2 = pointMap.get(s2.p2);
+            if (a1 && b1 && a2 && b2) {
+              const dx1 = b1.x - a1.x, dy1 = b1.y - a1.y;
+              const dx2 = b2.x - a2.x, dy2 = b2.y - a2.y;
+              const dot = dx1 * dx2 + dy1 * dy2;
+              const cross = dx1 * dy2 - dy1 * dx2;
+              const currentAngle = Math.atan2(cross, dot);
+              const targetAngle = (constraint.angleDeg * Math.PI) / 180;
+              const err = currentAngle - targetAngle;
+              iterMax = Math.max(iterMax, Math.abs(err));
+              // Apply angular correction to second line
+              const len2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+              if (len2 > 1e-10 && !a2.fixed && !b2.fixed) {
+                const desiredAngle = Math.atan2(dy1, dx1) + targetAngle;
+                const nx = Math.cos(desiredAngle) * len2;
+                const ny = Math.sin(desiredAngle) * len2;
+                b2.x = a2.x + nx;
+                b2.y = a2.y + ny;
+              }
+            }
+          }
+          break;
+        }
+        case "radius": {
+          const seg = doc.segments.find((s) => s.id === constraint.segmentId);
+          if (seg && (seg.type === "circle" || seg.type === "arc")) {
+            const center = pointMap.get(seg.center);
+            if (center) {
+              const currentR = seg.type === "circle" ? seg.radius : (() => {
+                const start = pointMap.get(seg.start);
+                return start ? distance(center, start) : 0;
+              })();
+              const err = currentR - constraint.radiusMm;
+              iterMax = Math.max(iterMax, Math.abs(err));
+              // Adjust radius directly
+              if (seg.type === "circle") {
+                (seg as { radius: number }).radius = constraint.radiusMm;
+              }
+            }
+          }
+          break;
+        }
+        case "diameter": {
+          const seg = doc.segments.find((s) => s.id === constraint.segmentId);
+          if (seg && seg.type === "circle") {
+            const targetR = constraint.diameterMm / 2;
+            const err = seg.radius - targetR;
+            iterMax = Math.max(iterMax, Math.abs(err));
+            (seg as { radius: number }).radius = targetR;
+          }
+          break;
+        }
+        case "tangent": {
+          // Tangent between line and circle/arc: line endpoint moves to touch circle
+          const s1 = doc.segments.find((s) => s.id === constraint.seg1);
+          const s2 = doc.segments.find((s) => s.id === constraint.seg2);
+          if (s1?.type === "line" && s2?.type === "circle") {
+            const p1 = pointMap.get(s1.p1), p2 = pointMap.get(s1.p2);
+            const center = pointMap.get(s2.center);
+            if (p1 && p2 && center) {
+              // Distance from center to line should equal radius
+              const dx = p2.x - p1.x, dy = p2.y - p1.y;
+              const len = Math.sqrt(dx * dx + dy * dy);
+              if (len > 1e-10) {
+                const nx = -dy / len, ny = dx / len;
+                const dist = (center.x - p1.x) * nx + (center.y - p1.y) * ny;
+                const err = Math.abs(dist) - s2.radius;
+                iterMax = Math.max(iterMax, Math.abs(err));
+                const c = err * 0.5 * Math.sign(dist);
+                if (!p1.fixed) { p1.x += nx * c; p1.y += ny * c; }
+                if (!p2.fixed) { p2.x += nx * c; p2.y += ny * c; }
+              }
+            }
+          }
+          break;
+        }
+      }
+    }
+
+    maxResidual = Math.max(maxResidual, iterMax);
+    if (iterMax < tolerance) break;
+  }
+
+  // Build per-constraint residual list (re-evaluate once on final positions)
+  const diags: ConstraintDiagnostic[] = doc.constraints.map((c) => {
+    let residual = 0;
+    let dofCost = 1;
+    switch (c.type) {
+      case "coincident": {
+        const p1 = pointMap.get(c.p1);
+        const p2 = pointMap.get(c.p2);
+        if (p1 && p2) residual = distance(p1, p2);
+        dofCost = 2;
+        break;
+      }
+      case "fix_point":
+        residual = 0; // always satisfied after solve
+        dofCost = 2;
+        break;
+      case "distance": {
+        const p1 = pointMap.get(c.p1);
+        const p2 = pointMap.get(c.p2);
+        if (p1 && p2) residual = Math.abs(distance(p1, p2) - c.distanceMm);
+        break;
+      }
+      case "horizontal": {
+        const seg = doc.segments.find((s) => s.id === c.segmentId);
+        if (seg?.type === "line") {
+          const p1 = pointMap.get(seg.p1), p2 = pointMap.get(seg.p2);
+          if (p1 && p2) residual = Math.abs(p2.y - p1.y);
+        }
+        break;
+      }
+      case "vertical": {
+        const seg = doc.segments.find((s) => s.id === c.segmentId);
+        if (seg?.type === "line") {
+          const p1 = pointMap.get(seg.p1), p2 = pointMap.get(seg.p2);
+          if (p1 && p2) residual = Math.abs(p2.x - p1.x);
+        }
+        break;
+      }
+      default:
+        residual = maxResidual < tolerance ? 0 : 1;
+        break;
+    }
+    return { constraint: c, residual, satisfied: residual < tolerance, dofCost };
+  });
+
+  const freeDof = 2 * doc.points.filter((p) => !p.fixed).length;
+  const constraintDof = diags.reduce((s, d) => s + d.dofCost, 0);
+  const status: SolverDiagnostics["status"] =
+    constraintDof < freeDof ? "under-constrained" :
+    constraintDof > freeDof ? "over-constrained" :
+    "well-constrained";
+
+  return {
+    totalPoints: doc.points.length,
+    freeDof,
+    constraintDof,
+    status,
+    constraints: diags,
+    maxResidual,
+    converged: maxResidual < tolerance,
+    iterations,
+  };
+}
+
+// ---- Trim & Extend helpers -------------------------------------------------
+
+/** Find the point on a line segment closest to (x, y), optionally clamped to segment bounds. */
+function closestPointOnLine(
+  p1: SketchPoint,
+  p2: SketchPoint,
+  x: number,
+  y: number,
+  clamp: boolean,
+): { x: number; y: number; t: number } {
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-10) return { x: p1.x, y: p1.y, t: 0 };
+  let t = ((x - p1.x) * dx + (y - p1.y) * dy) / lenSq;
+  if (clamp) t = Math.max(0, Math.min(1, t));
+  return { x: p1.x + t * dx, y: p1.y + t * dy, t };
+}
+
+/** Find the nearest line segment to a click point. Returns segment + distance. */
+function findNearestSegment(
+  doc: SketchDocument,
+  x: number,
+  y: number,
+): { segment: SketchSegment; distance: number } | null {
+  const pointMap = new Map<string, SketchPoint>();
+  for (const p of doc.points) pointMap.set(p.id, p);
+
+  let best: { segment: SketchSegment; distance: number } | null = null;
+
+  for (const seg of doc.segments) {
+    if (seg.type === "line") {
+      const p1 = pointMap.get(seg.p1);
+      const p2 = pointMap.get(seg.p2);
+      if (!p1 || !p2) continue;
+      const closest = closestPointOnLine(p1, p2, x, y, true);
+      const d = Math.sqrt((closest.x - x) ** 2 + (closest.y - y) ** 2);
+      if (!best || d < best.distance) best = { segment: seg, distance: d };
+    } else if (seg.type === "circle") {
+      const center = pointMap.get(seg.center);
+      if (!center) continue;
+      const dist = Math.sqrt((center.x - x) ** 2 + (center.y - y) ** 2);
+      const d = Math.abs(dist - seg.radius);
+      if (!best || d < best.distance) best = { segment: seg, distance: d };
+    } else if (seg.type === "arc") {
+      const center = pointMap.get(seg.center);
+      if (!center) continue;
+      const dist = Math.sqrt((center.x - x) ** 2 + (center.y - y) ** 2);
+      const start = pointMap.get(seg.start);
+      const r = start ? distance(center, start) : 0;
+      const d = Math.abs(dist - r);
+      if (!best || d < best.distance) best = { segment: seg, distance: d };
+    }
+  }
+
+  return best;
+}
+
+/** Find the intersection of two infinite lines defined by their endpoints. Returns null if parallel. */
+function lineLineIntersection(
+  a1: SketchPoint, a2: SketchPoint,
+  b1: SketchPoint, b2: SketchPoint,
+): { x: number; y: number } | null {
+  const dx1 = a2.x - a1.x, dy1 = a2.y - a1.y;
+  const dx2 = b2.x - b1.x, dy2 = b2.y - b1.y;
+  const denom = dx1 * dy2 - dy1 * dx2;
+  if (Math.abs(denom) < 1e-10) return null; // parallel
+  const t = ((b1.x - a1.x) * dy2 - (b1.y - a1.y) * dx2) / denom;
+  return { x: a1.x + t * dx1, y: a1.y + t * dy1 };
+}
+
+/**
+ * Trim: shorten a line segment to the click point. If the click is near
+ * another segment, trim to that intersection instead.
+ */
+function trimSegment(
+  doc: SketchDocument,
+  targetSegId: string,
+  clickX: number,
+  clickY: number,
+): SketchDocument {
+  const pointMap = new Map<string, SketchPoint>();
+  for (const p of doc.points) pointMap.set(p.id, p);
+
+  const target = doc.segments.find((s) => s.id === targetSegId);
+  if (!target || target.type !== "line") return doc;
+
+  const p1 = pointMap.get(target.p1);
+  const p2 = pointMap.get(target.p2);
+  if (!p1 || !p2) return doc;
+
+  // Find the nearest other line segment to the click point for intersection trim.
+  let trimPoint: { x: number; y: number } | null = null;
+  let minDist = 30; // snap threshold in px
+
+  for (const seg of doc.segments) {
+    if (seg.id === targetSegId || seg.type !== "line") continue;
+    const a = pointMap.get(seg.p1);
+    const b = pointMap.get(seg.p2);
+    if (!a || !b) continue;
+    const ix = lineLineIntersection(p1, p2, a, b);
+    if (ix) {
+      const d = Math.sqrt((ix.x - clickX) ** 2 + (ix.y - clickY) ** 2);
+      if (d < minDist) { minDist = d; trimPoint = ix; }
+    }
+  }
+
+  // If no intersection found, trim to click point on the line
+  if (!trimPoint) {
+    const closest = closestPointOnLine(p1, p2, clickX, clickY, true);
+    trimPoint = { x: closest.x, y: closest.y };
+  }
+
+  // Decide which endpoint to move: the one closest to the click
+  const d1 = Math.sqrt((p1.x - clickX) ** 2 + (p1.y - clickY) ** 2);
+  const d2 = Math.sqrt((p2.x - clickX) ** 2 + (p2.y - clickY) ** 2);
+
+  const points = doc.points.map((p) => {
+    if (p.id === (d1 < d2 ? target.p1 : target.p2)) {
+      return { ...p, x: trimPoint!.x, y: trimPoint!.y };
+    }
+    return p;
+  });
+
+  return { ...doc, points, metadata: { ...doc.metadata, modified: new Date().toISOString() } };
+}
+
+/**
+ * Extend: lengthen a line segment to meet the nearest intersection with
+ * another segment. If no intersection is found, extend by a fixed amount
+ * in the direction away from the click.
+ */
+function extendSegment(
+  doc: SketchDocument,
+  targetSegId: string,
+  clickX: number,
+  clickY: number,
+): SketchDocument {
+  const pointMap = new Map<string, SketchPoint>();
+  for (const p of doc.points) pointMap.set(p.id, p);
+
+  const target = doc.segments.find((s) => s.id === targetSegId);
+  if (!target || target.type !== "line") return doc;
+
+  const p1 = pointMap.get(target.p1);
+  const p2 = pointMap.get(target.p2);
+  if (!p1 || !p2) return doc;
+
+  // Determine which endpoint is closest to the click — that's the one to extend.
+  const d1 = Math.sqrt((p1.x - clickX) ** 2 + (p1.y - clickY) ** 2);
+  const d2 = Math.sqrt((p2.x - clickX) ** 2 + (p2.y - clickY) ** 2);
+  const extendP1 = d1 < d2;
+
+  // Find the nearest intersection with another line.
+  let bestIx: { x: number; y: number } | null = null;
+  let bestDist = Infinity;
+
+  for (const seg of doc.segments) {
+    if (seg.id === targetSegId || seg.type !== "line") continue;
+    const a = pointMap.get(seg.p1);
+    const b = pointMap.get(seg.p2);
+    if (!a || !b) continue;
+    const ix = lineLineIntersection(p1, p2, a, b);
+    if (ix) {
+      // Only consider intersections in the extend direction.
+      const toIx = extendP1
+        ? Math.sqrt((ix.x - p1.x) ** 2 + (ix.y - p1.y) ** 2)
+        : Math.sqrt((ix.x - p2.x) ** 2 + (ix.y - p2.y) ** 2);
+      // Verify the intersection is in the correct direction (not behind the endpoint).
+      const dirX = extendP1 ? p1.x - p2.x : p2.x - p1.x;
+      const dirY = extendP1 ? p1.y - p2.y : p2.y - p1.y;
+      const toIxX = ix.x - (extendP1 ? p1.x : p2.x);
+      const toIxY = ix.y - (extendP1 ? p1.y : p2.y);
+      if (dirX * toIxX + dirY * toIxY > 0 && toIx < bestDist) {
+        bestDist = toIx;
+        bestIx = ix;
+      }
+    }
+  }
+
+  if (!bestIx) {
+    // No intersection found — extend by 50 units in the direction away from click.
+    const dirX = extendP1 ? p1.x - p2.x : p2.x - p1.x;
+    const dirY = extendP1 ? p1.y - p2.y : p2.y - p1.y;
+    const len = Math.sqrt(dirX * dirX + dirY * dirY);
+    if (len < 1e-10) return doc;
+    bestIx = {
+      x: (extendP1 ? p1.x : p2.x) + (dirX / len) * 50,
+      y: (extendP1 ? p1.y : p2.y) + (dirY / len) * 50,
+    };
+  }
+
+  const points = doc.points.map((p) => {
+    if (p.id === (extendP1 ? target.p1 : target.p2)) {
+      return { ...p, x: bestIx!.x, y: bestIx!.y };
+    }
+    return p;
+  });
+
+  return { ...doc, points, metadata: { ...doc.metadata, modified: new Date().toISOString() } };
+}
+
+// ---- Constraint Solver (simplified Newton-Raphson) -------------------------
+
+function solveConstraints(doc: SketchDocument, maxIterations = 50, tolerance = 1e-6): SketchDocument {
+  const points = doc.points.map((p) => ({ ...p }));
+  const pointMap = new Map<string, SketchPoint>();
+  for (const p of points) pointMap.set(p.id, p);
+
+  for (let iter = 0; iter < maxIterations; iter++) {
+    let maxResidual = 0;
+
+    for (const constraint of doc.constraints) {
+      switch (constraint.type) {
+        case "coincident": {
+          const p1 = pointMap.get(constraint.p1);
+          const p2 = pointMap.get(constraint.p2);
+          if (p1 && p2 && !p1.fixed && !p2.fixed) {
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+            p1.x += dx * 0.5;
+            p1.y += dy * 0.5;
+            p2.x -= dx * 0.5;
+            p2.y -= dy * 0.5;
+            maxResidual = Math.max(maxResidual, Math.abs(dx), Math.abs(dy));
+          } else if (p1 && p2 && p1.fixed) {
+            p2.x = p1.x;
+            p2.y = p1.y;
+          } else if (p1 && p2 && p2.fixed) {
+            p1.x = p2.x;
+            p1.y = p2.y;
+          }
+          break;
+        }
+        case "fix_point": {
+          const p = pointMap.get(constraint.pointId);
+          if (p) {
+            p.x = constraint.x;
+            p.y = constraint.y;
+            p.fixed = true;
+          }
+          break;
+        }
+        case "distance": {
+          const p1 = pointMap.get(constraint.p1);
+          const p2 = pointMap.get(constraint.p2);
+          if (p1 && p2) {
+            const d = distance(p1, p2);
+            if (d > 1e-10) {
+              const error = d - constraint.distanceMm;
+              maxResidual = Math.max(maxResidual, Math.abs(error));
+              const dx = (p2.x - p1.x) / d;
+              const dy = (p2.y - p1.y) / d;
+              const correction = error * 0.5;
+              if (!p1.fixed) { p1.x += dx * correction; p1.y += dy * correction; }
+              if (!p2.fixed) { p2.x -= dx * correction; p2.y -= dy * correction; }
+            }
+          }
+          break;
+        }
+        case "horizontal": {
+          const seg = doc.segments.find((s) => s.id === constraint.segmentId);
+          if (seg && seg.type === "line") {
+            const p1 = pointMap.get(seg.p1);
+            const p2 = pointMap.get(seg.p2);
+            if (p1 && p2) {
+              const err = p2.y - p1.y;
+              maxResidual = Math.max(maxResidual, Math.abs(err));
+              if (!p1.fixed) p1.y += err * 0.5;
+              if (!p2.fixed) p2.y -= err * 0.5;
+            }
+          }
+          break;
+        }
+        case "vertical": {
+          const seg = doc.segments.find((s) => s.id === constraint.segmentId);
+          if (seg && seg.type === "line") {
+            const p1 = pointMap.get(seg.p1);
+            const p2 = pointMap.get(seg.p2);
+            if (p1 && p2) {
+              const err = p2.x - p1.x;
+              maxResidual = Math.max(maxResidual, Math.abs(err));
+              if (!p1.fixed) p1.x += err * 0.5;
+              if (!p2.fixed) p2.x -= err * 0.5;
+            }
+          }
+          break;
+        }
+        case "parallel": {
+          const s1 = doc.segments.find((s) => s.id === constraint.seg1);
+          const s2 = doc.segments.find((s) => s.id === constraint.seg2);
+          if (s1?.type === "line" && s2?.type === "line") {
+            const a1 = pointMap.get(s1.p1), b1 = pointMap.get(s1.p2);
+            const a2 = pointMap.get(s2.p1), b2 = pointMap.get(s2.p2);
+            if (a1 && b1 && a2 && b2) {
+              const dx1 = b1.x - a1.x, dy1 = b1.y - a1.y;
+              const dx2 = b2.x - a2.x, dy2 = b2.y - a2.y;
+              const cross = dx1 * dy2 - dy1 * dx2;
+              const len1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
+              const len2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+              if (len1 > 1e-10 && len2 > 1e-10) {
+                const err = cross / (len1 * len2);
+                maxResidual = Math.max(maxResidual, Math.abs(err));
+                const nx1 = -dy1 / len1, ny1 = dx1 / len1;
+                const c = err * 0.25;
+                if (!a1.fixed) { a1.x += nx1 * c * len2; a1.y += ny1 * c * len2; }
+                if (!b1.fixed) { b1.x -= nx1 * c * len2; b1.y -= ny1 * c * len2; }
+                const nx2 = -dy2 / len2, ny2 = dx2 / len2;
+                if (!a2.fixed) { a2.x -= nx2 * c * len1; a2.y -= ny2 * c * len1; }
+                if (!b2.fixed) { b2.x += nx2 * c * len1; b2.y += ny2 * c * len1; }
+              }
+            }
+          }
+          break;
+        }
+        case "perpendicular": {
+          const s1 = doc.segments.find((s) => s.id === constraint.seg1);
+          const s2 = doc.segments.find((s) => s.id === constraint.seg2);
+          if (s1?.type === "line" && s2?.type === "line") {
+            const a1 = pointMap.get(s1.p1), b1 = pointMap.get(s1.p2);
+            const a2 = pointMap.get(s2.p1), b2 = pointMap.get(s2.p2);
+            if (a1 && b1 && a2 && b2) {
+              const dx1 = b1.x - a1.x, dy1 = b1.y - a1.y;
+              const dx2 = b2.x - a2.x, dy2 = b2.y - a2.y;
+              const dot = dx1 * dx2 + dy1 * dy2;
+              const len1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
+              const len2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+              if (len1 > 1e-10 && len2 > 1e-10) {
+                const err = dot / (len1 * len2);
+                maxResidual = Math.max(maxResidual, Math.abs(err));
+                const nx1 = dx1 / len1, ny1 = dy1 / len1;
+                const c = err * 0.25;
+                if (!a1.fixed) { a1.x += nx1 * c * len2; a1.y += ny1 * c * len2; }
+                if (!b1.fixed) { b1.x -= nx1 * c * len2; b1.y -= ny1 * c * len2; }
+                const nx2 = dx2 / len2, ny2 = dy2 / len2;
+                if (!a2.fixed) { a2.x += nx2 * c * len1; a2.y += ny2 * c * len1; }
+                if (!b2.fixed) { b2.x -= nx2 * c * len1; b2.y -= ny2 * c * len1; }
+              }
+            }
+          }
+          break;
+        }
+        case "equal_length": {
+          const s1 = doc.segments.find((s) => s.id === constraint.seg1);
+          const s2 = doc.segments.find((s) => s.id === constraint.seg2);
+          if (s1?.type === "line" && s2?.type === "line") {
+            const a1 = pointMap.get(s1.p1), b1 = pointMap.get(s1.p2);
+            const a2 = pointMap.get(s2.p1), b2 = pointMap.get(s2.p2);
+            if (a1 && b1 && a2 && b2) {
+              const len1 = distance(a1, b1);
+              const len2 = distance(a2, b2);
+              if (len1 > 1e-10 && len2 > 1e-10) {
+                const err = len1 - len2;
+                maxResidual = Math.max(maxResidual, Math.abs(err));
+                const dir1x = (b1.x - a1.x) / len1, dir1y = (b1.y - a1.y) / len1;
+                const dir2x = (b2.x - a2.x) / len2, dir2y = (b2.y - a2.y) / len2;
+                const c = err * 0.25;
+                if (!a1.fixed) { a1.x += dir1x * c; a1.y += dir1y * c; }
+                if (!b1.fixed) { b1.x -= dir1x * c; b1.y -= dir1y * c; }
+                if (!a2.fixed) { a2.x -= dir2x * c; a2.y -= dir2y * c; }
+                if (!b2.fixed) { b2.x += dir2x * c; b2.y += dir2y * c; }
+              }
+            }
+          }
+          break;
+        }
+        case "angle": {
+          const s1 = doc.segments.find((s) => s.id === constraint.seg1);
+          const s2 = doc.segments.find((s) => s.id === constraint.seg2);
+          if (s1?.type === "line" && s2?.type === "line") {
+            const a1 = pointMap.get(s1.p1), b1 = pointMap.get(s1.p2);
+            const a2 = pointMap.get(s2.p1), b2 = pointMap.get(s2.p2);
+            if (a1 && b1 && a2 && b2) {
+              const dx1 = b1.x - a1.x, dy1 = b1.y - a1.y;
+              const dx2 = b2.x - a2.x, dy2 = b2.y - a2.y;
+              const dot = dx1 * dx2 + dy1 * dy2;
+              const cross = dx1 * dy2 - dy1 * dx2;
+              const currentAngle = Math.atan2(cross, dot);
+              const targetAngle = (constraint.angleDeg * Math.PI) / 180;
+              const err = currentAngle - targetAngle;
+              maxResidual = Math.max(maxResidual, Math.abs(err));
+              const len2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+              if (len2 > 1e-10 && !a2.fixed && !b2.fixed) {
+                const desiredAngle = Math.atan2(dy1, dx1) + targetAngle;
+                b2.x = a2.x + Math.cos(desiredAngle) * len2;
+                b2.y = a2.y + Math.sin(desiredAngle) * len2;
+              }
+            }
+          }
+          break;
+        }
+        case "radius": {
+          const seg = doc.segments.find((s) => s.id === constraint.segmentId);
+          if (seg && seg.type === "circle") {
+            const err = seg.radius - constraint.radiusMm;
+            maxResidual = Math.max(maxResidual, Math.abs(err));
+            (seg as { radius: number }).radius = constraint.radiusMm;
+          }
+          break;
+        }
+        case "diameter": {
+          const seg = doc.segments.find((s) => s.id === constraint.segmentId);
+          if (seg && seg.type === "circle") {
+            const targetR = constraint.diameterMm / 2;
+            const err = seg.radius - targetR;
+            maxResidual = Math.max(maxResidual, Math.abs(err));
+            (seg as { radius: number }).radius = targetR;
+          }
+          break;
+        }
+        case "tangent": {
+          const s1 = doc.segments.find((s) => s.id === constraint.seg1);
+          const s2 = doc.segments.find((s) => s.id === constraint.seg2);
+          if (s1?.type === "line" && s2?.type === "circle") {
+            const p1 = pointMap.get(s1.p1), p2 = pointMap.get(s1.p2);
+            const center = pointMap.get(s2.center);
+            if (p1 && p2 && center) {
+              const dx = p2.x - p1.x, dy = p2.y - p1.y;
+              const len = Math.sqrt(dx * dx + dy * dy);
+              if (len > 1e-10) {
+                const nx = -dy / len, ny = dx / len;
+                const dist = (center.x - p1.x) * nx + (center.y - p1.y) * ny;
+                const err = Math.abs(dist) - s2.radius;
+                maxResidual = Math.max(maxResidual, Math.abs(err));
+                const c = err * 0.5 * Math.sign(dist);
+                if (!p1.fixed) { p1.x += nx * c; p1.y += ny * c; }
+                if (!p2.fixed) { p2.x += nx * c; p2.y += ny * c; }
+              }
+            }
+          }
+          break;
+        }
+      }
+    }
+
+    if (maxResidual < tolerance) break;
+  }
+
+  return {
+    ...doc,
+    points,
+    metadata: { ...doc.metadata, modified: new Date().toISOString() },
+  };
+}
+
+// ---- React Component -------------------------------------------------------
+
+export function SketchCanvas({
+  initialDocument,
+  onChange,
+  onExportSVG,
+  onSolveRequest,
+  width = 800,
+  height = 600,
+  gridSnap = true,
+  gridSize = 10,
+}: SketchCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [doc, setDoc] = useState<SketchDocument>(initialDocument ?? emptyDocument());
+  const [tool, setTool] = useState<SketchTool>("select");
+  const [drawing, setDrawing] = useState<{ startX: number; startY: number } | null>(null);
+  const [hoverPoint, setHoverPoint] = useState<string | null>(null);
+  const [selectedEntity, setSelectedEntity] = useState<string | null>(null);
+  const [diagnostics, setDiagnostics] = useState<SolverDiagnostics | null>(null);
+
+  const getCanvasCoords = useCallback(
+    (e: React.MouseEvent<HTMLCanvasElement>): { x: number; y: number } => {
+      const canvas = canvasRef.current;
+      if (!canvas) return { x: 0, y: 0 };
+      const rect = canvas.getBoundingClientRect();
+      let x = e.clientX - rect.left;
+      let y = e.clientY - rect.top;
+      if (gridSnap) {
+        x = snapToGrid(x, gridSize);
+        y = snapToGrid(y, gridSize);
+      }
+      return { x, y };
+    },
+    [gridSnap, gridSize]
+  );
+
+  const updateDoc = useCallback(
+    (updater: (prev: SketchDocument) => SketchDocument) => {
+      setDoc((prev) => {
+        const next = updater(prev);
+        onChange?.(next);
+        return next;
+      });
+    },
+    [onChange]
+  );
+
+  const handleMouseDown = useCallback(
+    (e: React.MouseEvent<HTMLCanvasElement>) => {
+      const { x, y } = getCanvasCoords(e);
+
+      switch (tool) {
+        case "point": {
+          const id = newId();
+          updateDoc((prev) => ({
+            ...prev,
+            points: [...prev.points, { id, x, y, fixed: false }],
+          }));
+          break;
+        }
+        case "line":
+        case "arc":
+        case "circle":
+        case "dimension": {
+          setDrawing({ startX: x, startY: y });
+          break;
+        }
+        case "trim": {
+          const hit = findNearestSegment(doc, x, y);
+          if (hit && hit.distance < 20 && hit.segment.type === "line") {
+            updateDoc((prev) => trimSegment(prev, hit.segment.id, x, y));
+          }
+          break;
+        }
+        case "extend": {
+          const hit = findNearestSegment(doc, x, y);
+          if (hit && hit.distance < 20 && hit.segment.type === "line") {
+            updateDoc((prev) => extendSegment(prev, hit.segment.id, x, y));
+          }
+          break;
+        }
+        case "select": {
+          // Find nearest point
+          let nearest: string | null = null;
+          let minDist = 15;
+          for (const p of doc.points) {
+            const d = Math.sqrt((p.x - x) ** 2 + (p.y - y) ** 2);
+            if (d < minDist) {
+              minDist = d;
+              nearest = p.id;
+            }
+          }
+          setSelectedEntity(nearest);
+          break;
+        }
+      }
+    },
+    [tool, getCanvasCoords, updateDoc, doc.points]
+  );
+
+  const handleMouseUp = useCallback(
+    (e: React.MouseEvent<HTMLCanvasElement>) => {
+      if (!drawing) return;
+      const { x, y } = getCanvasCoords(e);
+
+      switch (tool) {
+        case "line": {
+          const p1Id = newId();
+          const p2Id = newId();
+          const segId = newId();
+          updateDoc((prev) => ({
+            ...prev,
+            points: [
+              ...prev.points,
+              { id: p1Id, x: drawing.startX, y: drawing.startY, fixed: false },
+              { id: p2Id, x, y, fixed: false },
+            ],
+            segments: [...prev.segments, { id: segId, type: "line", p1: p1Id, p2: p2Id }],
+          }));
+          break;
+        }
+        case "circle": {
+          const centerId = newId();
+          const r = Math.sqrt((x - drawing.startX) ** 2 + (y - drawing.startY) ** 2);
+          const segId = newId();
+          updateDoc((prev) => ({
+            ...prev,
+            points: [...prev.points, { id: centerId, x: drawing.startX, y: drawing.startY, fixed: false }],
+            segments: [...prev.segments, { id: segId, type: "circle", center: centerId, radius: r }],
+          }));
+          break;
+        }
+      }
+
+      setDrawing(null);
+    },
+    [drawing, tool, getCanvasCoords, updateDoc]
+  );
+
+  // ---- Render ---------------------------------------------------------------
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, width, height);
+
+    // Grid
+    ctx.strokeStyle = "#1a2332";
+    ctx.lineWidth = 0.5;
+    for (let x = 0; x < width; x += gridSize) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+      ctx.stroke();
+    }
+    for (let y = 0; y < height; y += gridSize) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+      ctx.stroke();
+    }
+
+    const pointMap = new Map<string, SketchPoint>();
+    for (const p of doc.points) pointMap.set(p.id, p);
+
+    // Segments
+    ctx.strokeStyle = "#e0e0e0";
+    ctx.lineWidth = 1.5;
+    for (const seg of doc.segments) {
+      switch (seg.type) {
+        case "line": {
+          const p1 = pointMap.get(seg.p1);
+          const p2 = pointMap.get(seg.p2);
+          if (p1 && p2) {
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.stroke();
+          }
+          break;
+        }
+        case "circle": {
+          const center = pointMap.get(seg.center);
+          if (center) {
+            ctx.beginPath();
+            ctx.arc(center.x, center.y, seg.radius, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          break;
+        }
+        case "arc": {
+          const center = pointMap.get(seg.center);
+          const start = pointMap.get(seg.start);
+          const end = pointMap.get(seg.end);
+          if (center && start && end) {
+            const r = distance(center, start);
+            const startAngle = Math.atan2(start.y - center.y, start.x - center.x);
+            const endAngle = Math.atan2(end.y - center.y, end.x - center.x);
+            ctx.beginPath();
+            ctx.arc(center.x, center.y, r, startAngle, endAngle, seg.clockwise);
+            ctx.stroke();
+          }
+          break;
+        }
+      }
+    }
+
+    // Points
+    for (const p of doc.points) {
+      const isSelected = selectedEntity === p.id;
+      const isHover = hoverPoint === p.id;
+      ctx.fillStyle = isSelected ? "#00d4c8" : isHover ? "#4a9eff" : "#8899aa";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.fixed ? 5 : 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (p.fixed) {
+        ctx.strokeStyle = "#00d4c8";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(p.x - 7, p.y - 7);
+        ctx.lineTo(p.x + 7, p.y - 7);
+        ctx.lineTo(p.x + 7, p.y + 7);
+        ctx.stroke();
+      }
+    }
+
+    // Dimension annotations
+    ctx.font = "10px monospace";
+    ctx.fillStyle = "#667788";
+    for (const c of doc.constraints) {
+      if (c.type === "distance") {
+        const p1 = pointMap.get(c.p1);
+        const p2 = pointMap.get(c.p2);
+        if (p1 && p2) {
+          const mx = (p1.x + p2.x) / 2;
+          const my = (p1.y + p2.y) / 2;
+          ctx.fillText(`${c.distanceMm.toFixed(1)} mm`, mx + 5, my - 5);
+        }
+      }
+    }
+
+    // Drawing preview
+    if (drawing) {
+      ctx.strokeStyle = "#00d4c880";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      if (tool === "line") {
+        // Will be drawn on mouse move
+      }
+      ctx.setLineDash([]);
+    }
+  }, [doc, width, height, gridSize, selectedEntity, hoverPoint, drawing, tool]);
+
+  // ---- Export ----------------------------------------------------------------
+
+  const handleExportSVG = useCallback(() => {
+    const svg = documentToSVG(doc, width, height);
+    onExportSVG?.(svg);
+  }, [doc, width, height, onExportSVG]);
+
+  const handleSolve = useCallback(async () => {
+    if (onSolveRequest) {
+      const solved = await onSolveRequest(doc);
+      if (solved) {
+        setDoc(solved);
+        onChange?.(solved);
+        setDiagnostics(evaluateDiagnostics(solved));
+      }
+    } else {
+      updateDoc((prev) => {
+        const solved = solveConstraints(prev);
+        setDiagnostics(evaluateDiagnostics(solved));
+        return solved;
+      });
+    }
+  }, [doc, onSolveRequest, onChange, updateDoc]);
+
+  // ---- Toolbar ---------------------------------------------------------------
+
+  const tools: { id: SketchTool; label: string; icon: string }[] = [
+    { id: "select", label: "Select", icon: "⊹" },
+    { id: "point", label: "Point", icon: "•" },
+    { id: "line", label: "Line", icon: "╲" },
+    { id: "arc", label: "Arc", icon: "◠" },
+    { id: "circle", label: "Circle", icon: "○" },
+    { id: "spline", label: "Spline", icon: "∿" },
+    { id: "dimension", label: "Dim", icon: "↔" },
+    { id: "trim", label: "Trim", icon: "✂" },
+    { id: "extend", label: "Extend", icon: "⟶" },
+  ];
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {/* Toolbar */}
+      <div style={{ display: "flex", gap: 4, padding: "4px 0" }}>
+        {tools.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setTool(t.id)}
+            title={t.label}
+            style={{
+              padding: "4px 8px",
+              background: tool === t.id ? "#00d4c8" : "#1a2332",
+              color: tool === t.id ? "#0a0f14" : "#8899aa",
+              border: "1px solid #2a3a4a",
+              borderRadius: 4,
+              cursor: "pointer",
+              fontSize: 12,
+              fontFamily: "monospace",
+            }}
+          >
+            {t.icon} {t.label}
+          </button>
+        ))}
+        <div style={{ flex: 1 }} />
+        <button
+          onClick={handleSolve}
+          style={{
+            padding: "4px 12px",
+            background: "#1a2332",
+            color: "#00d4c8",
+            border: "1px solid #00d4c840",
+            borderRadius: 4,
+            cursor: "pointer",
+            fontSize: 12,
+            fontFamily: "monospace",
+          }}
+        >
+          Solve
+        </button>
+        <button
+          onClick={handleExportSVG}
+          style={{
+            padding: "4px 12px",
+            background: "#1a2332",
+            color: "#4a9eff",
+            border: "1px solid #4a9eff40",
+            borderRadius: 4,
+            cursor: "pointer",
+            fontSize: 12,
+            fontFamily: "monospace",
+          }}
+        >
+          Export SVG
+        </button>
+      </div>
+
+      {/* Canvas */}
+      <canvas
+        ref={canvasRef}
+        width={width}
+        height={height}
+        onMouseDown={handleMouseDown}
+        onMouseUp={handleMouseUp}
+        onMouseMove={(e) => {
+          const { x, y } = getCanvasCoords(e);
+          let nearest: string | null = null;
+          let minDist = 15;
+          for (const p of doc.points) {
+            const d = Math.sqrt((p.x - x) ** 2 + (p.y - y) ** 2);
+            if (d < minDist) {
+              minDist = d;
+              nearest = p.id;
+            }
+          }
+          setHoverPoint(nearest);
+        }}
+        style={{
+          background: "#0a0f14",
+          border: "1px solid #2a3a4a",
+          borderRadius: 4,
+          cursor: tool === "select" ? "default" : "crosshair",
+        }}
+      />
+
+      {/* Status bar */}
+      <div
+        style={{
+          display: "flex",
+          gap: 16,
+          fontSize: 11,
+          fontFamily: "monospace",
+          color: "#667788",
+          padding: "2px 0",
+        }}
+      >
+        <span>Points: {doc.points.length}</span>
+        <span>Segments: {doc.segments.length}</span>
+        <span>Constraints: {doc.constraints.length}</span>
+        <span>Tool: {tool}</span>
+        {selectedEntity && <span>Selected: {selectedEntity}</span>}
+      </div>
+
+      {/* Solver Diagnostics Panel */}
+      {diagnostics && (
+        <div
+          style={{
+            padding: 8,
+            background: "#111a24",
+            border: `1px solid ${diagnostics.status === "well-constrained" ? "#00d4c840" : diagnostics.status === "over-constrained" ? "#ff6b6b40" : "#f0a03040"}`,
+            borderRadius: 4,
+            fontSize: 11,
+            fontFamily: "monospace",
+            color: "#8899aa",
+            maxHeight: 200,
+            overflow: "auto",
+          }}
+        >
+          <div style={{ display: "flex", gap: 16, marginBottom: 4 }}>
+            <span style={{
+              color: diagnostics.status === "well-constrained" ? "#00d4c8" : diagnostics.status === "over-constrained" ? "#ff6b6b" : "#f0a030",
+              fontWeight: "bold",
+            }}>
+              {diagnostics.status === "well-constrained" ? "✓ Well-Constrained" :
+               diagnostics.status === "over-constrained" ? "✗ Over-Constrained" :
+               "△ Under-Constrained"}
+            </span>
+            <span>DOF: {diagnostics.freeDof} free / {diagnostics.constraintDof} constrained</span>
+            <span>Iterations: {diagnostics.iterations}</span>
+            <span>Max Residual: {diagnostics.maxResidual.toExponential(2)}</span>
+          </div>
+          <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 4 }}>
+            <thead>
+              <tr style={{ color: "#667788", textAlign: "left" }}>
+                <th style={{ padding: "2px 8px 2px 0" }}>Constraint</th>
+                <th style={{ padding: "2px 8px" }}>Residual</th>
+                <th style={{ padding: "2px 8px" }}>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {diagnostics.constraints.map((d, i) => (
+                <tr key={i}>
+                  <td style={{ padding: "1px 8px 1px 0" }}>{d.constraint.type}</td>
+                  <td style={{ padding: "1px 8px" }}>{d.residual.toExponential(2)}</td>
+                  <td style={{ padding: "1px 8px", color: d.satisfied ? "#00d4c8" : "#ff6b6b" }}>
+                    {d.satisfied ? "✓" : "✗"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default SketchCanvas;

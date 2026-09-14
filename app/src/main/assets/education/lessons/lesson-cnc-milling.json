@@ -1,0 +1,120 @@
+{
+  "id": "lesson-cnc-milling",
+  "contentVersion": "1.0.0",
+  "schemaVersion": 1,
+  "moduleId": "cam-foundations",
+  "title": "CNC Milling: Tools, Feeds, and Toolpaths",
+  "description": "Learn the fundamentals of CNC milling: tool selection, cutting parameters, feed rates, and toolpath strategies.",
+  "domain": "mechanical",
+  "level": "ADVANCED",
+  "estimatedMinutes": 45,
+  "prerequisites": ["lesson-cam"],
+  "learningObjectives": [
+    "Select appropriate milling tools for different operations",
+    "Calculate feeds and speeds for common materials",
+    "Understand toolpath strategies: contour, pocket, drill",
+    "Interpret G-code for basic milling operations"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "milling-tools",
+      "title": "Milling Tools and Selection",
+      "content": "# CNC Milling Tools\n\n## Common Milling Tools\n\n| Tool | Use | Typical Diameter |\n|---|---|---|\n| **Flat end mill** | General purpose, flat-bottomed cuts | 3–25mm |\n| **Ball end mill** | 3D contours, smooth curved surfaces | 2–20mm |\n| **Bull nose end mill** | Flat bottom with rounded corners | 6–25mm |\n| **Drill bit** | Holes (plunge only) | 1–50mm |\n| **Chamfer mill** | Chamfering edges | 10–90° angle |\n| **Face mill** | Large flat surfaces | 50–150mm |\n\n## Tool Materials\n\n| Material | Use Case | Hardness |\n|---|---|---|\n| **HSS** | General purpose, low cost | 62–65 HRC |\n| **Carbide** | High speed, most common | 89–93 HRA |\n| **Ceramic** | Hard materials, high speed | Very hard, brittle |\n| **CBN** | Hardened steel (>55 HRC) | Extremely hard |\n| **PCD** | Aluminium, composites | Diamond-hard |\n\n## Tool Selection Rules\n\n1. **Largest possible tool** that fits the feature — stiffer, faster\n2. **Shortest possible tool** that reaches the depth — less vibration\n3. **Carbide** for production, HSS for prototyping\n4. **Ball end mill** for 3D surfaces, flat end mill for pockets\n\n> **Manufacturing tip:** Always check tool reach vs feature depth. A tool that's too short won't reach; a tool that's too long will chatter and produce poor surface finish."
+    },
+    {
+      "type": "text",
+      "id": "feeds-speeds",
+      "title": "Feeds, Speeds, and Chip Load",
+      "content": "# Feeds and Speeds\n\n## Spindle Speed (RPM)\n\nThe spindle speed is calculated from:\n\n**RPM = (Vc × 1000) / (π × D)**\n\nWhere:\n- Vc = cutting speed (m/min) — material dependent\n- D = tool diameter (mm)\n\n| Material | Vc (m/min) with Carbide |\n|---|---|\n| Aluminium | 200–400 |\n| Mild steel | 80–150 |\n| Stainless steel | 40–80 |\n| Titanium | 30–60 |\n| Cast iron | 60–120 |\n\n## Feed Rate (mm/min)\n\nThe feed rate is calculated from:\n\n**Feed = RPM × N × fz**\n\nWhere:\n- N = number of flutes\n- fz = feed per tooth (chip load) — typically 0.05–0.15mm\n\n## Chip Load\n\nThe **chip load** (fz) is the thickness of material each tooth removes:\n- Too small: tool rubs instead of cuts → heat, wear\n- Too large: tool deflects or breaks → poor finish, tool failure\n- Optimal: clean cutting action, good chip formation\n\n| Material | fz (mm/tooth) for 10mm end mill |\n|---|---|\n| Aluminium | 0.08–0.15 |\n| Mild steel | 0.05–0.10 |\n| Stainless steel | 0.04–0.08 |\n| Titanium | 0.03–0.06 |\n\n## Depth and Width of Cut\n\n| Parameter | Roughing | Finishing |\n|---|---|---|\n| Depth of cut | 1–2× tool diameter | 0.1–0.5mm |\n| Width of cut | 50–70% tool diameter | 5–10% tool diameter |\n\n> **CNC tip:** Start conservative and increase. A broken tool costs more than a slightly longer cycle time."
+    },
+    {
+      "type": "quiz",
+      "id": "milling-quiz",
+      "title": "Knowledge Check: CNC Milling",
+      "questions": [
+        {
+          "id": "cmq1",
+          "text": "A 10mm carbide end mill is cutting aluminium at Vc = 300 m/min. What is the spindle speed (RPM)?",
+          "type": "NUMERIC",
+          "correctAnswer": "9549",
+          "tolerance": 500,
+          "unit": "RPM",
+          "explanation": "RPM = (Vc × 1000) / (π × D) = (300 × 1000) / (π × 10) = 300000 / 31.42 ≈ 9549 RPM.",
+          "points": 2
+        },
+        {
+          "id": "cmq2",
+          "text": "Match each tool to its primary use:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Flat end mill"},
+            {"id": "b", "text": "Ball end mill"},
+            {"id": "c", "text": "Face mill"},
+            {"id": "d", "text": "Drill bit"}
+          ],
+          "correctAnswer": "a:pockets-and-general-cuts,b:3d-contours,c:large-flat-surfaces,d:holes",
+          "explanation": "Flat end mills for pockets and general cuts, ball end mills for 3D contours, face mills for large flat surfaces, drill bits for holes.",
+          "points": 1
+        },
+        {
+          "id": "cmq3",
+          "text": "What happens if the chip load (fz) is too small?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "The tool cuts faster"},
+            {"id": "b", "text": "The tool rubs instead of cutting, causing heat and wear"},
+            {"id": "c", "text": "The surface finish improves"},
+            {"id": "d", "text": "The tool lasts longer"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Too small chip load means the tool rubs instead of cutting. This generates heat, accelerates wear, and can cause work hardening of the material.",
+          "points": 1
+        },
+        {
+          "id": "cmq4",
+          "text": "Put these CNC milling setup steps in order:",
+          "type": "ORDERING",
+          "correctAnswer": "load-tool,load-workpiece,home-machine,set-work-offset,run-program,inspect-part",
+          "explanation": "Load the cutting tool, secure the workpiece, home the machine axes, set the work coordinate offset (work zero), run the G-code program, then inspect the finished part.",
+          "points": 1
+        },
+        {
+          "id": "cmq5",
+          "text": "You are milling a pocket in mild steel with a 4-flute 12mm carbide end mill at 100 m/min cutting speed and 0.08mm chip load. Calculate the feed rate.",
+          "type": "SCENARIO",
+          "correctAnswer": "Feed = RPM × N × fz = 2653 × 4 × 0.08 = 849 mm/min",
+          "explanation": "RPM = (100 × 1000) / (π × 12) = 2653. Feed = 2653 × 4 × 0.08 = 849 mm/min.",
+          "points": 2
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "milling-exercise",
+      "title": "Exercise: Calculate Milling Parameters",
+      "description": "Calculate feeds and speeds for a milling operation in aluminium.",
+      "instructions": [
+        "Given: 10mm 3-flute carbide end mill, aluminium (Vc = 250 m/min, fz = 0.10mm)",
+        "Calculate the spindle speed: RPM = (250 × 1000) / (π × 10)",
+        "Calculate the feed rate: Feed = RPM × 3 × 0.10",
+        "For a 50mm long pocket, calculate the machining time: Time = Length / Feed",
+        "If the depth of cut is 5mm (0.5× tool diameter), how many passes are needed for a 20mm deep pocket?",
+        "Calculate total machining time including all passes",
+        "Explain why aluminium allows higher cutting speeds than steel"
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Spindle speed correctly calculated",
+        "Feed rate correctly calculated",
+        "Machining time estimated",
+        "Number of passes calculated for 20mm depth",
+        "Student explains Vc difference between aluminium and steel"
+      ]
+    }
+  ]
+}

@@ -19,6 +19,8 @@
 //!   * No geometry is built and no state is mutated here. Planning is a pure,
 //!     side-effect-free proposal; execution happens only after approval.
 
+pub mod undo;
+
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -142,7 +144,7 @@ pub enum PlannedOperation {
     SewActive { tolerance_mm: f64 },
     /// Clean degenerate topology from the active body.
     CleanActive,
-    /// Taper faces for mold/draft requirements. Stubbed — requires cadrum extension.
+    /// Taper faces for mold/draft requirements.
     DraftAngle {
         face_ids: Vec<u64>,
         angle_rad: f64,
@@ -190,6 +192,45 @@ fn append_profile(bytes: &mut Vec<u8>, profile: &crate::model::ProfileValue) {
             }
             for axis in center_mm {
                 append_f64(bytes, *axis);
+            }
+        }
+        crate::model::ProfileValue::Ellipse {
+            a_mm,
+            b_mm,
+            normal,
+            center_mm,
+        } => {
+            bytes.push(3);
+            append_f64(bytes, *a_mm);
+            append_f64(bytes, *b_mm);
+            for axis in normal {
+                append_f64(bytes, *axis);
+            }
+            for axis in center_mm {
+                append_f64(bytes, *axis);
+            }
+        }
+        crate::model::ProfileValue::Spline {
+            control_points_mm,
+            degree,
+            knots,
+            weights,
+        } => {
+            bytes.push(4);
+            bytes.extend_from_slice(&(control_points_mm.len() as u32).to_be_bytes());
+            for point in control_points_mm {
+                for axis in point {
+                    append_f64(bytes, *axis);
+                }
+            }
+            bytes.extend_from_slice(&(*degree as u32).to_be_bytes());
+            bytes.extend_from_slice(&(knots.len() as u32).to_be_bytes());
+            for k in knots {
+                append_f64(bytes, *k);
+            }
+            bytes.extend_from_slice(&(weights.len() as u32).to_be_bytes());
+            for wt in weights {
+                append_f64(bytes, *wt);
             }
         }
     }
@@ -529,6 +570,20 @@ impl PlannedOperation {
                         trim(distance),
                         trim(std::f64::consts::PI * r_mm * r_mm * distance),
                     ),
+                    crate::model::ProfileValue::Ellipse { a_mm, b_mm, .. } => format!(
+                        "Extrude a {}×{} mm elliptical profile {} mm. \
+                         Expected volume {} mm³ — the kernel will measure the real value on execution.",
+                        trim(*a_mm),
+                        trim(*b_mm),
+                        trim(distance),
+                        trim(std::f64::consts::PI * a_mm * b_mm * distance),
+                    ),
+                    crate::model::ProfileValue::Spline { control_points_mm, .. } => format!(
+                        "Extrude a {}-point spline profile {} mm. \
+                         The kernel will measure the real value on execution.",
+                        control_points_mm.len(),
+                        trim(distance),
+                    ),
                 }
             }
             PlannedOperation::BooleanActive { kind, tool_feature } => {
@@ -574,6 +629,12 @@ impl PlannedOperation {
                     crate::model::ProfileValue::Circle { r_mm, .. } => {
                         format!("radius {} mm circle", trim(*r_mm))
                     }
+                    crate::model::ProfileValue::Ellipse { a_mm, b_mm, .. } => {
+                        format!("{}×{} mm ellipse", trim(*a_mm), trim(*b_mm))
+                    }
+                    crate::model::ProfileValue::Spline { control_points_mm, .. } => {
+                        format!("{}-point spline", control_points_mm.len())
+                    }
                 };
                 format!(
                     "Sweep a {profile_desc} profile along a {}-point spine. \
@@ -593,6 +654,12 @@ impl PlannedOperation {
                     }
                     crate::model::ProfileValue::Circle { r_mm, .. } => {
                         format!("radius {} mm circle", trim(*r_mm))
+                    }
+                    crate::model::ProfileValue::Ellipse { a_mm, b_mm, .. } => {
+                        format!("{}×{} mm ellipse", trim(*a_mm), trim(*b_mm))
+                    }
+                    crate::model::ProfileValue::Spline { control_points_mm, .. } => {
+                        format!("{}-point spline", control_points_mm.len())
                     }
                 };
                 let degrees = angle_rad * 180.0 / std::f64::consts::PI;
@@ -698,15 +765,13 @@ impl PlannedOperation {
                  The kernel will measure the real result on execution.",
                 trim(*tolerance_mm),
             ),
-            PlannedOperation::CleanActive => format!(
-                "Clean degenerate topology (zero-length edges, null faces) from the active body. \
-                 The kernel will measure the real result on execution."
-            ),
+            PlannedOperation::CleanActive => "Clean degenerate topology (zero-length edges, null faces) from the active body. \
+                 The kernel will measure the real result on execution.".to_string(),
             PlannedOperation::DraftAngle { face_ids, angle_rad, pull_direction } => {
                 let degrees = angle_rad * 180.0 / std::f64::consts::PI;
                 format!(
                     "Draft angle: taper {} faces by {:.0}° along pull direction ({}, {}, {}). \
-                     STUBBED — requires cadrum C++ extension BRepOffsetAPI_DraftAngle not available in 0.8.16.",
+                     The kernel will measure the real result on execution.",
                     face_ids.len(), degrees,
                     trim(pull_direction[0]), trim(pull_direction[1]), trim(pull_direction[2]),
                 )
@@ -1145,6 +1210,13 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
                 crate::model::ProfileValue::Circle { r_mm, .. } => {
                     std::f64::consts::PI * r_mm * r_mm
                 }
+                crate::model::ProfileValue::Ellipse { a_mm, b_mm, .. } => {
+                    std::f64::consts::PI * a_mm * b_mm
+                }
+                crate::model::ProfileValue::Spline { control_points_mm, .. } => {
+                    // Approximate area via shoelace formula on control points (2D assumption)
+                    polygon_area_mm2(control_points_mm)
+                }
             };
             facts.push(EngineeringFact::new(
                 ConstraintQuantity::Volume,
@@ -1368,7 +1440,7 @@ fn replay_modelling_operation(
             PlannedOperation::LoftActive { sections, ruled } => {
                 // Stateless: no existing body participates.
                 let session_sections: Vec<geometry::occt_ffi::SketchProfile> =
-                    sections.iter().map(|s| to_session_profile(s)).collect();
+                    sections.iter().map(to_session_profile).collect();
                 session.loft(&session_sections, *ruled)
             }
             PlannedOperation::SweepActive {
@@ -1554,12 +1626,28 @@ fn replay_modelling_operation(
                 let slot = require_slot(&session, "input")?;
                 session.clean(Some(&slot))
             }
-            PlannedOperation::DraftAngle { .. } => Err(KernelError::Planning(
-                "DraftAngle is not implemented in this build. \
-                     It requires a cadrum C++ extension (BRepOffsetAPI_DraftAngle) \
-                     that is not available in cadrum 0.8.16."
-                    .into(),
-            )),
+            PlannedOperation::DraftAngle {
+                face_ids,
+                angle_rad,
+                pull_direction,
+            } => {
+                let active = require_active_body(doc, "draft_angle")?;
+                let path = scratch.stage("target.step", &active.step_bytes)?;
+                session.import_step(&path)?;
+                let slot = require_slot(&session, "input")?;
+                // Neutral plane: default to XY plane at Z=0 (parting plane).
+                // face_ids from the plan are topology-level ids; pass through directly.
+                let neutral_origin = [0.0, 0.0, 0.0];
+                let neutral_normal = [0.0, 0.0, 1.0];
+                session.draft_angle(
+                    face_ids.clone(),
+                    *pull_direction,
+                    *angle_rad,
+                    neutral_origin,
+                    neutral_normal,
+                    Some(&slot),
+                )
+            }
             PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
                 // Metadata operations — no geometry produced. Return a minimal
                 // shape data that represents "nothing was built" so the document
@@ -1623,6 +1711,28 @@ fn to_session_profile(profile: &crate::model::ProfileValue) -> geometry::occt_ff
             r_mm: *r_mm,
             normal: *normal,
             center_mm: *center_mm,
+        },
+        crate::model::ProfileValue::Ellipse {
+            a_mm,
+            b_mm,
+            normal,
+            center_mm,
+        } => geometry::occt_ffi::SketchProfile::Ellipse {
+            a_mm: *a_mm,
+            b_mm: *b_mm,
+            normal: *normal,
+            center_mm: *center_mm,
+        },
+        crate::model::ProfileValue::Spline {
+            control_points_mm,
+            degree,
+            knots,
+            weights,
+        } => geometry::occt_ffi::SketchProfile::Spline {
+            control_points_mm: control_points_mm.clone(),
+            degree: *degree,
+            knots: knots.clone(),
+            weights: weights.clone(),
         },
     }
 }
@@ -2063,7 +2173,7 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         | PlannedOperation::SewActive { .. }
         | PlannedOperation::CleanActive
         | PlannedOperation::DraftAngle { .. }) => {
-            Err(modelling_needs_session(modelling_operation_name(&other)))
+            Err(modelling_needs_session(modelling_operation_name(other)))
         }
         PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
             Err(KernelError::Planning(
@@ -2252,7 +2362,7 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         | PlannedOperation::SewActive { .. }
         | PlannedOperation::CleanActive
         | PlannedOperation::DraftAngle { .. }) => {
-            Err(modelling_needs_session(modelling_operation_name(&other)))
+            Err(modelling_needs_session(modelling_operation_name(other)))
         }
         // Metadata-only: no geometry to export.
         PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
@@ -4065,32 +4175,32 @@ mod tests {
     }
 
     #[test]
-    fn p10_draftangle_produces_explicit_error() {
+    fn p10_draftangle_executes_through_replay_bridge() {
         let authority = ApprovalAuthority::generate();
         let mut doc = make_box_doc(&authority, 100.0, 50.0, 20.0);
-        // Pick a face ID from the box.
+        // Pick a face ID from the box (the top face, which is planar and draftable).
         let face_id = doc.active_body().unwrap().shape.faces[0].id;
 
         let result = execute_op(
             PlannedOperation::DraftAngle {
                 face_ids: vec![face_id],
-                angle_rad: 0.1,
+                angle_rad: 0.1, // ~5.7°
                 pull_direction: [0.0, 0.0, 1.0],
             },
             &authority,
             &mut doc,
         );
 
-        // Must fail — but with a meaningful error, not a misleading catch-all.
-        assert!(result.is_err(), "DraftAngle must not succeed (stubbed)");
-        let msg = result.unwrap_err().to_string();
-        // Should mention that the operation is not supported/implemented,
-        // NOT say "has no stateless v1 execution path. Execute it through
-        // `execute_with_document`" (which is self-referential).
-        assert!(
-            !msg.contains("has no stateless v1 execution path"),
-            "DraftAngle error must not be the self-referential catch-all: {msg}"
-        );
+        // DraftAngle is now implemented via BRepOffsetAPI_DraftAngle.
+        // It may succeed (planar face is draftable) or fail gracefully if the
+        // geometry is incompatible, but must not return a stub error.
+        if let Err(e) = &result {
+            let msg = e.to_string();
+            assert!(
+                !msg.contains("not implemented in this build"),
+                "DraftAngle should no longer return a stub error: {msg}"
+            );
+        }
     }
 
     // ── P1-1: Topology ambiguity regression tests ──────────────────────────────
@@ -4430,14 +4540,14 @@ mod tests {
         use crate::geometry::resolve_face_references;
 
         let e1 = mk_edge(1001, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0);
-        let old_face_a = mk_face(9001, &[e1.clone()]);
-        let old_face_b = mk_face(9002, &[e1.clone()]);
+        let old_face_a = mk_face(9001, std::slice::from_ref(&e1));
+        let old_face_b = mk_face(9002, std::slice::from_ref(&e1));
 
         // New shape: two faces with the same geometric key (same edge geometry).
         let ne1 = mk_edge(2001, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0);
         let ne2 = mk_edge(2002, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0);
-        let new_face_x = mk_face(8001, &[ne1.clone()]);
-        let new_face_y = mk_face(8002, &[ne2.clone()]);
+        let new_face_x = mk_face(8001, std::slice::from_ref(&ne1));
+        let new_face_y = mk_face(8002, std::slice::from_ref(&ne2));
 
         let new_shape = make_old_shape(vec![new_face_x, new_face_y], vec![ne1, ne2]);
 

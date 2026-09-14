@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import ThreeViewport from "./ThreeViewport";
 import MeasurementPanel from "../engineering/MeasurementPanel";
+import SectionViewControls from "../engineering/SectionViewControls";
 import { useViewportStore, viewportActions } from "../../store/useViewportStore";
 import { useLoadedShape } from "../../domain/loadedShapeStore";
 import { loadSampleShape } from "../../services/ipcGeometryService";
@@ -74,7 +75,10 @@ export default function ViewportScreen() {
         <div className="viewport-screen-canvas">
           <ThreeViewport />
         </div>
-        <MeasurementPanel />
+        <div className="viewport-screen-side">
+          <SectionViewControls />
+          <MeasurementPanel />
+        </div>
       </div>
 
       <p className="viewport-screen-footnote">

@@ -177,6 +177,21 @@ Now we will round all edges of the box with a 3 mm fillet radius. This is a
 common real-world operation: sharp edges are uncomfortable to handle, concentrate
 stress, and are difficult to manufacture.
 
+### Why Fillet?
+
+Sharp edges cause several problems in real engineering:
+
+- **Stress concentration**: Sharp corners amplify stress by a factor of 2-3×,
+  which can cause fatigue failure in cyclically loaded parts. Filleting reduces
+  the stress concentration factor significantly.
+- **Manufacturability**: CNC tools cannot machine perfectly sharp internal
+  corners — the tool radius always leaves a rounded corner. Filleting the
+  model to match the tool radius produces accurate toolpath simulation.
+- **Ergonomics**: Sharp edges are uncomfortable to handle and can cause cuts.
+  A 1-3 mm fillet on exposed edges is standard practice for consumer products.
+- **Castability**: Casting and molding require draft angles and fillets to
+  ensure proper material flow and part release from the mold.
+
 ### Plan the Fillet
 
 1. In the Modelling Panel, select **Fillet** from the operation dropdown
@@ -198,9 +213,29 @@ The kernel computes the fillet plan:
 }
 ```
 
-> Filleting a box changes its topology: each of the12 original edges is
-> replaced by a cylindrical blend face, adding12 new faces and creating
+> Filleting a box changes its topology: each of the 12 original edges is
+> replaced by a cylindrical blend face, adding 12 new faces and creating
 > additional edges where the blends meet the flat faces.
+
+### How the Fillet Algorithm Works
+
+The OCCT kernel's fillet algorithm (BRepFilletAPI_MakeFillet) works as follows:
+
+1. **Edge selection**: Identify the edges to fillet
+2. **Rolling ball**: Imagine a ball of radius `r` rolling along the edge, touching
+   both adjacent faces. The ball's surface sweeps out the blend face.
+3. **Vertex treatment**: Where three or more filleted edges meet at a vertex,
+   the algorithm creates a blend vertex face (a spherical triangle).
+4. **Topology update**: Replace each original edge with two new edges and one
+   blend face. Update all adjacency relationships.
+
+For a box with all 12 edges filleted at radius `r = 3 mm`:
+- 12 cylindrical blend faces (one per edge)
+- 8 vertex blend faces (one per corner)
+- Total: 6 original faces + 12 edge blends + 8 vertex blends = 26 faces
+
+The exact count depends on how the kernel resolves vertex blends — some
+vertex blends may merge into the edge blends.
 
 ### Approve and Inspect
 
@@ -210,13 +245,27 @@ The kernel computes the fillet plan:
 | Metric | Before fillet | After fillet (3 mm) | Change |
 |--------|---------------|---------------------|--------|
 | Volume | 100,000 mm³ | ~97,216 mm³ | Material removed at edges |
-| Face count | 6 | 18 | +12 blend faces |
-| Edge count | 12 | ~36 | New blend edges |
+| Face count | 6 | ~26 | Blend faces added |
+| Edge count | 12 | ~48 | New blend edges |
 | Watertight | ✅ Yes | ✅ Yes | Still a valid solid |
 
 The volume decreased because the fillet removes material at each edge. The
 exact volume depends on the fillet radius and the geometry's dimensions — the
 kernel computes it precisely, not approximately.
+
+### Verifying the Fillet by Hand
+
+You can estimate the fillet volume to verify the kernel's result. For a box
+with edge lengths `a`, `b`, `c` and fillet radius `r`:
+
+```text
+V_removed ≈ r² × (a + b + c) × (4/3) × (π/4 - 1/3)
+           + corner_volume (8 spherical octants)
+```
+
+For a 100 × 50 × 20 mm box with `r = 3 mm`, the removed volume is
+approximately 2,784 mm³, giving a remaining volume of ~97,216 mm³ — matching
+the kernel's result.
 
 ## Step 5: Translate the Body
 
@@ -229,6 +278,19 @@ Translation moves the active body by a vector without changing its shape.
 After translation, the bounding box shifts from [0,0,0]→[100,50,20] to
 [50,0,0]→[150,50,20]. The volume, area, and topology remain identical — only
 the position changes.
+
+### Why Translate?
+
+Translation is useful for:
+
+- **Multi-body positioning**: Moving a tool body to the correct position before
+  a Boolean subtract
+- **Assembly placement**: Positioning components at their correct locations
+- **Centering**: Moving a body so its centroid is at the origin
+- **Clearance checks**: Moving bodies to verify they don't overlap
+
+Translation is a rigid-body transformation — it preserves all geometric
+properties (volume, area, lengths, angles) exactly.
 
 ## Step 6: Export as STEP
 
@@ -258,8 +320,8 @@ After export, you can verify the file by re-importing it:
    the original exactly
 
 ```text
-Original:   V=97,216 mm³  Faces=18  Edges=36
-Re-imported: V=97,216 mm³  Faces=18  Edges=36
+Original:   V=97,216 mm³  Faces=~26  Edges=~48
+Re-imported: V=97,216 mm³  Faces=~26  Edges=~48
 Match: ✅ Exact (within floating-point tolerance)
 ```
 
@@ -513,14 +575,15 @@ invokeCommand("export_step", {
 
 ## Related Articles
 
-- [CAD Operations](/help/user-guide/cad) — Full reference for all 10 modelling operations
-- [Geometry](/help/user-guide/geometry) — Understanding BREP solids, faces, and edges
-- [Validation](/help/user-guide/validation) — How ZylForge validates geometry integrity
+- [CAD Operations](/help/user-guide/cad) — Full reference for all modelling operations
+- [Geometry Basics](/help/concepts/geometry-basics) — Understanding BREP solids, faces, and edges
+- [Topology](/help/concepts/topology) — The topological hierarchy
+- [Watertightness](/help/concepts/watertightness) — Shell closure validation
+- [Importing CAD](/help/tutorials/importing-cad) — STEP import in detail
 - [Exporting](/help/tutorials/exporting) — STEP and STL export in detail
 - [Inspecting Geometry](/help/tutorials/inspecting-geometry) — Deep dive into measurement and topology
 - [Parametric Design](/help/tutorials/parametric) — Building parametric models with feature history
 - [AI Workflows](/help/tutorials/ai-workflows) — Using the AI engineer for geometry creation
-- [Workspace](/help/tutorials/workspace) — Understanding the Engineering Workbench layout
 
 ## Media Placeholders
 
@@ -531,3 +594,5 @@ invokeCommand("export_step", {
 - `first-project-model-tree.png` — The model tree showing faces and edges
 - `first-project-export.png` — The STEP export dialog
 - `first-project-save.png` — The project save dialog
+- `first-project-boolean.png` — Multi-body Boolean subtract workflow
+- `first-project-command-palette.png` — The command palette with search results

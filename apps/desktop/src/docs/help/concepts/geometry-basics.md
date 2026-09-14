@@ -233,6 +233,10 @@ This principle ensures:
 | Boolean Intersect | Base + tool | Only the overlapping volume |
 | Fillet | Body + radius + edges | Body with rounded edges |
 | Chamfer | Body + distance + edges | Body with beveled edges |
+| Sew | Body + tolerance | Body with topology gaps healed |
+| Scale | Body + factor | Uniformly scaled body |
+| Rotate | Body + axis + angle | Rotated body |
+| Offset | Body + distance | Body with all faces offset (grow/shrink) |
 
 ### Inspecting Geometry
 
@@ -241,6 +245,65 @@ This principle ensures:
 | Measure | Body | Volume, area, bounding box, topology |
 | Validate | Body | Shell checks, edge incidence, orientation |
 | Select | Click in viewport | Face/edge ID, type, measurements |
+
+## Mathematical Foundations
+
+### Volume by Divergence Theorem
+
+The kernel computes volume using the divergence theorem, which converts a
+volume integral into a surface integral over the boundary:
+
+```text
+V = (1/3) ∮_S  r · n  dA
+
+where:
+  r = position vector (x, y, z)
+  n = outward face normal
+  dA = face area element
+```
+
+For a B-Rep solid, this means summing `(1/3) · r̄ · n̄ · A_f` over every face
+`f`, where `r̄` is the centroid of the face, `n̄` is the face normal, and `A_f`
+is the face area. The kernel evaluates this exactly for each surface type.
+
+### Surface Area by Integration
+
+Face area is computed by integrating over the parametric domain of the surface:
+
+```text
+A_f = ∫∫ |∂r/∂u × ∂r/∂v| du dv
+```
+
+For a plane, this reduces to the familiar cross-product of edge vectors.
+For a cylinder of radius `r` and height `h`, the lateral area is `2πrh`
+and each circular cap is `πr²`. The kernel evaluates these analytically
+for standard surfaces and numerically for B-spline surfaces.
+
+### Centroid
+
+The centroid (center of mass for uniform density) is:
+
+```text
+C = (1/V) ∫∫∫ r dV
+```
+
+The kernel computes this via the boundary integral, avoiding a volume
+mesh. For a box `[0,dx] × [0,dy] × [0,dz]`, the centroid is simply
+`(dx/2, dy/2, dz/2)`.
+
+### Bounding Box
+
+The axis-aligned bounding box (AABB) is the smallest rectangular prism
+aligned to the coordinate axes that contains the entire solid. The kernel
+computes it by finding the min and max coordinates of all vertices and
+edge extrema:
+
+```text
+AABB = [min(x,y,z)] → [max(x,y,z)]
+```
+
+For curved geometry, the kernel also evaluates extrema on curves and
+surfaces (e.g., the top of a cylinder may extend beyond any vertex).
 
 ## Units
 
@@ -260,6 +323,15 @@ converted to millimetres:
 > units and converts to millimetres automatically. If units are not declared,
 > millimetres are assumed.
 
+### Why Millimetres?
+
+Engineering CAD overwhelmingly uses millimetres for manufactured parts.
+Using a single canonical unit eliminates conversion errors that plague
+multi-unit workflows. The kernel internally uses millimetres for all
+geometric computations, tolerance checks, and measurements. If you
+import a STEP file declared in inches, the kernel scales all coordinates
+by 25.4 before processing.
+
 ## Tolerances
 
 Geometric tolerances define the precision of the kernel's computations:
@@ -276,6 +348,31 @@ These tolerances affect:
 - Whether two edges are considered shared
 - Whether a shell is considered closed
 
+### Tolerance in Boolean Operations
+
+When the kernel performs a Boolean union, subtract, or intersect, it must
+decide whether two faces or edges are coincident (sharing the same geometric
+location). The topology tolerance (0.001 mm) is the maximum distance at
+which two elements are considered to be at the same location.
+
+If two faces are 0.0005 mm apart, the kernel merges them. If they are
+0.002 mm apart, they remain separate — even though they may look merged
+in the viewport. This is why imported geometry from other CAD systems
+sometimes shows unexpected face counts: the exporting system used a
+different tolerance.
+
+### Tolerance in Validation
+
+The shell validation check (watertightness) uses the same topology
+tolerance. An edge gap smaller than 0.001 mm is considered closed;
+a gap larger than that is flagged as a boundary edge. This is why:
+
+- Well-modeled geometry passes validation immediately
+- Imported geometry with small gaps (from unit conversion, rounding, or
+  translation between kernels) may need the **Sew** operation to close them
+- Geometry created by scanning or 3D printing software often exceeds
+  the tolerance and fails validation until cleaned
+
 ## Troubleshooting
 
 ### "Volume is zero"
@@ -286,6 +383,10 @@ A solid with zero volume is either:
 - An open shell (not a closed volume)
 - A surface (not a solid)
 
+Check the face and edge counts. A valid solid must have at least 4 faces
+(tetrahedron), 6 edges, and 4 vertices. If the counts are lower, the
+geometry is degenerate.
+
 ### "Face count is unexpected"
 
 After an operation, the face count may differ from expectations:
@@ -293,6 +394,10 @@ After an operation, the face count may differ from expectations:
 - Fillet adds blend faces (1 per filleted edge)
 - Boolean subtract adds faces where the tool intersects the base
 - Loft creates faces between section profiles
+- Chamfer replaces edges with bevel faces
+
+To understand the face count, inspect the model tree. Each face is listed
+with its surface type (plane, cylinder, B-spline) and its measured area.
 
 ### "Edge count is unexpected"
 
@@ -302,14 +407,55 @@ Edge counts change with operations:
 - Chamfer replaces edges with bevel faces + new edges
 - Boolean adds edges at intersection curves
 
+The number of new edges depends on the geometry of the intersection. A
+simple box-box Boolean adds 4 new edges; a cylinder-box intersection
+adds a circular edge plus its bounding line edges.
+
+### "Geometry validation failed"
+
+If validation fails, the kernel reports which check failed and where:
+
+- **Open shell**: Boundary edges detected — use Sew to close gaps
+- **Inconsistent normals**: Some face normals point inward — use the
+  orientation repair command
+- **Non-manifold edges**: 3+ faces share an edge — indicates a topology
+  error in the source geometry
+- **Self-intersecting faces**: A face overlaps itself — usually caused by
+  a degenerate B-spline or an invalid revolve angle
+
+## Best Practices
+
+1. **Start simple**: Begin with primitive boxes and cylinders before attempting
+   complex lofts or sweeps. Simple geometry validates immediately and helps
+   you understand how the kernel reports measurements.
+
+2. **Check after every operation**: After each modelling step, verify the
+   kernel's measurements match your expectations. A 100 × 50 × 20 mm box
+   should report exactly 100,000 mm³ — if it doesn't, something went wrong.
+
+3. **Use kernel measurements, not mental math**: The kernel's volume and area
+   calculations are exact for standard surfaces. Trust them over your own
+   calculations, especially for curved geometry where manual computation is
+   error-prone.
+
+4. **Understand your tolerances**: If you're designing for manufacturing,
+   know the tolerance stack. ZylForge's default 0.001 mm tolerance is
+   tighter than most CNC machines (±0.01 mm typical) and much tighter
+   than 3D printing (±0.1 mm typical). Your design tolerances should
+   reflect the manufacturing process, not the kernel's internal precision.
+
+5. **Validate before export**: Always run geometry validation before exporting
+   to STEP, STL, or any other format. Non-watertight geometry causes
+   downstream problems in CAM software, slicers, and other CAD systems.
+
 ## Related Articles
 
 - [Topology](/help/concepts/topology) — The full topological model
-- [Solids and Surfaces](/help/concepts/solids-surfaces) — Deeper B-Rep dive
 - [Watertightness](/help/concepts/watertightness) — Shell closure checks
-- [Validation Basics](/help/concepts/validation-basics) — How geometry is validated
 - [CAD Operations](/help/user-guide/cad) — All modelling operations
 - [Inspecting Geometry](/help/tutorials/inspecting-geometry) — Inspection workflow
+- [FEA Meshing](/help/concepts/fea-meshing) — How geometry becomes analysis mesh
+- [Manufacturing Intelligence](/help/concepts/manufacturing-intelligence) — Geometry to toolpath
 
 ## Media Placeholders
 
@@ -319,3 +465,5 @@ Edge counts change with operations:
 - `geometry-face-normals.png` — Face normal vectors pointing outward
 - `geometry-brep-vs-mesh.png` — Comparison of B-Rep and mesh representations
 - `geometry-edge-incidence.png` — Edge incidence examples (2, 1, 3+ faces)
+- `geometry-volume-theorem.png` — Divergence theorem illustration for volume
+- `geometry-surface-types.png` — Gallery of OCCT surface types (plane, cylinder, cone, sphere, torus, B-spline)

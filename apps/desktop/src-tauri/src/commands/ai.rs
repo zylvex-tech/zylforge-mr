@@ -2,7 +2,7 @@
 
 use std::io::Write;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 use zylforge_kernel::ai::provider::AiProvider;
 use zylforge_kernel::ai::provider::{Availability, ProviderKind, ProviderStatus};

@@ -85,6 +85,15 @@ mod ffi_bridge {
 		fn builder_thick_solid(solid: &TopoDS_Shape, open_faces: &CxxVector<TopoDS_Face>, thickness: f64, out_history: &mut Vec<u64>) -> UniquePtr<TopoDS_Shape>;
 		fn builder_fillet(solid: &TopoDS_Shape, edges: &CxxVector<TopoDS_Edge>, radius: f64, out_history: &mut Vec<u64>) -> UniquePtr<TopoDS_Shape>;
 		fn builder_chamfer(solid: &TopoDS_Shape, edges: &CxxVector<TopoDS_Edge>, distance: f64, out_history: &mut Vec<u64>) -> UniquePtr<TopoDS_Shape>;
+		fn builder_draft_angle(
+			solid: &TopoDS_Shape,
+			face_tshape_ids: &Vec<u64>,
+			dx: f64, dy: f64, dz: f64,
+			angle: f64,
+			neutral_ox: f64, neutral_oy: f64, neutral_oz: f64,
+			neutral_nx: f64, neutral_ny: f64, neutral_nz: f64,
+			out_history: &mut Vec<u64>,
+		) -> UniquePtr<TopoDS_Shape>;
 
 		// ==================== Transforms (solid → solid, no history) ====================
 

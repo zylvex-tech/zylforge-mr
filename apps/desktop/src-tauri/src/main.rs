@@ -1304,6 +1304,120 @@ fn fea_run_analysis(
     serde_json::to_string(&results).map_err(|e| e.to_string())
 }
 
+/// Run a steady-state thermal FEA analysis.
+#[tauri::command]
+fn fea_run_thermal(
+    material_id: String,
+    mesh_json: String,
+    boundary_conditions: Vec<serde_json::Value>,
+) -> Result<String, String> {
+    let material = zylforge_kernel::fea::standard_material(&material_id)
+        .ok_or_else(|| format!("Unknown FEA material: {}", material_id))?;
+
+    let mesh: zylforge_kernel::fea::FeaMesh =
+        serde_json::from_str(&mesh_json).map_err(|e| format!("Invalid mesh JSON: {e}"))?;
+
+    let bcs: Vec<zylforge_kernel::fea::BoundaryCondition> = boundary_conditions
+        .iter()
+        .map(|v| serde_json::from_value(v.clone()).map_err(|e| format!("Invalid BC: {e}")))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let setup = zylforge_kernel::fea::FeaSetup {
+        mesh,
+        material,
+        boundary_conditions: bcs,
+    };
+
+    let (temperatures, converged) =
+        zylforge_kernel::fea::solver::solve_thermal(&setup).map_err(|e| e.to_string())?;
+
+    let max_temp = temperatures.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let min_temp = temperatures.iter().cloned().fold(f64::INFINITY, f64::min);
+
+    let result = serde_json::json!({
+        "temperatures": temperatures,
+        "converged": converged,
+        "max_temperature_k": max_temp,
+        "min_temperature_k": min_temp,
+    });
+    serde_json::to_string(&result).map_err(|e| e.to_string())
+}
+
+/// Run a modal analysis to find natural frequencies.
+#[tauri::command]
+fn fea_run_modal(
+    material_id: String,
+    mesh_json: String,
+    boundary_conditions: Vec<serde_json::Value>,
+    n_modes: u32,
+) -> Result<String, String> {
+    let material = zylforge_kernel::fea::standard_material(&material_id)
+        .ok_or_else(|| format!("Unknown FEA material: {}", material_id))?;
+
+    let mesh: zylforge_kernel::fea::FeaMesh =
+        serde_json::from_str(&mesh_json).map_err(|e| format!("Invalid mesh JSON: {e}"))?;
+
+    let bcs: Vec<zylforge_kernel::fea::BoundaryCondition> = boundary_conditions
+        .iter()
+        .map(|v| serde_json::from_value(v.clone()).map_err(|e| format!("Invalid BC: {e}")))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let setup = zylforge_kernel::fea::FeaSetup {
+        mesh,
+        material,
+        boundary_conditions: bcs,
+    };
+
+    let frequencies =
+        zylforge_kernel::fea::solver::solve_modal(&setup, n_modes as usize).map_err(|e| e.to_string())?;
+
+    let result = serde_json::json!({
+        "frequencies_hz": frequencies,
+        "n_modes": frequencies.len(),
+    });
+    serde_json::to_string(&result).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Assembly IPC Commands
+// ---------------------------------------------------------------------------
+
+/// Detect interference between assembly components.
+#[tauri::command]
+fn assembly_detect_interference(
+    components_json: String,
+    default_extent_mm: f64,
+) -> Result<String, String> {
+    let components: Vec<zylforge_kernel::assembly::ComponentInstance> =
+        serde_json::from_str(&components_json).map_err(|e| format!("Invalid components: {e}"))?;
+
+    let mut assembly = zylforge_kernel::assembly::AssemblyModel::new();
+    for comp in components {
+        assembly.add_component(comp);
+    }
+
+    let report = assembly.detect_interference(default_extent_mm);
+    serde_json::to_string(&report).map_err(|e| e.to_string())
+}
+
+/// Generate an exploded view of an assembly.
+#[tauri::command]
+fn assembly_generate_exploded_view(
+    components_json: String,
+    scale_factor: f64,
+) -> Result<String, String> {
+    let components: Vec<zylforge_kernel::assembly::ComponentInstance> =
+        serde_json::from_str(&components_json).map_err(|e| format!("Invalid components: {e}"))?;
+
+    let mut assembly = zylforge_kernel::assembly::AssemblyModel::new();
+    for comp in components {
+        assembly.add_component(comp);
+    }
+
+    let positions = assembly.generate_exploded_view(scale_factor);
+    serde_json::to_string(&positions).map_err(|e| e.to_string())
+}
+
 // ---------------------------------------------------------------------------
 // CAM IPC Commands
 // ---------------------------------------------------------------------------
@@ -1347,6 +1461,9 @@ fn cam_generate_toolpath(setup_json: String) -> Result<String, String> {
     let tool_diameter = setup.tool.diameter_mm;
     let mut all_points = Vec::new();
 
+    // Use the first operation's CAM config for G-code generation
+    let first_op = setup.operations.first().ok_or("No operations in CAM setup")?;
+
     for op in &setup.operations {
         let points = match &op.strategy {
             zylforge_kernel::cam::toolpath::ToolpathStrategy::Contour { boundary } => {
@@ -1357,6 +1474,7 @@ fn cam_generate_toolpath(setup_json: String) -> Result<String, String> {
                     op.safe_height_mm,
                     op.feed_rate_mm_min,
                     op.spindle_speed_rpm,
+                    None, // No ramp angle for now
                 )
             }
             zylforge_kernel::cam::toolpath::ToolpathStrategy::Pocket {
@@ -1385,12 +1503,26 @@ fn cam_generate_toolpath(setup_json: String) -> Result<String, String> {
                 op.feed_rate_mm_min,
                 op.spindle_speed_rpm,
             ),
+            _ => {
+                return Err(format!("Unsupported toolpath strategy: {:?}", op.strategy));
+            }
         }
         .map_err(|e| e.to_string())?;
         all_points.extend(points);
     }
 
-    let gcode = zylforge_kernel::cam::gcode::generate_gcode(&all_points, setup.tool.tool_number, 1);
+    // Build GcodeConfig from the first operation's cutter comp, WCS, and multi-axis settings
+    let gcode_config = zylforge_kernel::cam::gcode::GcodeConfig {
+        tool_number: setup.tool.tool_number,
+        program_number: 1,
+        cutter_compensation: first_op.cutter_compensation,
+        work_coordinate: first_op.work_coordinate,
+        tool_length_compensation: first_op.tool_length_compensation,
+        tool_length_offset_mm: first_op.tool_length_offset_mm,
+        multi_axis: first_op.multi_axis.clone(),
+        coolant_on: false,
+    };
+    let gcode = zylforge_kernel::cam::gcode::generate_gcode_with_config(&all_points, &gcode_config);
     let (total_distance, estimated_time, rapid_count, cutting_count) =
         zylforge_kernel::cam::gcode::compute_toolpath_stats(&all_points);
 
@@ -1487,6 +1619,52 @@ fn engdoc_generate_drawing(
     )
     .map_err(|e| e.to_string())?;
     serde_json::to_string(&drawing).map_err(|e| e.to_string())
+}
+
+/// Solve a 2D sketch constraint system via the kernel's Newton-Raphson solver.
+#[tauri::command]
+fn sketch_solve(input_json: String) -> Result<String, String> {
+    let input: commands::sketch::SketchSolveInput =
+        serde_json::from_str(&input_json).map_err(|e| format!("Invalid sketch input: {e}"))?;
+    let output = commands::sketch::solve_sketch(input)?;
+    serde_json::to_string(&output).map_err(|e| e.to_string())
+}
+
+/// Export the loaded shape's mesh to a standard interchange format.
+#[tauri::command]
+fn interop_export(
+    state: State<'_, AppState>,
+    format: String,
+    name: String,
+    svg_width: Option<f64>,
+    svg_height: Option<f64>,
+) -> Result<String, String> {
+    let loaded = state.loaded_shape.lock().map_err(|e| e.to_string())?;
+    let shape = loaded
+        .as_ref()
+        .ok_or_else(|| "no shape loaded for export".to_string())?;
+
+    let fmt = match format.as_str() {
+        "stl" => commands::interop::ExportFormat::Stl,
+        "obj" => commands::interop::ExportFormat::Obj,
+        "gltf" | "glb" => commands::interop::ExportFormat::Gltf,
+        "dxf" => commands::interop::ExportFormat::Dxf,
+        "svg" => commands::interop::ExportFormat::Svg,
+        "3mf" => commands::interop::ExportFormat::ThreeMf,
+        _ => return Err(format!("unsupported export format: {format}")),
+    };
+
+    let input = commands::interop::InteropExportInput {
+        format: fmt,
+        name,
+        svg_width: svg_width.unwrap_or(800.0),
+        svg_height: svg_height.unwrap_or(600.0),
+    };
+
+    let bytes = commands::interop::export_mesh(&shape.mesh, &input)?;
+    // Return as base64 for IPC transport.
+    use base64::Engine;
+    Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
 }
 
 fn main() {
@@ -1592,6 +1770,10 @@ fn main() {
             fea_supported_check,
             fea_mesh_generate,
             fea_run_analysis,
+            fea_run_thermal,
+            fea_run_modal,
+            assembly_detect_interference,
+            assembly_generate_exploded_view,
             cam_feeds_speeds_lookup,
             cam_generate_toolpath,
             engdoc_generate_bom,
@@ -1601,7 +1783,9 @@ fn main() {
             undo_snapshot,
             undo_operation,
             redo_operation,
-            undo_redo_summary
+            undo_redo_summary,
+            sketch_solve,
+            interop_export
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

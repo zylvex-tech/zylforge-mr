@@ -68,6 +68,36 @@
           "correctAnswer": "a",
           "explanation": "This is a functional dimension because the bore must match the standard bearing size for the part to work correctly.",
           "points": 1
+        },
+        {
+          "id": "di-q3",
+          "text": "A mounting hole is placed 15mm from the edge of a plate. The minimum edge distance for the bolt is 12mm. The 15mm dimension encodes design intent because:",
+          "type": "SCENARIO",
+          "correctAnswer": "It provides the minimum 12mm edge distance plus a 3mm safety margin, ensuring structural integrity around the hole",
+          "explanation": "The 15mm isn't arbitrary — it's the 12mm minimum edge distance plus 3mm margin. This is design intent: the dimension tells the story of why 15mm was chosen.",
+          "points": 2
+        },
+        {
+          "id": "di-q4",
+          "text": "Match each design intent principle to its example:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Functional dimension"},
+            {"id": "b", "text": "Standard size"},
+            {"id": "c", "text": "Symmetry"},
+            {"id": "d", "text": "Manufacturing tolerance"}
+          ],
+          "correctAnswer": "a:bore-matches-bearing,b:120x90-not-123.7x87.3,c:hole-centred-on-block,d:plus-minus-0.1mm",
+          "explanation": "Functional dims affect how the part works, standard sizes are cheaper, symmetry ensures even stress, tolerances encode manufacturing limits.",
+          "points": 1
+        },
+        {
+          "id": "di-q5",
+          "text": "Design intent is only important for the original designer. Other engineers can read the model without it.",
+          "type": "TRUE_FALSE",
+          "correctAnswer": "false",
+          "explanation": "Design intent is critical for everyone who touches the model — it tells the story of why dimensions were chosen, making modifications safer and manufacturing clearer.",
+          "points": 1
         }
       ]
     },

@@ -1,0 +1,126 @@
+{
+  "id": "lesson-hole-pattern",
+  "contentVersion": "2.1.0",
+  "schemaVersion": 1,
+  "moduleId": "hole-pattern",
+  "title": "Holes and Patterns: Fastener Holes and Feature Repetition",
+  "description": "Create holes for fasteners and repeat features with linear and circular patterns.",
+  "domain": "mechanical",
+  "level": "INTERMEDIATE",
+  "estimatedMinutes": 45,
+  "prerequisites": ["lesson-fillet-chamfer"],
+  "learningObjectives": [
+    "Create holes with proper sizing for standard fasteners",
+    "Apply linear patterns to repeat features in rows",
+    "Apply circular patterns for bolt circles",
+    "Understand pattern instance counts and spacing"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": ["Hole", "Pattern"],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "hp-holes",
+      "title": "Engineering Holes",
+      "content": "# Engineering Holes\n\nHoles are the most common feature in mechanical engineering. Virtually every manufactured part has at least one hole.\n\n## Standard Hole Sizes\n\nHoles are sized to match standard fasteners:\n\n| Fastener | Hole Diameter | Clearance |\n|---|---|---|\n| M6 bolt | 6.0 mm (tap) | 6.6 mm (clearance) |\n| M8 bolt | 8.0 mm (tap) | 9.0 mm (clearance) |\n| M10 bolt | 10.0 mm (tap) | 11.0 mm (clearance) |\n| M12 bolt | 12.0 mm (tap) | 13.5 mm (clearance) |\n\n## Hole Types\n\n- **Through hole**: goes completely through the part\n- **Blind hole**: has a bottom (doesn't go through)\n- **Counterbore**: stepped hole for socket head cap screws\n- **Countersink**: angled hole for flat head screws\n- **Tapped hole**: threaded for a screw (requires thread specification)"
+    },
+    {
+      "type": "text",
+      "id": "hp-patterns",
+      "title": "Patterns: Repeating Features",
+      "content": "# Patterns\n\nA **pattern** repeats a feature multiple times. Two main types:\n\n## Linear Pattern\nRepeats features in a straight line (row or grid).\n\n**Parameters:**\n- Direction 1 (X): number of instances, spacing\n- Direction 2 (Y): number of instances, spacing (optional)\n\n**Use case:** A row of ventilation holes, a grid of mounting holes.\n\n## Circular Pattern\nRepeats features around a central axis (like spokes on a wheel).\n\n**Parameters:**\n- Central axis: the axis of rotation\n- Number of instances: how many copies\n- Total angle: 360° for full circle, or partial arc\n\n**Use case:** Bolt circles (PCD), fan blade mounting holes, gear tooth features.\n\n## Pattern Best Practices\n\n- **Use patterns, not copies**: patterns are parametric — change one, change all\n- **Reference the source feature**: patterns reference the original feature, not copies\n- **Avoid over-patterning**: too many instances can slow down the model\n- **Check for interference**: make sure pattern instances don't collide with other geometry"
+    },
+    {
+      "type": "quiz",
+      "id": "hp-quiz",
+      "title": "Knowledge Check: Holes and Patterns",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "What is a bolt circle (PCD)?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "A circular hole through a bolt"},
+            {"id": "b", "text": "A circular pattern of bolt holes on a common diameter"},
+            {"id": "c", "text": "A type of countersink"},
+            {"id": "d", "text": "A circular fillet on a bolt head"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "PCD (Pitch Circle Diameter) is the diameter of the circle on which bolt holes are evenly spaced. It's created using a circular pattern.",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "What is the clearance hole diameter for an M8 bolt?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "8.0 mm"},
+            {"id": "b", "text": "8.5 mm"},
+            {"id": "c", "text": "9.0 mm"},
+            {"id": "d", "text": "7.0 mm"}
+          ],
+          "correctAnswer": "c",
+          "explanation": "The clearance hole for an M8 bolt is 9.0 mm — slightly larger than the bolt diameter to allow the bolt to pass through freely.",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "A flange has 8 bolt holes equally spaced on a PCD of 200 mm. What is the angular spacing between adjacent holes?",
+          "type": "NUMERIC",
+          "correctAnswer": "45",
+          "tolerance": 0,
+          "unit": "°",
+          "explanation": "360° / 8 holes = 45° between each adjacent hole. This is the angular spacing for a circular pattern.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "Why should you use a pattern instead of creating individual copies of a feature?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "parametric",
+          "explanation": "Patterns are parametric — changing the source feature automatically updates all instances. Individual copies are independent and must be changed one by one.",
+          "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "Match each hole type to its use case:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Through hole"},
+            {"id": "b", "text": "Blind hole"},
+            {"id": "c", "text": "Counterbore"},
+            {"id": "d", "text": "Countersink"}
+          ],
+          "correctAnswer": "a:bolt-passage,b:depth-limited,c:socket-screws,d:flat-head-screws",
+          "explanation": "Through holes allow bolts to pass completely through, blind holes have a depth limit, counterbores seat socket head cap screws, and countersinks seat flat head screws flush.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "hp-exercise",
+      "title": "Exercise: Design a Pipe Flange",
+      "description": "Design a pipe flange with a central bore, bolt circle, and appropriate hole types.",
+      "instructions": [
+        "Create a circular plate (diameter 250 mm, thickness 20 mm) — the flange body.",
+        "Create a central through hole (diameter 100 mm) — the pipe bore.",
+        "Create a circular pattern of 8 × M12 clearance holes (diameter 13.5 mm) on a PCD of 200 mm.",
+        "Add countersinks (diameter 20 mm, depth 8 mm) on the top face for socket head cap screws.",
+        "Add fillets (R = 3 mm) to the internal edges of the bore.",
+        "Calculate the angular spacing between bolt holes and verify it matches your pattern."
+      ],
+      "operationName": "Hole",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW",
+      "validationCriteria": [
+        "Flange body correctly dimensioned",
+        "Central bore created",
+        "8 bolt holes on correct PCD",
+        "Countersinks for socket head screws",
+        "Fillets on bore edges",
+        "Angular spacing calculated correctly"
+      ]
+    }
+  ]
+}

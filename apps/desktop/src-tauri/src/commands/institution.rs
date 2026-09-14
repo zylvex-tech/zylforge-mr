@@ -4,14 +4,12 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager};
 
 use zylforge_kernel::institution::{
     authorize as institution_authorize_action, ActionRequest as InstitutionActionRequest,
     AuditChain, AuditRecord, SafetyPolicy, SystemRole,
 };
-
-use crate::AppState;
 
 // ---------------------------------------------------------------------------
 // Constants

@@ -590,6 +590,25 @@ pub trait SolidStruct: Sized + Clone + Transform {
 	where
 		Self::Edge: 'a;
 
+	/// Draft angle: taper selected faces of a solid along a pull direction.
+	///
+	/// Uses `BRepOffsetAPI_DraftAngle` (available in OCCT 8.0.0) to apply
+	/// taper-adding transformations. Only planar, cylindrical, or conical faces
+	/// can be drafted; non-draftable faces are silently skipped.
+	///
+	/// - `faces`: the faces to draft (identified by TShape id)
+	/// - `pull_direction`: the mold pull axis [x, y, z]
+	/// - `angle`: draft angle in radians (positive = remove material)
+	/// - `neutral_plane_origin`, `neutral_plane_normal`: the parting plane
+	fn draft_angle(
+		&self,
+		faces: &[u64],
+		pull_direction: [f64; 3],
+		angle: f64,
+		neutral_plane_origin: [f64; 3],
+		neutral_plane_normal: [f64; 3],
+	) -> Result<Self, Error>;
+
 	// --- Sweep ---
 	/// Sweep a closed profile wire (= ordered edge list) along a spine wire
 	/// to create a solid. Both inputs are accepted as `IntoIterator` of edge

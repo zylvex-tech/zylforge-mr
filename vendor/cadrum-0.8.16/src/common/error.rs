@@ -58,6 +58,11 @@ pub enum Error {
 	/// the selected edge chain, or an edge not belonging to `self` was passed.
 	ChamferFailed,
 
+	/// Draft angle (`Solid::draft_angle` via `BRepOffsetAPI_DraftAngle`) failed:
+	/// no draftable faces (must be planar, cylindrical, or conical), invalid
+	/// angle, or the neutral plane does not intersect the target faces.
+	DraftAngleFailed,
+
 	/// Lofting (`Solid::loft` / `BRepOffsetAPI_ThruSections`) failed: section
 	/// count too low, section wire ill-formed, or OCCT internal failure.
 	/// The string identifies which precondition or stage failed.
@@ -122,6 +127,7 @@ impl std::fmt::Display for Error {
 			Error::ShellFailed => write!(f, "Shell failed"),
 			Error::FilletFailed => write!(f, "Fillet failed"),
 			Error::ChamferFailed => write!(f, "Chamfer failed"),
+			Error::DraftAngleFailed => write!(f, "Draft angle failed"),
 			Error::LoftFailed(msg) => write!(f, "Loft failed: {}", msg),
 			Error::SewFailed(msg) => write!(f, "Sew failed: {}", msg),
 			Error::OffsetFailed(msg) => write!(f, "Offset failed: {}", msg),

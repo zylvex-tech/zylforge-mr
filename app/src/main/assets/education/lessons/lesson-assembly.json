@@ -1,0 +1,120 @@
+{
+  "id": "lesson-assembly",
+  "contentVersion": "2.1.0",
+  "schemaVersion": 1,
+  "moduleId": "assembly-intro",
+  "title": "Assembly Fundamentals: Combining Parts",
+  "description": "Combine multiple parts into assemblies with constraints, mates, and degrees of freedom.",
+  "domain": "mechanical",
+  "level": "INTERMEDIATE",
+  "estimatedMinutes": 50,
+  "prerequisites": ["lesson-sweep"],
+  "learningObjectives": [
+    "Define an assembly as a constrained collection of parts",
+    "Understand mate and align constraints",
+    "Identify degrees of freedom in a mechanical system",
+    "Distinguish between rigid and kinematic assemblies"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "assy-intro",
+      "title": "What Is an Assembly?",
+      "content": "# Assembly Fundamentals\n\nAn **assembly** is a collection of parts (components) positioned and constrained relative to each other. In real engineering, almost every product is an assembly — from a simple nut-and-bolt pair to a car with thousands of parts.\n\n## Parts vs. Assemblies\n\n| Concept | Description | Example |\n|---|---|---|\n| **Part** | A single solid body | A bolt, a bracket, a gear |\n| **Assembly** | Multiple parts with constraints | A gearbox, a robot arm, a door hinge |\n\n## Degrees of Freedom (DOF)\n\nEvery part in space has **6 degrees of freedom**:\n- 3 translational (X, Y, Z)\n- 3 rotational (roll, pitch, yaw)\n\nConstraints remove degrees of freedom:\n- A **mate** (coincident faces) removes 1 translational + 2 rotational DOF\n- A **concentric** constraint removes 2 translational + 2 rotational DOF\n- A fully constrained part has 0 DOF (it can't move)\n\n## Assembly Workflow\n\n1. **Insert the first part** — this is the base (ground) component\n2. **Insert additional parts** — position them roughly\n3. **Apply constraints** — mates, aligns, concentric, etc.\n4. **Verify motion** — check if the assembly moves as intended\n5. **Check for interference** — ensure parts don't collide"
+    },
+    {
+      "type": "text",
+      "id": "assy-constraints",
+      "title": "Common Constraint Types",
+      "content": "# Common Constraint Types\n\n## Mate (Coincident)\nMakes two faces coplanar (touching and aligned).\n\n- Removes 1 translational DOF (the normal direction)\n- Removes 2 rotational DOF (keeps faces parallel)\n- Used for: mounting surfaces, joint faces\n\n## Concentric\nMakes two cylindrical axes collinear (sharing the same centre line).\n\n- Removes 2 translational DOF (X and Y offset)\n- Removes 2 rotational DOF (tilt and yaw)\n- Used for: shafts in bearings, bolts in holes\n\n## Distance\nSets a specific distance between two faces.\n\n- Removes 1 translational DOF\n- Used for: offsets, gaps, clearances\n\n## Angle\nSets a specific angle between two faces.\n\n- Removes 1 rotational DOF\n- Used for: hinged joints, angled mounts\n\n## Lock\nFixes a part completely in space (0 DOF).\n\n- Used for: the base/ground component\n- Also called: 'fixed' or 'grounded'"
+    },
+    {
+      "type": "quiz",
+      "id": "assy-quiz",
+      "title": "Knowledge Check: Assembly Fundamentals",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "How many degrees of freedom does a part have in 3D space?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "3"},
+            {"id": "b", "text": "4"},
+            {"id": "c", "text": "5"},
+            {"id": "d", "text": "6"}
+          ],
+          "correctAnswer": "d",
+          "explanation": "Every part has 6 degrees of freedom: 3 translational (X, Y, Z) and 3 rotational (roll, pitch, yaw).",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "What does a 'concentric' constraint do?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Makes two faces coplanar"},
+            {"id": "b", "text": "Makes two cylindrical axes collinear"},
+            {"id": "c", "text": "Sets a specific distance between faces"},
+            {"id": "d", "text": "Fixes a part in space"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "A concentric constraint makes two cylindrical axes share the same centre line — for example, a shaft inside a bearing.",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "A mate constraint removes how many total degrees of freedom?",
+          "type": "NUMERIC",
+          "correctAnswer": "3",
+          "tolerance": 0,
+          "unit": "DOF",
+          "explanation": "A mate (coincident faces) removes 1 translational DOF (normal direction) + 2 rotational DOF (keeps faces parallel) = 3 total.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "The first part inserted into an assembly is called the ___ component.",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "base",
+          "explanation": "The first part inserted is the base (or ground) component. It is typically locked in place and serves as the reference for all other parts.",
+          "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "Put these assembly steps in the correct order:",
+          "type": "ORDERING",
+          "correctAnswer": "insert-base,insert-parts,apply-constraints,verify-motion,check-interference",
+          "explanation": "Start by inserting the base component, then add other parts, apply constraints to position them, verify motion, and finally check for interference between parts.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "assy-exercise",
+      "title": "Exercise: Assemble a Simple Hinge",
+      "description": "Design a simple door hinge assembly using two plates and a pin. Apply the correct constraints to allow rotation.",
+      "instructions": [
+        "Create two rectangular plates (50 × 20 × 3 mm each) — these are the hinge leaves.",
+        "Create a cylinder (radius 3 mm, height 22 mm) — this is the hinge pin.",
+        "Position the plates so their holes align.",
+        "Apply a CONCENTRIC constraint between the pin and the plate holes.",
+        "Apply a MATE constraint so the plates are coplanar.",
+        "Verify that one plate can rotate around the pin axis.",
+        "Explain why a LOCK constraint is NOT applied to the rotating plate."
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Two plates and one pin correctly created",
+        "Concentric constraint applied to pin and holes",
+        "Mate constraint applied to plate faces",
+        "One plate can rotate (not fully constrained)",
+        "Student explains why the rotating plate is not locked"
+      ]
+    }
+  ]
+}

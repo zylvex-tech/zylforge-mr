@@ -57,7 +57,7 @@ const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = [
   { id: "offset_active", label: "Offset", hint: "Offset all faces (grow or shrink)." },
   { id: "sew_active", label: "Sew", hint: "Heal topology gaps in the active body." },
   { id: "clean_active", label: "Clean", hint: "Remove degenerate topology." },
-  { id: "draft_angle", label: "Draft", hint: "Taper faces for mold requirements (stubbed)." },
+  { id: "draft_angle", label: "Draft", hint: "Taper faces for mold requirements." },
 ];
 
 /** Read the kernel's plan JSON defensively; a malformed plan is never approved. */
@@ -395,6 +395,15 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
       // The approved payload is the plan the kernel produced, returned verbatim.
       const plan = JSON.parse(planJson) as Record<string, unknown>;
       const operation = plan.operation;
+
+      // Snapshot current state for undo (Gate 5)
+      const opName = (operation as Record<string, unknown>)?.op ?? "unknown";
+      try {
+        await invoke<string>("undo_snapshot", { description: String(opName) });
+      } catch {
+        // Non-fatal: if undo snapshot fails, proceed with the operation anyway
+      }
+
       const raw = await invoke<string>("execute_geometry_operation", {
         approved: {
           plan_id: plan.plan_id,

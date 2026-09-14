@@ -14,9 +14,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
 hex = "0.4"
 sha2 = "0.10"
-tower-http = { version = "0.5", features = ["cors"] }
+tower-http = { version = "0.5", features = ["cors", "auth"] }
+glam = "0.29"
 
 # Internal — the kernel crate exposes SessionClient and the plan types.
 # We depend on it as a library; the daemon never re-implements geometry.
 zylforge-kernel = { path = "../kernel" }
-

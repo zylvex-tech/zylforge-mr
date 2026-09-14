@@ -91,27 +91,6 @@ class DemoAiTutorService : AiTutorService {
                 "Think of it like sculpting — you add material (union), carve away (subtract), or find the common space (intersect).\n\n" +
                 "Try creating two overlapping boxes in the Modelling screen and applying a boolean operation!"
 
-            lower.contains("fillet") || lower.contains("round") || lower.contains("edge") ->
-                "A fillet rounds off sharp edges of a solid. This is both aesthetic and functional:\n\n" +
-                "• Stress concentration is reduced at rounded corners\n" +
-                "• Parts are easier to manufacture\n" +
-                "• The result looks more polished\n\n" +
-                "Parameters:\n" +
-                "• Radius: how much to round\n" +
-                "• Edge selection: which edges to fillet\n\n" +
-                "In ZylForge, the Fillet operation is available in the Modelling screen. " +
-                "The Three.js viewport shows a preview; the actual kernel operation uses OCCT's BRepFilletAPI."
-
-            lower.contains("material") || lower.contains("steel") || lower.contains("aluminum") ->
-                "Material selection is critical in engineering design. ZylForge's Materials library includes common engineering materials:\n\n" +
-                "• Steel (various grades): high strength, heavy\n" +
-                "• Aluminium alloys: lightweight, corrosion-resistant\n" +
-                "• Titanium: excellent strength-to-weight ratio\n" +
-                "• Polymers: for prototyping and non-structural parts\n\n" +
-                "Each material has properties like density, yield strength, and thermal conductivity. " +
-                "Check the Materials tab to explore the full library.\n\n" +
-                "What specific material properties are you interested in?"
-
             lower.contains("help") || lower.contains("how") || lower.contains("what can") ->
                 "I can help you with many CAD and engineering topics! Here are some things I'm good at:\n\n" +
                 "🔧 Modelling: extrude, fillet, boolean, loft, sweep, and more\n" +
@@ -127,11 +106,15 @@ class DemoAiTutorService : AiTutorService {
 
             lower.contains("hello") || lower.contains("hi") || lower.contains("hey") ->
                 "Hey there! 👋 Welcome to ZylForge. I'm your AI tutor, ready to help you learn CAD and engineering.\n\n" +
-                "Where would you like to start? I can:\n" +
-                "• Explain a concept (try: \"What is extrusion?\")\n" +
-                "• Help with an exercise\n" +
-                "• Show you around the app\n" +
-                "• Answer any engineering question"
+                "We have a full engineering curriculum:\n" +
+                "🔧 **Beginner**: coordinates, units, primitives, extrusion\n" +
+                "⚙️ **Intermediate**: booleans, fillets, holes, loft, sweep, assembly\n" +
+                "🎓 **Advanced**: materials, FEA, NURBS, surfaces, CAM, G-code\n\n" +
+                "Where would you like to start? Try:\n" +
+                "• \"What is extrusion?\"\n" +
+                "• \"How do boolean operations work?\"\n" +
+                "• \"What is FEA?\"\n" +
+                "• Or open the **Learn** section for structured lessons!"
 
             lower.contains("unit") || lower.contains("si") || lower.contains("metric") ->
                 "The International System of Units (SI) is the standard in engineering:\n\n" +
@@ -152,17 +135,142 @@ class DemoAiTutorService : AiTutorService {
                 "🔹 Sweep: Moves a cross-section profile along a path curve. " +
                 "Like squeezing toothpaste — the shape follows the path.\n\n" +
                 "Both are available in ZylForge's Modelling screen. " +
-                "Loft is great for organic shapes; sweep is ideal for pipes and rails."
+                "Loft is great for organic shapes; sweep is ideal for pipes and rails.\n\n" +
+                "📖 Related lessons: Loft Operations, Sweep Operations (Intermediate tier)"
+
+            lower.contains("fillet") && lower.contains("chamfer") || lower.contains("round") || lower.contains("bevel") ->
+                "Fillets and chamfers are detail features added to edges:\n\n" +
+                "🔹 Fillet: Rounds a sharp edge with a radius. Reduces stress concentration by 50%+ and is required for castings and mouldings.\n\n" +
+                "🔹 Chamfer: Cuts a straight angle at an edge (typically 45°). Used for assembly clearance, deburring, and countersinks.\n\n" +
+                "When to use which:\n" +
+                "• Fillet: stress reduction, casting, aesthetics\n" +
+                "• Chamfer: assembly clearance, safety (deburring), lead-ins\n\n" +
+                "📖 Related lesson: Fillets and Chamfers (Intermediate tier)"
+
+            lower.contains("hole") || lower.contains("bolt") || lower.contains("fastener") || lower.contains("pattern") ->
+                "Holes and patterns are essential for mechanical assembly:\n\n" +
+                "🔹 Standard hole sizes match fasteners: M6→6.6mm clearance, M8→9.0mm, M10→11.0mm\n\n" +
+                "🔹 Hole types: through, blind, counterbore (socket head), countersink (flat head), tapped (threaded)\n\n" +
+                "🔹 Patterns repeat features:\n" +
+                "• Linear pattern: row or grid of holes\n" +
+                "• Circular pattern: bolt circle (PCD) for flanges\n\n" +
+                "📖 Related lesson: Holes and Patterns (Intermediate tier)"
+
+            lower.contains("assembly") || lower.contains("mate") || lower.contains("constraint") || lower.contains("joint") ->
+                "Assembly modelling combines multiple parts with constraints:\n\n" +
+                "🔹 Every part has 6 DOF (3 translation + 3 rotation)\n" +
+                "🔹 Constraints remove DOF:\n" +
+                "• Mate (coincident faces): 1T + 2R removed\n" +
+                "• Concentric (shared axis): 2T + 2R removed\n" +
+                "• Lock: all 6 DOF removed (ground component)\n\n" +
+                "🔹 Joint types: revolute (1 rotation), prismatic (1 translation), cylindrical (1R+1T), spherical (3R)\n\n" +
+                "📖 Related lessons: Assembly Fundamentals, Constraints and Joints (Intermediate tier)"
+
+            lower.contains("material") || lower.contains("steel") || lower.contains("aluminum") || lower.contains("titanium") || lower.contains("strength") ->
+                "Material selection is critical in engineering:\n\n" +
+                "🔹 Key properties:\n" +
+                "• Yield strength (σy): stress at permanent deformation\n" +
+                "• Young's modulus (E): stiffness\n" +
+                "• Density (ρ): mass per volume\n\n" +
+                "🔹 Common choices:\n" +
+                "• Steel: high strength, heavy, low cost → structures, frames\n" +
+                "• Aluminium: medium strength, light, medium cost → aerospace, enclosures\n" +
+                "• Titanium: very high strength, medium weight, very high cost → aerospace, medical\n\n" +
+                "📖 Related lesson: Material Selection (Advanced tier)"
+
+            lower.contains("fea") || lower.contains("finite element") || lower.contains("simulation") || lower.contains("stress analysis") || lower.contains("stress") ->
+                "Finite Element Analysis (FEA) predicts how parts behave under load:\n\n" +
+                "🔹 The process: mesh geometry → apply material → define BCs → apply loads → solve → interpret\n\n" +
+                "🔹 Key concepts:\n" +
+                "• Von Mises stress: combined stress measure vs. yield strength\n" +
+                "• Safety Factor = Yield Strength / Von Mises Stress (target: 1.5-2.0)\n" +
+                "• Mesh refinement: finer mesh = more accurate but slower\n\n" +
+                "🔹 Limitations: FEA is only as good as the model. Always validate with hand calculations.\n\n" +
+                "📖 Related lesson: Finite Element Analysis (Advanced tier)"
+
+            lower.contains("nurbs") || lower.contains("surface") || lower.contains("curvature") || lower.contains("g2") || lower.contains("g1") ->
+                "NURBS surfaces are the foundation of professional surface modelling:\n\n" +
+                "🔹 NURBS = Non-Uniform Rational B-Splines\n" +
+                "• Control points: define the shape (curve passes near them)\n" +
+                "• Weights: pull the curve toward/away from control points\n" +
+                "• Knot vector: defines influence of each control point\n\n" +
+                "🔹 Curvature continuity:\n" +
+                "• G0: shared endpoint (sharp corner OK)\n" +
+                "• G1: shared tangent (smooth direction)\n" +
+                "• G2: shared curvature (smooth reflection) — automotive standard\n" +
+                "• G3: shared acceleration change — premium surfaces\n\n" +
+                "📖 Related lessons: NURBS Curves, Surface Operations (Advanced tier)"
+
+            lower.contains("cam") || lower.contains("cnc") || lower.contains("manufacturing") || lower.contains("machining") || lower.contains("g-code") || lower.contains("gcode") ->
+                "CAM bridges digital design to physical manufacturing:\n\n" +
+                "🔹 CNC operations: milling (rotating tool), turning (rotating workpiece), drilling\n\n" +
+                "🔹 Toolpath types:\n" +
+                "• Roughing: bulk removal (50-80% stepover)\n" +
+                "• Finishing: final surface (5-15% stepover)\n" +
+                "• Drilling: hole creation with peck/chip-break cycles\n\n" +
+                "🔹 Essential G-code:\n" +
+                "• G00: rapid move (positioning)\n" +
+                "• G01: linear cut at feed rate\n" +
+                "• G02/G03: circular arcs\n\n" +
+                "📖 Related lessons: CAM Fundamentals, Toolpath Generation (Advanced tier)"
+
+            lower.contains("design") && lower.contains("intent") ->
+                "Design intent is the engineering meaning behind your dimensions:\n\n" +
+                "🔹 A dimension isn't just a number — it encodes a requirement:\n" +
+                "• 100mm might be 'clearance for component X'\n" +
+                "• 5mm wall might be 'minimum for casting'\n\n" +
+                "🔹 Parametric modelling means dimensions drive geometry. Change the dimension, the model updates.\n\n" +
+                "🔹 Good design intent means:\n" +
+                "• Critical dimensions are explicit\n" +
+                "• Features are related to each other (not independent)\n" +
+                "• The model is easy to modify\n\n" +
+                "📖 Related lesson: Design Intent (Beginner tier)"
+
+            lower.contains("tolerance") || lower.contains("tolerancing") || lower.contains("gd&t") ->
+                "Tolerances define the acceptable variation in a dimension:\n\n" +
+                "🔹 Standard tolerance: ±0.1mm (easy to machine)\n" +
+                "🔹 Tight tolerance: ±0.025mm (requires careful machining)\n" +
+                "🔹 Very tight: ±0.005mm (grinding/lapping, very expensive)\n\n" +
+                "🔹 Tolerance stack-up: when features depend on each other, tolerances accumulate.\n\n" +
+                "🔹 GD&T (Geometric Dimensioning & Tolerancing) controls:\n" +
+                "• Position, concentricity, parallelism\n" +
+                "• Flatness, roundness, cylindricity\n" +
+                "• Profile of a surface\n\n" +
+                "📖 Related lessons: CAM Fundamentals, Toolpath Generation (Advanced tier)"
+
+            lower.contains("quiz") || lower.contains("test") || lower.contains("assessment") ->
+                "Each lesson in ZylForge includes a knowledge check quiz:\n\n" +
+                "🔹 Quizzes test your understanding of the lesson content\n" +
+                "🔹 Questions are multiple-choice with explanations\n" +
+                "🔹 You need to pass the quiz to complete the lesson\n\n" +
+                "To take a quiz:\n" +
+                "1. Open a lesson from the Learn section\n" +
+                "2. Scroll to the bottom of the lesson\n" +
+                "3. Complete the Knowledge Check section\n\n" +
+                "Your progress is tracked in My Progress."
+
+            lower.contains("certificate") || lower.contains("certification") || lower.contains("complete") ->
+                "ZylForge tracks your learning progress:\n\n" +
+                "🔹 Complete lessons to mark modules as done\n" +
+                "🔹 Complete all modules in a course to finish the course\n" +
+                "🔹 Complete all courses to finish the learning path\n\n" +
+                "Your progress is visible in My Progress (accessible from the Learn screen).\n\n" +
+                "For institutional certifications, ZylForge supports HMAC-signed completion attestations (Enterprise tier)."
 
             else ->
-                "That's an interesting question! Let me think about it...\n\n" +
-                "While I don't have a specific pre-built answer for that, here's how I can help:\n\n" +
-                "1. Check the **Learn** section — it has structured lessons on CAD fundamentals\n" +
-                "2. Try the **Modelling** screen to explore operations hands-on\n" +
-                "3. The **Materials** library covers engineering material properties\n" +
-                "4. The **Help Guide** (accessible from Settings) has detailed documentation\n\n" +
-                "Can you rephrase your question or ask about a specific topic? " +
-                "I'm most helpful with CAD operations, geometry, materials, and engineering concepts."
+                "That's a great question! Let me think about what I know...\n\n" +
+                "I'm your ZylForge AI Tutor, and I can help with:\n\n" +
+                "🔧 **Beginner**: coordinate systems, units, primitives, extrusion\n" +
+                "⚙️ **Intermediate**: booleans, fillets, holes, loft, sweep, assembly\n" +
+                "🎓 **Advanced**: materials, FEA, NURBS, surfaces, CAM, G-code\n\n" +
+                "Try asking about a specific topic:\n" +
+                "• \"What is extrusion?\"\n" +
+                "• \"How do boolean operations work?\"\n" +
+                "• \"Explain fillets and chamfers\"\n" +
+                "• \"What is FEA?\"\n" +
+                "• \"How does CAM work?\"\n" +
+                "• \"What are NURBS surfaces?\"\n\n" +
+                "Or check the **Learn** section for structured lessons with interactive quizzes!"
         }
     }
 }

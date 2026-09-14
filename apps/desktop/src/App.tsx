@@ -57,6 +57,8 @@ import ViewportScreen from "./components/viewport/ViewportScreen";
 import FeaScreen from "./components/engineering/FeaScreen";
 import CamScreen from "./components/engineering/CamScreen";
 import EngineeringPackageScreen from "./components/engineering/EngineeringPackageScreen";
+import SketchScreen from "./components/engineering/SketchScreen";
+import AssemblyScreen from "./components/engineering/AssemblyScreen";
 
 // Education product vertical (first-class) + Institution administration
 import EducationScreen from "./screens/education/EducationScreen";
@@ -192,6 +194,7 @@ function App() {
                       <Route path="engineering/evaluation" element={<ConstraintEvaluationScreen />} />
                       <Route path="engineering/decisions" element={<DecisionWorkspaceScreen />} />
                       <Route path="engineering/modelling" element={<ModellingScreen />} />
+                      <Route path="engineering/sketch" element={<SketchScreen />} />
                       <Route path="engineering/release" element={<ReleaseCertificateScreen />} />
                       <Route
                         path="education/lecturer/submission-review"
@@ -206,6 +209,7 @@ function App() {
                       <Route path="engineering/materials" element={<MaterialsScreen />} />
                       <Route path="engineering/machines" element={<MachinesScreen />} />
                       <Route path="engineering/standards" element={<StandardsScreen />} />
+                      <Route path="engineering/assembly" element={<AssemblyScreen />} />
                       <Route path="engineering/viewport" element={<ViewportScreen />} />
 
                       {/* AI — the AI Engineer slice (owned by the dedicated AI

@@ -1,0 +1,124 @@
+{
+  "id": "lesson-draft-angle",
+  "contentVersion": "1.0.0",
+  "schemaVersion": 1,
+  "moduleId": "detail-features",
+  "title": "Draft Angles for Manufacturing",
+  "description": "Learn why draft angles are essential for moulded and cast parts, and how to apply them in CAD.",
+  "domain": "mechanical",
+  "level": "INTERMEDIATE",
+  "estimatedMinutes": 35,
+  "prerequisites": ["lesson-fillet-chamfer"],
+  "learningObjectives": [
+    "Explain why draft angles are needed in manufacturing",
+    "Identify standard draft angle values for different processes",
+    "Apply draft angles to vertical walls in CAD",
+    "Recognise when draft is not needed"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": ["Draft"],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "draft-why",
+      "title": "Why Draft Angles Are Needed",
+      "content": "# Draft Angles\n\nA **draft angle** is a slight taper applied to vertical walls so the part can be removed from a mould, die, or pattern.\n\n## Why Moulds Need Draft\n\nWhen plastic is injection-moulded or metal is cast, the part cools and shrinks onto the mould core. Without draft, the part grips the mould walls and cannot be ejected without damage.\n\nA draft angle creates a slight gap between the part and the mould wall as the part is pushed out. Think of it like a tapered glass — it slides out of the mould easily, while a straight-sided glass would get stuck.\n\n## Standard Draft Angles\n\n| Process | Minimum Draft | Typical Draft |\n|---|---|---|\n| **Injection moulding (plastic)** | 0.5° | 1°–2° |\n| **Die casting (metal)** | 1° | 2°–3° |\n| **Sand casting** | 1° | 2°–5° |\n| **Forging** | 3° | 5°–7° |\n| **CNC machined** | 0° (not needed) | 0° |\n\n## When Draft Is NOT Needed\n\n- CNC machined parts (no mould ejection)\n- Sheet metal parts (bent, not moulded)\n- 3D printed parts (no mould)\n- Parts made by turning (lathe operations)\n\n> **Design tip:** Apply draft angles BEFORE fillets and chamfers. Draft changes wall angles, which affects where fillets land."
+    },
+    {
+      "type": "text",
+      "id": "draft-applying",
+      "title": "Applying Draft in CAD",
+      "content": "# Applying Draft in CAD\n\n## The Draft Tool\n\nThe draft tool requires:\n1. **Neutral plane**: the plane that stays fixed (doesn't move during draft)\n2. **Pull direction**: the direction the mould opens (usually perpendicular to the neutral plane)\n3. **Faces to draft**: the vertical walls that need tapering\n4. **Draft angle**: the angle of taper\n\n## How It Works\n\nImagine a box with 100mm tall walls and a 2° draft angle:\n- At the bottom (neutral plane): the wall is 100mm wide\n- At the top: the wall is ~99.3mm wide (100 - 2 × tan(1°) × 100)\n- The wall tapers inward by ~0.7mm over 100mm height\n\n## Parting Line Draft\n\nFor complex parts, the mould may have a **parting line** — the seam where the two mould halves meet. Draft is measured from the parting line:\n- Above the parting line: draft tapers toward the top half\n- Below the parting line: draft tapers toward the bottom half\n\n## Multi-Direction Draft\n\nSome parts need draft in different directions for different mould halves. This is called **split draft** or **stepped draft**.\n\n> **Manufacturing tip:** Always consult your manufacturer's minimum draft requirements before finalising the design. Different materials and mould finishes require different draft angles."
+    },
+    {
+      "type": "quiz",
+      "id": "draft-quiz",
+      "title": "Knowledge Check: Draft Angles",
+      "questions": [
+        {
+          "id": "dq1",
+          "text": "What is the minimum draft angle for injection moulded plastic parts?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "0°"},
+            {"id": "b", "text": "0.5°"},
+            {"id": "c", "text": "3°"},
+            {"id": "d", "text": "5°"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Injection moulded parts typically need at least 0.5° draft, though 1°–2° is more common for reliable ejection.",
+          "points": 1
+        },
+        {
+          "id": "dq2",
+          "text": "Which manufacturing process does NOT require draft angles?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Injection moulding"},
+            {"id": "b", "text": "Sand casting"},
+            {"id": "c", "text": "CNC machining"},
+            {"id": "d", "text": "Die casting"}
+          ],
+          "correctAnswer": "c",
+          "explanation": "CNC machined parts don't need draft because there's no mould to eject from. The tool cuts freely in any direction.",
+          "points": 1
+        },
+        {
+          "id": "dq3",
+          "text": "Match each manufacturing process to its typical draft angle:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Injection moulding"},
+            {"id": "b", "text": "Sand casting"},
+            {"id": "c", "text": "Die casting"},
+            {"id": "d", "text": "Forging"}
+          ],
+          "correctAnswer": "a:1-2-degrees,b:2-5-degrees,c:2-3-degrees,d:5-7-degrees",
+          "explanation": "Injection moulding needs 1°–2°, sand casting 2°–5°, die casting 2°–3°, and forging 5°–7°. Higher draft for rougher processes.",
+          "points": 1
+        },
+        {
+          "id": "dq4",
+          "text": "Should draft be applied before or after fillets?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "before",
+          "explanation": "Draft should be applied BEFORE fillets because draft changes wall angles, which affects where fillet edges land.",
+          "points": 1
+        },
+        {
+          "id": "dq5",
+          "text": "You are designing a plastic enclosure for an electronic device. The walls are 50mm tall and the manufacturer requires 1.5° draft. Approximately how much does each wall taper inward from bottom to top?",
+          "type": "NUMERIC",
+          "correctAnswer": "1.3",
+          "tolerance": 0.3,
+          "unit": "mm",
+          "explanation": "Taper = 2 × tan(1.5°) × 50 = 2 × 0.02618 × 50 ≈ 2.6mm total (1.3mm per side). Each wall tapers inward by about 1.3mm.",
+          "points": 2
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "draft-exercise",
+      "title": "Exercise: Apply Draft to a Moulded Part",
+      "description": "Apply draft angles to a simple box-shaped part that will be injection moulded.",
+      "instructions": [
+        "Create a box primitive: 100 × 80 × 50mm",
+        "Apply a 2° draft angle to all four vertical walls",
+        "Observe how the top face becomes slightly smaller than the bottom face",
+        "Add a fillet (radius 2mm) to all top edges",
+        "Add a chamfer (1mm) to all bottom edges",
+        "Explain why draft is applied before fillets and chamfers"
+      ],
+      "operationName": "Draft",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW",
+      "validationCriteria": [
+        "Box has 2° draft on vertical walls",
+        "Top face is smaller than bottom face",
+        "Fillets applied after draft",
+        "Student explains order of operations"
+      ]
+    }
+  ]
+}

@@ -73,6 +73,11 @@ type ViewportState = {
   setSelection: (selection: ViewportSelection) => void;
   setError: (message: string | null) => void;
   reset: () => void;
+  /** Shared section-plane state so multiple panels can drive one live cut. */
+  sectionActive: boolean;
+  sectionNormal: [number, number, number];
+  sectionDistance: number;
+  setSection: (active: boolean, normal: [number, number, number], distance: number) => void;
 };
 
 export const useViewportStore = create<ViewportState>((set) => ({
@@ -83,6 +88,9 @@ export const useViewportStore = create<ViewportState>((set) => ({
   selection: null,
   error: null,
   geometryRevision: 0,
+  sectionActive: false,
+  sectionNormal: [0, 0, 1],
+  sectionDistance: 0,
 
   proposeGeometry: (proposal) =>
     set({
@@ -118,6 +126,9 @@ export const useViewportStore = create<ViewportState>((set) => ({
       error: message,
       status: message ? "error" : state.confirmed ? "confirmed" : "empty",
     })),
+
+  setSection: (active, normal, distance) =>
+    set({ sectionActive: active, sectionNormal: normal, sectionDistance: distance }),
 
   reset: () =>
     set({

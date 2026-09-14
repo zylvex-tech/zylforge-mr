@@ -8,14 +8,12 @@
  * results directly.
  *
  * Two implementations are provided:
- *   1. `MockKernelBridge`   — default. Returns representative, correctly-shaped data
+ *   1. `MockKernelBridge`   — fallback. Returns representative, correctly-shaped data
  *      and computes real provenance hashes, so `build` + a smoke test work with no
  *      running app or daemon.
- *   2. `HttpDaemonKernelBridge` — a real HTTP client written against the CONTRACT of
- *      a future ZylForge local daemon (see UNIVERSAL_MCP.md, "Roadmap"). The daemon
- *      does not exist yet; this code works the day it ships. It only ever reads
- *      whitelisted proposal fields from the daemon — it never forwards an approval
- *      token to the AI client.
+ *   2. `HttpDaemonKernelBridge` — default when the daemon is running. Real HTTP client
+ *      against the ZylForge local daemon (127.0.0.1:8787). Falls back to mock if the
+ *      daemon is unreachable on startup.
  */
 
 import { DEFAULT_DAEMON_URL, KERNEL_ID } from "../constants.js";
@@ -392,10 +390,9 @@ interface DaemonPlanProposal {
 }
 
 /**
- * HTTP client for the future ZylForge local daemon. It reuses the mock's real
- * arithmetic for provenance so a proposal is self-consistent even before the daemon
- * exists, and it deliberately reads only whitelisted fields from daemon responses so
- * an approval token can never leak to the AI client.
+ * HTTP client for the ZylForge local daemon. Reuses the mock's real arithmetic for
+ * provenance so a proposal is self-consistent, and deliberately reads only whitelisted
+ * fields from daemon responses so an approval token can never leak to the AI client.
  */
 export class HttpDaemonKernelBridge implements KernelBridge {
   readonly kind: BridgeKind = "http-daemon";
@@ -414,8 +411,8 @@ export class HttpDaemonKernelBridge implements KernelBridge {
     }).catch((cause: unknown) => {
       const message = cause instanceof Error ? cause.message : String(cause);
       throw new Error(
-        `ZylForge daemon unreachable at ${url}. The local daemon is a roadmap component and may ` +
-          `not be running yet — start it, set ZYLFORGE_DAEMON_URL, or use the default mock bridge. (${message})`
+        `ZylForge daemon unreachable at ${url}. Is the daemon running? Start it with ` +
+          `cargo run -p zylforge-daemon, or set ZYLFORGE_BRIDGE=mock for offline mode. (${message})`
       );
     });
     if (!res.ok) {
@@ -531,13 +528,33 @@ export class HttpDaemonKernelBridge implements KernelBridge {
 }
 
 /**
- * Choose a bridge. Defaults to the mock so `build` + smoke tests run offline.
- * Set `ZYLFORGE_BRIDGE=http-daemon` (and optionally `ZYLFORGE_DAEMON_URL`) to target
- * the future local daemon.
+ * Choose a bridge. Defaults to the daemon when running; falls back to mock if
+ * the daemon is unreachable. Set `ZYLFORGE_BRIDGE=mock` to force the offline mock.
+ * Set `ZYLFORGE_BRIDGE=http-daemon` to force daemon (will error if unreachable).
  */
-export function createKernelBridge(env: NodeJS.ProcessEnv = process.env): KernelBridge {
-  if ((env.ZYLFORGE_BRIDGE ?? "mock").toLowerCase() === "http-daemon") {
-    return new HttpDaemonKernelBridge(env.ZYLFORGE_DAEMON_URL ?? DEFAULT_DAEMON_URL);
+export async function createKernelBridge(env: NodeJS.ProcessEnv = process.env): Promise<KernelBridge> {
+  const bridgePreference = (env.ZYLFORGE_BRIDGE ?? "auto").toLowerCase();
+  const daemonUrl = env.ZYLFORGE_DAEMON_URL ?? DEFAULT_DAEMON_URL;
+
+  if (bridgePreference === "mock") {
+    return new MockKernelBridge();
+  }
+
+  if (bridgePreference === "http-daemon") {
+    return new HttpDaemonKernelBridge(daemonUrl);
+  }
+
+  // "auto" (default): probe the daemon's health endpoint; use it if reachable.
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2000);
+    const res = await fetch(`${daemonUrl}/v1/health`, { signal: controller.signal });
+    clearTimeout(timeout);
+    if (res.ok) {
+      return new HttpDaemonKernelBridge(daemonUrl);
+    }
+  } catch {
+    // Daemon not reachable — fall through to mock.
   }
   return new MockKernelBridge();
 }

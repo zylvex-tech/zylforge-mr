@@ -12,6 +12,7 @@ use crate::model::{FeatureKind, Model};
 /// Stateless operations (those whose parameters are self-contained) are always
 /// available. Stateful operations (those that require an existing body to act
 /// on) are gated by the model's feature count.
+#[allow(clippy::vec_init_then_push)]
 pub fn available_operations(model: &Model) -> Vec<FeatureKind> {
     let non_import_count = model
         .features

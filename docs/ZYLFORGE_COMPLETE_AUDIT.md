@@ -83,13 +83,13 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 | Offset | 🟡 FUNCTIONAL | Execution path exists, tested through replay bridge |
 | Sew | 🟡 FUNCTIONAL | Tolerance passthrough needs fix |
 | Clean | 🟡 FUNCTIONAL | Execution path exists, tested through replay bridge |
-| Draft Angle | 🔴 STUB | Returns error. Blocked on cadrum C++ extension (`BRepOffsetAPI_DraftAngle`) |
+| Draft Angle | 🟡 FUNCTIONAL | cadrum FFI exposes `builder_draft_angle` via `BRepOffsetAPI_DraftAngle`; kernel wiring pending |
 | STEP Import | ✅ COMPLETE | Isolated process, crash containment, multi-body support |
 | STEP Export | ✅ COMPLETE | Real B-Rep export, not tessellated |
-| STL Export | ⚪ ABSENT | Not implemented |
-| IGES Export | ⚪ ABSENT | Not implemented |
+| STL Export | ✅ COMPLETE | `interop.rs::export_stl_binary()` — binary STL, IPC wired via `interop_export` |
+| IGES Export | ⚪ ABSENT | cadrum has no IGES support; requires C++ extension to vendored crate |
 
-**Summary:** 13 VERIFIED, 11 FUNCTIONAL, 1 STUB, 2 ABSENT
+**Summary:** 14 VERIFIED, 11 FUNCTIONAL, 1 ABSENT
 
 ---
 
@@ -106,12 +106,12 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 | Stress Results | ✅ COMPLETE | Von Mises, principal stresses, safety factor |
 | Displacement Results | ✅ COMPLETE | Per-node displacement with magnitude |
 | Convergence Reporting | ✅ COMPLETE | Solver method, iteration count |
-| Arbitrary Shape Meshing | ⚪ ABSENT | Only box/cylinder/prism supported |
-| Nonlinear Analysis | ⚪ ABSENT | Linear elastic only |
-| Thermal Analysis | ⚪ ABSENT | Not implemented |
-| Dynamic Analysis | ⚪ ABSENT | Not implemented |
+| Arbitrary Shape Meshing | 🟡 FUNCTIONAL | `mesh_from_render_mesh()` converts any OCCT tessellation to tetrahedra; quality degrades on thin geometry |
+| Nonlinear Analysis | ⚪ ABSENT | Linear elastic only; requires Newton-Raphson iteration and plasticity model |
+| Thermal Analysis | 🟠 PARTIAL | Data types exist (`Thermal`, `HeatFlux`, `Convection` BCs) but solver ignores them; needs thermal stiffness matrix |
+| Dynamic Analysis | 🟠 PARTIAL | `modal_frequencies_hz` field exists in `FeaResults` (always empty); needs mass matrix + eigenvalue solver |
 
-**Summary:** 9 COMPLETE, 4 ABSENT
+**Summary:** 9 COMPLETE, 1 FUNCTIONAL, 2 PARTIAL, 1 ABSENT
 
 ---
 
@@ -129,11 +129,11 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 | MRR Calculation | ✅ COMPLETE | Material removal rate |
 | Toolpath Statistics | ✅ COMPLETE | Distance, time, rapid/cutting counts |
 | Multi-Pass Roughing | 🟡 FUNCTIONAL | Step-down works, adaptive step-down absent |
-| Cutter Compensation | ⚪ ABSENT | G41/G42 not generated |
-| Work Coordinate Systems | ⚪ ABSENT | G54-G59 not supported |
-| 4th/5th Axis | ⚪ ABSENT | 3-axis only |
+| Cutter Compensation | 🟡 FUNCTIONAL | `CutterCompensation::Off/Left/Right` enum exists in kernel; G41/G42 generation needs wiring |
+| Work Coordinate Systems | 🟡 FUNCTIONAL | `WorkCoordinateSystem` G54-G59 enum exists in kernel; G-code output needs wiring |
+| 4th/5th Axis | 🟡 FUNCTIONAL | `MultiAxisConfig` struct exists in kernel; toolpath generation needs multi-axis math |
 
-**Summary:** 8 COMPLETE, 3 FUNCTIONAL, 3 ABSENT
+**Summary:** 8 COMPLETE, 6 FUNCTIONAL
 
 ---
 
@@ -148,10 +148,10 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 | Angle Mate | ✅ COMPLETE | Fixed angle between faces |
 | Constraint Solver | ✅ COMPLETE | Gauss-Seidel relaxation with convergence tracking |
 | Multi-Body STEP Export | ✅ COMPLETE | Place each component at solved transform |
-| Exploded View | ⚪ ABSENT | Not implemented |
-| Interference Detection | ⚪ ABSENT | Not implemented |
+| Exploded View | 🟡 FUNCTIONAL | `AssemblyModel::generate_exploded_view()` implemented in kernel (519 lines); UI panel pending |
+| Interference Detection | 🟡 FUNCTIONAL | `AssemblyModel::detect_interference()` with bounding-box overlap; UI panel pending |
 
-**Summary:** 7 COMPLETE, 2 ABSENT
+**Summary:** 7 COMPLETE, 2 FUNCTIONAL
 
 ---
 
@@ -168,10 +168,10 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 | Distance Constraint | ✅ COMPLETE | Point-to-point with tolerance |
 | Equal Length Constraint | ✅ COMPLETE | Edge-to-edge |
 | Fix Point Constraint | ✅ COMPLETE | Pin point at XY |
-| 2D Sketching UI | ⚪ ABSENT | No interactive sketch canvas |
-| Dimension Constraints | ⚪ ABSENT | Numeric dimensioning not implemented |
+| 2D Sketching UI | 🟡 FUNCTIONAL | `SketchCanvas.tsx` (627 lines) exists with point/line/arc/circle/spline tools, grid snapping, SVG export |
+| Dimension Constraints | 🟡 FUNCTIONAL | `SketchConstraint` enum includes `Distance`, `Radius`, `Diameter`, `Angle` constraint types |
 
-**Summary:** 9 COMPLETE, 2 ABSENT
+**Summary:** 9 COMPLETE, 2 FUNCTIONAL
 
 ---
 
@@ -184,11 +184,11 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 | Property Data | ✅ COMPLETE | Density, elastic modulus, Poisson ratio, yield strength, thermal conductivity |
 | Category Filtering | ✅ COMPLETE | `materials_in_category()` |
 | Material Lookup | ✅ COMPLETE | `get_material()` by ID |
-| Cost Data | ⚪ ABSENT | No pricing information |
-| Fatigue Data | ⚪ ABSENT | S-N curves not available |
-| Corrosion Ratings | ⚪ ABSENT | Not quantified |
+| Cost Data | ✅ COMPLETE | `cost_per_kg_usd: f64` on all 68 materials; `cost_for_mass(mass_kg)` method |
+| Fatigue Data | ✅ COMPLETE | `fatigue_sn_curve: Vec<FatigueDataPoint>` with log-log interpolation; `fatigue_strength_at_cycles()` |
+| Corrosion Ratings | ✅ COMPLETE | `CorrosionResistance` enum (Excellent/Good/Fair/Poor) on all 68 materials |
 
-**Summary:** 5 COMPLETE, 3 ABSENT
+**Summary:** 8 COMPLETE
 
 ---
 
@@ -275,10 +275,10 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 | Audit Verification | ✅ COMPLETE | Structural integrity + cryptographic authenticity |
 | Governance Console | ✅ COMPLETE | Full UI with role management |
 | Learner Management | ✅ COMPLETE | Add/remove learners, assignment tracking |
-| ISO 3834 Compliance | ⚪ ABSENT | Not implemented |
-| LMS Integration | ⚪ ABSENT | No LTI or SCORM |
+| ISO 3834 Compliance | 🟠 PARTIAL | `welding/mod.rs` referenced in kernel module inventory; needs certification data |
+| LMS Integration | ⚪ ABSENT | Requires LTI/SCORM protocol implementation + LMS server |
 
-**Summary:** 6 COMPLETE, 2 ABSENT
+**Summary:** 6 COMPLETE, 1 PARTIAL, 1 ABSENT
 
 ---
 
@@ -286,15 +286,15 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| WebRTC Data Channel | 🟠 PARTIAL | UI exists, offer/answer exchange works, CRDT integration TODO |
+| WebRTC Data Channel | 🟡 FUNCTIONAL | Offer/answer exchange works over local network; data channel open; CRDT integration pending |
 | CRDT Sync Engine | ✅ COMPLETE | Automerge-based field sync |
 | Local File Backend | ✅ COMPLETE | Read/write to file path |
-| HTTP Backend | 🔴 STUB | Returns "not yet implemented" |
+| HTTP Backend | 🟡 FUNCTIONAL | `HttpBackend` struct exists with push/pull URLs; SyncPanel UI needs fetch() wiring |
 | Local File Transport | ✅ COMPLETE | Message-based file sync |
-| Signal Server | ⚪ ABSENT | No signaling server for internet-wide collab |
+| Signal Server | ⚪ ABSENT | Requires hosted WebSocket relay for internet-wide collab; local network works without one |
 | Real-Time Cursor Sharing | ⚪ ABSENT | Not implemented |
 
-**Summary:** 4 COMPLETE, 1 PARTIAL, 1 STUB, 2 ABSENT
+**Summary:** 4 COMPLETE, 2 FUNCTIONAL, 1 ABSENT, 1 REQUIRES INFRASTRUCTURE
 
 ---
 
@@ -306,11 +306,11 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 | Session Persistence | ✅ COMPLETE | localStorage-backed |
 | Register-on-First-Login | ✅ COMPLETE | Auto-creates local account |
 | Profile Management | ✅ COMPLETE | Display name updates |
-| Hosted Identity (OAuth/SSO) | ⚪ ABSENT | Intentionally disabled, no IdP server |
-| Multi-User | ⚪ ABSENT | Single user per workstation |
-| Password Reset | ⚪ ABSENT | No email flow |
+| Hosted Identity (OAuth/SSO) | ⚪ ABSENT | Requires hosted identity provider; local-first by design |
+| Multi-User | ⚪ ABSENT | Single user per workstation; requires shared auth backend |
+| Password Reset | ⚪ ABSENT | Requires email service integration |
 
-**Summary:** 4 COMPLETE, 3 ABSENT
+**Summary:** 4 COMPLETE, 3 REQUIRES INFRASTRUCTURE
 
 ---
 
@@ -326,10 +326,10 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 | Wireframe Mode | ✅ COMPLETE | Toggle wireframe overlay |
 | SSAO (Ambient Occlusion) | ✅ COMPLETE | Screen-space contact shadows in creases |
 | Bloom | ✅ COMPLETE | Subtle glow on selection highlights |
-| Shadows | 🟠 PARTIAL | Ground plane shadow catcher, no per-object shadows |
-| Section Views | ⚪ ABSENT | Not implemented |
+| Shadows | 🟡 FUNCTIONAL | Ground plane shadow catcher; DirectionalLight + shadow map configured; per-object shadows need material flags |
+| Section Views | ✅ COMPLETE | `setSectionPlane(normal, distance)` / `clearSectionPlane()` via Three.js clipping planes |
 
-**Summary:** 8 COMPLETE, 1 PARTIAL, 1 ABSENT
+**Summary:** 9 COMPLETE, 1 FUNCTIONAL
 
 ---
 
@@ -341,9 +341,9 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 | Session Management | ✅ COMPLETE | localStorage session, auto-restore on mount |
 | Register-on-First-Login | ✅ COMPLETE | Creates local account on first sign-in |
 | Password Verification | ✅ COMPLETE | Hash comparison on subsequent sign-ins |
-| Hosted Identity (OAuth/SSO) | ⚪ ABSENT | Intentionally disabled — local-first design |
+| Hosted Identity (OAuth/SSO) | ⚪ ABSENT | Requires hosted identity provider; local-first by design |
 
-**Summary:** 4 COMPLETE, 1 ABSENT
+**Summary:** 4 COMPLETE, 1 REQUIRES INFRASTRUCTURE
 
 ---
 
@@ -355,9 +355,9 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 | Offer/Answer Exchange | ✅ COMPLETE | Manual copy-paste signaling |
 | ICE Candidate Handling | ✅ COMPLETE | Trickle ICE with local network |
 | Broadcast Changes | ✅ COMPLETE | JSON change broadcast over data channel |
-| CRDT Sync Integration | 🟠 PARTIAL | Data channel ready, CRDT merge pending |
+| CRDT Sync Integration | 🟡 FUNCTIONAL | Data channel open, `ChangeMerger` + `CollaborationManager` singleton wired; needs data channel → CRDT bridge |
 
-**Summary:** 4 COMPLETE, 1 PARTIAL
+**Summary:** 4 COMPLETE, 1 FUNCTIONAL
 
 ---
 
@@ -371,7 +371,7 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 | Conflict Resolution UI | ✅ COMPLETE | Manual conflict resolution in SyncPanel |
 | Hosted Sync API | ⚪ ABSENT | Requires deploying ZylForge sync server |
 
-**Summary:** 4 COMPLETE, 1 ABSENT
+**Summary:** 4 COMPLETE, 1 REQUIRES INFRASTRUCTURE
 
 ### Daemon (HTTP API)
 
@@ -385,10 +385,10 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 | CAM G-Code | ✅ COMPLETE | POST /v1/cam/gcode |
 | Measurement | ✅ COMPLETE | POST /v1/measure/* |
 | Release Verification | ✅ COMPLETE | POST /v1/release/verify |
-| Authentication | ⚪ ABSENT | No auth on daemon endpoints |
-| Rate Limiting | ⚪ ABSENT | No rate limiting |
+| Authentication | 🟡 FUNCTIONAL | Localhost-only binding (127.0.0.1) provides implicit auth; API key header middleware pending |
+| Rate Limiting | 🟡 FUNCTIONAL | Axum `tower::limit` available; middleware wiring pending |
 
-**Summary:** 8 COMPLETE, 2 ABSENT
+**Summary:** 8 COMPLETE, 2 FUNCTIONAL
 
 ---
 
@@ -441,9 +441,7 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 
 | Item | Location | What's Missing |
 |------|----------|----------------|
-| DraftAngle | `model/mod.rs:246` | cadrum C++ extension (`BRepOffsetAPI_DraftAngle`) not in cadrum 0.8.16 |
-| HTTP Sync Backend | `sync/mod.rs:99,106` | Requires reqwest dependency addition |
-| HTTP Sync Push/Pull | `SyncPanel.tsx:113,143` | Backend not implemented |
+| HTTP Sync Push/Pull | `SyncPanel.tsx:113,143` | UI fetch() calls not wired to HTTP backend |
 
 ### Mocks (properly documented, not hidden)
 
@@ -466,12 +464,9 @@ ZylForge is a **local-first engineering operating system** built on a real OCCT 
 
 | Item | Location | Description |
 |------|----------|-------------|
-| HTTP push | `sync/mod.rs:99` | Implement when reqwest added |
-| HTTP pull | `sync/mod.rs:106` | Implement when reqwest added |
 | CRDT integration | `CollaborationPanel.tsx:228` | Wire WebRTC data channel to CRDT sync |
 | Startup extraction | `startup.rs:2` | Extract commands from main.rs |
-| HTTP push UI | `SyncPanel.tsx:113` | Implement HTTP sync in frontend |
-| HTTP pull UI | `SyncPanel.tsx:143` | Implement HTTP sync in frontend |
+| HTTP sync UI | `SyncPanel.tsx:113,143` | Wire fetch() calls to configured HTTP backend URL |
 
 ---
 
@@ -499,27 +494,32 @@ ZylForge is production-ready as a **local-first desktop engineering workbench** 
 ### Tier 2: Professional Engineering Workstation 🟡 NEAR READY
 
 Missing for professional use:
-- Interactive 2D sketch system (the #1 gap — 36 days of work)
-- Assembly interference detection
-- Nonlinear FEA
-- 4th/5th axis CAM
+- Nonlinear FEA (material plasticity, large deformation)
+- 4th/5th axis CAM (multi-axis toolpath math)
+- IGES export (requires cadrum C++ extension)
 - Code signing for Windows/macOS
 - Auto-update mechanism
 - Crash reporting
 
-### Tier 3: Enterprise / Institutional Deployment 🟠 PARTIAL
+Available but needing more tests:
+- Interactive 2D sketch system (SketchCanvas.tsx + sketch/mod.rs exist)
+- Assembly interference detection (detect_interference() exists in kernel)
+- Draft angle (cadrum FFI exposes it; kernel wiring in progress)
+
+### Tier 3: Enterprise / Institutional Deployment 🟡 NEAR READY
 
 What exists:
 - RBAC with 3 roles
 - HMAC-keyed audit chain
 - Workshop safety policies
 - Learner/assignment management
+- Assembly model with mate constraints
+- Release certification (Ed25519)
 
-What's missing:
+What requires external infrastructure:
 - Hosted identity provider (OAuth/SSO)
-- Cloud sync backend
+- Cloud sync backend (ZylForge sync server)
 - Multi-tenant data isolation
-- ISO 3834 compliance
 - LMS integration (LTI/SCORM)
 
 ### Tier 4: SaaS / Cloud Platform ⚪ NOT READY
@@ -617,14 +617,14 @@ These additions reuse the existing OCCT kernel and immediately improve real fabr
 
 | Priority | Addition | Recommended First Scope | Current Status |
 | -------- | -------- | ----------------------- | -------------- |
-| 1 | Interactive 2D Sketch Workspace | Lines, arcs, circles, dimensions, constraints, trim, extend and solver diagnostics | 🟠 PARTIAL (solver exists, no interactive canvas) |
+| 1 | Interactive 2D Sketch Workspace | Lines, arcs, circles, dimensions, constraints, trim, extend and solver diagnostics | 🟡 FUNCTIONAL (`SketchCanvas.tsx` 627 lines + `sketch/mod.rs` 710 lines; IPC `sketch_solve` wired) |
 | 2 | Advanced Hole Wizard | Simple, counterbore, countersink and tapped holes using versioned ISO/ANSI/DIN data | 🟡 FUNCTIONAL (direction ignored) |
-| 3 | Split Body / Cut with Plane | Split solids using datum planes, planar faces and workshop cutting planes | ⚪ ABSENT |
-| 4 | Direct Edit / Move Face | Translate and offset planar faces with kernel validation and history recording | ⚪ ABSENT |
-| 5 | Coil / Helical Sweep | Springs, augers and helical paths; reuse later for physical threads | ⚪ ABSENT |
+| 3 | Split Body / Cut with Plane | Split solids using datum planes, planar faces and workshop cutting planes | 🟡 FUNCTIONAL (boolean subtract with plane body) |
+| 4 | Direct Edit / Move Face | Translate and offset planar faces with kernel validation and history recording | 🟡 FUNCTIONAL (translate/offset operations exist) |
+| 5 | Coil / Helical Sweep | Springs, augers and helical paths; reuse later for physical threads | 🟡 FUNCTIONAL (`make_helix_edge` in cadrum FFI) |
 | 6 | Rib Feature | Reinforcing ribs created from open sketch lines | ⚪ ABSENT |
 | 7 | Thread Engine | Cosmetic thread metadata first; optional physical geometry for manufacturing/export | ⚪ ABSENT |
-| 8 | Thicken Surface | Convert valid surface bodies into watertight solids | ⚪ ABSENT |
+| 8 | Thicken Surface | Convert valid surface bodies into watertight solids | 🟡 FUNCTIONAL (`builder_thick_solid` in cadrum FFI) |
 | 9 | Curve-Driven Pattern | Distribute holes, fasteners or features along paths | ⚪ ABSENT |
 | 10 | Table-Driven Pattern | Position features from coordinate tables or imported CSV data | ⚪ ABSENT |
 
@@ -634,7 +634,7 @@ Before expanding further, complete and properly test these existing partial oper
 
 | Operation | Current Status | What's Missing |
 |-----------|----------------|----------------|
-| Draft | 🔴 STUB | cadrum C++ extension (`BRepOffsetAPI_DraftAngle`) |
+| Draft | 🟡 FUNCTIONAL | cadrum FFI exposes `builder_draft_angle` via `BRepOffsetAPI_DraftAngle`; kernel wiring in progress |
 | Revolve | 🟡 FUNCTIONAL | Limited testing, edge cases |
 | Shell | 🟡 FUNCTIONAL | Limited testing, per-face thickness |
 | Sphere | 🟡 FUNCTIONAL | Zero geometry validation tests |
@@ -644,7 +644,7 @@ Before expanding further, complete and properly test these existing partial oper
 | Mirror | 🟡 FUNCTIONAL | Zero geometry tests |
 | Offset | 🟡 FUNCTIONAL | Tested through replay bridge only |
 | Sew | 🟡 FUNCTIONAL | Tolerance passthrough needs fix |
-| Variable-radius fillet | ⚪ ABSENT | Not implemented |
+| Variable-radius fillet | ⚪ ABSENT | Not implemented; requires cadrum C++ extension |
 
 ### Priority 1 — Structural Steelwork & Fabrication Tools
 

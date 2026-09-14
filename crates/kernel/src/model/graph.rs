@@ -23,7 +23,7 @@ pub fn derive_dependencies(model: &Model) -> ModelResult<BTreeMap<FeatureId, Vec
     for f in &model.features {
         let mut d = Vec::new();
         // Validate FeatureRef parameters reference existing features
-        for (_role, param) in &f.parameters {
+        for param in f.parameters.values() {
             if let ParameterValue::FeatureRef { feature } = param {
                 if !by_id.contains_key(feature) {
                     return Err(ModelError::ReferenceInvalidated(format!(

@@ -71,6 +71,24 @@
           "correctAnswer": "false",
           "explanation": "Angles in CAD are measured in degrees (°), not radians. A right angle is 90°, not π/2 radians.",
           "points": 1
+        },
+        {
+          "id": "units-q4",
+          "text": "A drawing specifies a hole diameter of 0.5 inches. What is this in millimetres?",
+          "type": "NUMERIC",
+          "correctAnswer": "12.7",
+          "tolerance": 0.1,
+          "unit": "mm",
+          "explanation": "0.5 inches × 25.4 mm/inch = 12.7 mm.",
+          "points": 1
+        },
+        {
+          "id": "units-q5",
+          "text": "A US supplier sends a part drawing in inches. The bore is specified as 1.500 inches. Your CAD model uses millimetres. What diameter should you enter in your CAD system?",
+          "type": "SCENARIO",
+          "correctAnswer": "38.1",
+          "explanation": "1.500 inches × 25.4 = 38.1 mm. Always convert to your CAD system's native units to avoid errors.",
+          "points": 2
         }
       ]
     },

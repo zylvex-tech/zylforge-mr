@@ -1,0 +1,135 @@
+{
+  "id": "lesson-fea",
+  "contentVersion": "2.1.0",
+  "schemaVersion": 1,
+  "moduleId": "fea-intro",
+  "title": "Finite Element Analysis: Simulating Real-World Behaviour",
+  "description": "Introduction to FEA: meshing, boundary conditions, loads, and interpreting results.",
+  "domain": "mechanical",
+  "level": "ADVANCED",
+  "estimatedMinutes": 60,
+  "prerequisites": ["lesson-materials"],
+  "learningObjectives": [
+    "Understand the finite element method at a conceptual level",
+    "Identify mesh types and their effects on accuracy",
+    "Define boundary conditions and applied loads",
+    "Interpret stress and displacement results",
+    "Recognise FEA limitations and validation requirements"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "fea-concept",
+      "title": "What Is FEA?",
+      "content": "# Finite Element Analysis\n\n**Finite Element Analysis (FEA)** is a numerical method for predicting how a part behaves under real-world conditions: forces, pressures, temperatures, and vibrations.\n\n## How FEA Works\n\n1. **Mesh the geometry**: split the part into small elements (tetrahedra, hexahedra)\n2. **Apply material properties**: assign density, Young's modulus, Poisson's ratio\n3. **Define boundary conditions**: where the part is fixed (supports)\n4. **Apply loads**: forces, pressures, temperatures\n5. **Solve**: the software solves thousands of simultaneous equations\n6. **Post-process**: visualise stress, displacement, and other results\n\n## Mesh Types\n\n| Element Type | Shape | Use Case |\n|---|---|---|\n| **Tetrahedral (Tet4)** | 4-node pyramid | Complex geometry, automatic meshing |\n| **Hexahedral (Hex8)** | 8-node brick | Regular geometry, higher accuracy |\n| **Shell** | 2D surface | Thin parts (sheet metal, panels) |\n| **Beam** | 1D line | Long slender parts (frames, trusses) |\n\n## Mesh Refinement\n\n- **Coarse mesh**: fast solve, low accuracy\n- **Fine mesh**: slow solve, high accuracy\n- **Adaptive meshing**: software refines mesh where stress gradients are high"
+    },
+    {
+      "type": "text",
+      "id": "fea-loads",
+      "title": "Boundary Conditions and Loads",
+      "content": "# Boundary Conditions and Loads\n\n## Boundary Conditions (BCs)\n\nBoundary conditions define how the part is supported:\n\n- **Fixed support**: all DOF locked (the part can't move or rotate)\n- **Pinned support**: translation locked, rotation free (like a hinge)\n- **Roller support**: translation locked in one direction only\n- **Displacement BC**: specifies a known displacement\n\n## Applied Loads\n\n- **Force**: a concentrated load at a point (measured in Newtons)\n- **Pressure**: a distributed load over a surface (measured in Pascals)\n- **Gravity**: body force due to mass and acceleration\n- **Thermal load**: temperature change causing thermal expansion\n- **Moment**: a rotational load (measured in N·m)\n\n## Interpreting Results\n\n### Von Mises Stress\nThe most common stress measure. Compares the combined stress state to the material's yield strength.\n\n- **Safety Factor = Yield Strength / Von Mises Stress**\n- Safety Factor > 1.0: part should not yield\n- Safety Factor = 1.5-2.0: typical design target\n- Safety Factor < 1.0: part will yield (FAIL)\n\n### Displacement\nHow much the part deforms under load. Usually measured in mm.\n\n- Small displacement: part is stiff enough\n- Large displacement: part may need to be stiffer or redesigned\n\n> **Important:** FEA results are only as good as the model. Always validate with hand calculations or physical testing."
+    },
+    {
+      "type": "quiz",
+      "id": "fea-quiz",
+      "title": "Knowledge Check: FEA",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "What is the first step in setting up an FEA simulation?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Apply loads"},
+            {"id": "b", "text": "Mesh the geometry"},
+            {"id": "c", "text": "Solve the equations"},
+            {"id": "d", "text": "View the results"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "The first step is meshing — dividing the geometry into small elements that the solver can analyse. Without a mesh, there's nothing to solve.",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "What does a Safety Factor of 0.8 mean?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "The part is safe with a 80% margin"},
+            {"id": "b", "text": "The part will yield — it's overstressed"},
+            {"id": "c", "text": "Part is exactly at yield stress"},
+            {"id": "d", "text": "The part needs to be 80% larger"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "A Safety Factor < 1.0 means the Von Mises stress exceeds the yield strength. The part will permanently deform (yield).",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "A steel bracket has yield strength 250 MPa and the FEA shows Von Mises stress of 125 MPa. What is the safety factor?",
+          "type": "NUMERIC",
+          "correctAnswer": "2",
+          "tolerance": 0.01,
+          "unit": "",
+          "explanation": "Safety Factor = Yield Strength / Von Mises Stress = 250 / 125 = 2.0. This is within the typical design target of 1.5–2.0.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "Match each mesh type to its best use case:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Tetrahedral (Tet4)"},
+            {"id": "b", "text": "Hexahedral (Hex8)"},
+            {"id": "c", "text": "Shell elements"},
+            {"id": "d", "text": "Beam elements"}
+          ],
+          "correctAnswer": "a:complex-geometry,b:regular-geometry,c:thin-parts,d:slender-parts",
+          "explanation": "Tet4 handles complex shapes automatically, Hex8 gives higher accuracy on regular shapes, shells model thin surfaces, and beams model slender members.",
+          "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "Why should FEA results always be validated with hand calculations or physical testing?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "model assumptions",
+          "explanation": "FEA results are only as good as the model. Incorrect material properties, boundary conditions, or mesh quality can produce misleading results. Validation catches these errors.",
+          "points": 1
+        },
+        {
+          "id": "q6",
+          "text": "Put these FEA steps in the correct order:",
+          "type": "ORDERING",
+          "correctAnswer": "mesh-geometry,assign-material,define-bcs,apply-loads,solve,post-process",
+          "explanation": "First mesh the geometry, then assign material properties, define boundary conditions, apply loads, solve the equations, and finally post-process to visualise results.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "fea-exercise",
+      "title": "Exercise: Analyse a Cantilever Beam",
+      "description": "Set up and interpret an FEA simulation for a cantilever beam with a point load at the free end.",
+      "instructions": [
+        "Create a rectangular beam (200 × 20 × 10 mm).",
+        "Define material: Steel (E = 210 GPa, ν = 0.3, σ_y = 250 MPa).",
+        "Apply a FIXED SUPPORT on one end face (the wall).",
+        "Apply a FORCE of 1000 N downward on the opposite end face.",
+        "Mesh the beam with tetrahedral elements.",
+        "Run the simulation and record: max Von Mises stress (MPa), max displacement (mm), safety factor.",
+        "Calculate the expected deflection using the beam formula: δ = FL³/(3EI) where I = bh³/12. Compare with FEA result."
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Beam correctly dimensioned",
+        "Fixed support on wall end",
+        "Force applied at free end",
+        "Stress and displacement recorded",
+        "Hand calculation compared to FEA result"
+      ]
+    }
+  ]
+}

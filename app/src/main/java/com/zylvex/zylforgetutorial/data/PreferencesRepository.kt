@@ -41,7 +41,8 @@ class PreferencesRepository(private val context: Context) {
         Midnight(1, "Midnight"),
         Ocean(2, "Ocean"),
         Forest(3, "Forest"),
-        Sunset(4, "Sunset");
+        Sunset(4, "Sunset"),
+        Rose(5, "Rose");
 
         companion object {
             fun from(value: Int) = entries.firstOrNull { it.value == value } ?: Default

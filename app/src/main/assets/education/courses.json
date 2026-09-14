@@ -1,7 +1,7 @@
 [
   {
     "id": "cad-foundations",
-    "contentVersion": "1.0.0",
+    "contentVersion": "2.0.0",
     "schemaVersion": 1,
     "pathId": "mechanical-cad-fundamentals",
     "title": "CAD Foundations",
@@ -16,17 +16,14 @@
       "Apply SI units (millimetres, metres) in engineering contexts",
       "Understand how Three.js represents geometry (vertices, faces, meshes)"
     ],
-    "modules": [
-      "coord-systems",
-      "units-conventions"
-    ],
+    "modules": ["coord-systems", "units-conventions", "sketching-basics"],
     "requiredTier": "FREE",
     "classification": "CONCEPTUAL",
     "reviewStatus": "PUBLISHED"
   },
   {
     "id": "primitive-modelling",
-    "contentVersion": "1.0.0",
+    "contentVersion": "2.0.0",
     "schemaVersion": 1,
     "pathId": "mechanical-cad-fundamentals",
     "title": "Primitive Modelling",
@@ -41,17 +38,14 @@
       "Apply design intent: choosing the right primitive for the job",
       "Recognise the difference between geometry preview and educational visualization"
     ],
-    "modules": [
-      "primitives-intro",
-      "design-intent"
-    ],
+    "modules": ["primitives-intro", "design-intent"],
     "requiredTier": "FREE",
     "classification": "CONCEPTUAL",
     "reviewStatus": "PUBLISHED"
   },
   {
     "id": "profile-to-form",
-    "contentVersion": "1.0.0",
+    "contentVersion": "2.0.0",
     "schemaVersion": 1,
     "pathId": "mechanical-cad-fundamentals",
     "title": "Profile to Form",
@@ -67,11 +61,169 @@
       "Use the 3D viewport to explore extruded geometry",
       "Classify extrusion as a Three.js geometry preview"
     ],
-    "modules": [
-      "extrusion-concepts",
-      "extrusion-practice"
-    ],
+    "modules": ["extrusion-concepts", "extrusion-practice"],
     "requiredTier": "FREE",
+    "classification": "CONCEPTUAL",
+    "reviewStatus": "PUBLISHED"
+  },
+  {
+    "id": "boolean-operations",
+    "contentVersion": "2.0.0",
+    "schemaVersion": 1,
+    "pathId": "mechanical-cad-fundamentals",
+    "title": "Boolean Operations",
+    "description": "Combine solids using union, subtraction, and intersection. Boolean operations are the foundation of complex part design.",
+    "domain": "mechanical",
+    "level": "INTERMEDIATE",
+    "estimatedHours": 12,
+    "prerequisites": ["profile-to-form"],
+    "learningObjectives": [
+      "Define union, subtraction, and intersection as boolean operations",
+      "Identify when to use each boolean type",
+      "Understand the relationship between tool and target bodies",
+      "Recognise common boolean operation failures and their causes",
+      "Apply boolean operations to create complex engineering shapes"
+    ],
+    "modules": ["boolean-ops-intro", "boolean-workflow"],
+    "requiredTier": "FREE",
+    "classification": "CONCEPTUAL",
+    "reviewStatus": "PUBLISHED"
+  },
+  {
+    "id": "detail-features",
+    "contentVersion": "2.0.0",
+    "schemaVersion": 1,
+    "pathId": "mechanical-cad-fundamentals",
+    "title": "Detail Features",
+    "description": "Add engineering detail to your models: fillets for stress reduction, chamfers for assembly, holes for fasteners, and patterns for repetition.",
+    "domain": "mechanical",
+    "level": "INTERMEDIATE",
+    "estimatedHours": 14,
+    "prerequisites": ["boolean-operations"],
+    "learningObjectives": [
+      "Apply fillets to reduce stress concentration at edges",
+      "Use chamfers to ease assembly and deburr sharp edges",
+      "Create holes with proper sizing for fasteners",
+      "Use linear and circular patterns to repeat features",
+      "Understand the order of operations in feature-based modelling"
+    ],
+    "modules": ["fillet-chamfer", "hole-pattern", "draft-angles", "shell-ops", "mirror-patterns"],
+    "requiredTier": "FREE",
+    "classification": "CONCEPTUAL",
+    "reviewStatus": "PUBLISHED"
+  },
+  {
+    "id": "loft-sweep",
+    "contentVersion": "2.0.0",
+    "schemaVersion": 1,
+    "pathId": "mechanical-cad-fundamentals",
+    "title": "Loft and Sweep",
+    "description": "Advanced modelling operations that create complex geometry from profiles and paths. Loft blends between cross-sections; sweep follows a path.",
+    "domain": "mechanical",
+    "level": "INTERMEDIATE",
+    "estimatedHours": 14,
+    "prerequisites": ["detail-features"],
+    "learningObjectives": [
+      "Define loft as a blending operation between multiple profiles",
+      "Define sweep as a profile extruded along a path curve",
+      "Identify engineering applications for loft and sweep",
+      "Understand the constraints and limitations of each operation",
+      "Use the 3D viewport to explore lofted and swept geometry"
+    ],
+    "modules": ["loft-concepts", "sweep-concepts"],
+    "requiredTier": "PRO",
+    "classification": "CONCEPTUAL",
+    "reviewStatus": "PUBLISHED"
+  },
+  {
+    "id": "assembly-intro",
+    "contentVersion": "2.0.0",
+    "schemaVersion": 1,
+    "pathId": "mechanical-cad-fundamentals",
+    "title": "Assembly and Kinematics",
+    "description": "Combine multiple parts into assemblies with constraints, joints, and motion. Understand how parts relate to each other in a mechanical system.",
+    "domain": "mechanical",
+    "level": "INTERMEDIATE",
+    "estimatedHours": 16,
+    "prerequisites": ["loft-sweep"],
+    "learningObjectives": [
+      "Define an assembly as a collection of parts with constraints",
+      "Understand mate, align, and other constraint types",
+      "Identify degrees of freedom in a mechanical system",
+      "Understand the difference between rigid and kinematic assemblies",
+      "Recognise engineering applications of assembly modelling"
+    ],
+    "modules": ["assembly-intro", "constraints-joints", "assembly-constraints-mod"],
+    "requiredTier": "PRO",
+    "classification": "CONCEPTUAL",
+    "reviewStatus": "PUBLISHED"
+  },
+  {
+    "id": "engineering-analysis",
+    "contentVersion": "2.0.0",
+    "schemaVersion": 1,
+    "pathId": "mechanical-cad-fundamentals",
+    "title": "Engineering Analysis",
+    "description": "Introduction to material selection and finite element analysis (FEA). Understand how engineers validate designs before manufacturing.",
+    "domain": "mechanical",
+    "level": "ADVANCED",
+    "estimatedHours": 16,
+    "prerequisites": ["assembly-intro"],
+    "learningObjectives": [
+      "Understand stress, strain, and material properties",
+      "Select appropriate materials for engineering applications",
+      "Understand the principles of finite element analysis",
+      "Set up a basic FEA simulation and interpret results",
+      "Recognise the limitations of simulation and the need for physical testing"
+    ],
+    "modules": ["material-selection", "fea-intro", "thermal-analysis", "dynamic-analysis"],
+    "requiredTier": "PRO",
+    "classification": "CONCEPTUAL",
+    "reviewStatus": "PUBLISHED"
+  },
+  {
+    "id": "surface-modelling",
+    "contentVersion": "2.0.0",
+    "schemaVersion": 1,
+    "pathId": "mechanical-cad-fundamentals",
+    "title": "Surface Modelling",
+    "description": "Beyond solid modelling: NURBS surfaces, curvature continuity, and complex freeform shapes for industrial design and aerospace.",
+    "domain": "mechanical",
+    "level": "ADVANCED",
+    "estimatedHours": 16,
+    "prerequisites": ["engineering-analysis"],
+    "learningObjectives": [
+      "Understand the difference between solid and surface modelling",
+      "Define NURBS curves and surfaces",
+      "Understand curvature continuity (G0, G1, G2, G3)",
+      "Identify applications for surface modelling in engineering",
+      "Recognise the challenges of surface-based design"
+    ],
+    "modules": ["nurbs-curves", "surface-ops", "surface-intro-mod"],
+    "requiredTier": "ENTERPRISE",
+    "classification": "CONCEPTUAL",
+    "reviewStatus": "PUBLISHED"
+  },
+  {
+    "id": "cam-manufacturing",
+    "contentVersion": "2.0.0",
+    "schemaVersion": 1,
+    "pathId": "mechanical-cad-fundamentals",
+    "title": "CAM and Manufacturing",
+    "description": "From digital design to physical parts: Computer-Aided Manufacturing, CNC toolpaths, and the bridge between CAD and production.",
+    "domain": "mechanical",
+    "level": "ADVANCED",
+    "estimatedHours": 16,
+    "prerequisites": ["surface-modelling"],
+    "learningObjectives": [
+      "Understand the CAD-to-CAM workflow",
+      "Identify common CNC operations (milling, turning, drilling)",
+      "Understand toolpath generation and G-code basics",
+      "Recognise manufacturing constraints that affect design",
+      "Understand tolerances and their impact on part quality"
+    ],
+    "modules": ["cam-intro", "toolpath-basics", "cnc-milling-mod", "cnc-turning-mod"],
+    "requiredTier": "ENTERPRISE",
     "classification": "CONCEPTUAL",
     "reviewStatus": "PUBLISHED"
   }

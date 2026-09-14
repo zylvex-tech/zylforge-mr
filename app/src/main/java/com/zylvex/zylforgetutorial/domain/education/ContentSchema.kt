@@ -202,6 +202,10 @@ enum class QuestionType {
     MULTIPLE_CHOICE,
     NUMERIC,
     TRUE_FALSE,
+    FILL_IN_BLANK,
+    MATCHING,
+    SCENARIO,
+    ORDERING,
 }
 
 data class QuestionOption(

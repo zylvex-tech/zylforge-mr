@@ -181,6 +181,11 @@ pub enum AuthoredParameters {
         tolerance_mm: f64,
     },
     Clean,
+    DraftAngle {
+        face_ids: Vec<u64>,
+        angle_rad: f64,
+        pull_direction: [f64; 3],
+    },
 }
 
 impl AuthoredParameters {
@@ -212,6 +217,7 @@ impl AuthoredParameters {
             AuthoredParameters::Offset { .. } => FeatureKind::OffsetBody,
             AuthoredParameters::Sew { .. } => FeatureKind::SewBody,
             AuthoredParameters::Clean => FeatureKind::CleanBody,
+            AuthoredParameters::DraftAngle { .. } => FeatureKind::DraftAngle,
         }
     }
 
@@ -419,6 +425,22 @@ impl AuthoredParameters {
                 vec![("tolerance_mm".into(), lit(tolerance_mm))]
             }
             AuthoredParameters::Clean => vec![],
+            AuthoredParameters::DraftAngle {
+                face_ids,
+                angle_rad,
+                pull_direction,
+            } => {
+                let mut params = vec![
+                    ("angle_rad".into(), lit(angle_rad)),
+                    ("pull_dir_x".into(), lit(pull_direction[0])),
+                    ("pull_dir_y".into(), lit(pull_direction[1])),
+                    ("pull_dir_z".into(), lit(pull_direction[2])),
+                ];
+                for (i, id) in face_ids.iter().enumerate() {
+                    params.push((format!("face_{i}"), lit(*id as f64)));
+                }
+                params
+            }
         }
     }
 
@@ -442,6 +464,18 @@ impl AuthoredParameters {
                     }
                     ProfileValue::Circle { r_mm, .. } => {
                         format!("Extrude a {} mm circle {} mm", r_mm, distance)
+                    }
+                    ProfileValue::Ellipse { a_mm, b_mm, .. } => {
+                        format!("Extrude a {}×{} mm ellipse {} mm", a_mm, b_mm, distance)
+                    }
+                    ProfileValue::Spline {
+                        control_points_mm, ..
+                    } => {
+                        format!(
+                            "Extrude a {}-point spline {} mm",
+                            control_points_mm.len(),
+                            distance
+                        )
                     }
                 }
             }
@@ -485,6 +519,12 @@ impl AuthoredParameters {
                         format!("{}-point polygon", points_mm.len())
                     }
                     ProfileValue::Circle { r_mm, .. } => format!("r={r_mm}mm circle"),
+                    ProfileValue::Ellipse { a_mm, b_mm, .. } => format!("{a_mm}×{b_mm}mm ellipse"),
+                    ProfileValue::Spline {
+                        control_points_mm, ..
+                    } => {
+                        format!("{}-point spline", control_points_mm.len())
+                    }
                 };
                 format!("Sweep {desc} along {}-point path", spine_points_mm.len())
             }
@@ -496,6 +536,12 @@ impl AuthoredParameters {
                         format!("{}-point polygon", points_mm.len())
                     }
                     ProfileValue::Circle { r_mm, .. } => format!("r={r_mm}mm circle"),
+                    ProfileValue::Ellipse { a_mm, b_mm, .. } => format!("{a_mm}×{b_mm}mm ellipse"),
+                    ProfileValue::Spline {
+                        control_points_mm, ..
+                    } => {
+                        format!("{}-point spline", control_points_mm.len())
+                    }
                 };
                 let degrees = angle_rad * 180.0 / std::f64::consts::PI;
                 format!("Revolve {desc} {degrees:.0}°")
@@ -547,6 +593,14 @@ impl AuthoredParameters {
             AuthoredParameters::Offset { offset_mm } => format!("Offset {offset_mm} mm"),
             AuthoredParameters::Sew { tolerance_mm } => format!("Sew tol={tolerance_mm} mm"),
             AuthoredParameters::Clean => "Clean topology".to_string(),
+            AuthoredParameters::DraftAngle {
+                face_ids,
+                angle_rad,
+                ..
+            } => {
+                let degrees = angle_rad * 180.0 / std::f64::consts::PI;
+                format!("Draft Angle {degrees:.1}° ({} faces)", face_ids.len())
+            }
         }
     }
 }
@@ -795,7 +849,15 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
             tolerance_mm: *tolerance_mm,
         }),
         PlannedOperation::CleanActive => Some(AuthoredParameters::Clean),
-        PlannedOperation::DraftAngle { .. } => None, // stubbed — no authored parameters
+        PlannedOperation::DraftAngle {
+            face_ids,
+            angle_rad,
+            pull_direction,
+        } => Some(AuthoredParameters::DraftAngle {
+            face_ids: face_ids.clone(),
+            angle_rad: *angle_rad,
+            pull_direction: *pull_direction,
+        }),
     }
 }
 

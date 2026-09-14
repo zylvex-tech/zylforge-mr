@@ -172,6 +172,46 @@ export default function EngineeringPackagePanel() {
               </span>
             ))}
           </div>
+
+          {/* Section cuts */}
+          {drawing.drawing.sections && drawing.drawing.sections.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <h4 style={{ margin: "0 0 6px", fontSize: 12, color: "var(--zf-text-muted)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
+                Section Cuts
+              </h4>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
+                {drawing.drawing.sections.map((s) => {
+                  const [sx, sy, ex, ey] = s.extent_mm;
+                  const pad = 5;
+                  const w = ex - sx + pad * 2;
+                  const h = ey - sy + pad * 2;
+                  const vb = `${(sx - pad).toFixed(3)} ${(-ey - pad).toFixed(3)} ${w.toFixed(3)} ${h.toFixed(3)}`;
+                  const pathD = s.contour.length > 0
+                    ? `M ${s.contour[0][0].toFixed(3)} ${(-s.contour[0][1]).toFixed(3)} ` +
+                      s.contour.slice(1).map(([x, y]) => `L ${x.toFixed(3)} ${(-y).toFixed(3)}`).join(" ")
+                    : "";
+                  return (
+                    <div
+                      key={s.label}
+                      style={{
+                        border: "1px solid var(--zf-border-default)",
+                        borderRadius: 8,
+                        padding: 8,
+                        background: "var(--zf-surface-panel)",
+                      }}
+                    >
+                      <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--zf-text-muted)", marginBottom: 4 }}>
+                        Section {s.label}
+                      </div>
+                      <svg viewBox={vb} style={{ width: "100%", height: 120 }} preserveAspectRatio="xMidYMid meet">
+                        <path d={pathD} fill="none" stroke="var(--zf-accent)" strokeWidth={0.5} vectorEffect="non-scaling-stroke" />
+                      </svg>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

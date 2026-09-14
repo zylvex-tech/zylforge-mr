@@ -1,341 +1,400 @@
 # Education: Student Start
 
-A comprehensive guide for students starting with ZylForge's education
-platform — from enrollment and module selection to kernel-backed tasks,
-competency badges, and building your engineering portfolio.
+A comprehensive guide for students starting with ZylForge's education platform
+— from enrollment and module selection to kernel-backed tasks, competency
+badges, and building your engineering portfolio.
 
 ## Overview
 
-ZylForge's education platform is not a Help subsection — it is a full
-platform for learners, lecturers, and institutions. The platform provides:
+ZylForge's education platform is built into the application itself. There is
+no separate LMS, no cloud enrollment, and no external dependencies. When you
+open the Education screen, you see all available learning modules, your
+progress through them, and any completed exercises or quizzes.
 
-- **9 interactive learning modules** with real teaching content
-- **Kernel-backed tasks** verified by the OCCT kernel (not typed answers)
-- **Competency badges** earned from genuine recorded achievement
-- **Progress tracking** persisted locally and surviving restarts
-- **Hands-on 3D exercises** using the live Engineering Workbench
+This guide covers:
 
-This guide covers everything a student needs to get started.
+- How the education platform works
+- Selecting and starting learning modules
+- Completing kernel-backed tasks (hands-on exercises)
+- Verification questions and how they work
+- Building your engineering portfolio
+- Understanding competency badges
 
-## Prerequisites
+## How the Education Platform Works
 
-| Requirement | Details |
-|-------------|---------|
-| ZylForge desktop installed | Launch the app and enter Local Engineering Mode |
-| Engineering Workbench accessible | Navigate to Engineering → Workbench |
-| Kernel connected | The status bar should show "Kernel: connected" |
+ZylForge's education platform is a **local-first, kernel-backed** learning
+system. This means:
 
-No account is required. All progress is saved locally on your machine.
+### Local-First
 
-## Getting Started
+- All learning content is stored locally in the application
+- Progress is saved to your local project database
+- No internet connection is required for learning modules
+- No account creation or enrollment is needed
 
-### Step 1: Open the Education Section
+### Kernel-Backed
 
-1. Click **Education** in the left navigation rail
-2. The Education landing page shows:
-   - Module library with all available modules
-   - Your progress (completed modules, earned badges)
-   - Links to the live workbench for hands-on exercises
+- Hands-on exercises use the real OCCT geometry kernel
+- When a module asks you to "build a 100×50×20 mm box," you actually build it
+  in the viewport using the same tools a professional engineer uses
+- Verification questions ask you to compute answers by hand, then the kernel
+  confirms your calculation
+- Quiz questions test your understanding of the concepts, not your ability to
+  memorize facts
 
-### Step 2: Choose a Learning Path
+### Why This Approach?
 
-ZylForge offers several learning paths:
+Traditional engineering education separates theory from practice: you learn
+concepts in a lecture, then apply them weeks later in a lab. ZylForge
+integrates the two: every concept is immediately applied to real geometry,
+and every exercise reinforces the theory.
 
-| Path | Description | Duration |
-|------|-------------|----------|
-| Engineering Fundamentals | CAD, geometry, validation basics | ~60 min |
-| Materials & Machining | Material selection, feeds and speeds | ~30 min |
-| GD&T & Tolerancing | Dimensioning and tolerancing | ~15 min |
-| AI-Assisted Engineering | Using the AI engineer | ~12 min |
-| Boolean & Feature History | Boolean operations, feature history | ~14 min |
-| Export & Collaboration | STEP/STL export, sharing | ~10 min |
+This approach:
 
-Start with **Engineering Fundamentals** if you're new to CAD or ZylForge.
+- **Reduces forgetting**: You apply concepts immediately, not weeks later
+- **Builds confidence**: You see the results of your calculations in real geometry
+- **Develops intuition**: You learn to estimate volumes, areas, and stresses
+  before computing them exactly
+- **Prepares for practice**: The tools you learn on are the same tools used
+  in professional engineering
 
-### Step 3: Complete Modules
+## Selecting a Learning Module
 
-Each module has:
+Open the Education screen from the left navigation rail. The screen shows:
 
-1. **Numbered steps** with concept text and worked examples
-2. **Verification exercises** where you compute a value and check it
-3. **Kernel-backed tasks** where the OCCT kernel verifies your work
-4. **Quiz questions** with answer keys and explanations
+1. **Module catalog**: All available learning modules, grouped by level
+2. **Your progress**: Which modules you've started, completed, or not begun
+3. **Competency badges**: Badges earned by completing modules and quizzes
 
-## Learning Modules
+### Module Levels
 
-### Module 1: CAD Sketching & Primitives (Beginner, 12 min)
+| Level | Description | Prerequisites |
+|-------|-------------|---------------|
+| **Beginner** | No prior CAD experience needed | None |
+| **Intermediate** | Builds on beginner concepts | Completed at least 1 beginner module |
+| **Advanced** | Professional-level topics | Completed relevant intermediate modules |
 
-Learn how 2D sketches live on planes, how coordinates place geometry, and how
-primitives, constraints, and dimensions turn into extruded solids.
+### Recommended Starting Points
 
-**Steps:**
-1. Sketching Planes — XY, XZ, YZ reference planes
-2. Coordinate Systems — local vs. world coordinates
-3. Line, Arc & Circle Primitives — building blocks of sketches
-4. Constraints vs. Dimensions — geometric relationships vs. numeric sizes
-5. Closed Profiles — why sketches must be closed before extrusion
-6. From Sketch to Solid: Extrusion — area × depth = volume
+| Your background | Start here |
+|----------------|------------|
+| No engineering experience | "CAD Sketching & Primitives" |
+| Some CAD experience | "Core CAD Operations" |
+| Engineering student | "CAD Sketching & Primitives" (for ZylForge-specific workflow) |
+| Professional engineer | "STEP Import & Inspection" (to learn ZylForge's interface) |
 
-**Kernel-backed task:**
-Build a 100 × 50 × 20 mm box and confirm the kernel measures V=100,000 mm³.
+## Starting a Module
 
-**Badge earned:** CAD Modeler 🏅
+Click a module card to open it. The module screen shows:
 
-### Module 2: STEP Import & Inspection (Beginner, 10 min)
+1. **Module info**: Title, description, estimated duration, level
+2. **Steps**: The numbered lessons (5-8 per module)
+3. **Progress**: Which steps you've completed
+4. **Quiz**: The module's quiz (available after completing all steps)
 
-Understand what STEP files are, how to validate imported solids for
-watertightness and correct measures, and why parsing must run in isolation.
+### Module Steps
 
-**Steps:**
-1. What Is a STEP File? — ISO 10303-21 standard
-2. Units & Tolerances in STEP — unit detection and conversion
-3. Watertightness — closed shell validation
-4. Volume, Area & Bounding Box — sanity checks on import
-5. Face & Edge Topology — B-Rep structure inspection
-6. Why Parsing Must Be Isolated — security and stability
+Each step contains:
 
-**Kernel-backed task:**
-Load the bundled sample solid and confirm V=6,000 mm³ (10×20×30 box).
+- **Title**: The topic covered (e.g., "Extrusion," "Constraints," "Boolean")
+- **Concept text**: 2-4 sentences explaining the engineering concept
+- **Example**: A worked example with real numbers (optional)
+- **Verification question**: A computation you perform by hand (optional)
+- **Kernel task**: A hands-on exercise in the viewport (optional)
 
-**Badge earned:** Geometry Inspector 🏅
+### Reading the Concept Text
 
-### Module 3: Dimensioning & GD&T Basics (Intermediate, 15 min)
+The concept text is the core teaching content. Read it carefully — it explains
+the "why" behind each operation, not just the "how." For example, the Extrusion
+step explains:
 
-Learn why tolerances exist, how to read nominal and basic dimensions, and how
-feature control frames, datums, and ISO 2768 general tolerances work.
+> Extrusion sweeps a closed profile along a straight path perpendicular to its
+> sketch plane, adding material equal to the profile area times the distance.
+> The result is a prismatic solid whose volume is simply area × depth, which
+> makes it easy to sanity-check by hand.
 
-**Steps:**
-1. Why Tolerances Exist — acceptable variation ranges
-2. Nominal vs. Basic Dimensions — target vs. theoretically exact
-3. ASME Y14.5 vs. ISO GPS — two major standards
-4. The Feature Control Frame — geometric requirement box
-5. Datum References — reference features for measurement
-6. ISO 2768 General Tolerances — title-block conventions
+This teaches you:
 
-**Verification exercise:**
-A shaft is specified Ø20 ±0.1 mm. Compute its maximum allowable diameter.
-Answer: 20.1 mm
+- **What extrusion does**: Sweeps a profile along a path
+- **How to compute the result**: Area × depth = volume
+- **Why it matters**: Easy to verify by hand
 
-**Badge earned:** GD&T Reader 🏅
+### Working Through Examples
 
-### Module 4: Materials Selection (Intermediate, 14 min)
+Each example shows a complete calculation with real numbers:
 
-Compare materials by density, stiffness, and strength, screen them with
-specific-property ratios, and weigh cost and environment before choosing.
+> A 100 × 50 mm rectangle has area 100 × 50 = 5,000 mm². Extruded 20 mm,
+> its volume is 5,000 × 20 = 100,000 mm³.
 
-**Steps:**
-1. Material Property Families — density, stiffness, strength
-2. Stiffness-Limited vs. Strength-Limited Design
-3. Specific Stiffness E/ρ — stiffness per unit mass
-4. Cost Tiers — from commodity to aerospace
-5. Corrosion & Environment — service environment requirements
-6. Specific Strength UTS/ρ — load capacity per unit mass
+Read the example, then try a similar calculation on your own. This builds the
+mental arithmetic skills you need for engineering estimation.
 
-**Verification exercise:**
-Compute specific strength of 6061-T6 aluminum (UTS=310 MPa, ρ=2.70 g/cm³).
-Answer: 114.8 MPa·cm³/g
+## Verification Questions
 
-**Badge earned:** Materials Selector 🏅
+Verification questions are the heart of ZylForge's education system. They ask
+you to compute an answer by hand, then verify it against the kernel's
+measurement.
 
-### Module 5: Machining 101: Feeds & Speeds (Intermediate, 16 min)
+### How Verification Works
 
-Master the core machining numbers: surface speed, spindle RPM, feed rate,
-depth of cut, material removal rate, and when to choose carbide over HSS.
+1. **The question**: "Compute the volume of a Ø40 mm circle extruded 15 mm."
+2. **Your calculation**: V = π × r² × h = π × 20² × 15 ≈ 18,849.56 mm³
+3. **Enter your answer**: Type 18849.56 in the answer field
+4. **System check**: The system compares your answer to the expected value
+   within a tolerance (typically ±1 mm³)
+5. **Feedback**: If correct, you see a green checkmark. If incorrect, you see
+   a hint showing the correct calculation.
 
-**Steps:**
-1. Surface Speed (SFM) — cutting speed at the workpiece
-2. From SFM to Spindle RPM — RPM = SFM × 12 / (π × D)
-3. Feed per Tooth & Feed Rate — FR = RPM × teeth × FPT
-4. Depth & Width of Cut — axial and radial engagement
-5. Material Removal Rate (MRR) — volume per minute
-6. HSS vs. Carbide — tool material selection
+### Why Compute by Hand?
 
-**Verification exercise:**
-Compute RPM for a 12 mm end mill at 300 SFM.
-Answer: 95.49 rpm
+You might wonder: "Why compute by hand when the kernel can measure exactly?"
 
-**Badge earned:** Machinist 🏅
+The answer is **engineering judgment**. Professional engineers need to:
 
-### Module 6: Intro to FEA / Static Stress (Intermediate, 18 min)
+- **Estimate quickly**: In meetings, you need to know if a part weighs 1 kg
+  or 10 kg without running software
+- **Spot errors**: If the kernel reports 188,495 mm³ instead of 18,849 mm³,
+  you need to recognize that something is wrong (10× too large)
+- **Design iteratively**: When exploring design options, you need quick
+  estimates to compare alternatives before committing to detailed modelling
+- **Communicate clearly**: Being able to say "this part is about 200 cm³"
+  builds credibility with colleagues and clients
 
-Learn what finite element analysis computes, how meshes and boundary
-conditions drive results, and how to hand-check stress and safety factor.
+Verification questions train this judgment. After completing enough modules,
+you will be able to estimate volumes, areas, and stresses for simple geometry
+in your head.
 
-**Steps:**
-1. What FEA Does — approximate fields from element solutions
-2. Mesh & Elements — tetrahedra, hexahedra, shells, beams
-3. Boundary Conditions & Loads — constraints and forces
-4. Stress = F / A — the first hand-check
-5. Von Mises Stress — combined stress for yield comparison
-6. Safety Factor — yield / working stress
+### Tolerance
 
-**Verification exercise:**
-Safety factor for 6061-T6 (yield 276 MPa) at 92 MPa working stress.
-Answer: 3.0
+Verification questions accept answers within a tolerance. For volume questions,
+the tolerance is typically ±1 mm³. For angle questions, ±0.1°. This accounts
+for:
 
-**Badge earned:** FEA Foundations 🏅
+- **Rounding**: π ≈ 3.14159, but you might use 3.14
+- **Hand calculation**: Slight differences in intermediate rounding
+- **π precision**: Different calculators use different π precision
 
-### Module 7: Boolean Operations & Feature History (Intermediate, 14 min)
-
-Understand union, subtract, and intersect booleans, how tool bodies work,
-and how the feature history tree records every operation for replay.
-
-**Steps:**
-1. What Is a Boolean Operation? — set theory on solids
-2. Active Body vs. Tool Body — the two operands
-3. Boolean Union — merging two solids
-4. Boolean Subtract — removing material
-5. Boolean Intersect — keeping the overlap
-6. Feature History Tree — recording every operation
-7. Replay & Regeneration — parametric associativity
-
-**Verification exercise:**
-A 100,000 mm³ box unioned with a 14,137 mm³ cylinder (overlap 7,069 mm³).
-Result volume: 107,068 mm³
-
-**Badge earned:** Boolean Specialist 🏅
-
-### Module 8: Export & Collaboration (Beginner, 10 min)
-
-Export geometry as STEP or STL, share models with collaborators, and
-understand export formats and their limitations.
-
-**Steps:**
-1. Export Formats — STEP (exact) vs. STL (mesh)
-2. STEP Export — B-Rep preservation
-3. STL Export — tessellation for 3D printing
-4. Sharing Models — vendor-neutral exchange
-5. Export Evidence — provenance in exported files
-
-**Verification exercise:**
-A STEP file exported from a 288,000 mm³ model. Recipient measures 288,000 mm³.
-Match: Yes (within 1 mm³ tolerance)
-
-**Badge earned:** Export Specialist 🏅
-
-### Module 9: AI-Assisted Engineering (Beginner, 12 min)
-
-Use the ZylForge AI engineer to describe geometry intents, get tool-call
-suggestions, and understand the boundary between AI interpretation and
-authoritative kernel results.
-
-**Steps:**
-1. What the AI Engineer Does — Socratic gatekeeper
-2. Provider Setup — API keys, model selection
-3. Kernel Tool Calls — approval-gated geometry creation
-4. Project Context in AI — what the AI knows about your model
-5. AI vs. Kernel Authority — the fundamental boundary
-6. Chat Sessions — create, switch, export
-
-**Verification exercise:**
-If you send 3 messages in a chat session, how many messages are in the session?
-Answer: 3 messages
-
-**Badge earned:** AI Engineer 🏅
+The tolerance is generous enough to accept reasonable hand calculations, but
+tight enough to catch errors.
 
 ## Kernel-Backed Tasks
 
-Kernel-backed tasks are the most important part of ZylForge education. Unlike
-quiz questions (where you type an answer), kernel-backed tasks require you to
-**build or load real geometry** and have the **OCCT kernel verify** the result.
+Kernel-backed tasks are hands-on exercises where you build real geometry in
+the viewport. They are the most valuable part of the education platform.
 
-### How Kernel-Backed Tasks Work
+### How Kernel Tasks Work
 
-1. The task describes what to build or load
-2. You perform the action in the Engineering Workbench
-3. The kernel measures the result
-4. The task checks if the measurement matches the expected value
-5. If it matches (within tolerance), the task is marked as passed
+1. **The task prompt**: "Build a 100 × 50 × 20 mm box in the viewport, then
+   confirm the kernel measures its volume as 100,000 mm³."
+2. **You build the geometry**: Use the Modelling Panel to create the box
+3. **Check the measurement**: The Measurement Panel shows the kernel's volume
+4. **Confirm**: Click "Confirm" to record that you completed the task
 
-### Example: Build a Box
+### What You Learn
+
+Kernel tasks teach you:
+
+- **Workflow**: The plan → approve → execute workflow for geometry operations
+- **Verification**: Checking the kernel's measurements against your expectations
+- **Tool usage**: Using the Modelling Panel, Measurement Panel, and viewport
+- **Error recognition**: What it looks like when something goes wrong
+
+### Example Kernel Task
+
+The Extrusion module includes this task:
 
 ```text
-Task: Build a 100 × 50 × 20 mm box in the viewport, then confirm the kernel
+Build a 100 × 50 × 20 mm box in the viewport, then confirm the kernel
 measures its volume as 100,000 mm³.
 
-Expected: volume_mm3 = 100,000 (tolerance: 1 mm³)
-
-Steps:
-1. Open the Engineering Workbench
-2. Select Primitive Box
-3. Enter dimensions: 100 × 50 × 20 mm
-4. Plan Operation
-5. Approve & Build
-6. Check the Measurement Panel: V should be 100,000.000 mm³
-7. The task automatically passes when the kernel reports the correct volume
+Hint: V = 100 × 50 × 20 = 100,000 mm³. The kernel builds the solid in
+the isolated worker and measures it — you are not typing the answer.
 ```
 
-### Example: Load the Sample Solid
+To complete this task:
+
+1. Open the Modelling Panel
+2. Select "Box" operation
+3. Enter: dx=100, dy=50, dz=20
+4. Click "Plan Operation"
+5. Review the plan (expected volume: 100,000 mm³)
+6. Click "Approve & Build"
+7. Check the Measurement Panel (volume should show 100,000 mm³)
+8. Click "Confirm" in the task panel
+
+The task is now marked as complete, and your progress is updated.
+
+## Quizzes
+
+Each module ends with a quiz (3-5 questions) that tests your understanding of
+the module's concepts.
+
+### Quiz Format
+
+- **Multiple choice**: Select the correct answer from 4 options
+- **Immediate feedback**: After answering, you see whether you were correct
+  and an explanation of the right answer
+- **No penalty**: You can retake the quiz as many times as you need
+- **Score tracking**: Your best score is recorded
+
+### Example Quiz Question
 
 ```text
-Task: Load the bundled sample solid and read the kernel's measured volume —
-the 10 × 20 × 30 mm box should measure 6,000 mm³.
+A sketch on the XY plane sits at z = 0. Where does a point drawn at
+(50, 25) sit in world coordinates?
 
-Expected: volume_mm3 = 6,000 (tolerance: 1 mm³)
-
-Steps:
-1. Open the Engineering Workbench
-2. Click "Load Sample" in the toolbar
-3. The kernel loads the 10×20×30 box
-4. Check the Measurement Panel: V should be 6,000.000 mm³
-5. The task automatically passes
+A) (50, 25, 0)    ← Correct
+B) (0, 0, 50)
+C) (25, 50, 0)
+D) (50, 0, 25)
 ```
+
+After answering, the system explains:
+
+> Correct. A point on the XY plane at z = 0 retains its x and y coordinates.
+> The z-coordinate is the plane's elevation, which is 0 for the default XY
+> plane.
 
 ## Competency Badges
 
-Badges are earned from genuine recorded achievement — never granted for free:
+Competency badges are awarded for completing modules and demonstrating mastery.
+They are stored locally and can be exported as part of your engineering
+portfolio.
 
-| Badge | Module | Criteria |
-|-------|--------|----------|
-| 🏅 CAD Modeler | CAD Sketching & Primitives | Complete all steps |
-| 🏅 Geometry Inspector | STEP Import & Inspection | Complete all steps |
-| 🏅 GD&T Reader | Dimensioning & GD&T | Complete all steps |
-| 🏅 Materials Selector | Materials Selection | Complete all steps |
-| 🏅 Machinist | Machining 101 | Complete all steps |
-| 🏅 FEA Foundations | Intro to FEA | Complete all steps |
-| 🏅 Boolean Specialist | Boolean Operations | Complete all steps |
-| 🏅 Export Specialist | Export & Collaboration | Complete all steps |
-| 🏅 AI Engineer | AI-Assisted Engineering | Complete all steps |
-| 🏅 Kernel Operator | (any module) | Pass at least 1 kernel-backed task |
+### Badge Types
 
-## Verification-First Mindset
+| Badge | Criteria |
+|-------|----------|
+| **Module Complete** | Completed all steps and quiz for a module |
+| **Perfect Quiz** | Scored 100% on a module quiz |
+| **Fast Learner** | Completed a module in under the estimated time |
+| **Hands-On Master** | Completed all kernel tasks in a module |
+| **Level Complete** | Completed all modules at a given level |
+| **Streak** | Completed modules on consecutive days |
 
-Every shape you build carries provenance: where it came from and how it was
-measured. The verification HUD reports the kernel's evidence — expected,
-deviation, and tolerance — so you learn to read engineering truth, not
-renderings.
+### Viewing Your Badges
 
-**Key principle:** The kernel is always authoritative. If the AI says a box is
-100mm but the kernel measures 99.999mm, the kernel wins.
+Open the Education screen and click the **Badges** tab. Your earned badges
+are displayed with:
 
-## Progress Tracking
+- Badge icon and name
+- Date earned
+- Module it was earned for
+- Your quiz score (if applicable)
 
-Your progress is persisted locally:
+## Building Your Engineering Portfolio
 
-- **Completed modules**: Stored in `zylforge-education-progress`
-- **Passed kernel tasks**: Stored with module and step IDs
-- **Earned badges**: Derived from completed modules and passed tasks
-- **Survives restarts**: Progress persists across app restarts
+Your engineering portfolio is a record of your learning and accomplishments in
+ZylForge. It includes:
 
-Progress is stored via the `education_store_save` IPC command. In a browser
-preview (no kernel), progress works in-memory but persists nothing — the
-honest fallback.
+- **Completed modules**: Which modules you've finished and your scores
+- **Kernel tasks**: The geometry you built for each task
+- **Verification answers**: Your hand calculations and their results
+- **Badges**: The competency badges you've earned
+- **Projects**: The engineering projects you've created
+
+### Exporting Your Portfolio
+
+You can export your portfolio as a PDF or HTML document:
+
+1. Open the Education screen
+2. Click **Export Portfolio**
+3. Choose a format (PDF or HTML)
+4. Save the file
+
+The portfolio is useful for:
+
+- **Job applications**: Demonstrating your CAD and engineering skills
+- **Course credit**: Showing your instructor what you've completed
+- **Personal reference**: Reviewing what you've learned
+
+## Learning Tips
+
+### Tip 1: Compute Before You Build
+
+Always compute the expected answer by hand before building geometry. This
+trains your estimation skills and helps you spot errors.
+
+### Tip 2: Check Every Measurement
+
+After building geometry, always check the Measurement Panel. Compare the
+kernel's measurements to your expectations. If they don't match, investigate
+why.
+
+### Tip 3: Read the Concept Text
+
+Don't skip the concept text to get to the exercises. The concept text explains
+the "why" — the exercises teach the "how." You need both.
+
+### Tip 4: Use the AI Assistant
+
+If you're stuck on a concept, ask the AI assistant:
+
+```text
+Explain the difference between geometric constraints and dimensions in a sketch.
+```
+
+The AI can provide additional explanations, examples, and analogies.
+
+### Tip 5: Take Breaks
+
+Engineering learning is cognitively demanding. Take a 5-10 minute break after
+each module. This helps consolidate what you've learned.
+
+### Tip 6: Review Mistakes
+
+When you get a quiz question wrong, don't just move on. Read the explanation,
+understand why the correct answer is correct, and try to explain it to yourself
+in your own words.
+
+### Tip 7: Build Real Parts
+
+The best way to learn is to build something you actually need. After completing
+the beginner modules, try designing a real part — a phone stand, a bracket, a
+gear. This applies everything you've learned in a meaningful context.
+
+## Troubleshooting
+
+### "Module not available"
+
+Some modules may be locked if you haven't completed prerequisites. Complete
+the required beginner modules first.
+
+### "Kernel task failed"
+
+The geometry operation failed. Check:
+
+1. The kernel is connected (status bar)
+2. Your parameters are valid (positive dimensions, reasonable values)
+3. The error message for specific guidance
+
+### "Verification answer rejected"
+
+Your hand calculation didn't match the expected answer within tolerance. Check:
+
+1. Your arithmetic (most errors are simple math mistakes)
+2. Your units (mm vs cm, degrees vs radians)
+3. The hint for the correct calculation
+
+### "Quiz answer incorrect"
+
+Read the explanation for the correct answer. If you still don't understand,
+ask the AI assistant for help.
 
 ## Related Articles
 
-- [Learning Modules](/help/education/modules) — Full module catalog
-- [CAD Fundamentals](/help/education/cad-fundamentals) — Sketching and primitives
-- [GD&T Basics](/help/education/gdt-tolerancing) — Dimensioning and tolerancing
-- [First Project](/help/tutorials/first-project) — Step-by-step first project
-- [AI Assistant](/help/tutorials/ai-assistant) — Using the AI engineer
-- [Kernel Tasks](/help/education/kernel-tasks) — Deep dive into kernel-backed tasks
+- [Getting Started](/help/getting-started) — Installation and first steps
+- [Your First Project](/help/tutorials/first-project) — Step-by-step project creation
+- [Geometry Basics](/help/concepts/geometry-basics) — Understanding BREP solids
+- [AI Assistant Tutorial](/help/tutorials/ai-assistant) — Using the AI engineer
+- [Learning Modules Reference](/help/user-guide/learning-modules) — Complete module catalog
 
 ## Media Placeholders
 
-- `student-education-landing.png` — The Education landing page
-- `student-module-library.png` — The module library with all 9 modules
-- `student-module-detail.png` — A module detail page with steps
-- `student-quiz.png` — A quiz question with answer options
-- `student-kernel-task.png` — A kernel-backed task in progress
-- `student-badges.png` — Earned competency badges
-- `student-progress.png` — Progress tracking display
+- `student-start-education-screen.png` — The Education screen with module catalog
+- `student-start-module-detail.png` — A module detail view with steps
+- `student-start-verification.png` — A verification question with answer field
+- `student-start-kernel-task.png` — A kernel-backed task in progress
+- `student-start-quiz.png` — A quiz question with options
+- `student-start-badges.png` — The badges collection view
+- `student-start-portfolio.png` — The exported portfolio document

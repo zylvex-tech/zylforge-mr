@@ -1,0 +1,127 @@
+{
+  "id": "lesson-cnc-turning",
+  "contentVersion": "1.0.0",
+  "schemaVersion": 1,
+  "moduleId": "cam-foundations",
+  "title": "CNC Turning: Lathe Operations and Programming",
+  "description": "Learn CNC lathe operations: facing, turning, boring, threading, and the coordinate system used in turning centres.",
+  "domain": "mechanical",
+  "level": "ADVANCED",
+  "estimatedMinutes": 45,
+  "prerequisites": ["lesson-cam"],
+  "learningObjectives": [
+    "Describe the CNC lathe coordinate system",
+    "Identify common lathe operations: facing, turning, boring, threading",
+    "Understand cutting parameters for turning",
+    "Read basic G-code for lathe operations"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "turning-intro",
+      "title": "CNC Lathe Operations",
+      "content": "# CNC Turning\n\nA CNC lathe rotates the workpiece while a stationary cutting tool removes material. It's the primary method for creating cylindrical parts.\n\n## Lathe Coordinate System\n\n| Axis | Direction | Description |\n|---|---|---|\n| **X** | Radial | Perpendicular to spindle axis (diameter) |\n| **Z** | Axial | Along the spindle axis (length) |\n| **C** | Rotational | Spindle rotation (for live tooling) |\n\nThe X-axis is typically programmed in **diameter mode** (X value = diameter, not radius).\n\n## Common Lathe Operations\n\n| Operation | Description | Tool |\n|---|---|---|\n| **Facing** | Cut the end of the part flat | Facing tool |\n| **Turning** | Reduce the outer diameter | Turning tool |\n| **Boring** | Enlarge an internal hole | Boring bar |\n| **Threading** | Cut threads (internal or external) | Threading tool |\n| **Grooving** | Cut grooves or undercuts | Grooving tool |\n| **Parting** | Cut the finished part off | Parting tool |\n\n## Workholding\n\n| Method | Use Case |\n|---|---|\n| **3-jaw chuck** | Round stock, quick setup |\n| **4-jaw chuck** | Irregular shapes, precise centering |\n| **Collet** | Small diameter, high precision |\n| **Between centres** | Long parts, shaft work |\n\n> **Lathe tip:** Always face the end of the part first to establish the Z-zero reference. All subsequent Z-dimensions are measured from this faced surface."
+    },
+    {
+      "type": "text",
+      "id": "turning-params",
+      "title": "Turning Parameters and G-Code",
+      "content": "# Turning Cutting Parameters\n\n## Cutting Speed\n\nCutting speed in turning is measured at the **workpiece surface** (not the tool):\n\n**Vc = (π × D × N) / 1000**\n\nWhere D = workpiece diameter (mm), N = spindle speed (RPM)\n\n| Material | Vc (m/min) with Carbide |\n|---|---|\n| Aluminium | 200–400 |\n| Mild steel | 100–200 |\n| Stainless steel | 50–100 |\n| Titanium | 30–60 |\n\n**Important:** As the tool moves toward the centre (D decreases), the cutting speed decreases. CNC lathes can use **constant surface speed** (CSS) to automatically adjust RPM as diameter changes.\n\n## Feed Rate\n\nIn turning, feed is measured in **mm/rev** (not mm/min):\n- Roughing: 0.2–0.5 mm/rev\n- Finishing: 0.05–0.15 mm/rev\n\n## Depth of Cut\n\n- Roughing: 1.5–3.0mm per side\n- Finishing: 0.2–0.5mm per side\n\n# Basic Lathe G-Code\n\n| G-Code | Function | Example |\n|---|---|---|\n| **G00** | Rapid move | G00 X50 Z5 |\n| **G01** | Linear interpolation (cutting) | G01 X40 Z-30 F0.2 |\n| **G02** | Clockwise arc | G02 X40 Z-30 R10 |\n| **G03** | Counter-clockwise arc | G03 X40 Z-30 R10 |\n| **G71** | Rough turning cycle | G71 U1.5 R0.5 |\n| **G70** | Finishing cycle | G70 P10 Q20 |\n| **G76** | Threading cycle | G76 P011060 Q100 R0.05 |\n| **G96** | Constant surface speed | G96 S200 |\n| **G97** | Constant RPM | G97 S1000 |\n\n> **Programming tip:** Use G71 rough turning cycle for stock removal — it automatically calculates multiple passes to reach the final contour. Then use G70 finishing cycle for the final pass."
+    },
+    {
+      "type": "quiz",
+      "id": "turning-quiz",
+      "title": "Knowledge Check: CNC Turning",
+      "questions": [
+        {
+          "id": "ctq1",
+          "text": "In CNC turning, what does the X-axis represent?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Length along the spindle"},
+            {"id": "b", "text": "Diameter (perpendicular to spindle)"},
+            {"id": "c", "text": "Spindle rotation angle"},
+            {"id": "d", "text": "Tool rotation speed"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "The X-axis in CNC turning represents the radial direction (diameter). X values are typically programmed in diameter mode.",
+          "points": 1
+        },
+        {
+          "id": "ctq2",
+          "text": "A steel workpiece is 60mm in diameter, spinning at 500 RPM. What is the cutting speed (m/min)?",
+          "type": "NUMERIC",
+          "correctAnswer": "94.2",
+          "tolerance": 5,
+          "unit": "m/min",
+          "explanation": "Vc = (π × D × N) / 1000 = (π × 60 × 500) / 1000 = 94200 / 1000 = 94.2 m/min.",
+          "points": 2
+        },
+        {
+          "id": "ctq3",
+          "text": "Why should you face the end of the part first in CNC turning?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "Z-zero reference",
+          "explanation": "Facing establishes the Z-zero reference surface. All subsequent Z-dimensions are measured from this faced surface.",
+          "points": 1
+        },
+        {
+          "id": "ctq4",
+          "text": "Match each lathe operation to its purpose:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Facing"},
+            {"id": "b", "text": "Turning"},
+            {"id": "c", "text": "Boring"},
+            {"id": "d", "text": "Threading"}
+          ],
+          "correctAnswer": "a:cut-end-flat,b:reduce-outer-diameter,c:enlarge-internal-hole,d:cut-threads",
+          "explanation": "Facing cuts the end flat, turning reduces outer diameter, boring enlarges internal holes, and threading cuts screw threads.",
+          "points": 1
+        },
+        {
+          "id": "ctq5",
+          "text": "What happens to the cutting speed as the tool approaches the centre of the workpiece during turning?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "It increases"},
+            {"id": "b", "text": "It decreases because the diameter decreases"},
+            {"id": "c", "text": "It stays constant"},
+            {"id": "d", "text": "It depends on the feed rate"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Cutting speed Vc = π×D×N/1000. As D decreases toward centre, Vc decreases. Constant Surface Speed (CSS/G96) mode automatically increases RPM to compensate.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "turning-exercise",
+      "title": "Exercise: Program a Simple Shaft",
+      "description": "Write G-code for facing and turning a simple stepped shaft on a CNC lathe.",
+      "instructions": [
+        "Given: 50mm diameter × 100mm long mild steel bar stock",
+        "Target: stepped shaft — 40mm diameter × 60mm long, 30mm diameter × 30mm long, with 5mm chamfer at each step",
+        "Write the facing operation: G00 to start position, G01 to face the end",
+        "Write the rough turning cycle (G71) for the 40mm section",
+        "Write the rough turning cycle for the 30mm section",
+        "Write the finishing cycle (G70) for the final contour",
+        "Add chamfers at each diameter change (G01 with X and Z moves)",
+        "Calculate total machining time for the roughing passes"
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Facing operation correctly programmed",
+        "Two-step shaft with correct diameters",
+        "Chamfers at step transitions",
+        "Rough and finish cycles used",
+        "G-code syntax is correct"
+      ]
+    }
+  ]
+}

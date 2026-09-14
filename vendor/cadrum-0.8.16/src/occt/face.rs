@@ -20,6 +20,12 @@ impl Face {
 	pub(crate) fn new(inner: cxx::UniquePtr<ffi::TopoDS_Face>) -> Self {
 		Face { inner, edges: OnceLock::new() }
 	}
+
+	/// Return the TShape address as a `u64` (used for face identity matching
+	/// across operations like draft angle, fillet, and boolean).
+	pub fn tshape_id(&self) -> u64 {
+		ffi::face_tshape_id(&self.inner)
+	}
 }
 
 impl FaceStruct for Face {

@@ -1,0 +1,129 @@
+{
+  "id": "lesson-toolpath",
+  "contentVersion": "2.1.0",
+  "schemaVersion": 1,
+  "moduleId": "toolpath-basics",
+  "title": "Toolpath Generation: Feeds, Speeds, and G-Code",
+  "description": "Generating toolpaths from CAD geometry: feeds, speeds, and G-code fundamentals for CNC manufacturing.",
+  "domain": "mechanical",
+  "level": "ADVANCED",
+  "estimatedMinutes": 55,
+  "prerequisites": ["lesson-cam"],
+  "learningObjectives": [
+    "Understand toolpath types: roughing, finishing, drilling",
+    "Define feed rate and spindle speed",
+    "Understand G-code basics (G0, G1, G2, G3)",
+    "Recognise the relationship between tolerances and toolpath density"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "tp-types",
+      "title": "Toolpath Types",
+      "content": "# Toolpath Types\n\n## Roughing\nRemoves bulk material quickly. Prioritises speed over surface finish.\n\n- **Stepover**: 50-80% of tool diameter\n- **Stepdown**: 50-100% of tool diameter\n- **Strategy**: zigzag, spiral, or adaptive clearing\n- **Goal**: get close to the final shape\n\n## Finishing\nRemoves the last layer of material for a smooth surface.\n\n- **Stepover**: 5-15% of tool diameter\n- **Stepdown**: small (0.5-2mm)\n- **Strategy**: contour, parallel, or pencil tracing\n- **Goal**: achieve the required surface finish and tolerance\n\n## Drilling\nCreates holes using drill cycles.\n\n- **Standard drill**: straight plunge\n- **Peck drill**: retract periodically to clear chips\n- **Chip break**: short retract to break chips\n- **Tapping**: creates internal threads\n\n## 2D vs. 3D Toolpaths\n\n| Type | Geometry | Use Case |\n|---|---|---|\n| **2D** | Flat profiles, pockets | Sheet metal, plates |\n| **2.5D** | Stepped features | Pockets with depth |\n| **3D** | Freeform surfaces | Moulds, aerospace parts |\n| **5-axis** | Complex undercuts | Turbine blades, impellers |"
+    },
+    {
+      "type": "text",
+      "id": "tp-gcode",
+      "title": "G-Code Fundamentals",
+      "content": "# G-Code Fundamentals\n\nG-code is the language of CNC machines. Each line is a command.\n\n## Essential G-Code Commands\n\n### Motion Commands\n- **G00**: Rapid move (fastest speed, no cutting)\n- **G01**: Linear interpolation (straight line cut)\n- **G02**: Circular interpolation (clockwise arc)\n- **G03**: Circular interpolation (counter-clockwise arc)\n\n### Feed and Speed\n- **F**: Feed rate (mm/min) — how fast the tool moves through material\n- **S**: Spindle speed (RPM) — how fast the tool rotates\n\n### Tool Commands\n- **T**: Tool number\n- **M06**: Tool change\n- **M03**: Spindle on (clockwise)\n- **M05**: Spindle off\n\n### Coolant\n- **M08**: Coolant on\n- **M09**: Coolant off\n\n## Feeds and Speeds\n\n| Material | Tool | Speed (RPM) | Feed (mm/min) |\n|---|---|---|---|\n| Aluminium | 6mm end mill | 10,000-15,000 | 2,000-4,000 |\n| Steel | 6mm end mill | 3,000-5,000 | 500-1,000 |\n| Titanium | 6mm end mill | 1,500-3,000 | 200-500 |\n| Nylon | 6mm end mill | 15,000-20,000 | 3,000-6,000 |"
+    },
+    {
+      "type": "quiz",
+      "id": "tp-quiz",
+      "title": "Knowledge Check: Toolpaths",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "What does G01 do in G-code?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Rapid move to a position"},
+            {"id": "b", "text": "Linear cut at a specified feed rate"},
+            {"id": "c", "text": "Circular arc clockwise"},
+            {"id": "d", "text": "Tool change"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "G01 is linear interpolation — it moves the tool in a straight line at the specified feed rate (F). This is the primary cutting command.",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "What is the difference between roughing and finishing toolpaths?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Roughing uses larger tools; finishing uses smaller tools"},
+            {"id": "b", "text": "Roughing removes bulk material quickly; finishing achieves final surface quality"},
+            {"id": "c", "text": "Roughing is for soft materials; finishing is for hard materials"},
+            {"id": "d", "text": "There is no difference"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Roughing prioritises material removal rate (speed). Finishing prioritises surface finish and dimensional accuracy (quality).",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "What G-code command creates a clockwise arc?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "G02",
+          "explanation": "G02 is circular interpolation clockwise. G03 is counter-clockwise. Both require I, J, or R parameters to define the arc.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "Match each G-code command to its function:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "G00"},
+            {"id": "b", "text": "G01"},
+            {"id": "c", "text": "M06"},
+            {"id": "d", "text": "M03"}
+          ],
+          "correctAnswer": "a:rapid-move,b:linear-cut,c:tool-change,d:spindle-on",
+          "explanation": "G00 is rapid positioning, G01 is linear cutting, M06 changes the tool, and M03 starts the spindle clockwise.",
+          "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "For machining aluminium with a 6mm end mill, what is a typical spindle speed range?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "500-1,000 RPM"},
+            {"id": "b", "text": "3,000-5,000 RPM"},
+            {"id": "c", "text": "10,000-15,000 RPM"},
+            {"id": "d", "text": "20,000-25,000 RPM"}
+          ],
+          "correctAnswer": "c",
+          "explanation": "Aluminium is soft and can be machined at high speeds. 10,000-15,000 RPM with a 6mm end mill is typical for aluminium CNC machining.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "tp-exercise",
+      "title": "Exercise: Write G-Code for a Pocket",
+      "description": "Write G-code to machine a rectangular pocket in aluminium.",
+      "instructions": [
+        "The pocket is 50 × 30 × 10 mm deep, starting at (0,0,0).",
+        "Use a 6mm end mill, spindle speed 12,000 RPM, feed rate 2,000 mm/min.",
+        "Write the G-code for: tool change, rapid to start, plunge to depth, cut the pocket outline, retract.",
+        "Use G00 for rapid moves and G01 for cutting moves.",
+        "Calculate the total cutting distance and estimate the machining time.",
+        "Explain why you chose those feeds and speeds for aluminium."
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "G-code correctly formatted",
+        "Tool change and spindle start commands included",
+        "Pocket outline correctly programmed",
+        "Feeds and speeds appropriate for aluminium",
+        "Machining time estimate reasonable"
+      ]
+    }
+  ]
+}

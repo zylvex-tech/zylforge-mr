@@ -114,6 +114,14 @@
           "correctAnswer": "b",
           "explanation": "Mobile extrusion is a Three.js geometry preview — a real mesh construction for education, but NOT authoritative engineering geometry. Use ZylForge OS for production work.",
           "points": 1
+        },
+        {
+          "id": "ec-q5",
+          "text": "Put these extrusion steps in the correct order:",
+          "type": "ORDERING",
+          "correctAnswer": "select-plane,draw-sketch,constrain-sketch,select-extrude,set-distance,confirm-extrusion",
+          "explanation": "First select the plane, draw the sketch, constrain it fully, select the extrude tool, set the distance, then confirm.",
+          "points": 1
         }
       ]
     },

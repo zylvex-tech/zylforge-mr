@@ -325,6 +325,64 @@ private val SunsetExtendedLight = ZfExtendedColors(
     accent = SunsetPalette.primaryDark,
 )
 
+// ── Rose (Pink/Rose) ────────────────────────────────────────────────
+
+private val RoseDark = darkColorScheme(
+    primary = RosePalette.primary,
+    onPrimary = RosePalette.onPrimary,
+    primaryContainer = RosePalette.primaryDark,
+    onPrimaryContainer = Color(0xFFFCE7F3),
+    secondary = Color(0xFFD4A0C0),
+    onSecondary = Color(0xFF1A0F17),
+    secondaryContainer = Color(0xFF3D2235),
+    onSecondaryContainer = Color(0xFFFCE7F3),
+    tertiary = RosePalette.primaryLight,
+    onTertiary = Color(0xFF1A0F17),
+    background = RosePalette.background,
+    onBackground = RosePalette.onBackground,
+    surface = RosePalette.surface,
+    onSurface = RosePalette.onSurface,
+    surfaceVariant = RosePalette.surfaceVariant,
+    onSurfaceVariant = Color(0xFFD4A0C0),
+    outline = RosePalette.outline,
+    outlineVariant = Color(0xFF3D2235),
+)
+
+private val RoseLight = lightColorScheme(
+    primary = RosePalette.primaryDark,
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = RosePalette.primaryLight,
+    onPrimaryContainer = Color(0xFF831843),
+    secondary = Color(0xFF9D6B8A),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFFCE7F3),
+    onSecondaryContainer = Color(0xFF1A0F17),
+    tertiary = RosePalette.primary,
+    onTertiary = Color(0xFFFFFFFF),
+    background = Color(0xFFFDF2F8),
+    onBackground = Color(0xFF1A0F17),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF1A0F17),
+    surfaceVariant = Color(0xFFFCE7F3),
+    onSurfaceVariant = Color(0xFF6B5B6B),
+    outline = Color(0xFFD4A0C0),
+    outlineVariant = Color(0xFFE8D0E0),
+)
+
+private val RoseExtendedDark = ZfExtendedColors(
+    cardGradientStart = RosePalette.cardGradientStart,
+    cardGradientEnd = RosePalette.cardGradientEnd,
+    glassSurface = Color(0xCC2A1725),
+    accent = RosePalette.accent,
+)
+
+private val RoseExtendedLight = ZfExtendedColors(
+    cardGradientStart = Color(0xFFFCE7F3),
+    cardGradientEnd = Color(0xFFFBCFE8),
+    glassSurface = Color(0x4DFCE7F3),
+    accent = RosePalette.primaryDark,
+)
+
 // ── Theme Composable ──────────────────────────────────────────────────
 
 /**
@@ -349,6 +407,7 @@ fun ZylForgeTheme(
         PreferencesRepository.ThemePalette.Ocean -> if (dark) OceanDark to OceanExtendedDark else OceanLight to OceanExtendedLight
         PreferencesRepository.ThemePalette.Forest -> if (dark) ForestDark to ForestExtendedDark else ForestLight to ForestExtendedLight
         PreferencesRepository.ThemePalette.Sunset -> if (dark) SunsetDark to SunsetExtendedDark else SunsetLight to SunsetExtendedLight
+        PreferencesRepository.ThemePalette.Rose -> if (dark) RoseDark to RoseExtendedDark else RoseLight to RoseExtendedLight
     }
 
     CompositionLocalProvider(LocalZfColors provides extendedColors) {

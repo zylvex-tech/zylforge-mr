@@ -1,0 +1,122 @@
+{
+  "id": "lesson-nurbs",
+  "contentVersion": "2.1.0",
+  "schemaVersion": 1,
+  "moduleId": "nurbs-curves",
+  "title": "NURBS Curves and Surfaces: The Mathematics of Shape",
+  "description": "Non-Uniform Rational B-Splines: the mathematical foundation of modern surface modelling in automotive and aerospace.",
+  "domain": "mechanical",
+  "level": "ADVANCED",
+  "estimatedMinutes": 60,
+  "prerequisites": ["lesson-fea"],
+  "learningObjectives": [
+    "Define NURBS curves and surfaces",
+    "Understand control points, weights, and knot vectors",
+    "Understand curvature continuity (G0 through G3)",
+    "Identify applications in automotive and aerospace design"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "nurbs-curves",
+      "title": "NURBS Curves",
+      "content": "# NURBS Curves\n\n**NURBS** (Non-Uniform Rational B-Splines) are the mathematical foundation of modern CAD surface modelling. Every smooth curve and surface in a professional CAD system is a NURBS entity.\n\n## Components of a NURBS Curve\n\n### Control Points\nThe points that 'control' the shape of the curve. The curve passes near (but not necessarily through) these points.\n\n- Moving a control point changes the curve shape\n- The curve is always within the convex hull of its control points\n\n### Weights\nEach control point has a weight that pulls the curve toward or away from it.\n\n- Weight = 1.0: standard B-spline behaviour\n- Weight > 1.0: curve is pulled toward this point\n- Weight < 1.0: curve moves away from this point\n- All weights = 1.0: the curve is a non-rational B-spline\n\n### Knot Vector\nA sequence of parameter values that defines the influence of each control point.\n\n- **Uniform**: equal spacing between knots\n- **Non-uniform**: variable spacing (allows local refinement)\n- **Clamped**: the curve passes through the first and last control points\n\n### Degree\nThe polynomial degree of the curve segments.\n\n- Degree 1: straight line segments (polyline)\n- Degree 2: quadratic curves\n- Degree 3: cubic curves (most common in CAD)\n- Degree 5+: high-degree curves (rarely used)"
+    },
+    {
+      "type": "text",
+      "id": "nurbs-continuity",
+      "title": "Curvature Continuity",
+      "content": "# Curvature Continuity\n\nWhen two curves or surfaces meet, the quality of the transition is measured by continuity:\n\n## Continuity Levels\n\n### G0 (Position Continuity)\nThe curves/surfaces share a common endpoint. There's no gap, but there can be a sharp corner.\n\n**Example:** Two lines meeting at a corner\n\n### G1 (Tangent Continuity)\nThe curves/surfaces share a common tangent at the junction. The direction is smooth, but the curvature may change abruptly.\n\n**Example:** A line meeting an arc — smooth direction, but a visible 'kink' in reflection\n\n### G2 (Curvature Continuity)\nThe curves/surfaces share the same curvature at the junction. The surface reflection is smooth.\n\n**Example:** High-quality automotive body panels\n\n### G3 (Acceleration Continuity)\nThe rate of curvature change is also continuous. The smoothest possible transition.\n\n**Example:** Class-A automotive surfaces, aerospace fairings\n\n## Why Continuity Matters\n\n- **G0**: acceptable for structural parts, brackets\n- **G1**: acceptable for general mechanical parts\n- **G2**: required for visible consumer products, automotive exteriors\n- **G3**: required for premium surfaces where reflection quality is critical"
+    },
+    {
+      "type": "quiz",
+      "id": "nurbs-quiz",
+      "title": "Knowledge Check: NURBS",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "What does G2 continuity mean?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "The curves share a common endpoint"},
+            {"id": "b", "text": "The curves share a common tangent"},
+            {"id": "c", "text": "The curves share the same curvature at the junction"},
+            {"id": "d", "text": "The curves are identical"}
+          ],
+          "correctAnswer": "c",
+          "explanation": "G2 (curvature continuity) means the curvature matches at the junction — the surface reflection is smooth with no visible kink.",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "What does NURBS stand for?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "Non-Uniform Rational B-Splines",
+          "explanation": "NURBS stands for Non-Uniform Rational B-Splines — the mathematical representation used in all modern CAD systems for curves and surfaces.",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "What happens when you increase the weight of a NURBS control point above 1.0?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "The curve moves away from the point"},
+            {"id": "b", "text": "The curve is pulled toward the point"},
+            {"id": "c", "text": "The curve becomes a straight line"},
+            {"id": "d", "text": "The curve disappears"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Increasing the weight pulls the curve toward that control point. Decreasing the weight pushes it away. Weight = 1.0 is standard B-spline behaviour.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "Match each continuity level to its application:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "G0"},
+            {"id": "b", "text": "G1"},
+            {"id": "c", "text": "G2"},
+            {"id": "d", "text": "G3"}
+          ],
+          "correctAnswer": "a:structural-bracket,b:general-mechanical,c:car-body-panel,d:class-a-surface",
+          "explanation": "G0 is fine for brackets, G1 for general parts, G2 for visible consumer products and automotive exteriors, G3 for premium Class-A surfaces.",
+          "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "A NURBS curve has degree 3. What type of curve is this?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "cubic",
+          "explanation": "Degree 3 NURBS curves are cubic curves — the most common degree in CAD. They balance smoothness with computational efficiency.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "nurbs-exercise",
+      "title": "Exercise: Continuity Analysis",
+      "description": "Analyze the continuity requirements for different engineering surfaces.",
+      "instructions": [
+        "A bracket has two faces meeting at 90°. What continuity level is acceptable? (Answer: G0)",
+        "A gear tooth profile transitions from an involute curve to a fillet. What continuity is needed? (Answer: G1)",
+        "A car hood panel transitions from the roof to the fender. What continuity is required? (Answer: G2)",
+        "A luxury watch case has a compound curved surface. What continuity is ideal? (Answer: G3)",
+        "For each answer, explain WHY that continuity level is sufficient or necessary.",
+        "Discuss the cost implications of requiring higher continuity (G2 vs G1)."
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Correct continuity level for each scenario",
+        "Clear explanation for each choice",
+        "Understanding of cost implications",
+        "Recognizes that over-specifying continuity wastes money"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "id": "lesson-shell-operations",
+  "contentVersion": "1.0.0",
+  "schemaVersion": 1,
+  "moduleId": "detail-features",
+  "title": "Shell Operations: Creating Hollow Parts",
+  "description": "Learn how to hollow out solid parts using shell operations, and understand wall thickness requirements for manufacturing.",
+  "domain": "mechanical",
+  "level": "INTERMEDIATE",
+  "estimatedMinutes": 35,
+  "prerequisites": ["lesson-fillet-chamfer"],
+  "learningObjectives": [
+    "Explain what a shell operation does to a solid",
+    "Determine appropriate wall thickness for different materials",
+    "Identify shell operation failures and their causes",
+    "Apply shell operations to create hollow enclosures"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": ["Shell"],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "shell-intro",
+      "title": "What Is Shell?",
+      "content": "# Shell Operations\n\nA **shell** operation hollows out a solid body, leaving walls of a specified thickness. It's like scooping out the inside of a block while keeping a uniform outer shell.\n\n## How Shell Works\n\n1. Select the faces to remove (the \"open\" faces)\n2. Specify the wall thickness\n3. The software removes material from the inside, leaving uniform walls\n\n## Wall Thickness Guidelines\n\n| Material | Minimum Wall | Typical Wall |\n|---|---|---|\n| **ABS plastic** | 0.8mm | 1.5–2.5mm |\n| **Polycarbonate** | 1.0mm | 1.5–3.0mm |\n| **Aluminium die cast** | 1.5mm | 2.0–3.5mm |\n| **Steel casting** | 3.0mm | 5.0–10mm |\n| **Nylon (PA)** | 0.6mm | 1.0–2.0mm |\n\n## Shell Failures\n\n- **Too thin walls**: the shell fails because the offset surface self-intersects\n- **Complex internal geometry**: fillets or ribs inside the part prevent uniform wall thickness\n- **Sharp internal corners**: the shell creates very thin material at sharp corners\n\n> **Design tip:** Shell BEFORE adding internal features like ribs or bosses. The shell operation needs clean internal geometry."
+    },
+    {
+      "type": "text",
+      "id": "shell-applications",
+      "title": "Engineering Applications of Shell",
+      "content": "# Engineering Applications\n\n## Enclosures and Housings\n\nThe most common use of shell is creating enclosures:\n- Electronic device housings (phones, laptops, remote controls)\n- Automotive interior panels\n- Appliance housings\n\n## Weight Reduction\n\nShelling removes material from the interior, reducing weight while maintaining structural stiffness:\n- Aerospace brackets (shaved aluminium)\n- Automotive structural members\n- Sports equipment (bicycle frames, helmet shells)\n\n## Moulded Parts\n\nNearly all injection-moulded parts are hollow:\n- The outer wall is the visible surface\n- The inner wall provides structural support\n- Ribs and bosses are added inside for stiffness and mounting\n\n## Shell vs. Extrude-Cut\n\nYou could hollow a part by creating an extrude-cut from the inside, but:\n- Shell creates uniform wall thickness automatically\n- Extrude-cut requires manual calculation of wall offsets\n- Shell handles curved surfaces correctly\n- Extrude-cut is better for non-uniform cavities\n\n> **Manufacturing tip:** Maintain uniform wall thickness to prevent sink marks in moulded parts. Thick sections cool slower and shrink more, creating visible depressions on the surface."
+    },
+    {
+      "type": "quiz",
+      "id": "shell-quiz",
+      "title": "Knowledge Check: Shell Operations",
+      "questions": [
+        {
+          "id": "shq1",
+          "text": "What does a shell operation do to a solid body?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Adds material to the outside"},
+            {"id": "b", "text": "Hollows out the interior, leaving walls of specified thickness"},
+            {"id": "c", "text": "Creates a mesh of triangles"},
+            {"id": "d", "text": "Mirrors the body across a plane"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Shell removes material from the inside of a solid, creating a hollow part with uniform wall thickness.",
+          "points": 1
+        },
+        {
+          "id": "shq2",
+          "text": "What is the minimum wall thickness for an ABS plastic injection moulded part?",
+          "type": "NUMERIC",
+          "correctAnswer": "0.8",
+          "tolerance": 0.1,
+          "unit": "mm",
+          "explanation": "ABS plastic requires a minimum wall thickness of approximately 0.8mm for injection moulding. Typical walls are 1.5–2.5mm.",
+          "points": 1
+        },
+        {
+          "id": "shq3",
+          "text": "Why does uniform wall thickness matter in injection moulding?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "sink marks",
+          "explanation": "Non-uniform wall thickness causes thicker sections to cool slower and shrink more, creating visible sink marks on the surface.",
+          "points": 1
+        },
+        {
+          "id": "shq4",
+          "text": "A phone enclosure is 150 × 75 × 8mm. You shell it with 1.5mm wall thickness, removing the front face. What is the internal depth of the cavity?",
+          "type": "NUMERIC",
+          "correctAnswer": "5",
+          "tolerance": 0.5,
+          "unit": "mm",
+          "explanation": "Original depth is 8mm. Shell removes 1.5mm from the back wall. Internal depth = 8 - 1.5 = 6.5mm (the front face is removed, so only the back wall thickness is subtracted).",
+          "points": 1
+        },
+        {
+          "id": "shq5",
+          "text": "Should you shell a part before or after adding internal ribs and bosses?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Before — shell needs clean internal geometry"},
+            {"id": "b", "text": "After — ribs help the shell operation"},
+            {"id": "c", "text": "It doesn't matter"},
+            {"id": "d", "text": "Shell and ribs cannot coexist"}
+          ],
+          "correctAnswer": "a",
+          "explanation": "Shell BEFORE adding internal features. The shell operation needs clean internal geometry to create uniform walls. Ribs and bosses interfere with the offset calculation.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "shell-exercise",
+      "title": "Exercise: Shell a Remote Control Housing",
+      "description": "Create a hollow remote control housing using the shell operation.",
+      "instructions": [
+        "Create a box: 140 × 55 × 20mm",
+        "Apply fillets (radius 3mm) to all vertical edges",
+        "Apply draft (2°) to all vertical walls",
+        "Select the top face (front of remote) as the face to remove",
+        "Apply shell with 2mm wall thickness",
+        "Observe the uniform wall thickness throughout the part",
+        "Explain why fillets and draft were applied before shell"
+      ],
+      "operationName": "Shell",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW",
+      "validationCriteria": [
+        "Box is hollowed out with 2mm walls",
+        "Top face is open",
+        "Uniform wall thickness maintained around curves",
+        "Student explains order of operations"
+      ]
+    }
+  ]
+}

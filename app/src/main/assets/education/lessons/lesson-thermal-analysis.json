@@ -1,0 +1,116 @@
+{
+  "id": "lesson-thermal-analysis",
+  "contentVersion": "1.0.0",
+  "schemaVersion": 1,
+  "moduleId": "fea-intro",
+  "title": "Thermal Analysis: Simulating Heat Transfer",
+  "description": "Learn how to set up and interpret thermal FEA simulations for steady-state and transient heat transfer.",
+  "domain": "mechanical",
+  "level": "ADVANCED",
+  "estimatedMinutes": 45,
+  "prerequisites": ["lesson-fea"],
+  "learningObjectives": [
+    "Distinguish between steady-state and transient thermal analysis",
+    "Define thermal boundary conditions and loads",
+    "Interpret temperature distribution and heat flux results",
+    "Understand coupled thermal-structural analysis"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "thermal-intro",
+      "title": "Thermal Analysis Fundamentals",
+      "content": "# Thermal Analysis\n\n**Thermal analysis** predicts how heat flows through a part or assembly. It answers: *What temperature will each point reach, and how long does it take?*\n\n## Heat Transfer Modes\n\n| Mode | Mechanism | Example |\n|---|---|---|\n| **Conduction** | Heat flows through solid material | Heat through a metal rod |\n| **Convection** | Heat transfers between surface and fluid | Air cooling a heatsink |\n| **Radiation** | Heat emits as electromagnetic waves | Sun heating a satellite |\n\n## Material Thermal Properties\n\n| Property | Symbol | Unit | Description |\n|---|---|---|---|\n| Thermal conductivity | k | W/m·K | How well the material conducts heat |\n| Specific heat | Cp | J/kg·K | Energy to raise 1kg by 1°C |\n| Density | ρ | kg/m³ | Mass per unit volume |\n| Emissivity | ε | — | How well the surface radiates (0–1) |\n\n## Steady-State vs Transient\n\n| Analysis | Question Answered | Time |\n|---|---|---|\n| **Steady-state** | What is the final equilibrium temperature? | Infinite (equilibrium) |\n| **Transient** | How does temperature change over time? | Specific time steps |\n\nUse steady-state for constant operating conditions. Use transient for startup, shutdown, or cyclic heating."
+    },
+    {
+      "type": "text",
+      "id": "thermal-bcs",
+      "title": "Thermal Boundary Conditions and Results",
+      "content": "# Thermal Boundary Conditions\n\n## Temperature BC\n\nSpecifies a known temperature at a surface:\n- Fixed temperature (e.g., 100°C on a heated plate)\n- Used for surfaces in contact with a thermostat or constant-temperature source\n\n## Heat Flux\n\nSpecifies heat flow per unit area (W/m²):\n- Applied to surfaces with known heat input\n- Example: 5000 W/m² on a CPU die\n\n## Convection BC\n\nSpecifies heat transfer between surface and fluid:\n- **Film coefficient** (h): W/m²·K — how well the surface transfers heat to the fluid\n- **Bulk temperature**: the fluid temperature far from the surface\n- Example: h = 10 W/m²·K, T∞ = 25°C (natural convection in air)\n\n## Radiation BC\n\nSpecifies radiative heat transfer:\n- **Emissivity** (ε): 0–1 (0 = reflective, 1 = black body)\n- **Ambient temperature**: temperature of the surrounding environment\n- Important at high temperatures (>200°C) or in vacuum\n\n# Interpreting Results\n\n## Temperature Contour\n\nA colour map showing temperature distribution:\n- Red = hot, Blue = cold\n- Look for hotspots (localised high temperatures)\n- Check that temperatures are within material limits\n\n## Heat Flux\n\nShows where heat flows and how fast:\n- High heat flux = rapid temperature change\n- Low heat flux = slow heat transfer\n- Used to size heatsinks and cooling systems\n\n## Thermal Stress\n\nWhen temperature changes cause expansion/contraction:\n- ΔL = α × L × ΔT (thermal strain)\n- Constrained parts develop thermal stress\n- Can cause yielding, fatigue, or cracking\n\n> **Design tip:** Always check thermal stress in addition to temperature. A part may survive the temperature but fail from the stress of thermal expansion."
+    },
+    {
+      "type": "quiz",
+      "id": "thermal-quiz",
+      "title": "Knowledge Check: Thermal Analysis",
+      "questions": [
+        {
+          "id": "tq1",
+          "text": "Which heat transfer mode occurs through direct material contact?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Convection"},
+            {"id": "b", "text": "Radiation"},
+            {"id": "c", "text": "Conduction"},
+            {"id": "d", "text": "Advection"}
+          ],
+          "correctAnswer": "c",
+          "explanation": "Conduction is heat transfer through direct material contact — heat flows from hot to cold regions within a solid.",
+          "points": 1
+        },
+        {
+          "id": "tq2",
+          "text": "When should you use transient thermal analysis instead of steady-state?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "startup",
+          "explanation": "Use transient analysis for startup, shutdown, or cyclic heating when you need to know how temperature changes over time, not just the final equilibrium.",
+          "points": 1
+        },
+        {
+          "id": "tq3",
+          "text": "An aluminium heatsink (k = 167 W/m·K) has a CPU die at 85°C and ambient air at 25°C with convection coefficient h = 25 W/m²·K. What is the heat flux from the heatsink surface to the air?",
+          "type": "NUMERIC",
+          "correctAnswer": "1500",
+          "tolerance": 100,
+          "unit": "W/m²",
+          "explanation": "Heat flux q = h × (T_surface - T_ambient) = 25 × (85 - 25) = 1500 W/m².",
+          "points": 2
+        },
+        {
+          "id": "tq4",
+          "text": "A steel beam (α = 12×10⁻⁶ /°C) is 2m long and heated from 20°C to 120°C. If it's free to expand, how much does it elongate?",
+          "type": "NUMERIC",
+          "correctAnswer": "2.4",
+          "tolerance": 0.2,
+          "unit": "mm",
+          "explanation": "ΔL = α × L × ΔT = 12×10⁻⁶ × 2000mm × (120-20) = 12×10⁻⁶ × 2000 × 100 = 2.4mm.",
+          "points": 2
+        },
+        {
+          "id": "tq5",
+          "text": "Put these thermal FEA setup steps in the correct order:",
+          "type": "ORDERING",
+          "correctAnswer": "assign-material,apply-thermal-bcs,apply-heat-sources,mesh-geometry,solve,post-process",
+          "explanation": "First assign thermal material properties, then apply boundary conditions (temperature, convection), apply heat sources/flux, mesh the geometry, solve, and post-process results.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "thermal-exercise",
+      "title": "Exercise: Analyse a Heatsink",
+      "description": "Set up a thermal analysis for an aluminium heatsink cooling a CPU.",
+      "instructions": [
+        "Create a heatsink base (60 × 60 × 5mm aluminium plate)",
+        "Create 6 fins (60 × 1 × 15mm) evenly spaced on top of the base",
+        "Assign aluminium: k = 167 W/m·K, ρ = 2700 kg/m³, Cp = 897 J/kg·K",
+        "Apply heat flux: 5000 W/m² on the bottom face (CPU heat input)",
+        "Apply convection: h = 25 W/m²·K, T∞ = 25°C on all fin surfaces and exposed base areas",
+        "Run steady-state analysis and record: max temperature, min temperature, temperature at fin tips",
+        "Calculate: does the CPU stay below 85°C? What is the thermal resistance (°C/W)?"
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Heatsink geometry correct with 6 fins",
+        "Heat flux applied to bottom face",
+        "Convection on all exposed surfaces",
+        "Temperature recorded and compared to 85°C limit",
+        "Thermal resistance calculated"
+      ]
+    }
+  ]
+}

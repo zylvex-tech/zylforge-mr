@@ -1,0 +1,125 @@
+{
+  "id": "lesson-surface-ops",
+  "contentVersion": "2.1.0",
+  "schemaVersion": 1,
+  "moduleId": "surface-ops",
+  "title": "Surface Operations: Creating and Modifying Surfaces",
+  "description": "Creating and modifying surfaces: extrude, revolve, sweep, trim, extend, and stitch to closed volumes.",
+  "domain": "mechanical",
+  "level": "ADVANCED",
+  "estimatedMinutes": 55,
+  "prerequisites": ["lesson-nurbs"],
+  "learningObjectives": [
+    "Create surfaces from curves using extrude, revolve, and sweep",
+    "Trim surfaces to create complex boundaries",
+    "Stitch surfaces into closed volumes",
+    "Understand the difference between surface and solid bodies"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "surf-ops",
+      "title": "Surface Operations",
+      "content": "# Surface Operations\n\nSurface modelling creates open or closed surfaces from curves. Unlike solid modelling, surfaces have no 'thickness' — they are infinitely thin.\n\n## Creating Surfaces\n\n### Extrude Surface\nExtrudes a curve along a direction to create a surface.\n\n- Input: curve + direction + distance\n- Output: flat or curved surface\n- Use case: walls, sides of a pocket\n\n### Revolve Surface\nRotates a curve around an axis to create a surface of revolution.\n\n- Input: curve + axis + angle\n- Output: cylindrical, conical, or spherical surface\n- Use case: bottles, nozzles, turbine housings\n\n### Sweep Surface\nMoves a curve along a path to create a swept surface.\n\n- Input: curve + path\n- Output: surface following the path\n- Use case: pipes, ducts, fairings\n\n### Loft Surface\nBlends between multiple curves to create a transitional surface.\n\n- Input: two or more curves\n- Output: smooth transition surface\n- Use case: automotive body panels, wing profiles\n\n## Modifying Surfaces\n\n### Trim\nCuts a surface using another surface or curve.\n\n### Extend\nExtends a surface beyond its current boundary.\n\n### Offset\nCreates a parallel surface at a specified distance.\n\n### Fillet Surface\nCreates a rounded transition between two surfaces."
+    },
+    {
+      "type": "text",
+      "id": "surf-solid",
+      "title": "From Surface to Solid",
+      "content": "# From Surface to Solid\n\nSurfaces can be converted to solids by **stitching** — joining surface patches into a closed volume.\n\n## The Stitch Operation\n\n1. **Create surface patches** that form a closed boundary\n2. **Stitch** the patches together\n3. If the volume is closed (watertight), it becomes a **solid body**\n\n## Surface vs. Solid Bodies\n\n| Property | Surface Body | Solid Body |\n|---|---|---|\n| **Volume** | No enclosed volume | Has enclosed volume |\n| **Mass** | No mass | Has mass (density × volume) |\n| **Thickness** | Infinitely thin | Has thickness |\n| **FEA** | Requires shell elements | Uses solid elements |\n| **Manufacturing** | Sheet metal, composites | Machining, casting |\n\n## When to Use Surface Modelling\n\n- **Complex freeform shapes** that can't be created with solid operations\n- **Industrial design** where aesthetics are critical\n- **Aerospace** where every surface must be precisely controlled\n- **Automotive body panels** requiring G2/G3 continuity\n- **Mould design** where cavity surfaces must be exact"
+    },
+    {
+      "type": "quiz",
+      "id": "surf-quiz",
+      "title": "Knowledge Check: Surface Operations",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "What operation converts surface patches into a solid body?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Extrude"},
+            {"id": "b", "text": "Stitch"},
+            {"id": "c", "text": "Trim"},
+            {"id": "d", "text": "Offset"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Stitch joins surface patches into a closed volume. If the volume is watertight, it becomes a solid body with mass and volume.",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "What is the key difference between a surface body and a solid body?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "volume",
+          "explanation": "A surface body has no enclosed volume (infinitely thin), while a solid body has an enclosed volume with mass. This determines whether you can calculate mass, perform FEA with solid elements, etc.",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "Match each surface creation operation to its input:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Extrude surface"},
+            {"id": "b", "text": "Revolve surface"},
+            {"id": "c", "text": "Sweep surface"},
+            {"id": "d", "text": "Loft surface"}
+          ],
+          "correctAnswer": "a:curve+direction,b:curve+axis,c:curve+path,d:two-or-more-curves",
+          "explanation": "Extrude uses curve + direction, revolve uses curve + axis, sweep uses curve + path, and loft blends between two or more curves.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "When should you use surface modelling instead of solid modelling?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "For simple bracket shapes"},
+            {"id": "b", "text": "For complex freeform shapes like car body panels"},
+            {"id": "c", "text": "For rectangular blocks"},
+            {"id": "d", "text": "For cylindrical shafts"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Surface modelling is used for complex freeform shapes that can't be created with solid operations — automotive body panels, aerospace fairings, and industrial design.",
+          "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "A surface model must be ___ before it can be used for FEA with solid elements.",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "stitched",
+          "explanation": "Surface patches must be stitched into a closed (watertight) volume to create a solid body. Only then can solid FEA elements be used — otherwise shell elements are required.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "surf-exercise",
+      "title": "Exercise: Model a Bottle",
+      "description": "Model a water bottle using surface operations: revolve, loft, and stitch.",
+      "instructions": [
+        "Draw the bottle profile (half-section) as a curve on the XZ plane — include the body, neck, and base.",
+        "REVOLVE the profile 360° around the Z-axis to create the bottle surface.",
+        "Create a circular cross-section at the neck (diameter 30 mm) and another at the body (diameter 70 mm).",
+        "LOFT between the neck and body cross-sections to create a smooth transition.",
+        "TRIM the loft surface to match the revolved body.",
+        "STITCH all surface patches into a closed volume.",
+        "Verify the result is a solid body with mass.",
+        "Explain why surface modelling was necessary for this shape."
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Bottle profile correctly drawn",
+        "Revolve creates the main body",
+        "Loft creates the neck transition",
+        "Surface trimmed and stitched to solid",
+        "Student explains why surface modelling was needed"
+      ]
+    }
+  ]
+}

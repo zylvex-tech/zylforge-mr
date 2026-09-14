@@ -16,6 +16,7 @@ it is a prerequisite for:
 - **FEA meshing**: Finite element analysis needs a closed boundary to generate a mesh
 - **STEP export**: Other CAD systems expect watertight geometry
 - **3D printing**: Slicers require watertight meshes
+- **CAM toolpath generation**: CNC software needs closed boundaries for containment
 
 This guide explains what watertightness means, how it is checked, why it
 matters, and how to fix non-watertight geometry.
@@ -49,314 +50,311 @@ Non-watertight (open shell):
          ↑ gap (boundary edge)
 ```
 
-### Formal Definition
+## How ZylForge Checks Watertightness
 
-In topological terms, a shell is closed (watertight) when:
+After every geometry operation, ZylForge runs a **shell validation** that
+checks:
 
-- Every edge in the shell has **edge incidence 2** (shared by exactly 2 faces)
-- The shell has **no boundary edges** (edges with incidence 1)
-- The shell is **orientable** (face normals can be consistently outward)
+| Check | What it verifies | Pass condition |
+|-------|-----------------|----------------|
+| Closed shell | All faces form a complete boundary | Zero boundary edges |
+| Boundary edges | Each edge is shared by exactly 2 faces | No edges with incidence 1 (except seams) |
+| Non-manifold | No edge is shared by 3+ faces | No edges with incidence ≥ 3 |
+| Orientation | Face normals point outward | Consistent winding |
+| Self-intersection | No faces overlap | No geometric overlap |
 
-The kernel checks these conditions by iterating over every edge and counting
-how many faces share it.
+The validation runs automatically after every operation — you don't need to
+trigger it manually. The results appear in the model tree and in the
+measurement panel.
 
-## How the Kernel Checks Watertightness
+### The Boundary Edge Check
 
-The kernel performs these checks on every imported or created solid:
-
-### 1. Edge Incidence Check
-
-For every edge in the shell, count how many faces share it:
-
-| Incidence | Meaning | Result |
-|-----------|---------|--------|
-| 0 | Orphan edge (not connected to any face) | ❌ FAIL |
-| 1 | Boundary edge (open shell) or seam | ⚠️ Check if seam |
-| 2 | Normal (shared by 2 faces) | ✅ PASS |
-| 3+ | Non-manifold edge | ❌ FAIL |
-
-### 2. Seam Detection
-
-A closed surface like a cylinder has a **seam** — the single edge where the
-surface meets itself. The seam has incidence 1, but it is internal to the
-closed shell, not a boundary edge.
+The most important check is the **boundary edge check**: an edge is a
+boundary edge if it is shared by fewer than 2 faces. On a closed solid,
+every edge should be shared by exactly 2 faces.
 
 ```text
-Cylinder topology:
+Example: Box (watertight)
 
-Top face (circle)
-├── Wire: 1 circular edge
-Lateral face (cylinder surface)
-├── Wire 1: top circular edge (shared with top face)
-├── Wire 2: bottom circular edge (shared with bottom face)
-└── Seam: vertical edge (incidence 1, but internal)
-Bottom face (circle)
-├── Wire: 1 circular edge
+    Edge A: shared by Face 1 (bottom) and Face 3 (front) → incidence 2 ✓
+    Edge B: shared by Face 1 (bottom) and Face 5 (left)  → incidence 2 ✓
+    ... all 12 edges have incidence 2 → watertight ✓
+
+Example: Open box (missing top face, NOT watertight)
+
+    Edge C (top front): shared by Face 3 (front) only → incidence 1 ✗
+    Edge D (top back):  shared by Face 4 (back) only  → incidence 1 ✗
+    ... 4 boundary edges detected → NOT watertight ✗
 ```
 
-The kernel distinguishes a seam from a genuine boundary edge by checking
-whether the edge is on a closed shell. If the shell is closed except for
-seam edges, it is watertight.
+### Seam vs. Boundary Edge
 
-### 3. Orientation Check
-
-Face normals must point **outward** — away from the solid's interior. The
-kernel checks that adjacent faces have consistent normals (the shared edge
-has opposite orientation in each face).
-
-### 4. Self-Intersection Check
-
-The kernel checks whether any faces overlap or intersect each other. A
-self-intersecting shell is not watertight even if every edge has incidence 2.
-
-## Validation Results
-
-ZylForge reports watertightness honestly:
-
-| Result | Meaning |
-|--------|---------|
-| ✅ PASS | Shell is closed, watertight, manifold |
-| ⚠️ WARNING | Shell has seam edges (normal for cylinders) |
-| ❌ FAIL | Shell has boundary edges (open) or non-manifold edges |
-| ⚠️ UNAVAILABLE | Could not run the check (e.g., missing data) |
-
-The validation panel shows:
+A cylinder has edges with incidence 1 (the seam where the lateral surface
+wraps around). These are **not** boundary edges — they are topological
+artifacts of how the cylinder surface is parameterized. ZylForge
+distinguishes seams from genuine boundary edges by checking whether the
+edge is on a closed shell.
 
 ```text
-┌─────────────────────────────────────────────────────┐
-│ Shell Validation                                      │
-│                                                       │
-│ Closed shell:     ✅ PASS                            │
-│ Boundary edges:   0                                   │
-│ Non-manifold:     0                                   │
-│ Orientation:      ✅ PASS                            │
-│ Self-intersection: ✅ PASS                           │
-│                                                       │
-│ Watertight: Yes                                       │
-└─────────────────────────────────────────────────────┘
+Cylinder:
+    Seam edge: incidence 1, but on a closed shell → NOT a boundary edge ✓
+    Circular edge (top): incidence 2 (shared by top face and lateral) → ✓
+    Circular edge (bottom): incidence 2 (shared by bottom face and lateral) → ✓
+    → Watertight ✓
+
+Open cylinder (missing top cap):
+    Top circular edge: incidence 1 (shared by lateral face only) → boundary edge ✗
+    → NOT watertight ✗
 ```
 
 ## Why Watertightness Matters
 
 ### Volume Measurement
 
-A watertight solid encloses a definite volume. The kernel measures this volume
-from the B-Rep, not from an approximation:
+The kernel computes volume using the divergence theorem:
 
 ```text
-Watertight box (100×50×20 mm):
-  Volume = 100,000 mm³ (exact, from B-Rep)
-
-Open box (missing top face):
-  Volume = undefined (not a closed solid)
-  The kernel reports: "Open shell — volume may be unreliable"
+V = (1/3) ∮_S  r · n  dA
 ```
+
+This integral only makes sense over a **closed** surface `S`. If the shell
+is open, the integral is undefined — the kernel cannot determine what is
+"inside" and what is "outside." The kernel returns 0 for open shells.
 
 ### Boolean Operations
 
-Boolean operations (union, subtract, intersect) require both operands to be
-watertight:
+Boolean operations (union, subtract, intersect) require both input solids
+to be watertight. The algorithm determines which points are inside or
+outside each solid by checking whether a ray from the point crosses the
+shell boundary an odd number of times. This test only works on closed
+shells.
 
 ```text
-Watertight base + Watertight tool → Boolean works
-Open base + Watertight tool → Boolean fails (open shell)
-Watertight base + Open tool → Boolean fails (open shell)
+Point-in-solid test (ray casting):
+
+    Point P outside: ray crosses shell 0 times (even) → outside
+    Point P inside:  ray crosses shell 1 time  (odd)  → inside
+
+    This only works if the shell is closed. An open shell gives
+    ambiguous results — the ray might cross 0 times for a point
+    that is geometrically "inside" the gap.
 ```
 
 ### FEA Meshing
 
-Finite element analysis requires a closed boundary to generate a mesh:
-
-```text
-Watertight solid → Mesh generation succeeds
-Open shell → Mesh generation fails (gap in boundary)
-```
+The finite element mesher generates a volumetric tetrahedral mesh from the
+boundary surface mesh. It needs a closed boundary to determine where to
+place interior nodes. An open shell produces a mesh with exposed interior
+faces — the analysis results would be meaningless.
 
 ### STEP Export
 
-Other CAD systems expect watertight geometry. Exporting an open shell may:
+The STEP (ISO 10303) standard requires closed shells for solid
+representations. Other CAD systems (SolidWorks, Fusion 360, CATIA) will
+reject or warn on STEP files with open shells. If you export non-watertight
+geometry, the receiving system may:
 
-- Produce a file that other systems reject
-- Cause the other system to report errors
-- Result in geometry that looks correct but has hidden gaps
+- Refuse to import the file
+- Import it as a surface body (not a solid)
+- Silently convert it to a mesh approximation
 
 ### 3D Printing
 
-Slicers (software that prepares models for 3D printing) require watertight
-meshes:
+Slicers (Cura, PrusaSlicer, etc.) require watertight meshes to determine
+the interior volume for infill generation. A non-watertight mesh causes:
 
-```text
-Watertight mesh → Slicer generates toolpath
-Open mesh → Slicer reports errors or produces failed prints
-```
+- Missing or incorrect infill
+- Gaps in the printed part
+- Slicer errors or warnings
 
 ## Common Causes of Non-Watertight Geometry
 
-### Missing Faces
+### 1. Imported Geometry with Gaps
 
-The most common cause: a face is missing from the shell, leaving a gap.
+STEP files from other CAD systems may have tiny gaps between faces due to:
 
-```text
-Box with missing top face:
+- Different tolerance settings between the exporting and importing kernels
+- Floating-point rounding during unit conversion
+- Translation between different B-Rep kernels (e.g., Parasolid to OCCT)
 
-    ┌─────────────────┐
-    │                 │    Top face is missing.
-    │    Solid        │    Top edges are boundary edges.
-    │    interior     │    Shell is open.
-    │                 │
-    └────────────────
-```
+**Fix**: Use the **Sew** operation with a tolerance slightly larger than the
+gap size. Sew merges coincident edges and closes small gaps automatically.
 
-**Fix**: Add the missing face in the source CAD system, or use ZylForge's
-repair tools (if available).
+### 2. Open Profiles Extruded
 
-### Misaligned Edges
+If you extrude a sketch profile that is not fully closed (has a gap at one
+corner), the resulting solid will have an open edge along that gap.
 
-Faces don't share edges properly — there's a tiny gap between them.
+**Fix**: Check the sketch for closure before extruding. ZylForge highlights
+open profiles in the sketch editor.
 
-```text
-Two faces with misaligned edges:
+### 3. Boolean Operations on Non-Watertight Inputs
 
-    ┌──────────┐
-    │  Face 1  │
-    └──────────┘
-         ┌──────────┐
-         │  Face 2  │    Gap between Face 1 and Face 2
-         └──────────┘    Edge not shared
-```
+If either input to a Boolean operation is non-watertight, the result is
+also non-watertight (or the operation fails entirely).
 
-**Fix**: Increase the topology tolerance in settings, or fix alignment in
-the source CAD system.
+**Fix**: Validate both inputs before performing Boolean operations.
 
-### Non-Manifold Edges
+### 4. Fillet/Chamfer Failures
 
-An edge shared by 3 or more faces:
+Fillet and chamfer can create non-watertight geometry when:
 
-```text
-Non-manifold edge:
+- The fillet radius is too large for the edge geometry
+- Adjacent fillets interfere with each other
+- The edge is degenerate (zero length) or has complex curvature
 
-    ┌──────────┐
-    │  Face 1  │
-    └────┬─────┘
-         │ Edge shared by 3 faces
-    ┌────┴─────┐
-    │  Face 2  │
-    └────┬─────┘
-         │
-    ┌────┴─────┐
-    │  Face 3  │
-    └──────────┘
-```
+**Fix**: Reduce the fillet radius, or fillet edges in smaller groups to
+identify which edge causes the failure.
 
-**Fix**: Remove the extra face or boolean-union the bodies.
+### 5. Imported Meshes (STL/OBJ)
 
-### Self-Intersecting Faces
+Mesh files are inherently approximations and may have:
 
-Faces that overlap or pass through each other:
+- T-junctions (vertices that don't align with edge midpoints)
+- Gaps between triangles (non-manifold edges)
+- Inverted normals (triangles facing inward)
+
+**Fix**: Use mesh repair tools before importing, or use ZylForge's mesh
+import with the "repair" option enabled.
+
+## The Sew Operation
+
+The **Sew** operation is the primary tool for fixing non-watertight geometry.
+It:
+
+1. Identifies edges that are within the tolerance distance of each other
+2. Merges coincident edges into shared edges
+3. Closes gaps smaller than the tolerance
+4. Reports how many gaps were closed
 
 ```text
-Self-intersection:
+Before Sew:
+    Face A ──gap── Face B
+    (2 separate edges, each with incidence 1)
 
-    ┌──────────┐
-    │  Face 1  │
-    │    ┌─────┼─────┐
-    │    │     │     │    Face 2 passes through Face 1
-    └────┼─────┘     │
-         │  Face 2   │
-         └───────────┘
+After Sew (tolerance > gap size):
+    Face A ──shared edge── Face B
+    (1 shared edge, incidence 2)
 ```
 
-**Fix**: Fix the geometry in the source CAD system.
+### Sew Tolerance
 
-## Seams Are Not Openings
+The default sew tolerance is **0.001 mm** (the topology tolerance). You can
+specify a larger tolerance for geometry with bigger gaps:
 
-A cylinder has a lateral **seam** — the single edge where its surface meets
-itself. The seam has incidence 1, but it is internal to the closed shell, not
-a boundary edge.
+| Gap size | Recommended tolerance |
+|----------|----------------------|
+| < 0.001 mm | 0.001 mm (default) |
+| 0.001 – 0.01 mm | 0.01 mm |
+| 0.01 – 0.1 mm | 0.1 mm |
+| > 0.1 mm | Manual repair needed |
 
-```text
-Cylinder with seam:
+> **Warning**: A tolerance that is too large can merge edges that should be
+> separate, creating non-manifold topology. Always use the smallest tolerance
+> that closes the gaps.
 
-    ┌─────────────┐
-    │  Top face   │
-    ├─────────────┤
-    │             │
-    │  Lateral    │  ← Seam edge (vertical, incidence 1)
-    │  face       │     But the shell is still closed
-    │             │
-    ├─────────────┤
-    │ Bottom face │
-    └─────────────┘
-```
+## Validation Workflow
 
-The kernel distinguishes a seam from a genuine boundary edge:
+ZylForge provides a complete validation workflow:
 
-- **Seam**: Incidence 1, but the shell is closed → ✅ Watertight
-- **Boundary edge**: Incidence 1, shell is open → ❌ Not watertight
+### Step 1: Run Validation
 
-This is why cylinders, cones, and spheres validate as watertight despite
-having seam edges.
+After any modelling operation, check the validation status in the model tree.
+Green checkmarks indicate passed checks; red X marks indicate failures.
 
-## Relating to Facts
+### Step 2: Identify Boundary Edges
 
-Watertightness does not directly produce an engineering fact used by typed
-constraints. It is part of the **validation evidence** that tells you whether
-the measured geometry (volume, dimensions) is trustworthy as a solid.
+If the shell is not watertight, the kernel reports the number of boundary
+edges. Use the **Select Boundary Edges** command to highlight them in the
+viewport — they appear as red edges.
 
-If a model is not watertight:
+### Step 3: Determine the Cause
 
-- Volume measurements may be unreliable
-- Boolean operations will fail
-- FEA meshing will fail
-- The geometry should not be used for engineering decisions
+Boundary edges usually indicate:
 
-## Troubleshooting
+- A missing face (add the face or use Sew)
+- A misaligned face (reposition or re-create the face)
+- A tiny gap (use Sew with appropriate tolerance)
 
-### "Open shell: boundary edges found"
+### Step 4: Fix and Re-validate
 
-The model has gaps. Check:
+Apply the fix (Sew, add face, re-model) and re-run validation. Repeat until
+the shell is watertight.
 
-1. Look for edges with incidence 1 (boundary edges)
-2. These indicate missing faces or misaligned edges
-3. Fix in the source CAD system and re-import
+## Mathematical Foundation: Shell Closure
 
-### "Non-manifold edges detected"
+A shell is formally **closed** if and only if its boundary is empty. The
+boundary of a shell is the set of edges that belong to an odd number of
+faces in the shell. For a well-formed B-Rep solid:
 
-An edge is shared by 3+ faces:
+- Every edge belongs to exactly 2 faces → boundary is empty → shell is closed
+- An edge belonging to 1 face is a boundary edge → shell is open
+- An edge belonging to 3+ faces is non-manifold → shell is invalid
 
-1. Check for overlapping bodies that should be boolean-unioned
-2. Check for faces that pass through other faces
-3. Fix in the source CAD system
+This is equivalent to the **mod-2 boundary condition** from algebraic
+topology: ∂² = 0 (the boundary of a boundary is empty). For a solid, the
+boundary is the shell, and the boundary of the shell (its boundary edges)
+must be empty for the shell to be closed.
 
-### "Volume may be unreliable"
+## Watertightness vs. Manifoldness
 
-The kernel detected an open shell:
+These are related but distinct properties:
 
-1. The volume measurement is computed but may be incorrect
-2. Fix the watertightness issue before using the volume for engineering
+| Property | Meaning | Required for |
+|----------|---------|-------------|
+| Watertight | Shell is closed (no boundary edges) | Volume, Boolean, FEA |
+| Manifold | Every edge has incidence exactly 2 | All operations |
+| Orientable | Face normals are consistent | Rendering, export |
 
-### Cylinder shows "boundary edges"
+A solid can be:
 
-This is likely the seam, not a genuine boundary edge:
+- **Watertight but non-manifold**: Closed shell, but some edges have incidence 3+
+  (invalid for most operations)
+- **Manifold but not watertight**: Every edge has incidence 2, but the shell has
+  two disconnected components (rare, usually an error)
+- **Both watertight and manifold**: The ideal state for a valid solid
 
-1. Check the validation panel — does it say "seam" or "boundary"?
-2. If it says "seam" → ✅ The cylinder is watertight
-3. If it says "boundary" → ❌ The cylinder has a gap
+ZylForge checks all three properties independently and reports each one
+separately in the validation summary.
+
+## Best Practices
+
+1. **Validate after every operation**: Don't assume a Boolean or fillet
+   produced watertight geometry — check it. Validation is fast and catches
+   problems early.
+
+2. **Fix non-watertight geometry immediately**: A non-watertight solid will
+   cause cascading failures in downstream operations (FEA, CAM, export).
+   Fix it before moving on.
+
+3. **Use Sew conservatively**: Only increase the tolerance enough to close
+   the actual gaps. A tolerance of 0.1 mm may close gaps but also merge
+   edges that should be separate.
+
+4. **Check imported geometry first**: Before performing any operations on
+   imported STEP or mesh geometry, validate it. Non-watertight imports are
+   the most common source of downstream failures.
+
+5. **Understand your tolerance stack**: If you're designing for manufacturing,
+   the tolerance stack determines how precisely parts must fit together.
+   ZylForge's 0.001 mm topology tolerance is tighter than most manufacturing
+   tolerances — don't confuse the kernel's internal tolerance with your
+   design tolerances.
 
 ## Related Articles
 
-- [Validation Basics](/help/concepts/validation-basics) — How geometry is validated
 - [Geometry Basics](/help/concepts/geometry-basics) — B-Rep fundamentals
-- [Topology](/help/concepts/topology) — The full topological model
-- [Troubleshooting Geometry](/help/troubleshooting/geometry) — Common geometry issues
-- [STEP Import](/help/tutorials/importing-cad) — Importing STEP files
+- [Topology](/help/concepts/topology) — The topological hierarchy
+- [Validation Basics](/help/concepts/validation-basics) — How geometry is validated
+- [FEA Meshing](/help/concepts/fea-meshing) — Why watertightness matters for analysis
+- [Importing CAD](/help/tutorials/importing-cad) — Handling imported geometry
+- [Troubleshooting Geometry](/help/troubleshooting/geometry) — Common geometry problems
 
 ## Media Placeholders
 
-- `watertight-closed-shell.png` — A watertight solid with validation panel
-- `watertight-open-shell.png` — An open shell with boundary edges highlighted
-- `watertight-seam.png` — A cylinder showing the seam edge
-- `watertight-missing-face.png` — A box with a missing top face
-- `watertight-non-manifold.png` — A non-manifold edge example
-- `watertight-self-intersection.png` — Self-intersecting faces
-- `watertight-validation-panel.png` — The validation panel showing all checks
+- `watertight-vs-open.png` — Comparison of watertight and open shells
+- `watertight-boundary-edges.png` — Boundary edges highlighted on an open box
+- `watertight-seam-vs-boundary.png` — Seam edge (cylinder) vs. genuine boundary edge
+- `watertight-sew-before-after.png` — Sew operation closing gaps
+- `watertight-ray-cast.png` — Point-in-solid test via ray casting
+- `watertight-validation-panel.png` — ZylForge validation summary UI

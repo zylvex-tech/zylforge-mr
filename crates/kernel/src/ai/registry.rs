@@ -504,7 +504,7 @@ mod tests {
         reg.register(Arc::new(TemplateProvider::new()));
         reg.register(openai_provider("openai", a_mock));
         reg.register(openai_provider("other", c_mock));
-        assert_eq!(reg.provider_by_id("openai").is_some(), true);
+        assert!(reg.provider_by_id("openai").is_some());
 
         // Re-register the same id: the old provider must be replaced, not
         // duplicated (this is the runtime re-configuration path the shell uses

@@ -130,6 +130,14 @@
           "correctAnswer": "b",
           "explanation": "Mobile primitives are Three.js geometry previews — real mesh constructions for education, but NOT authoritative engineering geometry. Use ZylForge OS for production work.",
           "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "You are designing a bearing housing. The outer shape is a cylinder (diameter 60mm, height 40mm) with a cylindrical bore (diameter 30mm) through the centre. Which two primitives would you combine, and how?",
+          "type": "SCENARIO",
+          "correctAnswer": "Create a cylinder 60mm diameter, then subtract a smaller cylinder 30mm diameter from the centre",
+          "explanation": "Use a cylinder as the target body and a smaller concentric cylinder as the tool body for boolean subtraction to create the bore.",
+          "points": 2
         }
       ]
     },

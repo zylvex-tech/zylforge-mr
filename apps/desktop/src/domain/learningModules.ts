@@ -93,44 +93,44 @@ export const LEARNING_MODULES: readonly LearningModule[] = [
     title: "CAD Sketching & Primitives",
     description:
       "Learn how 2D sketches live on planes, how coordinates place geometry, and how primitives, constraints, and dimensions turn into extruded solids.",
-    minutes: 12,
+    minutes: 20,
     level: "beginner",
     steps: [
       {
         id: "sketching-planes",
         title: "Sketching Planes",
         concept:
-          "Every 3D sketch lives on a flat plane. CAD systems provide three default reference planes — XY (top), XZ (front), and YZ (side) — plus any planar face you choose later. Picking the right plane is the first design decision: it sets the orientation of the part in space and determines how the sketch will be viewed and extruded. Planes give 2D drawing a home inside a 3D workspace.",
+          "Every 3D sketch lives on a flat plane. CAD systems provide three default reference planes — XY (top), XZ (front), and YZ (side) — plus any planar face you choose later. Picking the right plane is the first design decision: it sets the orientation of the part in space and determines how the sketch will be viewed and extruded. Planes give 2D drawing a home inside a 3D workspace. In ZylForge, the XY plane is the default sketch plane for new projects. When you select a planar face of an existing solid, a new sketch plane is created aligned to that face, allowing you to add features like holes or pockets directly where they belong.",
       },
       {
         id: "coordinate-systems",
         title: "Coordinate Systems",
         concept:
-          "A coordinate system assigns a unique position to every point. Sketch coordinates are local to the plane, while world coordinates describe the whole part in 3D space, with the origin (0,0,0) anchoring both. CAD keeps the two systems in sync, so a point sketched at (50, 25) on the XY plane at z = 0 becomes the world point (50, 25, 0). Knowing which system a dimension refers to prevents parts from being placed in the wrong location.",
+          "A coordinate system assigns a unique position to every point. Sketch coordinates are local to the plane, while world coordinates describe the whole part in 3D space, with the origin (0,0,0) anchoring both. CAD keeps the two systems in sync, so a point sketched at (50, 25) on the XY plane at z = 0 becomes the world point (50, 25, 0). Knowing which system a dimension refers to prevents parts from being placed in the wrong location. ZylForge displays both coordinate systems in the viewport: the local sketch coordinates when editing a sketch, and the global world coordinates when viewing the 3D model. Understanding this duality is critical for placing features precisely where you need them.",
       },
       {
         id: "sketch-primitives",
         title: "Line, Arc & Circle Primitives",
         concept:
-          "Primitives are the building blocks of every sketch: lines (straight edges), arcs (portions of circles), and circles (defined by a center plus a radius or diameter). Rectangles, slots, and polygons are convenience commands that simply combine lines and arcs automatically. Nearly every manufactured profile — from a bolt circle to a cam lobe — decomposes into these few primitives.",
+          "Primitives are the building blocks of every sketch: lines (straight edges), arcs (portions of circles), and circles (defined by a center plus a radius or diameter). Rectangles, slots, and polygons are convenience commands that simply combine lines and arcs automatically. Nearly every manufactured profile — from a bolt circle to a cam lobe — decomposes into these few primitives. In ZylForge, you can draw primitives using the sketch tools in the engineering panel. Each primitive is defined by its geometric parameters: a line by two endpoints, an arc by center, radius, and start/end angles, and a circle by center and radius. These primitives are the foundation of the sketch constraint solver, which ensures your profile is fully defined before extrusion.",
       },
       {
         id: "constraints-vs-dimensions",
         title: "Constraints vs. Dimensions",
         concept:
-          "Dimensions fix numeric size, such as a line that must be 50 mm long; geometric constraints fix relationships without numbers, such as horizontal, coincident, tangent, or parallel. A fully defined sketch has exactly enough dimensions and constraints to lock every degree of freedom so the shape cannot wiggle. Over-constraining makes the sketch rigid and the solver reports an error; under-constraining leaves blue, under-defined geometry that can drift.",
+          "Dimensions fix numeric size, such as a line that must be 50 mm long; geometric constraints fix relationships without numbers, such as horizontal, coincident, tangent, or parallel. A fully defined sketch has exactly enough dimensions and constraints to lock every degree of freedom so the shape cannot wiggle. Over-constraining makes the sketch rigid and the solver reports an error; under-constraining leaves blue, under-defined geometry that can drift. ZylForge includes a geometric constraint solver that handles horizontal, vertical, coincident, tangent, parallel, and perpendicular constraints. The solver uses Newton-Raphson iteration to find the positions of all points that satisfy all constraints simultaneously. When the solver converges, the sketch is fully defined and ready for extrusion.",
       },
       {
         id: "closed-profiles",
         title: "Closed Profiles",
         concept:
-          "Before a sketch can become solid geometry it must be a closed profile: a continuous loop with no gaps and no dangling ends. A rectangle drawn as four lines that meet at their endpoints is closed; a single line or an open arc is not. The interior of the loop defines what material an extrusion will create, so checking closure is the first quality gate in every CAD workflow.",
+          "Before a sketch can become solid geometry it must be a closed profile: a continuous loop with no gaps and no dangling ends. A rectangle drawn as four lines that meet at their endpoints is closed; a single line or an open arc is not. The interior of the loop defines what material an extrusion will create, so checking closure is the first quality gate in every CAD workflow. ZylForge checks profile closure automatically when you attempt to extrude. If the profile is not closed, the system will highlight the gap and suggest where to add a closing segment. This prevents common modeling errors that would otherwise produce invalid geometry.",
       },
       {
         id: "extrusion",
         title: "From Sketch to Solid: Extrusion",
         concept:
-          "Extrusion sweeps a closed profile along a straight path perpendicular to its sketch plane, adding material equal to the profile area times the distance. The result is a prismatic solid whose volume is simply area × depth, which makes it easy to sanity-check by hand. Extrusion is the most common way sketches become parts and the foundation for more advanced operations like revolves and lofts.",
+          "Extrusion sweeps a closed profile along a straight path perpendicular to its sketch plane, adding material equal to the profile area times the distance. The result is a prismatic solid whose volume is simply area × depth, which makes it easy to sanity-check by hand. Extrusion is the most common way sketches become parts and the foundation for more advanced operations like revolves and lofts. In ZylForge, extrusion is performed through the modeling panel or via the AI engineer. The kernel builds the real OCCT geometry and returns measurements that you can verify. Extrusion can be symmetric (equal distance both directions) or one-directional, and can be applied to any closed profile on any sketch plane.",
         example:
           "A 100 × 50 mm rectangle has area 100 × 50 = 5,000 mm². Extruded 20 mm, its volume is 5,000 × 20 = 100,000 mm³.",
         verification: {
@@ -441,26 +441,26 @@ export const LEARNING_MODULES: readonly LearningModule[] = [
     title: "Materials Selection",
     description:
       "Compare materials by density, stiffness, and strength, screen them with specific-property ratios, and weigh cost and environment before choosing.",
-    minutes: 14,
+    minutes: 20,
     level: "intermediate",
     steps: [
       {
         id: "property-families",
         title: "Material Property Families",
         concept:
-          "Materials are compared by families of properties: density ρ (mass per volume), stiffness E (Young's modulus — resistance to elastic deformation), and strength (yield or ultimate stress at failure). Selecting a material means balancing these properties against cost, manufacturability, and environment. A property that dominates one application may be irrelevant to the next.",
+          "Materials are compared by families of properties: density ρ (mass per volume), stiffness E (Young's modulus — resistance to elastic deformation), and strength (yield or ultimate stress at failure). Selecting a material means balancing these properties against cost, manufacturability, and environment. A property that dominates one application may be irrelevant to the next. In ZylForge, the materials database contains 68 materials across 20 categories, each with density, elastic modulus, Poisson's ratio, yield strength, and thermal conductivity. You can browse materials by category or filter by specific property ranges to find candidates for your design.",
       },
       {
         id: "stiffness-vs-strength",
         title: "Stiffness-Limited vs. Strength-Limited Design",
         concept:
-          "A stiffness-limited part must not deflect too much under load — think of a precision frame or a bicycle fork — so high modulus per unit cost wins. A strength-limited part must not yield or fracture — think of a pressure vessel or a fastener — so high yield strength wins. The same part can be stiffness-limited in one load mode and strength-limited in another, so always ask which failure mode actually governs.",
+          "A stiffness-limited part must not deflect too much under load — think of a precision frame or a bicycle fork — so high modulus per unit cost wins. A strength-limited part must not yield or fracture — think of a pressure vessel or a fastener — so high yield strength wins. The same part can be stiffness-limited in one load mode and strength-limited in another, so always ask which failure mode actually governs. ZylForge's FEA solver reports both displacement (stiffness check) and von Mises stress (strength check), so you can determine which criterion governs your design.",
       },
       {
         id: "specific-stiffness",
         title: "Specific Stiffness E/ρ",
         concept:
-          "Specific stiffness divides Young's modulus by density and measures stiffness per unit mass — the number that matters for lightweight, deflection-critical parts. When competing materials have similar specific stiffness, switching between them does not reduce weight for the same deflection. It is a quick screening ratio before you invest in full structural analysis.",
+          "Specific stiffness divides Young's modulus by density and measures stiffness per unit mass — the number that matters for lightweight, deflection-critical parts. When competing materials have similar specific stiffness, switching between them does not reduce weight for the same deflection. It is a quick screening ratio before you invest in full structural analysis. In ZylForge, you can compute specific stiffness for any material in the database by dividing its elastic modulus by its density. This helps you quickly identify which materials offer the best stiffness-to-weight ratio for your application.",
         example:
           "Steel (E = 200 GPa, ρ = 7.85 g/cm³) gives 200/7.85 ≈ 25.5 GPa·cm³/g; aluminum (E = 69 GPa, ρ = 2.70 g/cm³) gives 69/2.70 ≈ 25.6 GPa·cm³/g — nearly identical, so a stiffness-designed beam made from either weighs about the same.",
       },
@@ -468,19 +468,19 @@ export const LEARNING_MODULES: readonly LearningModule[] = [
         id: "cost-tiers",
         title: "Cost Tiers",
         concept:
-          "Material cost spans orders of magnitude: commodity steels and aluminum cost a few dollars per kilogram, engineering alloys and stainless grades cost more, and titanium, nickel superalloys, and carbon fiber cost dramatically more. Raw material price is only part of the story — machinability, finishing, and scrap also drive the landed cost per part. A cheap material that is hard to machine can end up costing more than an expensive one that machines fast.",
+          "Material cost spans orders of magnitude: commodity steels and aluminum cost a few dollars per kilogram, engineering alloys and stainless grades cost more, and titanium, nickel superalloys, and carbon fiber cost dramatically more. Raw material price is only part of the story — machinability, finishing, and scrap also drive the landed cost per part. A cheap material that is hard to machine can end up costing more than an expensive one that machines fast. ZylForge's materials database includes cost tier information to help you make informed decisions about material selection.",
       },
       {
         id: "corrosion-environment",
         title: "Corrosion & Environment",
         concept:
-          "The service environment can disqualify the cheapest option: salt water, acids, high temperature, or galvanic contact with a dissimilar metal all attack materials differently. Aluminum is light but corrodes in marine service without protection; stainless steel resists corrosion but costs and weighs more. Environmental requirements belong in the design brief from day one, not discovered after field failures.",
+          "The service environment can disqualify the cheapest option: salt water, acids, high temperature, or galvanic contact with a dissimilar metal all attack materials differently. Aluminum is light but corrodes in marine service without protection; stainless steel resists corrosion but costs and weighs more. Environmental requirements belong in the design brief from day one, not discovered after field failures. ZylForge's materials database includes corrosion resistance ratings and environmental compatibility information to help you select materials that will survive in your specific operating conditions.",
       },
       {
         id: "specific-strength",
         title: "Specific Strength UTS/ρ",
         concept:
-          "Specific strength divides ultimate tensile strength by density and measures load capacity per unit mass — the screening ratio for weight-critical, strength-limited parts. High specific strength is why aerospace parts reach for aluminum and titanium despite higher cost. As with specific stiffness, it ranks candidates quickly before detailed sizing begins.",
+          "Specific strength divides ultimate tensile strength by density and measures load capacity per unit mass — the screening ratio for weight-critical, strength-limited parts. High specific strength is why aerospace parts reach for aluminum and titanium despite higher cost. As with specific stiffness, it ranks candidates quickly before detailed sizing begins. In ZylForge, you can compute specific strength for any material in the database by dividing its ultimate tensile strength by its density. This helps you quickly identify which materials offer the best strength-to-weight ratio for your application.",
         verification: {
           prompt:
             "Compute the specific strength (UTS/ρ) of 6061-T6 aluminum with UTS = 310 MPa and ρ = 2.70 g/cm³.",

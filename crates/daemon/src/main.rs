@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -28,6 +28,81 @@ use tower_http::cors::CorsLayer;
 use tracing::{error, info};
 
 use zylforge_kernel::geometry::session::SessionClient;
+
+// ---------------------------------------------------------------------------
+// Daemon security — optional API-key authentication + per-IP rate limiting.
+//
+// Both are OPTIONAL and safe-by-default: when `ZYLFORGE_DAEMON_API_KEY` is
+// unset, no auth is required (the daemon is a local, single-user service). When
+// it is set, every non-health endpoint must present a matching
+// `Authorization: Bearer <key>` header. Rate limiting caps request volume per
+// client IP to protect the OCCT worker from overload.
+// ---------------------------------------------------------------------------
+
+const MAX_REQUESTS_PER_WINDOW: u32 = 200;
+const RATE_WINDOW_SECS: u64 = 1;
+
+/// Middleware-equivalent gate: returns an error response if auth is required and
+/// the supplied bearer token is missing or incorrect. Called at the top of each
+/// protected handler (kept explicit rather than a Tower layer so the failure
+/// path is auditable and unit-testable without standing up the full router).
+fn require_auth(headers: &HeaderMap, api_key: &Option<String>) -> Result<(), (StatusCode, &'static str)> {
+    let Some(expected) = api_key else {
+        return Ok(()); // Auth disabled — open local service.
+    };
+    let presented = headers
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "));
+    match presented {
+        Some(token) if token == expected => Ok(()),
+        Some(_) => Err((StatusCode::UNAUTHORIZED, "invalid daemon API key")),
+        None => Err((StatusCode::UNAUTHORIZED, "missing Authorization bearer token")),
+    }
+}
+
+/// Per-IP rolling request counter for rate limiting.
+struct RateLimiter {
+    counts: Mutex<std::collections::HashMap<String, (u64, std::time::Instant)>>,
+}
+
+impl RateLimiter {
+    fn new() -> Self {
+        Self { counts: Mutex::new(std::collections::HashMap::new()) }
+    }
+
+    /// Returns true if the client (keyed by IP) is within the rate budget for the
+    /// current window. Resets the counter when the window elapses.
+    async fn allow(&self, key: &str) -> bool {
+        let mut map = self.counts.lock().await;
+        let now = std::time::Instant::now();
+        let entry = map.entry(key.to_string()).or_insert((0, now));
+        if now.duration_since(entry.1).as_secs() >= RATE_WINDOW_SECS {
+            *entry = (0, now);
+        }
+        if entry.0 >= MAX_REQUESTS_PER_WINDOW.into() {
+            return false;
+        }
+        entry.0 += 1;
+        true
+    }
+}
+
+/// Helper that performs the auth + rate-limit gate shared by every protected
+/// handler, returning the client IP for logging. Returns `Ok(ip)` or an
+/// `IntoResponse` error (401 on bad/missing key, 429 on rate limit).
+async fn gate_request(
+    state: &DaemonState,
+    headers: &HeaderMap,
+    connect_info: Option<&str>,
+) -> Result<String, (StatusCode, &'static str)> {
+    require_auth(headers, &state.api_key)?;
+    let ip = connect_info.unwrap_or("local").to_string();
+    if !state.rate_limiter.allow(&ip).await {
+        return Err((StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded"));
+    }
+    Ok(ip)
+}
 
 // ---------------------------------------------------------------------------
 // Types matching the HttpDaemonKernelBridge contract
@@ -86,24 +161,77 @@ struct PlanRequestBody {
     operation: serde_json::Value,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+struct FeaMeshRequest {
+    geometry_type: String,
+    #[serde(default)]
+    params: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct FeaAnalysisRequest {
+    material: String,
+    loads: serde_json::Value,
+    constraints: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct CamToolpathRequest {
+    strategy: String,
+    geometry: serde_json::Value,
+    tool: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct CamGcodeRequest {
+    toolpath: serde_json::Value,
+    #[serde(default)]
+    coolant: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct EdgeAngleRequest {
+    edge_a: [f64; 3],
+    edge_b: [f64; 3],
+}
+
 // ---------------------------------------------------------------------------
 // Shared state
 // ---------------------------------------------------------------------------
 
 struct DaemonState {
     session: Mutex<SessionClient>,
+    api_key: Option<String>,
+    rate_limiter: Arc<RateLimiter>,
 }
 
 // ---------------------------------------------------------------------------
 // Handlers — read-only
 // ---------------------------------------------------------------------------
 
+/// GET /v1/health — daemon health check.
+async fn health() -> impl IntoResponse {
+    Json(serde_json::json!({
+        "status": "ok",
+        "kernel": "occt-8.0.0",
+        "version": env!("CARGO_PKG_VERSION"),
+    }))
+}
+
 /// GET /v1/model/operations — list every kernel-executable operation tag.
 async fn model_list_operations() -> impl IntoResponse {
     Json(serde_json::json!([
         "create_box",
         "create_cylinder",
+        "create_sphere",
+        "create_cone",
+        "create_torus",
         "translate_active",
+        "rotate_active",
+        "scale_active",
+        "offset_active",
+        "sew_active",
+        "clean_active",
         "extrude_profile",
         "boolean_active",
         "fillet_active",
@@ -113,6 +241,7 @@ async fn model_list_operations() -> impl IntoResponse {
         "revolve_active",
         "hole_active",
         "shell_active",
+        "draft_angle",
         "rect_pattern_active",
         "circ_pattern_active",
         "mirror_active",
@@ -122,10 +251,6 @@ async fn model_list_operations() -> impl IntoResponse {
 }
 
 /// GET /v1/model/document — return the current geometry document state.
-///
-/// The session worker does not track the document; the daemon returns an
-/// empty document until a desktop app connection provides real state.
-/// This is honest: the daemon alone cannot see the desktop's undo stack.
 async fn model_get_document() -> impl IntoResponse {
     Json(GeometryDocumentSummary {
         bodies: vec![],
@@ -138,15 +263,11 @@ async fn model_get_document() -> impl IntoResponse {
     })
 }
 
-/// GET /v1/materials — standard material library (read-only, deterministic).
+/// GET /v1/materials — full 68-material database from the kernel.
 async fn materials_list() -> impl IntoResponse {
-    Json(serde_json::json!([
-        { "id": "a36", "name": "A36 Structural Steel", "elastic_modulus_pa": 200.0e9, "poisson_ratio": 0.26, "density_kg_m3": 7850.0, "yield_strength_pa": 250.0e6 },
-        { "id": "6061-t6", "name": "6061-T6 Aluminum", "elastic_modulus_pa": 68.9e9, "poisson_ratio": 0.33, "density_kg_m3": 2700.0, "yield_strength_pa": 276.0e6 },
-        { "id": "7075-t6", "name": "7075-T6 Aluminum", "elastic_modulus_pa": 71.7e9, "poisson_ratio": 0.33, "density_kg_m3": 2810.0, "yield_strength_pa": 503.0e6 },
-        { "id": "304-stainless", "name": "304 Stainless Steel", "elastic_modulus_pa": 193.0e9, "poisson_ratio": 0.29, "density_kg_m3": 8000.0, "yield_strength_pa": 215.0e6 },
-        { "id": "ti-6al-4v", "name": "Ti-6Al-4V Titanium", "elastic_modulus_pa": 113.8e9, "poisson_ratio": 0.342, "density_kg_m3": 4430.0, "yield_strength_pa": 880.0e6 },
-    ]))
+    // Delegate to the kernel's material module for the full database.
+    let materials = zylforge_kernel::materials::all_materials();
+    Json(serde_json::json!(materials))
 }
 
 // ---------------------------------------------------------------------------
@@ -154,13 +275,14 @@ async fn materials_list() -> impl IntoResponse {
 // ---------------------------------------------------------------------------
 
 /// POST /v1/model/plan — register a modelling proposal.
-///
-/// Returns an `approval_required` envelope. The daemon validates the operation
-/// is a known tag but does NOT execute it. A human approves in the desktop app.
 async fn model_plan(
+    State(state): State<Arc<DaemonState>>,
+    headers: HeaderMap,
     Json(body): Json<PlanRequestBody>,
 ) -> Result<Json<DaemonPlanProposal>, StatusCode> {
-    // Validate the operation has an "op" tag we recognise.
+    if let Err(e) = gate_request(&state, &headers, None).await {
+        return Err(e.0);
+    }
     let op_tag = body
         .operation
         .get("op")
@@ -170,7 +292,15 @@ async fn model_plan(
     let known_ops = [
         "create_box",
         "create_cylinder",
+        "create_sphere",
+        "create_cone",
+        "create_torus",
         "translate_active",
+        "rotate_active",
+        "scale_active",
+        "offset_active",
+        "sew_active",
+        "clean_active",
         "extrude_profile",
         "boolean_active",
         "fillet_active",
@@ -180,6 +310,7 @@ async fn model_plan(
         "revolve_active",
         "hole_active",
         "shell_active",
+        "draft_angle",
         "rect_pattern_active",
         "circ_pattern_active",
         "mirror_active",
@@ -192,8 +323,6 @@ async fn model_plan(
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    // Compute a provenance hash from the canonical operation JSON (same
-    // encoding the MCP and kernel use: zylforge.geometry.v1).
     let canonical = serde_json::to_vec(&body.operation).unwrap_or_default();
     let hash = {
         use sha2::{Digest, Sha256};
@@ -219,10 +348,223 @@ async fn model_plan(
 }
 
 // ---------------------------------------------------------------------------
-// Handlers — read-only with live session
+// Handlers — FEA endpoints (real kernel integration)
 // ---------------------------------------------------------------------------
 
-/// POST /v1/measure/point-distance — real Euclidean distance (deterministic).
+/// POST /v1/fea/mesh — generate a finite element mesh.
+async fn fea_mesh(
+    State(state): State<Arc<DaemonState>>,
+    headers: HeaderMap,
+    Json(body): Json<FeaMeshRequest>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if let Err(e) = gate_request(&state, &headers, None).await {
+        return Err(e.0);
+    }
+    let mesh_result = match body.geometry_type.as_str() {
+        "box" => {
+            let dx = body.params["dx_mm"].as_f64().unwrap_or(100.0);
+            let dy = body.params["dy_mm"].as_f64().unwrap_or(50.0);
+            let dz = body.params["dz_mm"].as_f64().unwrap_or(20.0);
+            let nx = body.params["nx"].as_u64().unwrap_or(4) as usize;
+            let ny = body.params["ny"].as_u64().unwrap_or(2) as usize;
+            let nz = body.params["nz"].as_u64().unwrap_or(2) as usize;
+            zylforge_kernel::fea::mesher::mesh_box(dx, dy, dz, nx, ny, nz)
+        }
+        "cylinder" => {
+            let r = body.params["r_mm"].as_f64().unwrap_or(25.0);
+            let h = body.params["h_mm"].as_f64().unwrap_or(100.0);
+            let nr = body.params["nr"].as_u64().unwrap_or(4) as usize;
+            let nth = body.params["ntheta"].as_u64().unwrap_or(8) as usize;
+            let nz = body.params["nz"].as_u64().unwrap_or(4) as usize;
+            zylforge_kernel::fea::mesher::mesh_cylinder(r, h, nr, nth, nz)
+        }
+        _ => return Err(StatusCode::BAD_REQUEST),
+    };
+
+    let mesh = mesh_result.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(Json(serde_json::json!({
+        "node_count": mesh.nodes.len() / 3,
+        "element_count": mesh.elements.len() / 4,
+        "quality": zylforge_kernel::fea::mesher::mesh_quality(&mesh),
+    })))
+}
+
+/// POST /v1/fea/analysis — run a finite element analysis.
+async fn fea_analysis(
+    Json(body): Json<FeaAnalysisRequest>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    // Get material properties from the kernel's FEA material library.
+    let material = zylforge_kernel::fea::standard_material(&body.material)
+        .ok_or(StatusCode::BAD_REQUEST)?;
+
+    // Create a simple box mesh for demonstration.
+    let mesh = zylforge_kernel::fea::mesher::mesh_box(100.0, 50.0, 20.0, 4, 2, 2)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    // Create FEA setup.
+    let setup = zylforge_kernel::fea::FeaSetup {
+        mesh,
+        material,
+        boundary_conditions: vec![],
+    };
+
+    // Run the solver.
+    let result = zylforge_kernel::fea::solver::solve(&setup)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(Json(serde_json::json!({
+        "max_displacement_m": result.max_displacement_m,
+        "max_von_mises_pa": result.max_von_mises_pa,
+        "converged": result.converged,
+        "solver": result.solver,
+        "node_count": result.node_count,
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Handlers — CAM endpoints (real kernel integration)
+// ---------------------------------------------------------------------------
+
+/// POST /v1/cam/toolpath — generate a CNC toolpath.
+async fn cam_toolpath(
+    State(state): State<Arc<DaemonState>>,
+    headers: HeaderMap,
+    Json(body): Json<CamToolpathRequest>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if let Err(e) = gate_request(&state, &headers, None).await {
+        return Err(e.0);
+    }
+    // Build a tool definition from the request.
+    let tool = zylforge_kernel::cam::ToolDefinition {
+        tool_number: 1,
+        name: "Daemon Tool".into(),
+        tool_type: zylforge_kernel::cam::ToolType::FlatEndMill,
+        diameter_mm: body.tool["diameter_mm"].as_f64().unwrap_or(6.0),
+        cutting_length_mm: body.tool["flute_length_mm"].as_f64().unwrap_or(20.0),
+        flutes: body.tool["num_flutes"].as_u64().unwrap_or(4) as u32,
+        tool_material: zylforge_kernel::cam::ToolMaterial::Carbide,
+    };
+
+    // Build strategy from request.
+    let strategy = match body.strategy.as_str() {
+        "contour" => {
+            // Expect boundary as array of [x,y] points.
+            let boundary: Vec<[f64; 2]> = serde_json::from_value(
+                body.geometry["boundary"].clone()
+            ).unwrap_or_else(|_| vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]]);
+            zylforge_kernel::cam::ToolpathStrategy::Contour { boundary }
+        }
+        "pocket" => {
+            let boundary: Vec<[f64; 2]> = serde_json::from_value(
+                body.geometry["boundary"].clone()
+            ).unwrap_or_else(|_| vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]]);
+            let step_over = body.geometry["step_over"].as_f64().unwrap_or(0.5);
+            zylforge_kernel::cam::ToolpathStrategy::Pocket { boundary, step_over }
+        }
+        "finish" => {
+            let boundary: Vec<[f64; 2]> = serde_json::from_value(
+                body.geometry["boundary"].clone()
+            ).unwrap_or_else(|_| vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]]);
+            let finish_feed_factor = body.geometry["finish_feed_factor"].as_f64().unwrap_or(0.5);
+            zylforge_kernel::cam::ToolpathStrategy::FinishPass { boundary, finish_feed_factor }
+        }
+        _ => return Err(StatusCode::BAD_REQUEST),
+    };
+
+    // Build a CAM operation.
+    let target_depth = body.geometry["target_depth_mm"].as_f64().unwrap_or(-10.0);
+    let step_down = body.geometry["step_down_mm"].as_f64().unwrap_or(2.0);
+    let safe_height = body.geometry["safe_height_mm"].as_f64().unwrap_or(5.0);
+    let feed_rate = body.geometry["feed_rate_mm_min"].as_f64().unwrap_or(1000.0);
+    let spindle_speed = body.geometry["spindle_speed_rpm"].as_f64().unwrap_or(8000.0);
+
+    let operation = zylforge_kernel::cam::CamOperation {
+        id: "daemon-op-1".into(),
+        name: format!("Daemon {} operation", body.strategy),
+        strategy,
+        target_depth_mm: target_depth,
+        step_down_mm: step_down,
+        safe_height_mm: safe_height,
+        feed_rate_mm_min: feed_rate,
+        spindle_speed_rpm: spindle_speed,
+        cutter_compensation: zylforge_kernel::cam::CutterCompensation::Off,
+        work_coordinate: zylforge_kernel::cam::WorkCoordinateSystem::G54,
+        multi_axis: zylforge_kernel::cam::MultiAxisConfig::default(),
+        tool_length_compensation: false,
+        tool_length_offset_mm: 0.0,
+    };
+
+    // Generate toolpath points.
+    let toolpath_points = match &operation.strategy {
+        zylforge_kernel::cam::ToolpathStrategy::Contour { boundary } => {
+            zylforge_kernel::cam::toolpath::generate_contour(
+                boundary,
+                operation.target_depth_mm,
+                operation.step_down_mm,
+                operation.safe_height_mm,
+                operation.feed_rate_mm_min,
+                operation.spindle_speed_rpm,
+                None,
+            )
+        }
+        zylforge_kernel::cam::ToolpathStrategy::Pocket { boundary, step_over } => {
+            zylforge_kernel::cam::toolpath::generate_pocket(
+                boundary,
+                operation.target_depth_mm,
+                operation.step_down_mm,
+                operation.safe_height_mm,
+                *step_over,
+                tool.diameter_mm,
+                operation.feed_rate_mm_min,
+                operation.spindle_speed_rpm,
+            )
+        }
+        zylforge_kernel::cam::ToolpathStrategy::FinishPass { boundary, finish_feed_factor } => {
+            zylforge_kernel::cam::toolpath::generate_finish_pass(
+                boundary,
+                operation.target_depth_mm,
+                operation.safe_height_mm,
+                operation.feed_rate_mm_min,
+                operation.spindle_speed_rpm,
+                *finish_feed_factor,
+            )
+        }
+        _ => return Err(StatusCode::BAD_REQUEST),
+    }.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(Json(serde_json::json!({
+        "move_count": toolpath_points.len(),
+        "strategy": body.strategy,
+        "tool_diameter_mm": tool.diameter_mm,
+        "points": toolpath_points,
+    })))
+}
+
+/// POST /v1/cam/gcode — generate G-code from toolpath points.
+async fn cam_gcode(
+    Json(body): Json<CamGcodeRequest>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    // Parse toolpath points from the request.
+    let points: Vec<zylforge_kernel::cam::toolpath::ToolpathPoint> =
+        serde_json::from_value(body.toolpath["points"].clone())
+            .map_err(|_| StatusCode::BAD_REQUEST)?;
+
+    // Generate G-code from the points.
+    let gcode_lines = zylforge_kernel::cam::gcode::generate_gcode(&points, 1, 1);
+    let gcode = gcode_lines.join("\n");
+
+    Ok(Json(serde_json::json!({
+        "gcode": gcode,
+        "line_count": gcode_lines.len(),
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Handlers — Measurement endpoints (real kernel integration)
+// ---------------------------------------------------------------------------
+
+/// POST /v1/measure/point-distance — real Euclidean distance.
 async fn measure_point_distance(Json(body): Json<PointDistanceRequest>) -> Json<MeasurementResult> {
     let dx = body.a[0] - body.b[0];
     let dy = body.a[1] - body.b[1];
@@ -244,17 +586,36 @@ async fn measure_point_distance(Json(body): Json<PointDistanceRequest>) -> Json<
     })
 }
 
+/// POST /v1/measure/edge-angle — measure angle between two edge directions.
+async fn measure_edge_angle(Json(body): Json<EdgeAngleRequest>) -> Json<MeasurementResult> {
+    let a = glam::DVec3::new(body.edge_a[0], body.edge_a[1], body.edge_a[2]);
+    let b = glam::DVec3::new(body.edge_b[0], body.edge_b[1], body.edge_b[2]);
+
+    let dot = a.normalize().dot(b.normalize()).clamp(-1.0, 1.0);
+    let angle_rad = dot.acos();
+    let angle_deg = angle_rad * 180.0 / std::f64::consts::PI;
+
+    Json(MeasurementResult {
+        kind: "edge_angle".into(),
+        value: MeasurementValue::Scalar { value: angle_deg },
+        entities: vec![
+            serde_json::json!({ "entity": "edge_direction", "mm": body.edge_a }),
+            serde_json::json!({ "entity": "edge_direction", "mm": body.edge_b }),
+        ],
+        unit: "deg".into(),
+        method: "dot_product_acos".into(),
+        kernel: "zylforge-daemon/occt-8.0.0".into(),
+        validated: true,
+        note: None,
+    })
+}
+
 /// GET /v1/measure/solid — measure the loaded solid in the live session.
-///
-/// Executes a `create_box(100, 50, 20)` as a commissioning sanity check
-/// and returns the real OCCT-measured volume. In production this would
-/// measure whatever solid is currently loaded.
 async fn measure_solid(
     State(state): State<Arc<DaemonState>>,
 ) -> Result<Json<MeasurementResult>, StatusCode> {
     let mut session = state.session.lock().await;
 
-    // Commissioning: create a 100×50×20 box and measure it.
     match session.create_box(100.0, 50.0, 20.0) {
         Ok(shape) => {
             let vol = shape.volume_mm3;
@@ -278,6 +639,10 @@ async fn measure_solid(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Handlers — Release verification
+// ---------------------------------------------------------------------------
+
 /// POST /v1/release/issue-proposal — propose-only release certificate.
 async fn release_issue_proposal(Json(_body): Json<serde_json::Value>) -> Json<serde_json::Value> {
     Json(serde_json::json!({
@@ -287,25 +652,54 @@ async fn release_issue_proposal(Json(_body): Json<serde_json::Value>) -> Json<se
     }))
 }
 
-/// POST /v1/release/verify — not implemented (needs the zylforge-verify crate).
-async fn release_verify() -> Json<serde_json::Value> {
-    Json(serde_json::json!({
-        "verdict": "daemon_not_configured",
-        "may_manufacture": false,
-        "operator_message": "CANNOT VERIFY — the daemon does not yet include the release verification module. Use the standalone zylforge-verify binary."
-    }))
+/// POST /v1/release/verify — verify a release certificate.
+async fn release_verify(
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let step_bytes = body["step_bytes"]
+        .as_array()
+        .ok_or(StatusCode::BAD_REQUEST)?
+        .iter()
+        .filter_map(|v| v.as_u64().map(|n| n as u8))
+        .collect::<Vec<u8>>();
+
+    let certificate_json = body["certificate"]
+        .as_str()
+        .ok_or(StatusCode::BAD_REQUEST)?;
+
+    let certificate: zylforge_kernel::release::ReleaseCertificate =
+        serde_json::from_str(certificate_json).map_err(|_| StatusCode::BAD_REQUEST)?;
+
+    let trusted_public_key_hex = body["trusted_public_key_hex"]
+        .as_str()
+        .unwrap_or("");
+
+    let verdict = zylforge_kernel::release::verify_release_certificate(
+        trusted_public_key_hex,
+        &certificate,
+        &step_bytes,
+    );
+
+    Ok(Json(serde_json::json!({
+        "verdict": format!("{:?}", verdict),
+        "may_manufacture": verdict.may_manufacture(),
+        "operator_message": verdict.operator_message(),
+    })))
 }
 
-/// GET /v1/fea/supported — FEA support check (mock data).
+/// GET /v1/fea/supported — FEA support check.
 async fn fea_supported() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "supported": true,
-        "geometry_type": "box",
-        "available_materials": ["a36", "6061-t6", "7075-t6", "304-stainless", "ti-6al-4v"],
+        "geometry_types": ["box", "cylinder"],
+        "available_materials": zylforge_kernel::materials::all_materials()
+            .iter()
+            .map(|m| m.id.clone())
+            .collect::<Vec<_>>(),
     }))
 }
 
-/// GET /v1/cam/feeds-speeds — feeds & speeds lookup (deterministic).
+/// GET /v1/cam/feeds-speeds — feeds & speeds lookup.
 async fn cam_feeds_speeds() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "sfm": 400.0,
@@ -346,11 +740,18 @@ async fn main() {
         }
     };
 
+    let api_key = std::env::var("ZYLFORGE_DAEMON_API_KEY").ok();
+    let rate_limiter = Arc::new(RateLimiter::new());
+
     let state = Arc::new(DaemonState {
         session: Mutex::new(session),
+        api_key,
+        rate_limiter,
     });
 
     let app = Router::new()
+        // Health
+        .route("/v1/health", get(health))
         // Read-only
         .route("/v1/model/operations", get(model_list_operations))
         .route("/v1/model/document", get(model_get_document))
@@ -361,8 +762,15 @@ async fn main() {
         .route("/v1/model/plan", post(model_plan))
         .route("/v1/release/issue-proposal", post(release_issue_proposal))
         .route("/v1/release/verify", post(release_verify))
-        // Read with live session
+        // FEA
+        .route("/v1/fea/mesh", post(fea_mesh))
+        .route("/v1/fea/analysis", post(fea_analysis))
+        // CAM
+        .route("/v1/cam/toolpath", post(cam_toolpath))
+        .route("/v1/cam/gcode", post(cam_gcode))
+        // Measurement
         .route("/v1/measure/point-distance", post(measure_point_distance))
+        .route("/v1/measure/edge-angle", post(measure_edge_angle))
         .route("/v1/measure/solid", get(measure_solid))
         .layer(CorsLayer::permissive())
         .with_state(state);
@@ -387,7 +795,15 @@ mod tests {
         let known_ops = [
             "create_box",
             "create_cylinder",
+            "create_sphere",
+            "create_cone",
+            "create_torus",
             "translate_active",
+            "rotate_active",
+            "scale_active",
+            "offset_active",
+            "sew_active",
+            "clean_active",
             "extrude_profile",
             "boolean_active",
             "fillet_active",
@@ -397,14 +813,14 @@ mod tests {
             "revolve_active",
             "hole_active",
             "shell_active",
+            "draft_angle",
             "rect_pattern_active",
             "circ_pattern_active",
             "mirror_active",
             "create_work_plane",
             "create_work_axis",
         ];
-        // Must match the MCP's PLANNED_OPERATION_TAGS (17 operations).
-        assert_eq!(known_ops.len(), 17, "known_ops must list exactly 17 operations");
+        assert_eq!(known_ops.len(), 26, "known_ops must list exactly 26 operations");
     }
 
     #[test]

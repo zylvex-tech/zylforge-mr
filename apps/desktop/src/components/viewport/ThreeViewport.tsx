@@ -26,6 +26,9 @@ export default function ThreeViewport({ className }: { className?: string }) {
   const status = useViewportStore((s) => s.status);
   const error = useViewportStore((s) => s.error);
   const setSelection = useViewportStore((s) => s.setSelection);
+  const sectionActive = useViewportStore((s) => s.sectionActive);
+  const sectionNormal = useViewportStore((s) => s.sectionNormal);
+  const sectionDistance = useViewportStore((s) => s.sectionDistance);
 
   const onPick = useCallback((pick: ViewportPick) => setSelection(pick), [setSelection]);
 
@@ -34,6 +37,7 @@ export default function ThreeViewport({ className }: { className?: string }) {
     ghost: proposal ? { dxMm: proposal.dxMm, dyMm: proposal.dyMm, dzMm: proposal.dzMm } : null,
     selection,
     onPick,
+    section: sectionActive ? { normal: sectionNormal, distance: sectionDistance } : null,
   });
 
   const selectedFace = selection?.kind === "face"
@@ -152,6 +156,16 @@ export default function ThreeViewport({ className }: { className?: string }) {
             )}
           </dl>
           {provenance.operationSummary && <p className="tv-prov-summary">{provenance.operationSummary}</p>}
+        </div>
+      )}
+
+      {sectionActive && (
+        <div className="tv-banner tv-banner-section" role="status">
+          <strong>Section view active.</strong>
+          <span>
+            Clipping plane normal ({sectionNormal.map((n) => n.toFixed(0)).join(", ")}) at{" "}
+            {sectionDistance.toFixed(1)} mm. Real-time cut — the model is unchanged.
+          </span>
         </div>
       )}
     </div>

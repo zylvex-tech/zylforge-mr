@@ -1,9 +1,179 @@
 //! Offline-first synchronization using Automerge CRDTs
+//!
+//! This module provides:
+//! 1. CRDT-based change merging for conflict-free collaboration
+//! 2. Sync backend interface for local and remote sync
+//! 3. WebRTC data channel integration (via frontend)
 
 use crate::{KernelError, KernelResult};
 use automerge::transaction::Transactable;
 use automerge::{AutoCommit, ReadDoc, ScalarValue, ROOT};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+pub mod transport;
+
+/// A change that can be synced between peers.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncChange {
+    pub id: String,
+    pub feature_id: String,
+    pub operation: SyncOperation,
+    pub timestamp: i64,
+    pub data: Value,
+}
+
+/// The type of sync operation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum SyncOperation {
+    Add,
+    Update,
+    Delete,
+}
+
+/// Trait for sync backends (local file, HTTP, etc.).
+pub trait SyncBackend: Send + Sync {
+    /// Push data to the backend.
+    fn push(&self, data: &[u8]) -> KernelResult<()>;
+
+    /// Pull data from the backend.
+    fn pull(&self) -> KernelResult<Option<Vec<u8>>>;
+
+    /// Get the backend name for display.
+    fn name(&self) -> String;
+}
+
+/// Local file sync backend — syncs to a file path (USB drive, shared folder).
+pub struct LocalFileBackend {
+    path: std::path::PathBuf,
+}
+
+impl LocalFileBackend {
+    pub fn new(path: impl Into<std::path::PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+}
+
+impl SyncBackend for LocalFileBackend {
+    fn push(&self, data: &[u8]) -> KernelResult<()> {
+        std::fs::write(&self.path, data).map_err(|e| {
+            KernelError::SyncConflict(format!("Local file push failed: {}", e))
+        })
+    }
+
+    fn pull(&self) -> KernelResult<Option<Vec<u8>>> {
+        match std::fs::read(&self.path) {
+            Ok(data) => Ok(Some(data)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(KernelError::SyncConflict(format!(
+                "Local file pull failed: {}",
+                e
+            ))),
+        }
+    }
+
+    fn name(&self) -> String {
+        format!("Local File: {}", self.path.display())
+    }
+}
+
+/// HTTP sync backend — syncs to a configurable URL.
+///
+/// When compiled with the `cloud-http` feature, this uses reqwest for real HTTP
+/// push/pull. Without the feature, push/pull return a clear error explaining
+/// the backend requires `cloud-http` to be enabled.
+pub struct HttpBackend {
+    url: String,
+    auth_token: Option<String>,
+}
+
+impl HttpBackend {
+    pub fn new(url: impl Into<String>, auth_token: Option<String>) -> Self {
+        Self {
+            url: url.into(),
+            auth_token,
+        }
+    }
+
+    #[cfg(feature = "cloud-http")]
+    fn client(&self) -> reqwest::blocking::Client {
+        reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(feature = "cloud-http")]
+impl SyncBackend for HttpBackend {
+    fn push(&self, data: &[u8]) -> KernelResult<()> {
+        let client = self.client();
+        let mut req = client
+            .put(format!("{}/sync/push", self.url))
+            .header("Content-Type", "application/octet-stream")
+            .body(data.to_vec());
+        if let Some(ref token) = self.auth_token {
+            req = req.bearer_auth(token);
+        }
+        let resp = req.send().map_err(|e| {
+            KernelError::SyncConflict(format!("HTTP push failed: {}", e))
+        })?;
+        if !resp.status().is_success() {
+            return Err(KernelError::SyncConflict(format!(
+                "HTTP push returned status {}",
+                resp.status()
+            )));
+        }
+        Ok(())
+    }
+
+    fn pull(&self) -> KernelResult<Option<Vec<u8>>> {
+        let client = self.client();
+        let mut req = client.get(format!("{}/sync/pull", self.url));
+        if let Some(ref token) = self.auth_token {
+            req = req.bearer_auth(token);
+        }
+        let resp = req.send().map_err(|e| {
+            KernelError::SyncConflict(format!("HTTP pull failed: {}", e))
+        })?;
+        if resp.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        if !resp.status().is_success() {
+            return Err(KernelError::SyncConflict(format!(
+                "HTTP pull returned status {}",
+                resp.status()
+            )));
+        }
+        let bytes = resp.bytes().map_err(|e| {
+            KernelError::SyncConflict(format!("HTTP pull body read failed: {}", e))
+        })?;
+        Ok(Some(bytes.to_vec()))
+    }
+
+    fn name(&self) -> String {
+        format!("HTTP: {}", self.url)
+    }
+}
+
+#[cfg(not(feature = "cloud-http"))]
+impl SyncBackend for HttpBackend {
+    fn push(&self, _data: &[u8]) -> KernelResult<()> {
+        Err(KernelError::SyncConflict(
+            "HTTP sync backend requires the 'cloud-http' feature to be enabled".to_string(),
+        ))
+    }
+
+    fn pull(&self) -> KernelResult<Option<Vec<u8>>> {
+        Err(KernelError::SyncConflict(
+            "HTTP sync backend requires the 'cloud-http' feature to be enabled".to_string(),
+        ))
+    }
+
+    fn name(&self) -> String {
+        format!("HTTP: {} (disabled — build with cloud-http)", self.url)
+    }
+}
 
 pub struct SyncEngine {
     doc: AutoCommit,

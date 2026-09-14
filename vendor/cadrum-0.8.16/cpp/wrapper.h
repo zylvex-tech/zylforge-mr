@@ -185,6 +185,15 @@ std::unique_ptr<TopoDS_Shape> builder_chamfer(
     double distance,
     rust::Vec<uint64_t>& out_history);
 
+std::unique_ptr<TopoDS_Shape> builder_draft_angle(
+    const TopoDS_Shape& solid,
+    const rust::Vec<uint64_t>& face_tshape_ids,
+    double dx, double dy, double dz,
+    double angle,
+    double neutral_ox, double neutral_oy, double neutral_oz,
+    double neutral_nx, double neutral_ny, double neutral_nz,
+    rust::Vec<uint64_t>& out_history);
+
 // ==================== Transforms (solid → solid, no history) ====================
 //
 // 3D transforms. translate/rotate use TopLoc_Location and preserve TShape*

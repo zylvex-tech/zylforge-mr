@@ -1,0 +1,135 @@
+{
+  "id": "lesson-fillet-chamfer",
+  "contentVersion": "2.1.0",
+  "schemaVersion": 1,
+  "moduleId": "fillet-chamfer",
+  "title": "Fillets and Chamfers: Rounding and Bevelling Edges",
+  "description": "Add fillets to reduce stress concentration and chamfers for assembly clearance and aesthetics.",
+  "domain": "mechanical",
+  "level": "INTERMEDIATE",
+  "estimatedMinutes": 40,
+  "prerequisites": ["lesson-boolean-workflow"],
+  "learningObjectives": [
+    "Define fillet as a rounded edge transition",
+    "Define chamfer as a straight-edge cut at an angle",
+    "Understand the engineering reasons for fillets and chamfers",
+    "Apply fillet radius and chamfer distance parameters"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": ["Fillet", "Chamfer"],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "fc-fillets",
+      "title": "Fillets",
+      "content": "# Fillets\n\nA **fillet** is a rounded transition between two faces that meet at a sharp edge. Fillets are one of the most common features in engineering design.\n\n## Why Fillets Matter\n\n### Stress Reduction\nSharp corners create **stress concentration** — stress is much higher at a sharp corner than in the surrounding material. A fillet distributes the stress over a curved surface, dramatically reducing the peak stress.\n\n**Rule of thumb:** A fillet with radius R = 2mm can reduce peak stress by 50% or more at a sharp corner.\n\n### Manufacturing\n- **Casting:** Fillets are required for mould flow and to prevent hot tearing\n- **Machining:** Round corners are easier to machine than sharp inside corners\n- **Injection moulding:** Fillets improve material flow and reduce stress cracking\n\n### Aesthetics\nFillets give parts a polished, professional appearance.\n\n## Fillet Parameters\n\n- **Radius (R)**: the radius of the fillet curve\n- **Edge selection**: which edges to fillet\n- **Variable radius**: fillet radius changes along the edge (advanced)\n- **Setback**: how the fillet meets adjacent geometry"
+    },
+    {
+      "type": "text",
+      "id": "fc-chamfers",
+      "title": "Chamfers",
+      "content": "# Chamfers\n\nA **chamfer** is a straight-angle cut at an edge, replacing a sharp corner with a flat surface.\n\n## Chamfer vs. Fillet\n\n| Feature | Shape | Use Case |\n|---|---|---|\n| **Fillet** | Curved (radius) | Stress reduction, casting, aesthetics |\n| **Chamfer** | Flat (angle) | Assembly clearance, deburring, lead-ins |\n\n## When to Use Chamfers\n\n- **Assembly clearance:** Parts need to slide past each other\n- **Deburring:** Sharp edges are dangerous; chamfers remove them\n- **Lead-ins:** Chamfers guide parts into holes during assembly\n- **Countersinks:** Chamfers on holes for countersunk screws\n\n## Chamfer Parameters\n\n- **Distance**: the length of the chamfer cut\n- **Angle**: the angle of the chamfer (typically 45° for standard chamfers)\n- **Two-distance chamfer**: different distances on each face (advanced)"
+    },
+    {
+      "type": "demonstration",
+      "id": "fc-demo",
+      "title": "Demo: Apply Fillets and Chamfers",
+      "description": "Watch as fillets and chamfers are applied to a box. Observe the difference in geometry between a rounded fillet and a flat chamfer.",
+      "operationName": "Fillet",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW"
+    },
+    {
+      "type": "quiz",
+      "id": "fc-quiz",
+      "title": "Knowledge Check: Fillets and Chamfers",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "What is the primary engineering reason for adding fillets?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "To make the part heavier"},
+            {"id": "b", "text": "To reduce stress concentration at sharp edges"},
+            {"id": "c", "text": "To change the material properties"},
+            {"id": "d", "text": "To increase the part's cost"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Fillets reduce stress concentration at sharp corners. Without fillets, stress can be 3-5x higher at a sharp corner than in the surrounding material.",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "When should you use a chamfer instead of a fillet?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "When you need stress reduction"},
+            {"id": "b", "text": "When you need a curved transition"},
+            {"id": "c", "text": "When you need assembly clearance or deburring"},
+            {"id": "d", "text": "When the part is made of plastic"}
+          ],
+          "correctAnswer": "c",
+          "explanation": "Chamfers are used for assembly clearance (parts sliding past each other), deburring (removing sharp edges for safety), and lead-ins (guiding parts into holes).",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "A fillet with radius R = 2mm can reduce peak stress at a sharp corner by approximately ___%.",
+          "type": "NUMERIC",
+          "correctAnswer": "50",
+          "tolerance": 10,
+          "unit": "%",
+          "explanation": "A fillet with radius R = 2mm can reduce peak stress by 50% or more at a sharp corner. The exact reduction depends on the geometry and loading.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "Match each feature to its primary use case:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Fillet (internal corner)"},
+            {"id": "b", "text": "Chamfer (hole entry)"},
+            {"id": "c", "text": "Fillet (casting)"},
+            {"id": "d", "text": "Chamfer (external edge)"}
+          ],
+          "correctAnswer": "a:stress-reduction,b:lead-in,c:mould-flow,d:deburring",
+          "explanation": "Internal fillets reduce stress, chamfers on holes guide parts in during assembly, casting fillets improve mould flow, and external chamfers remove sharp edges for safety.",
+          "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "A standard chamfer typically has an angle of ___ degrees.",
+          "type": "NUMERIC",
+          "correctAnswer": "45",
+          "tolerance": 0,
+          "unit": "°",
+          "explanation": "A standard chamfer is cut at 45°, creating equal distances on both faces. Custom angles (30°, 60°) are used for specific applications.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "fc-exercise",
+      "title": "Exercise: Fillet and Chamfer a Bracket",
+      "description": "Apply appropriate fillets and chamfers to a bracket design based on engineering requirements.",
+      "instructions": [
+        "Create a bracket with: main plate (100 × 60 × 10 mm), two mounting bosses (radius 15 mm, height 8 mm), and four bolt holes (radius 4 mm).",
+        "Apply fillets (R = 3 mm) to ALL internal corners where bosses meet the plate — explain why.",
+        "Apply chamfers (2 mm × 45°) to the top edges of the bolt holes — explain why.",
+        "Apply fillets (R = 1 mm) to the external edges of the plate — explain why.",
+        "Explain why you used fillets in some places and chamfers in others.",
+        "Discuss what would happen if you omitted the fillets on the boss-plate junction."
+      ],
+      "operationName": "Fillet",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW",
+      "validationCriteria": [
+        "Fillets applied to internal corners (boss-plate junction)",
+        "Chamfers applied to bolt hole entries",
+        "Fillets applied to external plate edges",
+        "Student explains engineering reasoning for each choice",
+        "Student discusses consequences of omitting fillets"
+      ]
+    }
+  ]
+}

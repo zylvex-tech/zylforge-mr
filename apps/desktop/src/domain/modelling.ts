@@ -24,7 +24,9 @@ export type Point3 = [number, number, number];
 /** A closed planar sketch profile, matching the Rust `ProfileValue` wire shape. */
 export type ProfileValue =
   | { profile: "polygon"; points_mm: Point3[] }
-  | { profile: "circle"; r_mm: number; normal: Point3; center_mm: Point3 };
+  | { profile: "circle"; r_mm: number; normal: Point3; center_mm: Point3 }
+  | { profile: "ellipse"; a_mm: number; b_mm: number; normal: Point3; center_mm: Point3 }
+  | { profile: "spline"; control_points_mm: Point3[]; degree?: number; knots?: number[]; weights?: number[] };
 
 /**
  * A durable edge selection, matching the Rust `EdgeSetValue`.
@@ -371,7 +373,6 @@ export function validateModellingOperation(operation: ModellingOperation): strin
           problems.push("The pull direction must not be zero-length.");
         }
       }
-      problems.push("DraftAngle is stubbed — requires cadrum C++ extension not available in 0.8.16.");
       break;
     }
   }
@@ -402,7 +403,7 @@ export function validateProfile(profile: ProfileValue): string[] {
     if (points.length >= 2 && samePoint(points[0], points[points.length - 1])) {
       problems.push("The loop closes automatically — do not repeat the first point.");
     }
-  } else {
+  } else if (profile.profile === "circle") {
     if (!isFiniteNumber(profile.r_mm) || profile.r_mm < 0.01) {
       problems.push("The circle radius must be at least 0.01 mm.");
     }
@@ -416,6 +417,31 @@ export function validateProfile(profile: ProfileValue): string[] {
     }
     if (!isPoint3(profile.center_mm)) {
       problems.push("The circle center needs three finite coordinates.");
+    }
+  } else if (profile.profile === "ellipse") {
+    if (!isFiniteNumber(profile.a_mm) || profile.a_mm < 0.01) {
+      problems.push("The ellipse semi-major axis must be at least 0.01 mm.");
+    }
+    if (!isFiniteNumber(profile.b_mm) || profile.b_mm < 0.01) {
+      problems.push("The ellipse semi-minor axis must be at least 0.01 mm.");
+    }
+    if (!isPoint3(profile.normal)) {
+      problems.push("The ellipse plane normal needs three finite numbers.");
+    } else {
+      const [x, y, z] = profile.normal;
+      if (Math.sqrt(x * x + y * y + z * z) < 1e-9) {
+        problems.push("The ellipse plane normal cannot be a zero vector.");
+      }
+    }
+    if (!isPoint3(profile.center_mm)) {
+      problems.push("The ellipse center needs three finite coordinates.");
+    }
+  } else if (profile.profile === "spline") {
+    if (profile.control_points_mm.length < 2) {
+      problems.push("A spline needs at least 2 control points.");
+    }
+    if (!profile.control_points_mm.every(isPoint3)) {
+      problems.push("Every spline control point needs three finite coordinates.");
     }
   }
   return problems;
@@ -455,6 +481,23 @@ export function rectangleProfile(widthMm: number, heightMm: number): ProfileValu
 /** A circular profile in the plane whose normal is +Z, centred on the given point. */
 export function circleProfile(radiusMm: number, centerMm: Point3 = [0, 0, 0]): ProfileValue {
   return { profile: "circle", r_mm: radiusMm, normal: [0, 0, 1], center_mm: centerMm };
+}
+
+/** An elliptical profile in the plane whose normal is +Z (Gate 8). */
+export function ellipseProfile(
+  aMm: number,
+  bMm: number,
+  centerMm: Point3 = [0, 0, 0],
+): ProfileValue {
+  return { profile: "ellipse", a_mm: aMm, b_mm: bMm, normal: [0, 0, 1], center_mm: centerMm };
+}
+
+/** A B-spline profile through the given control points (Gate 8). */
+export function splineProfile(
+  controlPointsMm: Point3[],
+  degree: number = 3,
+): ProfileValue {
+  return { profile: "spline", control_points_mm: controlPointsMm, degree };
 }
 
 /** "The edges lying on this Z plane" — how a top or bottom face is selected. */

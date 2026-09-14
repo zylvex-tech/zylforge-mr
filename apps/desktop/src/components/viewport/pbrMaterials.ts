@@ -124,6 +124,26 @@ export function createLightRig(): ViewportLightRig {
   return { hemi, key, fill, rim };
 }
 
+/** Get the postprocessing environment intensity for a material family. */
+export function envIntensityForFamily(family: MaterialFamily = "default"): number {
+  // Metals get stronger reflections; plastics get diffuse.
+  switch (family) {
+    case "steel":
+    case "stainless":
+      return 1.2;
+    case "aluminium":
+    case "titanium":
+      return 1.1;
+    case "brass":
+    case "copper":
+      return 1.3;
+    case "plastic":
+      return 0.6;
+    default:
+      return 1.0;
+  }
+}
+
 /** Position the key light + its shadow frustum to enclose the framed model. */
 export function frameKeyLight(
   key: THREE.DirectionalLight,
@@ -175,9 +195,9 @@ export function frameGroundPlane(
 }
 
 /** Configure a PBR solid material for kernel geometry (family-driven). */
-export function createSolidMaterial(params?: Partial<PbrParams>): THREE.MeshStandardMaterial {
+export function createSolidMaterial(params?: Partial<PbrParams>): THREE.MeshPhysicalMaterial {
   const base = { ...pbrParamsForFamily("default"), ...params };
-  return new THREE.MeshStandardMaterial({
+  return new THREE.MeshPhysicalMaterial({
     color: base.color,
     metalness: base.metalness,
     roughness: base.roughness,
@@ -187,6 +207,10 @@ export function createSolidMaterial(params?: Partial<PbrParams>): THREE.MeshStan
     envMapIntensity: 1.0,
     side: THREE.DoubleSide,
     flatShading: false,
+    // Clearcoat for metallic surfaces: a thin glossy layer that catches the
+    // procedural IBL highlights and sells the "machined metal" read.
+    clearcoat: 0.3,
+    clearcoatRoughness: 0.2,
   });
 }
 

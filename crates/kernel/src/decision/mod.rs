@@ -64,17 +64,9 @@ fn hash_hex(input: &[u8]) -> String {
 /// (never from a decision payload). `None` means NO human role is currently
 /// asserted — e.g. an autonomous AI channel — and no decision action is
 /// permitted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DecisionAuthority {
     human_role: Option<SystemRole>,
-}
-
-impl Default for DecisionAuthority {
-    fn default() -> Self {
-        // No human role asserted until the local operator authenticates a
-        // workshop role through the authority lifecycle.
-        Self { human_role: None }
-    }
 }
 
 impl DecisionAuthority {
@@ -357,6 +349,7 @@ pub enum DecisionAction {
 impl DecisionAction {
     /// Parse a decision action from its lowercase command name
     /// (`"submit" | "approve" | "reject" | "release" | "supersede"`).
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(name: &str) -> Option<DecisionAction> {
         match name.trim().to_ascii_lowercase().as_str() {
             "submit" => Some(DecisionAction::Submit),

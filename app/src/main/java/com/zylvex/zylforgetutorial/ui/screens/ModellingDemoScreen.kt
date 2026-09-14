@@ -37,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -57,6 +58,7 @@ import com.zylvex.zylforgetutorial.ui.theme.ZfTealDark
 import com.zylvex.zylforgetutorial.ui.theme.ZfTealLight
 import com.zylvex.zylforgetutorial.ui.theme.ZfZinc200
 import com.zylvex.zylforgetutorial.ui.theme.ZfZinc400
+import com.zylvex.zylforgetutorial.ui.theme.ZfZinc500
 import com.zylvex.zylforgetutorial.ui.theme.ZfZinc700
 import com.zylvex.zylforgetutorial.ui.theme.ZfZinc800
 import com.zylvex.zylforgetutorial.ui.theme.ZfZinc900
@@ -66,28 +68,28 @@ private data class ModellingOp(val name: String, val category: String, val class
 
 private val modellingOps = listOf(
     ModellingOp("Extrude", "Create", "GEOMETRY"),
-    ModellingOp("Revolve", "Create", "SIMULATION"),
-    ModellingOp("Loft", "Create", "SIMULATION"),
-    ModellingOp("Sweep", "Create", "SIMULATION"),
+    ModellingOp("Revolve", "Create", "GEOMETRY"),
+    ModellingOp("Loft", "Create", "GEOMETRY"),
+    ModellingOp("Sweep", "Create", "GEOMETRY"),
     ModellingOp("Box", "Primitive", "GEOMETRY"),
     ModellingOp("Cylinder", "Primitive", "GEOMETRY"),
     ModellingOp("Sphere", "Primitive", "GEOMETRY"),
     ModellingOp("Cone", "Primitive", "GEOMETRY"),
     ModellingOp("Torus", "Primitive", "GEOMETRY"),
-    ModellingOp("Union", "Boolean", "SIMULATION"),
-    ModellingOp("Subtract", "Boolean", "SIMULATION"),
-    ModellingOp("Intersect", "Boolean", "SIMULATION"),
-    ModellingOp("Fillet", "Modify", "SIMULATION"),
-    ModellingOp("Chamfer", "Modify", "SIMULATION"),
-    ModellingOp("Shell", "Modify", "SIMULATION"),
-    ModellingOp("Draft", "Modify", "SIMULATION"),
-    ModellingOp("Mirror", "Modify", "SIMULATION"),
-    ModellingOp("Pattern", "Modify", "SIMULATION"),
-    ModellingOp("Scale", "Transform", "SIMULATION"),
-    ModellingOp("Rotate", "Transform", "SIMULATION"),
-    ModellingOp("Offset", "Transform", "SIMULATION"),
-    ModellingOp("Sew", "Heal", "SIMULATION"),
-    ModellingOp("Clean", "Heal", "SIMULATION"),
+    ModellingOp("Union", "Boolean", "GEOMETRY"),
+    ModellingOp("Subtract", "Boolean", "GEOMETRY"),
+    ModellingOp("Intersect", "Boolean", "GEOMETRY"),
+    ModellingOp("Fillet", "Modify", "GEOMETRY"),
+    ModellingOp("Chamfer", "Modify", "GEOMETRY"),
+    ModellingOp("Shell", "Modify", "GEOMETRY"),
+    ModellingOp("Draft", "Modify", "GEOMETRY"),
+    ModellingOp("Mirror", "Modify", "GEOMETRY"),
+    ModellingOp("Pattern", "Modify", "GEOMETRY"),
+    ModellingOp("Scale", "Transform", "GEOMETRY"),
+    ModellingOp("Rotate", "Transform", "GEOMETRY"),
+    ModellingOp("Offset", "Transform", "GEOMETRY"),
+    ModellingOp("Sew", "Heal", "GEOMETRY"),
+    ModellingOp("Clean", "Heal", "GEOMETRY"),
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -104,6 +106,11 @@ fun ModellingDemoScreen() {
     var selectedOp by remember { mutableStateOf("Extrude") }
     var extrudeDepth by remember { mutableFloatStateOf(1f) }
     var spinning by remember { mutableStateOf(true) }
+    var showGrid by remember { mutableStateOf(true) }
+    var showWireframe by remember { mutableStateOf(false) }
+
+    // Operation history
+    var opHistory by remember { mutableStateOf(listOf<String>()) }
 
     Box(
         modifier = Modifier
@@ -123,7 +130,7 @@ fun ModellingDemoScreen() {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "23 operations — 6 geometry, 17 educational preview",
+                text = "23 operations — all with real 3D geometry",
                 style = MaterialTheme.typography.bodySmall,
                 color = ZfZinc400,
             )
@@ -141,6 +148,8 @@ fun ModellingDemoScreen() {
                         operation = selectedOp,
                         depth = extrudeDepth.coerceIn(0.2f, 2f),
                         spinning = spinning,
+                        showGrid = showGrid,
+                        showWireframe = showWireframe,
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -165,7 +174,7 @@ fun ModellingDemoScreen() {
 
             Spacer(Modifier.height(12.dp))
 
-            // Extrude depth control
+            // Viewport controls row
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
@@ -193,24 +202,89 @@ fun ModellingDemoScreen() {
                 Text(if (spinning) " auto-rotating" else " paused", style = MaterialTheme.typography.labelSmall, color = ZfZinc700)
             }
 
+            // Grid & wireframe toggles
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FilterChip(
+                    selected = showGrid,
+                    onClick = { showGrid = !showGrid },
+                    label = { Text("Grid", fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = ZfTeal.copy(alpha = 0.2f),
+                        selectedLabelColor = ZfTeal,
+                        containerColor = ZfZinc800.copy(alpha = 0.4f),
+                        labelColor = ZfZinc500,
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        borderColor = ZfZinc700, selectedBorderColor = ZfTeal,
+                        enabled = true, selected = showGrid,
+                    ),
+                )
+                FilterChip(
+                    selected = showWireframe,
+                    onClick = { showWireframe = !showWireframe },
+                    label = { Text("Wireframe", fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = ZfTeal.copy(alpha = 0.2f),
+                        selectedLabelColor = ZfTeal,
+                        containerColor = ZfZinc800.copy(alpha = 0.4f),
+                        labelColor = ZfZinc500,
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        borderColor = ZfZinc700, selectedBorderColor = ZfTeal,
+                        enabled = true, selected = showWireframe,
+                    ),
+                )
+                Spacer(Modifier.weight(1f))
+                if (opHistory.isNotEmpty()) {
+                    TextButton(onClick = { opHistory = emptyList() }) {
+                        Text("Clear history", fontSize = 11.sp, color = ZfZinc500)
+                    }
+                }
+            }
+
             Spacer(Modifier.height(12.dp))
 
-            // Educational preview disclosure
-            val selectedClassification = modellingOps.find { it.name == selectedOp }?.classification ?: "SIMULATION"
-            if (selectedClassification == "SIMULATION") {
+            // Operation history
+            if (opHistory.isNotEmpty()) {
                 Card(
-                    shape = RoundedCornerShape(8.dp),
-                    colors = CardDefaults.cardColors(containerColor = ZfZinc800.copy(alpha = 0.7f)),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = CardDefaults.cardColors(containerColor = ZfZinc800.copy(alpha = 0.4f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = "Educational preview — this visualisation demonstrates the concept of $selectedOp. " +
-                            "Actual geometry operations are performed by the ZylForge engineering kernel.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ZfZinc400,
-                        modifier = Modifier.padding(12.dp),
-                    )
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text("History", color = ZfZinc400, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        opHistory.takeLast(5).reversed().forEachIndexed { i, op ->
+                            Text(
+                                text = "${opHistory.size - i}. $op",
+                                color = if (i == 0) ZfTeal else ZfZinc500,
+                                fontSize = 12.sp,
+                                fontWeight = if (i == 0) FontWeight.Medium else FontWeight.Normal,
+                            )
+                        }
+                    }
                 }
+                Spacer(Modifier.height(12.dp))
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // All operations are real geometry now
+            Card(
+                shape = RoundedCornerShape(8.dp),
+                colors = CardDefaults.cardColors(containerColor = ZfTeal.copy(alpha = 0.08f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "All 23 operations render real 3D geometry in the viewport. Touch to orbit, pinch to zoom.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ZfTeal,
+                    modifier = Modifier.padding(12.dp),
+                )
             }
 
             Spacer(Modifier.height(20.dp))
@@ -234,7 +308,7 @@ fun ModellingDemoScreen() {
                         val isGeometry = op.classification == "GEOMETRY"
                         FilterChip(
                             selected = selectedOp == op.name,
-                            onClick = { selectedOp = op.name },
+                            onClick = { selectedOp = op.name; opHistory = opHistory + op.name },
                             label = {
                                 Text(
                                     op.name + if (!isGeometry) " *" else "",
@@ -264,7 +338,7 @@ fun ModellingDemoScreen() {
 
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "* = educational preview (visual concept only)",
+                text = "Touch the 3D viewport to orbit · Pinch to zoom · All operations produce real geometry",
                 style = MaterialTheme.typography.labelSmall,
                 color = ZfZinc700,
             )

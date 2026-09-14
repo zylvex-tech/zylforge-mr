@@ -401,7 +401,7 @@ dependencies = [
  "cc",
  "cxx",
  "cxx-build",
- "glam",
+ "glam 0.33.5",
  "libflate",
  "minreq",
  "tar",
@@ -1512,6 +1512,12 @@ dependencies = [
  "system-deps",
  "winapi",
 ]
+
+[[package]]
+name = "glam"
+version = "0.29.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8babf46d4c1c9d92deac9f7be466f76dfc4482b6452fc5024b5e8daf6ffeb3ee"
 
 [[package]]
 name = "glam"
@@ -4737,11 +4743,13 @@ version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e9cd434a998747dd2c4276bc96ee2e0c7a2eadf3cae88e52be55a05fa9053f5"
 dependencies = [
+ "base64 0.21.7",
  "bitflags 2.13.1",
  "bytes",
  "http",
  "http-body",
  "http-body-util",
+ "mime",
  "pin-project-lite",
  "tower-layer",
  "tower-service",
@@ -5909,6 +5917,7 @@ name = "zylforge-daemon"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "glam 0.29.3",
  "hex",
  "serde",
  "serde_json",
@@ -5925,6 +5934,7 @@ dependencies = [
 name = "zylforge-desktop"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "serde",
  "serde_json",
  "sha2",

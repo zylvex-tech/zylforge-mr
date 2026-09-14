@@ -241,9 +241,8 @@ pub enum FeatureKind {
     /// Hollow a solid body with a uniform wall thickness. Uses OCCT's
     /// `BRepOffsetAPI_MakeThickSolid`; open faces define the shell opening.
     ShellBody,
-    /// Taper faces for mold/draft requirements. Requires a new cadrum C++
-    /// wrapper (`BRepOffsetAPI_DraftAngle`) that does not exist in 0.8.16;
-    /// stubbed with a clear error until the vendor crate is extended.
+    /// Taper faces for mold/draft requirements.
+    /// Implemented via BRepOffsetAPI_DraftAngle in the cadrum C++ bridge.
     DraftAngle,
     /// Repeat a feature in a 2D rectangular grid. Implemented as clone +
     /// translate + boolean union per instance.
@@ -300,7 +299,7 @@ impl FeatureKind {
             FeatureKind::RevolvePath => Some("revolve"),
             FeatureKind::HoleBody => Some("hole"),
             FeatureKind::ShellBody => Some("shell"),
-            FeatureKind::DraftAngle => None, // requires cadrum extension, no session op
+            FeatureKind::DraftAngle => Some("draft_angle"),
             FeatureKind::RectPattern => Some("rect_pattern"),
             FeatureKind::CircPattern => Some("circ_pattern"),
             FeatureKind::MirrorBody => Some("mirror"),

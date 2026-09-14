@@ -11,62 +11,10 @@
     "gradingMethod": "AUTOMATIC",
     "reviewStatus": "PUBLISHED",
     "questions": [
-      {
-        "id": "aq1",
-        "text": "In a right-handed Cartesian coordinate system, the Z-axis typically points:",
-        "type": "MULTIPLE_CHOICE",
-        "options": [
-          {"id": "a", "text": "Right"},
-          {"id": "b", "text": "Forward"},
-          {"id": "c", "text": "Up"},
-          {"id": "d", "text": "Left"}
-        ],
-        "correctAnswer": "c",
-        "explanation": "In mechanical engineering, the Z-axis points up in a right-handed system.",
-        "points": 1
-      },
-      {
-        "id": "aq2",
-        "text": "The SI unit for length in mechanical engineering CAD is:",
-        "type": "MULTIPLE_CHOICE",
-        "options": [
-          {"id": "a", "text": "Metre (m)"},
-          {"id": "b", "text": "Millimetre (mm)"},
-          {"id": "c", "text": "Inch (in)"},
-          {"id": "d", "text": "Foot (ft)"}
-        ],
-        "correctAnswer": "b",
-        "explanation": "Millimetres are the standard unit in mechanical engineering CAD worldwide.",
-        "points": 1
-      },
-      {
-        "id": "aq3",
-        "text": "The origin point in a coordinate system is at:",
-        "type": "MULTIPLE_CHOICE",
-        "options": [
-          {"id": "a", "text": "(1, 1, 1)"},
-          {"id": "b", "text": "(0, 0, 0)"},
-          {"id": "c", "text": "(100, 100, 100)"},
-          {"id": "d", "text": "The centre of the screen"}
-        ],
-        "correctAnswer": "b",
-        "explanation": "The origin (0, 0, 0) is the reference point where all three axes intersect.",
-        "points": 1
-      },
-      {
-        "id": "aq4",
-        "text": "Which plane is defined by the X and Y axes?",
-        "type": "MULTIPLE_CHOICE",
-        "options": [
-          {"id": "a", "text": "Horizontal plane (floor)"},
-          {"id": "b", "text": "Vertical plane (wall, front view)"},
-          {"id": "c", "text": "Side plane (wall, side view)"},
-          {"id": "d", "text": "All of the above"}
-        ],
-        "correctAnswer": "a",
-        "explanation": "The XY plane is the horizontal plane in a typical engineering orientation, where X is right and Y is forward.",
-        "points": 1
-      }
+      {"id": "aq1", "text": "In a right-handed Cartesian coordinate system, the Z-axis typically points:", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Right"}, {"id": "b", "text": "Forward"}, {"id": "c", "text": "Up"}, {"id": "d", "text": "Left"}], "correctAnswer": "c", "explanation": "In mechanical engineering, the Z-axis points up in a right-handed system.", "points": 1},
+      {"id": "aq2", "text": "The SI unit for length in mechanical engineering CAD is:", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Metre (m)"}, {"id": "b", "text": "Millimetre (mm)"}, {"id": "c", "text": "Inch (in)"}, {"id": "d", "text": "Foot (ft)"}], "correctAnswer": "b", "explanation": "Millimetres are the standard unit in mechanical engineering CAD worldwide.", "points": 1},
+      {"id": "aq3", "text": "The origin point in a coordinate system is at:", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "(1, 1, 1)"}, {"id": "b", "text": "(0, 0, 0)"}, {"id": "c", "text": "(100, 100, 100)"}, {"id": "d", "text": "The centre of the screen"}], "correctAnswer": "b", "explanation": "The origin (0, 0, 0) is the reference point where all three axes intersect.", "points": 1},
+      {"id": "aq4", "text": "Which plane is defined by the X and Y axes?", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Horizontal plane (floor)"}, {"id": "b", "text": "Vertical plane (wall, front view)"}, {"id": "c", "text": "Side plane (wall, side view)"}, {"id": "d", "text": "All of the above"}], "correctAnswer": "a", "explanation": "The XY plane is the horizontal plane in a typical engineering orientation.", "points": 1}
     ]
   },
   {
@@ -81,51 +29,142 @@
     "gradingMethod": "AUTOMATIC",
     "reviewStatus": "PUBLISHED",
     "questions": [
-      {
-        "id": "bq1",
-        "text": "How many dimensions does a cylinder require to be fully defined?",
-        "type": "NUMERIC",
-        "correctAnswer": "2",
-        "tolerance": 0,
-        "explanation": "A cylinder requires 2 dimensions: radius and height.",
-        "points": 1
-      },
-      {
-        "id": "bq2",
-        "text": "A cone with bottom radius 30 mm, top radius 0 mm, and height 50 mm is a:",
-        "type": "MULTIPLE_CHOICE",
-        "options": [
-          {"id": "a", "text": "Cylinder"},
-          {"id": "b", "text": "Pointed cone"},
-          {"id": "c", "text": "Sphere"},
-          {"id": "d", "text": "Torus"}
-        ],
-        "correctAnswer": "b",
-        "explanation": "When top radius is 0, the cone comes to a point.",
-        "points": 1
-      },
-      {
-        "id": "bq3",
-        "text": "Design intent means choosing dimensions that capture the engineering reasoning behind the shape, not just what it looks like.",
-        "type": "TRUE_FALSE",
-        "correctAnswer": "true",
-        "explanation": "Correct. Design intent is about encoding the 'why' into the model — making dimensions meaningful and traceable to requirements.",
-        "points": 1
-      },
-      {
-        "id": "bq4",
-        "text": "The primitives in the ZylForge mobile viewport are:",
-        "type": "MULTIPLE_CHOICE",
-        "options": [
-          {"id": "a", "text": "OpenCASCADE B-rep solids"},
-          {"id": "b", "text": "Three.js geometry previews (mesh-based)"},
-          {"id": "c", "text": "Manufacturing-ready geometry"},
-          {"id": "d", "text": "Identical to ZylForge OS output"}
-        ],
-        "correctAnswer": "b",
-        "explanation": "Mobile primitives are Three.js geometry previews — real mesh constructions for education, not authoritative engineering geometry.",
-        "points": 1
-      }
+      {"id": "bq1", "text": "How many dimensions does a cylinder require to be fully defined?", "type": "NUMERIC", "correctAnswer": "2", "tolerance": 0, "explanation": "A cylinder requires 2 dimensions: radius and height.", "points": 1},
+      {"id": "bq2", "text": "A cone with bottom radius 30 mm, top radius 0 mm, and height 50 mm is a:", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Cylinder"}, {"id": "b", "text": "Pointed cone"}, {"id": "c", "text": "Sphere"}, {"id": "d", "text": "Torus"}], "correctAnswer": "b", "explanation": "When top radius is 0, the cone comes to a point.", "points": 1},
+      {"id": "bq3", "text": "Design intent means choosing dimensions that capture the engineering reasoning behind the shape.", "type": "TRUE_FALSE", "correctAnswer": "true", "explanation": "Design intent is about encoding the 'why' into the model.", "points": 1},
+      {"id": "bq4", "text": "The primitives in the ZylForge mobile viewport are:", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "OpenCASCADE B-rep solids"}, {"id": "b", "text": "Three.js geometry previews (mesh-based)"}, {"id": "c", "text": "Manufacturing-ready geometry"}, {"id": "d", "text": "Identical to ZylForge OS output"}], "correctAnswer": "b", "explanation": "Mobile primitives are Three.js geometry previews for education.", "points": 1}
+    ]
+  },
+  {
+    "id": "assessment-boolean-operations",
+    "contentVersion": "1.0.0",
+    "schemaVersion": 1,
+    "courseId": "boolean-operations",
+    "title": "Boolean Operations Quiz",
+    "description": "Test your understanding of union, subtraction, and intersection in CAD.",
+    "type": "QUIZ",
+    "passThreshold": 70,
+    "gradingMethod": "AUTOMATIC",
+    "reviewStatus": "PUBLISHED",
+    "questions": [
+      {"id": "co1", "text": "Which boolean operation removes the tool body from the target?", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Union"}, {"id": "b", "text": "Subtraction"}, {"id": "c", "text": "Intersection"}, {"id": "d", "text": "Extrusion"}], "correctAnswer": "b", "explanation": "Subtraction (cut) removes the tool body's volume from the target.", "points": 1},
+      {"id": "co2", "text": "Boolean subtraction is commutative: A − B = B − A.", "type": "TRUE_FALSE", "correctAnswer": "false", "explanation": "Subtraction is NOT commutative. A − B and B − A produce completely different results.", "points": 1},
+      {"id": "co3", "text": "What is the recommended order for boolean operations in a part design?", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Subtraction first, then union"}, {"id": "b", "text": "Main body first, then union, then subtraction"}, {"id": "c", "text": "Order doesn't matter"}, {"id": "d", "text": "Intersection first"}], "correctAnswer": "b", "explanation": "Create the main body first, add features with union, then cut with subtraction.", "points": 1},
+      {"id": "co4", "text": "What happens when two solids touch at a single face without overlapping?", "type": "FILL_IN_BLANK", "correctAnswer": "tangential contact", "explanation": "Tangential contact causes ambiguous boolean results.", "points": 1}
+    ]
+  },
+  {
+    "id": "assessment-detail-features",
+    "contentVersion": "1.0.0",
+    "schemaVersion": 1,
+    "courseId": "detail-features",
+    "title": "Detail Features Quiz",
+    "description": "Test your understanding of fillets, chamfers, holes, patterns, draft, shell, and mirror operations.",
+    "type": "QUIZ",
+    "passThreshold": 70,
+    "gradingMethod": "AUTOMATIC",
+    "reviewStatus": "PUBLISHED",
+    "questions": [
+      {"id": "d1", "text": "What is the primary engineering purpose of a fillet?", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Make the part look nicer"}, {"id": "b", "text": "Reduce stress concentration at edges"}, {"id": "c", "text": "Reduce weight"}, {"id": "d", "text": "Increase strength"}], "correctAnswer": "b", "explanation": "Fillets reduce stress concentration at sharp edges, preventing crack initiation.", "points": 1},
+      {"id": "d2", "text": "What is the minimum draft angle for injection moulded plastic parts?", "type": "NUMERIC", "correctAnswer": "0.5", "tolerance": 0.1, "unit": "degrees", "explanation": "Injection moulded parts typically need at least 0.5° draft.", "points": 1},
+      {"id": "d3", "text": "A circular pattern has 6 instances around a 360° circle. What is the angular spacing?", "type": "NUMERIC", "correctAnswer": "60", "tolerance": 0.1, "unit": "degrees", "explanation": "360° ÷ 6 = 60° between each instance.", "points": 1},
+      {"id": "d4", "text": "Should you shell a part before or after adding internal ribs?", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Before — shell needs clean internal geometry"}, {"id": "b", "text": "After — ribs help the shell operation"}, {"id": "c", "text": "It doesn't matter"}], "correctAnswer": "a", "explanation": "Shell BEFORE adding internal features for uniform walls.", "points": 1},
+      {"id": "d5", "text": "What advantage does mirror have over copy-paste?", "type": "FILL_IN_BLANK", "correctAnswer": "dependent", "explanation": "Mirror creates a dependent copy that updates when the source changes.", "points": 1}
+    ]
+  },
+  {
+    "id": "assessment-loft-sweep",
+    "contentVersion": "1.0.0",
+    "schemaVersion": 1,
+    "courseId": "loft-sweep",
+    "title": "Loft and Sweep Quiz",
+    "description": "Test your understanding of loft and sweep operations.",
+    "type": "QUIZ",
+    "passThreshold": 70,
+    "gradingMethod": "AUTOMATIC",
+    "reviewStatus": "PUBLISHED",
+    "questions": [
+      {"id": "ls1", "text": "A loft operation blends between:", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Two points"}, {"id": "b", "text": "Multiple cross-section profiles"}, {"id": "c", "text": "A profile and a path"}, {"id": "d", "text": "Two surfaces"}], "correctAnswer": "b", "explanation": "Loft blends between multiple cross-section profiles placed at different positions.", "points": 1},
+      {"id": "ls2", "text": "A sweep operation extrudes a profile along a:", "type": "FILL_IN_BLANK", "correctAnswer": "path", "explanation": "Sweep follows a path curve, unlike extrusion which follows a straight direction.", "points": 1},
+      {"id": "ls3", "text": "What is a common failure mode for loft operations?", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Profiles with different numbers of vertices"}, {"id": "b", "text": "Profiles that are too similar"}, {"id": "c", "text": "Using circular profiles"}, {"id": "d", "text": "Too many profiles"}], "correctAnswer": "a", "explanation": "Loft requires compatible profiles — mismatched vertex counts cause twisted or failed geometry.", "points": 1},
+      {"id": "ls4", "text": "Which operation would you use to create a pipe that follows a curved route?", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Extrude"}, {"id": "b", "text": "Loft"}, {"id": "c", "text": "Sweep"}, {"id": "d", "text": "Revolve"}], "correctAnswer": "c", "explanation": "Sweep follows a path curve — ideal for pipes, cables, and rails.", "points": 1},
+      {"id": "ls5", "text": "Loft requires guide curves to control the shape between profiles.", "type": "TRUE_FALSE", "correctAnswer": "true", "explanation": "Guide curves are optional but help control the loft shape between profiles.", "points": 1}
+    ]
+  },
+  {
+    "id": "assessment-assembly-intro",
+    "contentVersion": "1.0.0",
+    "schemaVersion": 1,
+    "courseId": "assembly-intro",
+    "title": "Assembly Quiz",
+    "description": "Test your understanding of assembly constraints and degrees of freedom.",
+    "type": "QUIZ",
+    "passThreshold": 70,
+    "gradingMethod": "AUTOMATIC",
+    "reviewStatus": "PUBLISHED",
+    "questions": [
+      {"id": "a1", "text": "How many degrees of freedom does an unconstrained body have in 3D space?", "type": "NUMERIC", "correctAnswer": "6", "tolerance": 0, "explanation": "6 DOF: 3 translations + 3 rotations.", "points": 1},
+      {"id": "a2", "text": "Which constraint centres two cylindrical axes?", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Mate"}, {"id": "b", "text": "Align"}, {"id": "c", "text": "Tangent"}, {"id": "d", "text": "Fix"}], "correctAnswer": "b", "explanation": "Align centres two cylindrical axes, making them collinear.", "points": 1},
+      {"id": "a3", "text": "What should you always ground first in an assembly?", "type": "FILL_IN_BLANK", "correctAnswer": "largest part", "explanation": "Ground the largest or most central part first — it's the reference for everything else.", "points": 1},
+      {"id": "a4", "text": "Mate constraint makes two faces:", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Parallel"}, {"id": "b", "text": "Perpendicular"}, {"id": "c", "text": "Coincident (touching)"}, {"id": "d", "text": "Concentric"}], "correctAnswer": "c", "explanation": "Mate brings two faces together so they touch (coincident).", "points": 1},
+      {"id": "a5", "text": "A shaft must rotate freely in its bearing but not translate axially. What constraints would you use?", "type": "SCENARIO", "correctAnswer": "align to centre shaft, mate on shoulder to prevent axial movement", "explanation": "Align centres the shaft. Mate on the shoulder prevents axial movement while allowing rotation.", "points": 2}
+    ]
+  },
+  {
+    "id": "assessment-engineering-analysis",
+    "contentVersion": "1.0.0",
+    "schemaVersion": 1,
+    "courseId": "engineering-analysis",
+    "title": "Engineering Analysis Quiz",
+    "description": "Test your understanding of materials, FEA, thermal and dynamic analysis.",
+    "type": "QUIZ",
+    "passThreshold": 70,
+    "gradingMethod": "AUTOMATIC",
+    "reviewStatus": "PUBLISHED",
+    "questions": [
+      {"id": "e1", "text": "A steel bracket has yield strength 250 MPa and FEA shows Von Mises stress of 125 MPa. What is the safety factor?", "type": "NUMERIC", "correctAnswer": "2", "tolerance": 0.01, "explanation": "SF = 250/125 = 2.0.", "points": 1},
+      {"id": "e2", "text": "What is the first step in setting up an FEA simulation?", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Apply loads"}, {"id": "b", "text": "Mesh the geometry"}, {"id": "c", "text": "Solve the equations"}, {"id": "d", "text": "View the results"}], "correctAnswer": "b", "explanation": "Meshing divides geometry into elements for the solver.", "points": 1},
+      {"id": "e3", "text": "Which heat transfer mode occurs through direct material contact?", "type": "FILL_IN_BLANK", "correctAnswer": "conduction", "explanation": "Conduction is heat transfer through direct material contact.", "points": 1},
+      {"id": "e4", "text": "What happens when the excitation frequency equals the natural frequency?", "type": "FILL_IN_BLANK", "correctAnswer": "resonance", "explanation": "Resonance causes dangerously high vibration amplitudes.", "points": 1},
+      {"id": "e5", "text": "How does adding mass affect natural frequency?", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Increases it"}, {"id": "b", "text": "Decreases it"}, {"id": "c", "text": "No effect"}], "correctAnswer": "b", "explanation": "f ∝ √(k/m) — more mass means lower natural frequency.", "points": 1}
+    ]
+  },
+  {
+    "id": "assessment-surface-modelling",
+    "contentVersion": "1.0.0",
+    "schemaVersion": 1,
+    "courseId": "surface-modelling",
+    "title": "Surface Modelling Quiz",
+    "description": "Test your understanding of NURBS, surface operations, and continuity.",
+    "type": "QUIZ",
+    "passThreshold": 70,
+    "gradingMethod": "AUTOMATIC",
+    "reviewStatus": "PUBLISHED",
+    "questions": [
+      {"id": "s1", "text": "What does NURBS stand for?", "type": "FILL_IN_BLANK", "correctAnswer": "Non-Uniform Rational B-Splines", "explanation": "NURBS = Non-Uniform Rational B-Splines.", "points": 1},
+      {"id": "s2", "text": "What degree NURBS curve is most common in CAD?", "type": "NUMERIC", "correctAnswer": "3", "tolerance": 0, "explanation": "Degree 3 (cubic) is the standard.", "points": 1},
+      {"id": "s3", "text": "What continuity level is required for automotive body panels?", "type": "FILL_IN_BLANK", "correctAnswer": "G2", "explanation": "G2 (curvature) continuity ensures seamless paint reflections.", "points": 1},
+      {"id": "s4", "text": "Match each continuity level to its visual result:", "type": "MATCHING", "options": [{"id": "a", "text": "G0"}, {"id": "b", "text": "G1"}, {"id": "c", "text": "G2"}, {"id": "d", "text": "G3"}], "correctAnswer": "a:visible-crease,b:smooth-highlight-break,c:seamless-reflection,d:ultra-smooth", "explanation": "G0=crease, G1=smooth, G2=seamless, G3=ultra-smooth.", "points": 1},
+      {"id": "s5", "text": "A NURBS curve passes through all its control points.", "type": "TRUE_FALSE", "correctAnswer": "false", "explanation": "The curve is attracted to but does not pass through interior control points.", "points": 1}
+    ]
+  },
+  {
+    "id": "assessment-cam-manufacturing",
+    "contentVersion": "1.0.0",
+    "schemaVersion": 1,
+    "courseId": "cam-manufacturing",
+    "title": "CAM and Manufacturing Quiz",
+    "description": "Test your understanding of CNC milling, turning, feeds, speeds, and G-code.",
+    "type": "QUIZ",
+    "passThreshold": 70,
+    "gradingMethod": "AUTOMATIC",
+    "reviewStatus": "PUBLISHED",
+    "questions": [
+      {"id": "m1", "text": "A 10mm carbide end mill cuts aluminium at Vc = 300 m/min. What is the spindle speed?", "type": "NUMERIC", "correctAnswer": "9549", "tolerance": 500, "unit": "RPM", "explanation": "RPM = (300×1000)/(π×10) ≈ 9549.", "points": 2},
+      {"id": "m2", "text": "Which tool is best for 3D contour finishing?", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Flat end mill"}, {"id": "b", "text": "Ball end mill"}, {"id": "c", "text": "Drill bit"}, {"id": "d", "text": "Face mill"}], "correctAnswer": "b", "explanation": "Ball end mills produce smooth 3D contours.", "points": 1},
+      {"id": "m3", "text": "In CNC turning, what does the X-axis represent?", "type": "MULTIPLE_CHOICE", "options": [{"id": "a", "text": "Length along spindle"}, {"id": "b", "text": "Diameter (radial)"}, {"id": "c", "text": "Spindle rotation"}, {"id": "d", "text": "Tool speed"}], "correctAnswer": "b", "explanation": "X-axis in turning represents the radial direction (diameter).", "points": 1},
+      {"id": "m4", "text": "Why should you face the end of a part first in CNC turning?", "type": "FILL_IN_BLANK", "correctAnswer": "Z-zero reference", "explanation": "Facing establishes the Z-zero reference surface.", "points": 1},
+      {"id": "m5", "text": "What G-code command is used for rapid positioning?", "type": "FILL_IN_BLANK", "correctAnswer": "G00", "explanation": "G00 is rapid move (non-cutting travel at maximum speed).", "points": 1}
     ]
   }
 ]

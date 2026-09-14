@@ -9,7 +9,7 @@
 
 use crate::model::{
     DerivedTopologySummary, EntityRef, EntityRefKind, EntityResolution, Feature, FeatureId,
-    FeatureKind, FeatureState, Model, ModelError, ModelResult, Origin, Parameter, ParameterValue,
+    FeatureKind, FeatureState, Model, ModelError, ModelResult, Parameter, ParameterValue,
     ProjectId,
 };
 use serde_json::{json, Map, Value};
@@ -35,7 +35,7 @@ pub fn to_v3_document(project_id: &ProjectId, model: &Model) -> Value {
         "model_fingerprint": fingerprint,
         "imports": imports,
         "parameters": model.parameters.iter().map(parameter_to_value).collect::<Vec<_>>(),
-        "features": model.features.iter().map(|f| feature_to_value(f)).collect::<Vec<_>>(),
+        "features": model.features.iter().map(feature_to_value).collect::<Vec<_>>(),
         "rollback": null,
         "verification": {
             "model_fingerprint": fingerprint,

@@ -96,6 +96,32 @@
           "correctAnswer": "b",
           "explanation": "The mobile viewport shows Three.js geometry previews for learning. Authoritative engineering geometry is produced by the ZylForge OS kernel.",
           "points": 1
+        },
+        {
+          "id": "ep-q3",
+          "text": "A profile is extruded 50mm. The profile area is 1200mm². What is the volume of the resulting solid?",
+          "type": "NUMERIC",
+          "correctAnswer": "60000",
+          "tolerance": 100,
+          "unit": "mm³",
+          "explanation": "Volume = Area × Distance = 1200 × 50 = 60,000 mm³.",
+          "points": 2
+        },
+        {
+          "id": "ep-q4",
+          "text": "Extrusion can only create straight-sided shapes and cannot create tapered geometry.",
+          "type": "TRUE_FALSE",
+          "correctAnswer": "false",
+          "explanation": "Extrusion supports draft angles — walls can taper during extrusion.",
+          "points": 1
+        },
+        {
+          "id": "ep-q5",
+          "text": "You need to create a slot (rectangular cutout) in a plate. Which approach is correct?",
+          "type": "SCENARIO",
+          "correctAnswer": "Draw the slot profile on the plate face and extrude-cut through the plate thickness",
+          "explanation": "Draw the slot rectangle on the plate surface, then use extrude-cut to remove material.",
+          "points": 2
         }
       ]
     }

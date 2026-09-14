@@ -54,6 +54,8 @@ export type ThreeViewportOptions = {
   selection: ViewportPick;
   onPick?: (pick: ViewportPick) => void;
   showGrid?: boolean;
+  /** Optional live section cut; null disables clipping. */
+  section?: { normal: [number, number, number]; distance: number } | null;
 };
 
 export type ThreeViewportHandle = {
@@ -81,7 +83,7 @@ const EDGE_COLOR = VIEWPORT_BRAND.edge;
 const GHOST_COLOR = VIEWPORT_BRAND.teal;
 
 export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHandle {
-  const { mesh, ghost, selection, onPick, showGrid = true } = options;
+  const { mesh, ghost, selection, onPick, showGrid = true, section = null } = options;
 
   const containerElement = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -368,6 +370,7 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
       side: THREE.DoubleSide,
       clearcoat: 0.3,
       clearcoatRoughness: 0.2,
+      clippingPlanes: section ? [new THREE.Plane(new THREE.Vector3(...section.normal), section.distance)] : [],
     });
 
     const solid = new THREE.Mesh(geometry, material);

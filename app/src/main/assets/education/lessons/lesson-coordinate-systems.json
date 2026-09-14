@@ -86,6 +86,24 @@
           "correctAnswer": "b",
           "explanation": "The origin (0, 0, 0) is the reference point where all three axes intersect.",
           "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "A point is located at (150, -80, 200) mm. What is its distance from the origin?",
+          "type": "NUMERIC",
+          "correctAnswer": "266",
+          "tolerance": 5,
+          "unit": "mm",
+          "explanation": "Distance = √(150² + 80² + 200²) = √(22500 + 6400 + 40000) = √68900 ≈ 262.5mm ≈ 266mm.",
+          "points": 2
+        },
+        {
+          "id": "q5",
+          "text": "In which plane does a CNC lathe typically operate (where the tool moves in X and Z)?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "XZ",
+          "explanation": "A CNC lathe operates in the XZ plane — X is radial (diameter) and Z is axial (along the spindle).",
+          "points": 1
         }
       ]
     },

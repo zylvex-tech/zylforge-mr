@@ -1,0 +1,131 @@
+{
+  "id": "lesson-sweep",
+  "contentVersion": "2.1.0",
+  "schemaVersion": 1,
+  "moduleId": "sweep-concepts",
+  "title": "Sweep Operations: Profiles Along Paths",
+  "description": "Extrude a profile along a path curve for complex geometries like pipes, rails, and cables.",
+  "domain": "mechanical",
+  "level": "INTERMEDIATE",
+  "estimatedMinutes": 40,
+  "prerequisites": ["lesson-loft"],
+  "learningObjectives": [
+    "Define sweep as a profile following a path",
+    "Understand path curves and profile orientation",
+    "Identify engineering applications for sweep",
+    "Compare sweep to extrusion and loft"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": ["Sweep"],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "sweep-concept",
+      "title": "What Is a Sweep?",
+      "content": "# Sweep Operations\n\nA **sweep** creates a 3D solid by moving a 2D profile along a path curve. The cross-section follows the path, creating a solid with the profile's shape.\n\n## How Sweep Works\n\n1. **Define a profile** — a closed 2D shape (circle, rectangle, etc.)\n2. **Define a path** — a curve (line, arc, spline) that the profile follows\n3. **The profile is swept** along the path, creating a solid\n\n## Sweep vs. Extrusion vs. Loft\n\n| Feature | Input | Output | Use Case |\n|---|---|---|---|\n| **Extrude** | Profile + straight line | Straight solid | Prismatic parts |\n| **Sweep** | Profile + curve | Curved solid | Pipes, rails, cables |\n| **Loft** | Multiple profiles | Transitional solid | Morphing shapes |\n\n## Engineering Applications\n\n- **Pipes and tubes**: circular profile swept along a routing path\n- **Rails and tracks**: rectangular profile swept along a curved path\n- **Cables and wires**: circular profile along a cable route\n- **Springs**: circular profile swept along a helix\n- **Mould runners**: semicircular profile along a flow path"
+    },
+    {
+      "type": "text",
+      "id": "sweep-params",
+      "title": "Sweep Parameters",
+      "content": "# Sweep Parameters\n\n## Profile\nThe cross-section shape that follows the path.\n\n- Must be a closed 2D shape\n- Positioned at the start of the path\n- Orientation is controlled by the path tangent\n\n## Path\nThe curve that the profile follows.\n\n- Can be a line, arc, spline, or composite curve\n- Must be a single continuous curve (no gaps)\n- The path determines the overall shape of the swept solid\n\n## Orientation Options\n\n- **Follow path**: the profile stays perpendicular to the path tangent\n- **Fixed orientation**: the profile maintains its original orientation\n- **Banking**: the profile rotates to follow the path curvature\n\n## Sweep Limitations\n\n- **Path curvature**: very tight curves can cause self-intersection\n- **Profile size**: large profiles on tight paths may collide with themselves\n- **Path continuity**: the path must be smooth (G1 or better) for clean results"
+    },
+    {
+      "type": "demonstration",
+      "id": "sweep-demo",
+      "title": "Demo: Sweep a Profile Along a Path",
+      "description": "Watch as a circular profile is swept along a curved path, creating a pipe-like solid.",
+      "operationName": "Sweep",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW"
+    },
+    {
+      "type": "quiz",
+      "id": "sweep-quiz",
+      "title": "Knowledge Check: Sweep Operations",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "What is the key difference between extrusion and sweep?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Extrusion uses a curve path; sweep uses a straight line"},
+            {"id": "b", "text": "Sweep follows a curved path; extrusion follows a straight line"},
+            {"id": "c", "text": "Sweep uses multiple profiles; extrusion uses one"},
+            {"id": "d", "text": "There is no difference"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Extrusion extends a profile along a straight line. Sweep extends a profile along a curved path, allowing complex geometry like pipes and rails.",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "Which operation would you use to create a pipe that bends around corners?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Extrude"},
+            {"id": "b", "text": "Loft"},
+            {"id": "c", "text": "Sweep"},
+            {"id": "d", "text": "Revolve"}
+          ],
+          "correctAnswer": "c",
+          "explanation": "Sweep follows a curved path, making it ideal for pipes that bend around corners. The circular profile follows the pipe routing path.",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "A sweep path must be a single ___ curve with no gaps.",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "continuous",
+          "explanation": "The sweep path must be a single continuous curve — no gaps or discontinuities. The profile follows the path smoothly only if the path is continuous.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "Match each engineering application to its sweep profile:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Pipe"},
+            {"id": "b", "text": "Rail"},
+            {"id": "c", "text": "Spring"},
+            {"id": "d", "text": "Cable"}
+          ],
+          "correctAnswer": "a:circle,b:rectangle,c:circle-on-helix,d:circle",
+          "explanation": "Pipes use circular profiles, rails use rectangular profiles, springs use circular profiles swept along a helix, and cables use circular profiles.",
+          "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "What minimum path continuity is required for a clean sweep result?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "G1",
+          "explanation": "The path must be at least G1 (tangent continuous) for clean sweep results. G0 (position only) can cause sharp transitions and self-intersection.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "sweep-exercise",
+      "title": "Exercise: Design a Pipe System",
+      "description": "Design a pipe system using sweep operations with multiple bends.",
+      "instructions": [
+        "Define a circular profile (diameter 25 mm) on the XY plane.",
+        "Create a path that starts at (0,0,0), goes 100 mm along X, bends 90° with radius 50 mm, then continues 100 mm along Y.",
+        "Sweep the circular profile along the path to create the pipe.",
+        "Create a branch pipe: a smaller profile (diameter 15 mm) sweeping from a junction point at (100,0,0) upward to (100,0,75).",
+        "Explain why sweep is the correct operation for this pipe system.",
+        "Discuss what would happen if you used extrusion instead."
+      ],
+      "operationName": "Sweep",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW",
+      "validationCriteria": [
+        "Main pipe correctly swept with 90° bend",
+        "Branch pipe correctly swept from junction",
+        "Both pipes have correct diameters",
+        "Student explains why sweep is appropriate",
+        "Student discusses extrusion alternative"
+      ]
+    }
+  ]
+}

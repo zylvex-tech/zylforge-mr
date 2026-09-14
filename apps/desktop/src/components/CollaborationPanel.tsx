@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
+import { collaborationManager } from '../domain/collaboration';
 
 interface Peer {
   id: string;
@@ -222,16 +223,37 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
     }
   }, [answerCode, session, onSessionChange]);
 
-  // Handle remote messages
+  // Handle remote messages: feed any change payload into the CRDT merger so the
+  // local model converges with the remote peer. The CollaborationManager fans the
+  // merged change out to registered listeners (the live editor/model store).
   const handleRemoteMessage = useCallback((message: any) => {
-    console.log('Received remote message:', message);
-    // TODO: Integrate with CRDT sync system
+    try {
+      const change = message as {
+        id: string;
+        featureId: string;
+        operation: "add" | "update" | "delete";
+        timestamp: number;
+        data: unknown;
+      };
+      if (change && typeof change.featureId === "string") {
+        collaborationManager.applyRemoteChange(change);
+      }
+    } catch (err) {
+      console.error("Failed to apply remote change:", err);
+    }
   }, []);
 
-  // Broadcast a change to connected peers (available for future use)
-  // @ts-expect-error -- kept for future CRDT sync integration
-  const broadcastChange = useCallback((change: unknown) => {
-    if (dataChannelRef.current?.readyState === 'open') {
+  // Broadcast a change to the connected peer over the WebRTC data channel and
+  // record it in the local CRDT merger for convergence.
+  const broadcastChange = useCallback((change: {
+    id: string;
+    featureId: string;
+    operation: "add" | "update" | "delete";
+    timestamp: number;
+    data: unknown;
+  }) => {
+    collaborationManager.broadcastChange(change);
+    if (dataChannelRef.current?.readyState === "open") {
       dataChannelRef.current.send(JSON.stringify(change));
     }
   }, []);
@@ -351,6 +373,27 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
               ))}
             </ul>
           </div>
+
+          <hr />
+          <h5>Broadcast a change</h5>
+          <p style={{ fontSize: 12, color: '#5a6a7a' }}>
+            Send a feature change to the connected peer. It is merged into the local
+            CRDT model and dispatched to registered listeners.
+          </p>
+          <button
+            onClick={() =>
+              broadcastChange({
+                id: `manual-${Date.now()}`,
+                featureId: `feature-${Date.now()}`,
+                operation: 'update',
+                timestamp: Date.now(),
+                data: { note: 'Manual broadcast from collaboration panel' },
+              })
+            }
+            className="primary-button"
+          >
+            Broadcast sample change
+          </button>
 
           <button
             onClick={() => {

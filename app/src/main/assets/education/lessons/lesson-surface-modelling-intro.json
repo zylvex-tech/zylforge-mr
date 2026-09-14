@@ -1,0 +1,120 @@
+{
+  "id": "lesson-surface-modelling-intro",
+  "contentVersion": "1.0.0",
+  "schemaVersion": 1,
+  "moduleId": "surface-intro",
+  "title": "Surface Modelling: NURBS Curves and Surfaces",
+  "description": "Understand the mathematical foundation of surface modelling: NURBS curves, control points, knot vectors, and surface continuity.",
+  "domain": "mechanical",
+  "level": "ADVANCED",
+  "estimatedMinutes": 50,
+  "prerequisites": ["lesson-nurbs"],
+  "learningObjectives": [
+    "Explain what NURBS curves are and why they're used",
+    "Understand control points and their effect on curve shape",
+    "Define knot vectors and their role in curve definition",
+    "Distinguish between G0, G1, and G2 continuity"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "nurbs-intro",
+      "title": "NURBS: The Mathematics of Curves",
+      "content": "# NURBS Curves\n\n**NURBS** (Non-Uniform Rational B-Splines) are the mathematical foundation of all modern CAD systems. Every curve and surface in ZylForge is defined using NURBS.\n\n## Why NURBS?\n\n| Property | Benefit |\n|---|---|\n| **Exact representation** | Circles, ellipses, and conics are exact (not polygonal approximations) |\n| **Smooth** | Infinitely smooth curves with minimal data |\n| **Local control** | Moving one control point only affects nearby curve sections |\n| **Compact** | Complex shapes defined by a small number of control points |\n\n## Control Points\n\nA NURBS curve is defined by:\n- **Control points**: the points that \"pull\" the curve into shape\n- **Knot vector**: defines how the curve interpolates between control points\n- **Weights**: how much influence each control point has\n\nThe curve does NOT pass through control points (except at the ends). Control points are like magnets that attract the curve.\n\n## Degree\n\nThe **degree** of a NURBS curve determines its smoothness:\n\n| Degree | Curve Type | Smoothness |\n|---|---|---|\n| 1 | Polyline (straight segments) | G0 (positional) |\n| 2 | Quadratic | G1 (tangent) |\n| 3 | Cubic (most common in CAD) | G2 (curvature) |\n| Higher | Smoother but harder to control | G3+ |\n\nMost CAD systems use **degree 3** (cubic) NURBS as the default."
+    },
+    {
+      "type": "text",
+      "id": "continuity-intro",
+      "title": "Surface Continuity: G0, G1, G2",
+      "content": "# Surface Continuity\n\nWhen two surfaces meet at an edge, the **continuity** describes how smoothly they transition.\n\n## Continuity Levels\n\n| Level | Name | What It Means | Visual |\n|---|---|---|---|\n| **G0** | Positional | Surfaces share the same edge (touch) | Visible crease |\n| **G1** | Tangent | Surfaces share the same tangent direction at the edge | Smooth but may show highlight break |\n| **G2** | Curvature | Surfaces share the same curvature at the edge | Seamless highlight reflection |\n| **G3** | Curvature rate | Curvature changes at the same rate | Ultra-smooth (aerospace) |\n\n## Why Continuity Matters\n\n- **G0**: fine for functional parts that don't need visual quality\n- **G1**: good for most mechanical parts\n- **G2**: required for automotive body panels, consumer products\n- **G3**: required for aircraft surfaces (aerodynamic performance)\n\n## Knot Vectors\n\nA **knot vector** is a sequence of parameter values that defines how the curve is segmented:\n- **Uniform**: equal spacing between knots (simpler math)\n- **Non-uniform**: variable spacing (more control, the 'NU' in NURBS)\n- **Clamped**: the curve passes through the first and last control points\n\n## Weights\n\nEach control point has a **weight** that pulls the curve closer or further from it:\n- Weight = 1: standard influence (B-spline behaviour)\n- Weight > 1: curve is pulled closer to the control point\n- Weight = 0: control point has no influence\n- Variable weights create **rational** curves (the 'R' in NURBS) — needed for exact circles and conics\n\n> **Design tip:** For cosmetic surfaces (automotive, consumer products), always aim for G2 continuity minimum. Use curvature combs to verify continuity at surface boundaries."
+    },
+    {
+      "type": "quiz",
+      "id": "surface-quiz",
+      "title": "Knowledge Check: Surface Modelling",
+      "questions": [
+        {
+          "id": "smq1",
+          "text": "What does NURBS stand for?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "Non-Uniform Rational B-Splines",
+          "explanation": "NURBS = Non-Uniform Rational B-Splines. Non-uniform refers to variable knot spacing, rational to weighted control points, B-spline to the basis functions.",
+          "points": 1
+        },
+        {
+          "id": "smq2",
+          "text": "Match each continuity level to its visual result:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "G0"},
+            {"id": "b", "text": "G1"},
+            {"id": "c", "text": "G2"},
+            {"id": "d", "text": "G3"}
+          ],
+          "correctAnswer": "a:visible-crease,b:smooth-but-highlight-break,c:seamless-reflection,d:ultra-smooth-aerospace",
+          "explanation": "G0 has a visible crease, G1 is smooth but may break highlights, G2 gives seamless reflections, G3 is ultra-smooth for aerospace surfaces.",
+          "points": 1
+        },
+        {
+          "id": "smq3",
+          "text": "What degree NURBS curve is most commonly used in CAD systems?",
+          "type": "NUMERIC",
+          "correctAnswer": "3",
+          "tolerance": 0,
+          "unit": "",
+          "explanation": "Degree 3 (cubic) NURBS are the standard in most CAD systems, providing G2 curvature continuity with manageable complexity.",
+          "points": 1
+        },
+        {
+          "id": "smq4",
+          "text": "A NURBS curve does NOT necessarily pass through its control points. What pulls the curve into shape?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "The knot vector alone"},
+            {"id": "b", "text": "The control points act like magnets attracting the curve"},
+            {"id": "c", "text": "The curve is a straight line between control points"},
+            {"id": "d", "text": "The weights force the curve through each point"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Control points attract the curve like magnets but the curve only passes through the first and last control points (in clamped NURBS).",
+          "points": 1
+        },
+        {
+          "id": "smq5",
+          "text": "What continuity level is required for automotive body panels to ensure seamless paint reflections?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "G2",
+          "explanation": "G2 (curvature) continuity is the minimum for automotive body panels. It ensures seamless highlight reflections without visible breaks in the paint reflection.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "surface-exercise",
+      "title": "Exercise: Create a NURBS Curve",
+      "description": "Create and manipulate a NURBS curve to understand control points and weights.",
+      "instructions": [
+        "Create a degree-3 NURBS curve with 5 control points in a gentle S-shape",
+        "Observe how the curve is attracted to but does not pass through interior control points",
+        "Move one control point and observe the local effect on the curve",
+        "Increase the weight of one control point to pull the curve closer",
+        "Create a second curve that meets the first at G0 (positional continuity)",
+        "Modify the second curve to achieve G1 (tangent continuity)",
+        "Verify continuity using a curvature comb display"
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "NURBS curve created with 5 control points",
+        "Local control demonstrated by moving one point",
+        "Weight effect demonstrated",
+        "G1 continuity achieved at curve junction",
+        "Student explains difference between G0 and G1"
+      ]
+    }
+  ]
+}

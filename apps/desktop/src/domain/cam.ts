@@ -44,6 +44,17 @@ export type ToolpathStrategy =
   | { Pocket: { boundary: [number, number][]; step_over: number } }
   | { Drill: { positions: [number, number][]; peck_depth_mm: number; dwell_s: number } };
 
+export type CutterCompensation = "Off" | "Left" | "Right";
+export type WorkCoordinateSystem = "G54" | "G55" | "G56" | "G57" | "G58" | "G59";
+
+export type MultiAxisConfig = {
+  enable_4th_axis: boolean;
+  enable_5th_axis: boolean;
+  a_angle_deg: number;
+  b_angle_deg: number;
+  max_angular_velocity: number;
+};
+
 export type CamOperation = {
   id: string;
   name: string;
@@ -53,6 +64,11 @@ export type CamOperation = {
   safe_height_mm: number;
   feed_rate_mm_min: number;
   spindle_speed_rpm: number;
+  cutter_compensation: CutterCompensation;
+  work_coordinate: WorkCoordinateSystem;
+  multi_axis: MultiAxisConfig;
+  tool_length_compensation: boolean;
+  tool_length_offset_mm: number;
 };
 
 export type CamSetup = {

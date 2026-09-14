@@ -1,0 +1,130 @@
+{
+  "id": "lesson-boolean-ops",
+  "contentVersion": "2.1.0",
+  "schemaVersion": 1,
+  "moduleId": "boolean-ops-intro",
+  "title": "Boolean Operations: Union, Subtraction, Intersection",
+  "description": "Combine solids to create complex shapes. Boolean operations are the foundation of part design beyond primitives.",
+  "domain": "mechanical",
+  "level": "INTERMEDIATE",
+  "estimatedMinutes": 40,
+  "prerequisites": ["lesson-extrusion-practice"],
+  "learningObjectives": [
+    "Define union, subtraction, and intersection",
+    "Identify when to use each boolean type",
+    "Understand tool and target body concepts",
+    "Recognise common boolean failures"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": ["Boolean"],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "bool-intro",
+      "title": "What Are Boolean Operations?",
+      "content": "# Boolean Operations\n\n**Boolean operations** combine two or more 3D solids into a single solid using set-theory logic. They are named after the mathematician George Boole.\n\nIn CAD, there are three boolean operations:\n\n## Union (Add)\nMerges two overlapping solids into one. The overlapping volume is removed, and the result is a single combined body.\n\n**Use case:** Combining a shaft with a flange to create a single part.\n\n## Subtraction (Cut)\nRemoves one solid (the *tool*) from another (the *target*). The tool body disappears, and its volume is carved out of the target.\n\n**Use case:** Creating a hole in a plate by subtracting a cylinder.\n\n## Intersection (Common)\nKeeps only the volume where two solids overlap. Everything outside the overlap is discarded.\n\n**Use case:** Creating a complex curved surface by intersecting two simpler shapes.\n\n---\n\n## Key Concepts\n\n- **Target body**: the solid you want to modify\n- **Tool body**: the solid used to modify the target\n- **Overlap requirement**: booleans require the solids to intersect (touch or overlap)\n- **Order matters**: subtraction is not commutative (A − B ≠ B − A)"
+    },
+    {
+      "type": "text",
+      "id": "bool-engineering",
+      "title": "Boolean Operations in Engineering",
+      "content": "# Engineering Applications\n\n## When to Use Boolean Operations\n\nBoolean operations are used when a part cannot be created from a single extrusion or primitive:\n\n| Operation | Engineering Example | Why Booleans |\n|---|---|---|\n| **Union** | Bracket with boss | Combine two extrusions at an angle |\n| **Subtraction** | Bearing housing with bore | Cut a cylindrical hole in a block |\n| **Intersection** | Cam profile | Intersect two offset cylinders |\n\n## Boolean Workflow\n\n1. **Create the target body** — usually the main part shape\n2. **Create the tool body** — the shape to add, subtract, or intersect\n3. **Position the tool** — place it where the boolean should occur\n4. **Apply the boolean** — select operation type\n5. **Verify the result** — check for unexpected geometry\n\n## Common Failures\n\n- **No overlap**: the solids don't touch → operation has no effect\n- **Tangential contact**: solids touch at a single face → ambiguous result\n- **Self-intersecting tool**: the tool body has invalid geometry\n- **Degenerate edges**: very thin slivers from near-tangential operations\n\n> **Design tip:** Always create the tool body as a separate feature. This makes the model easier to modify later."
+    },
+    {
+      "type": "demonstration",
+      "id": "bool-demo",
+      "title": "Demo: Boolean Union",
+      "description": "Watch as two overlapping boxes are combined using a boolean union. Observe how the overlapping volume is merged into a single solid.",
+      "operationName": "Boolean",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW"
+    },
+    {
+      "type": "quiz",
+      "id": "bool-quiz",
+      "title": "Knowledge Check: Boolean Operations",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "Which boolean operation REMOVES the tool body from the target?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Union"},
+            {"id": "b", "text": "Subtraction"},
+            {"id": "c", "text": "Intersection"},
+            {"id": "d", "text": "Extrusion"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Subtraction (cut) removes the tool body's volume from the target. The tool body disappears after the operation.",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "What happens if two solids do NOT overlap when you try a boolean union?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "They are merged into one solid anyway"},
+            {"id": "b", "text": "An error occurs or the result is unchanged"},
+            {"id": "c", "text": "The smaller solid is deleted"},
+            {"id": "d", "text": "The solids are mirrored"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Boolean operations require the solids to overlap. If they don't touch, the operation has no effect or fails.",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "In a boolean subtraction, which body is the 'target'?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "The body that is removed"},
+            {"id": "b", "text": "The body that remains after the operation"},
+            {"id": "c", "text": "The body with the smaller volume"},
+            {"id": "d", "text": "The body that was created first"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "The target is the body you want to modify — it remains after the operation. The tool body's volume is carved out of the target.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "Boolean subtraction is commutative: A − B = B − A.",
+          "type": "TRUE_FALSE",
+          "correctAnswer": "false",
+          "explanation": "Subtraction is NOT commutative. A − B removes B's volume from A, while B − A removes A's volume from B. The results are completely different.",
+          "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "When two solids touch at a single face without overlapping, this is called ___.",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "tangential contact",
+          "explanation": "Tangential contact occurs when solids touch at a single face or edge without overlapping. This causes ambiguous boolean results and should be avoided.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "bool-exercise",
+      "title": "Exercise: Create a Bearing Housing",
+      "description": "Design a simple bearing housing using boolean operations: a block with a cylindrical bore and mounting holes.",
+      "instructions": [
+        "Create a rectangular block (100 × 80 × 60 mm) — this is the target body.",
+        "Create a cylinder (radius 25 mm, height 80 mm) positioned at the centre of the block — this is the tool body.",
+        "Apply a boolean SUBTRACTION to create the bearing bore.",
+        "Create four small cylinders (radius 5 mm) at the corners for mounting holes.",
+        "Apply boolean SUBTRACTION for each mounting hole.",
+        "Explain why boolean subtraction is the right choice for creating holes."
+      ],
+      "operationName": "Boolean",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW",
+      "validationCriteria": [
+        "Block and cylinder correctly positioned",
+        "Bore is centred in the block",
+        "Mounting holes are at corners",
+        "Student explains subtraction vs. union"
+      ]
+    }
+  ]
+}

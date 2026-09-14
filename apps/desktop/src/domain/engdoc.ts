@@ -135,7 +135,16 @@ export type TechnicalDrawing = {
   title_block: TitleBlock;
   views: ProjectedView[];
   dimensions: Dimension[];
+  sections: SectionCut[];
   bbox_mm: [number, number, number, number, number, number];
+};
+
+export type SectionCut = {
+  label: string;
+  plane_point: [number, number, number];
+  plane_normal: [number, number, number];
+  contour: [number, number][];
+  extent_mm: [number, number, number, number];
 };
 
 export async function generateDrawing(

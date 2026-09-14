@@ -358,6 +358,37 @@ impl SolidStruct for Solid {
 		))
 	}
 
+	fn draft_angle(
+		&self,
+		faces: &[u64],
+		pull_direction: [f64; 3],
+		angle: f64,
+		neutral_plane_origin: [f64; 3],
+		neutral_plane_normal: [f64; 3],
+	) -> Result<Self, Error> {
+		let mut history: Vec<u64> = Default::default();
+		let shape = ffi::builder_draft_angle(
+			&self.inner,
+			&faces.to_vec(),
+			pull_direction[0], pull_direction[1], pull_direction[2],
+			angle,
+			neutral_plane_origin[0], neutral_plane_origin[1], neutral_plane_origin[2],
+			neutral_plane_normal[0], neutral_plane_normal[1], neutral_plane_normal[2],
+			&mut history,
+		);
+		if shape.is_null() {
+			return Err(Error::DraftAngleFailed);
+		}
+		#[cfg(feature = "color")]
+		let colormap = self.remap_colormap(&shape, &history);
+		Ok(Solid::new(
+			shape,
+			#[cfg(feature = "color")]
+			colormap,
+			history,
+		))
+	}
+
 	// ==================== Sweep ====================
 
 	fn sweep<'a, 'b, 'c>(profile: impl IntoIterator<Item = &'a Edge>, spine: impl IntoIterator<Item = &'b Edge>, orient: ProfileOrient<'c>) -> Result<Self, Error> {

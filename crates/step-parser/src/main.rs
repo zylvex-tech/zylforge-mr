@@ -49,7 +49,7 @@ fn main() -> ExitCode {
                 std::io::stdin(),
                 std::io::stdout(),
             );
-            return ExitCode::from(code as u8);
+            ExitCode::from(code as u8)
         }
         "--step-parser" => {
             if args.len() != 3 {

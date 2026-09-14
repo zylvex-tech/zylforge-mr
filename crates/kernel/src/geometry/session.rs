@@ -418,6 +418,23 @@ impl SessionState {
                 let slot = self.alloc_slot(result);
                 Ok(ExecuteOutcome::Single(data, slot))
             }
+            "draft_angle" => {
+                let p: super::protocol::DraftAngleParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                let result = shape
+                    .draft_angle(
+                        &p.face_tshape_ids,
+                        p.pull_direction,
+                        p.angle_rad,
+                        p.neutral_plane_origin,
+                        p.neutral_plane_normal,
+                    )
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&result, "session:draft_angle")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(result);
+                Ok(ExecuteOutcome::Single(data, slot))
+            }
             other => Err(WorkerError::ProtocolUnknownOp {
                 op: other.to_string(),
             }),
@@ -1114,6 +1131,34 @@ impl SessionClient {
         input_slot: Option<&str>,
     ) -> KernelResult<super::isolated_parser::ShapeData> {
         self.request_raw("clean", json!({ "input_slot": input_slot }))
+    }
+
+    /// Apply draft angle to selected faces of the active body.
+    /// Uses BRepOffsetAPI_DraftAngle via the cadrum C++ bridge.
+    /// `face_tshape_ids` identifies which faces to draft by TShape address.
+    /// `pull_direction` is the mold pull axis [x, y, z].
+    /// `angle_rad` is the draft angle in radians.
+    /// `neutral_plane_origin` and `neutral_plane_normal` define the parting plane.
+    pub fn draft_angle(
+        &mut self,
+        face_tshape_ids: Vec<u64>,
+        pull_direction: [f64; 3],
+        angle_rad: f64,
+        neutral_plane_origin: [f64; 3],
+        neutral_plane_normal: [f64; 3],
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "draft_angle",
+            json!({
+                "face_tshape_ids": face_tshape_ids,
+                "pull_direction": pull_direction,
+                "angle_rad": angle_rad,
+                "neutral_plane_origin": neutral_plane_origin,
+                "neutral_plane_normal": neutral_plane_normal,
+                "input_slot": input_slot,
+            }),
+        )
     }
 
     /// Load an existing STEP file into a new slot. The input half of the replay

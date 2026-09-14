@@ -1242,6 +1242,42 @@ impl OcctShape {
         Self::from_verified_solid(result, "clean")
     }
 
+    /// Apply draft angle to selected faces of the solid.
+    ///
+    /// Uses OCCT's `BRepOffsetAPI_DraftAngle` to taper faces along the pull
+    /// direction. Only planar, cylindrical, and conical faces can be drafted;
+    /// non-draftable faces are silently skipped.
+    pub fn draft_angle(
+        self,
+        face_tshape_ids: &[u64],
+        pull_direction: [f64; 3],
+        angle_rad: f64,
+        neutral_plane_origin: [f64; 3],
+        neutral_plane_normal: [f64; 3],
+    ) -> KernelResult<Self> {
+        if face_tshape_ids.is_empty() {
+            return Err(KernelError::Geometry(
+                "DRAFT_ANGLE_NO_FACES: at least one face must be selected for draft".into(),
+            ));
+        }
+        if !angle_rad.is_finite() || angle_rad.abs() < 1e-12 {
+            return Err(KernelError::Geometry(
+                "DRAFT_ANGLE_INVALID: angle must be finite and non-zero".into(),
+            ));
+        }
+        let result = self
+            .solid
+            .draft_angle(
+                face_tshape_ids,
+                pull_direction,
+                angle_rad,
+                neutral_plane_origin,
+                neutral_plane_normal,
+            )
+            .map_err(|e| KernelError::Geometry(format!("DRAFT_ANGLE_FAILED: {e}")))?;
+        Self::from_verified_solid(result, "draft_angle")
+    }
+
     /// Sew gaps between adjacent face boundaries using cadrum's
     /// `BRepBuilderAPI_Sewing` wrapper (Gate 10).
     ///

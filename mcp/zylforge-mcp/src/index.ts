@@ -11,15 +11,20 @@
  * for a human to approve in the ZylForge app. This process never executes geometry
  * and never signs a certificate.
  *
+ * BRIDGE SELECTION: by default (ZYLFORGE_BRIDGE=auto), the server probes the local
+ * daemon's health endpoint and uses it if reachable; otherwise it falls back to the
+ * offline mock bridge. Set ZYLFORGE_BRIDGE=mock or ZYLFORGE_BRIDGE=http-daemon to
+ * override.
+ *
  * Usage:
- *   zylforge-mcp              start the MCP server on stdio (mock bridge by default)
+ *   zylforge-mcp              start the MCP server on stdio
  *   zylforge-mcp --selftest   run an offline smoke test and exit
  *   zylforge-mcp --help       print help
  *   zylforge-mcp --version    print version
  *
  * Environment:
- *   ZYLFORGE_BRIDGE     "mock" (default) | "http-daemon"
- *   ZYLFORGE_DAEMON_URL base URL for the future local daemon (default http://127.0.0.1:8787)
+ *   ZYLFORGE_BRIDGE     "auto" (default) | "mock" | "http-daemon"
+ *   ZYLFORGE_DAEMON_URL base URL for the local daemon (default http://127.0.0.1:8787)
  */
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -60,8 +65,8 @@ Usage:
   zylforge-mcp --version    print version
 
 Environment:
-  ZYLFORGE_BRIDGE      mock (default) | http-daemon
-  ZYLFORGE_DAEMON_URL  base URL for the future local daemon (default http://127.0.0.1:8787)
+  ZYLFORGE_BRIDGE      auto (default) | mock | http-daemon
+  ZYLFORGE_DAEMON_URL  base URL for the local daemon (default http://127.0.0.1:8787)
 `;
 
 /** An offline smoke test that exercises the mock bridge + provenance hashing. */
@@ -141,7 +146,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const bridge = createKernelBridge();
+  const bridge = await createKernelBridge();
   const server = buildServer(bridge);
   const transport = new StdioServerTransport();
   await server.connect(transport);

@@ -25,7 +25,21 @@ export type Vec2 = [number, number];
 /** A closed planar sketch profile, as authored. Serde tag = "profile". */
 export type ProfileValue =
   | { profile: "polygon"; points_mm: Vec3[] }
-  | { profile: "circle"; r_mm: number; normal: Vec3; center_mm: Vec3 };
+  | { profile: "circle"; r_mm: number; normal: Vec3; center_mm: Vec3 }
+  | {
+      profile: "ellipse";
+      a_mm: number;
+      b_mm: number;
+      normal: Vec3;
+      center_mm: Vec3;
+    }
+  | {
+      profile: "spline";
+      control_points_mm: Vec3[];
+      degree: number;
+      knots: number[];
+      weights: number[];
+    };
 
 /** Which edges an operation applies to, as authored. Serde tag = "edges". */
 export type EdgeSetValue =

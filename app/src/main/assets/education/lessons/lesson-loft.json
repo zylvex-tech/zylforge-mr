@@ -1,0 +1,132 @@
+{
+  "id": "lesson-loft",
+  "contentVersion": "2.1.0",
+  "schemaVersion": 1,
+  "moduleId": "loft-concepts",
+  "title": "Loft Operations: Blending Between Profiles",
+  "description": "Create complex shapes by blending between multiple cross-section profiles. Loft is essential for organic and transitional geometry.",
+  "domain": "mechanical",
+  "level": "INTERMEDIATE",
+  "estimatedMinutes": 45,
+  "prerequisites": ["lesson-hole-pattern"],
+  "learningObjectives": [
+    "Define loft as a blending operation between profiles",
+    "Understand profile ordering and alignment",
+    "Identify engineering applications for loft",
+    "Recognise loft failure modes"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": ["Loft"],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "loft-concept",
+      "title": "What Is a Loft?",
+      "content": "# Loft Operations\n\nA **loft** creates a 3D solid by blending between two or more cross-section profiles. Think of it as morphing from one shape to another along a path.\n\n## How Loft Works\n\n1. **Define two or more profiles** on different planes\n2. **The loft blends** between the profiles, creating a smooth transition\n3. **Optional: guide curves** control how the blending occurs\n\n## Loft vs. Extrusion\n\n| Feature | Profiles | Result |\n|---|---|---|\n| **Extrusion** | Single profile | Uniform cross-section |\n| **Loft** | Multiple profiles | Transitional cross-section |\n\n## Engineering Applications\n\n- **Turbine blades**: blend from root airfoil to tip airfoil\n- **Automotive body panels**: smooth transitions between cross-sections\n- **Piping**: transition from one pipe diameter to another\n- **Mould design**: complex cavity shapes\n- **Aerospace**: wing profiles that change from root to tip"
+    },
+    {
+      "type": "text",
+      "id": "loft-params",
+      "title": "Loft Parameters",
+      "content": "# Loft Parameters\n\n## Profiles\nThe cross-sections that define the loft. You need at least two profiles.\n\n- Each profile must be a closed 2D shape\n- Profiles should have the same number of vertices (for clean blending)\n- Profiles are lofted in order (first to last)\n\n## Guide Curves\nOptional curves that control how the loft transitions between profiles.\n\n- **Spine curve**: defines the path the loft follows\n- **Guide curves**: constrain the loft to pass through specific points\n- Without guide curves, the loft uses a straight-line interpolation\n\n## Alignment\nHow vertices on different profiles are matched:\n\n- **Automatic**: the software matches vertices by proximity\n- **Manual**: you specify which vertices connect to which\n- **By parameter**: vertices are matched by their position along the profile perimeter\n\n## Failure Modes\n\n- **Profile mismatch**: profiles have different numbers of vertices\n- **Self-intersection**: the lofted surface crosses itself\n- **Twist**: profiles are aligned incorrectly, creating a twisted solid"
+    },
+    {
+      "type": "demonstration",
+      "id": "loft-demo",
+      "title": "Demo: Loft Between Profiles",
+      "description": "Watch as a circular profile is lofted to a square profile, creating a smooth transitional shape.",
+      "operationName": "Loft",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW"
+    },
+    {
+      "type": "quiz",
+      "id": "loft-quiz",
+      "title": "Knowledge Check: Loft Operations",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "What is the minimum number of profiles needed for a loft?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "1"},
+            {"id": "b", "text": "2"},
+            {"id": "c", "text": "3"},
+            {"id": "d", "text": "4"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "A loft requires at least two profiles to blend between. A single profile would just be an extrusion.",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "When would you use a loft instead of an extrusion?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "When you need a uniform cross-section"},
+            {"id": "b", "text": "When you need to blend between different cross-sections"},
+            {"id": "c", "text": "When you need to create a hole"},
+            {"id": "d", "text": "When you need to round an edge"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Loft is used when the cross-section changes along the length of the part — for example, transitioning from a circle to a square.",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "What happens if two loft profiles have different numbers of vertices?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "mismatch",
+          "explanation": "Profile mismatch occurs when profiles have different numbers of vertices, causing the loft to fail or produce unexpected geometry. Profiles should have matching vertex counts.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "Match each loft failure mode to its cause:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Profile mismatch"},
+            {"id": "b", "text": "Self-intersection"},
+            {"id": "c", "text": "Twist"},
+            {"id": "d", "text": "Clean loft"}
+          ],
+          "correctAnswer": "a:different-vertices,b:surface-crosses,c:wrong-alignment,d:matching-vertices",
+          "explanation": "Different vertex counts cause profile mismatch, surface crossings cause self-intersection, wrong alignment causes twist, and matching vertices produce a clean loft.",
+          "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "A turbine blade is lofted from a root airfoil to a tip airfoil. Why is loft the correct operation?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "cross-section changes",
+          "explanation": "Turbine blades have different cross-sections at the root and tip — the airfoil shape changes along the span. Loft blends between these profiles smoothly.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "loft-exercise",
+      "title": "Exercise: Design a Reducer Pipe",
+      "description": "Design a pipe reducer that transitions from a large diameter to a small diameter using a loft operation.",
+      "instructions": [
+        "Create a circular profile (diameter 100 mm) on the XY plane at Z = 0.",
+        "Create a circular profile (diameter 60 mm) on the XY plane at Z = 150 mm.",
+        "Create a guide curve (a straight line connecting the centres of both circles).",
+        "Apply a LOFT operation between the two profiles using the guide curve.",
+        "Verify the result is a smooth tapered cylinder.",
+        "Explain why a loft is better than two separate cylinders for this application.",
+        "Discuss what would happen if you used a square profile instead of a circle."
+      ],
+      "operationName": "Loft",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW",
+      "validationCriteria": [
+        "Two circular profiles correctly positioned",
+        "Guide curve connecting profile centres",
+        "Loft produces smooth taper",
+        "Student explains why loft is appropriate",
+        "Student discusses cross-section change implications"
+      ]
+    }
+  ]
+}

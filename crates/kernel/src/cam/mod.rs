@@ -12,6 +12,78 @@ use serde::{Deserialize, Serialize};
 // Re-export key types
 pub use toolpath::{ToolpathPoint, ToolpathStrategy};
 
+/// Work coordinate system (G54–G59).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WorkCoordinateSystem {
+    G54,
+    G55,
+    G56,
+    G57,
+    G58,
+    G59,
+}
+
+impl std::fmt::Display for WorkCoordinateSystem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WorkCoordinateSystem::G54 => write!(f, "G54"),
+            WorkCoordinateSystem::G55 => write!(f, "G55"),
+            WorkCoordinateSystem::G56 => write!(f, "G56"),
+            WorkCoordinateSystem::G57 => write!(f, "G57"),
+            WorkCoordinateSystem::G58 => write!(f, "G58"),
+            WorkCoordinateSystem::G59 => write!(f, "G59"),
+        }
+    }
+}
+
+/// Cutter compensation mode (G41/G42).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CutterCompensation {
+    /// No compensation (G40).
+    Off,
+    /// Left compensation (G41).
+    Left,
+    /// Right compensation (G42).
+    Right,
+}
+
+impl std::fmt::Display for CutterCompensation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CutterCompensation::Off => write!(f, "G40"),
+            CutterCompensation::Left => write!(f, "G41"),
+            CutterCompensation::Right => write!(f, "G42"),
+        }
+    }
+}
+
+/// Multi-axis configuration for 4th/5th axis machining.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MultiAxisConfig {
+    /// Enable 4th axis (A-axis, rotation around X).
+    pub enable_4th_axis: bool,
+    /// Enable 5th axis (B-axis, rotation around Y).
+    pub enable_5th_axis: bool,
+    /// 4th axis angle in degrees (0 = no rotation).
+    pub a_angle_deg: f64,
+    /// 5th axis angle in degrees (0 = no rotation).
+    pub b_angle_deg: f64,
+    /// Maximum angular velocity in degrees/min.
+    pub max_angular_velocity: f64,
+}
+
+impl Default for MultiAxisConfig {
+    fn default() -> Self {
+        Self {
+            enable_4th_axis: false,
+            enable_5th_axis: false,
+            a_angle_deg: 0.0,
+            b_angle_deg: 0.0,
+            max_angular_velocity: 3600.0,
+        }
+    }
+}
+
 /// Stock definition: the raw material block to machine from.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StockDefinition {
@@ -133,6 +205,16 @@ pub struct CamOperation {
     pub feed_rate_mm_min: f64,
     /// Spindle speed in RPM (computed from feeds & speeds)
     pub spindle_speed_rpm: f64,
+    /// Cutter compensation mode (G41/G42).
+    pub cutter_compensation: CutterCompensation,
+    /// Work coordinate system (G54–G59).
+    pub work_coordinate: WorkCoordinateSystem,
+    /// Multi-axis configuration (4th/5th axis).
+    pub multi_axis: MultiAxisConfig,
+    /// Tool length compensation (G43) — apply tool length offset.
+    pub tool_length_compensation: bool,
+    /// Tool length offset value in mm (used with G43).
+    pub tool_length_offset_mm: f64,
 }
 
 impl CamOperation {
@@ -373,6 +455,11 @@ mod tests {
                 safe_height_mm: 5.0,
                 feed_rate_mm_min: 2000.0,
                 spindle_speed_rpm: 8000.0,
+                cutter_compensation: CutterCompensation::Off,
+                work_coordinate: WorkCoordinateSystem::G54,
+                multi_axis: MultiAxisConfig::default(),
+                tool_length_compensation: false,
+                tool_length_offset_mm: 0.0,
             }],
         };
         assert!(setup.validate().is_ok());

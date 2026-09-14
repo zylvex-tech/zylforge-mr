@@ -1,404 +1,410 @@
-# Troubleshooting: Geometry
+# Troubleshooting Geometry
 
-A comprehensive guide to diagnosing and resolving common geometry problems in
-ZylForge — from open shells and non-manifold edges to unit mismatches and
-import failures.
+Common geometry problems in ZylForge — why they happen, how to diagnose them,
+and how to fix them. This guide covers import errors, Boolean failures,
+fillet/chamfer issues, topology problems, and measurement discrepancies.
 
 ## Overview
 
-Geometry problems are the most common issues in ZylForge. They fall into
-these categories:
+Geometry problems fall into two categories:
 
-- **Shell validation**: Open shells, non-manifold edges, orientation issues
-- **Import failures**: Parser errors, size limits, format issues
-- **Unit mismatches**: Wrong scale due to unit declaration problems
-- **Operation failures**: Boolean, fillet, chamfer failures due to geometry issues
-- **Display issues**: Nothing renders, wrong appearance, artifacts
+1. **Input problems**: The geometry you're working with is invalid or unsuitable
+   for the operation you're trying to perform
+2. **Operation problems**: The operation itself failed due to parameter issues,
+   kernel limitations, or geometric impossibility
 
-This guide covers each category with symptoms, causes, and resolutions.
+This guide helps you diagnose which category your problem falls into and
+provides specific solutions for each case.
 
-## Shell Validation Issues
+## Import Problems
 
-### "Closed shell" but the shape looks odd
+### "Import failed: file not found"
 
-**Symptom**: The shell check passed — every boundary edge has two incident
-faces — but the shape looks wrong in the viewport.
+**Cause**: The file path is incorrect or the file doesn't exist.
 
-**Possible causes**:
-
-1. **Seam edges**: A cylinder has a lateral seam edge that is valid. The
-   validation panel should say "seam" not "boundary edge."
-
-2. **Self-intersecting faces**: Faces that pass through each other. The shell
-   is technically closed, but the geometry is invalid.
-
-3. **Tiny faces**: Extremely small faces that are hard to see in the viewport.
-   Check the model tree for faces with very small areas.
-
-**Resolution**:
-
-- Inspect faces and edges in the model tree
-- Check the validation panel for all checks, not just "closed shell"
-- If self-intersecting, fix in the source CAD system
-
-### "Open shell" or boundary edges reported
-
-**Symptom**: The validation panel reports "Open shell" or shows boundary edges.
-
-**Possible causes**:
-
-1. **Missing face**: A face is missing from the shell, leaving a gap
-2. **Misaligned edges**: Faces don't share edges properly — tiny gap
-3. **Import error**: The STEP file had geometry that didn't translate correctly
-4. **Source CAD issue**: The original model had gaps
-
-**Resolution**:
-
-1. Look for edges with incidence 1 (boundary edges) in the model tree
-2. These indicate where the gap is
-3. Check if a face is missing at that location
-4. Fix in the source CAD system and re-import
-5. If the gap is tiny, try increasing the topology tolerance
-
-**Example**:
-
-```text
-Box with missing top face:
-
-    ┌─────────────────┐
-    │                 │    Top face is missing.
-    │    Solid        │    Top edges are boundary edges (incidence 1).
-    │    interior     │    Shell is open.
-    │                 │
-    └────────────────
-
-Validation panel:
-  Closed shell:     ❌ FAIL
-  Boundary edges:   4  (the top four edges)
-  Watertight:       No
-```
-
-### Non-manifold edges
-
-**Symptom**: The validation panel reports non-manifold edges.
-
-**Possible causes**:
-
-1. **Overlapping bodies**: Two bodies share an edge without being boolean-unioned
-2. **Duplicated geometry**: The same face or edge exists multiple times
-3. **Source CAD issue**: The original model had non-manifold topology
-
-**Resolution**:
-
-1. Check for overlapping bodies in the model tree
-2. Boolean-union overlapping bodies
-3. If duplicated, remove the duplicate in the source CAD system
-4. Re-export and re-import
-
-**Example**:
-
-```text
-Non-manifold edge:
-
-    ┌──────────┐
-    │  Body 1  │
-    └────┬─────┘
-         │ Edge shared by 3 faces
-    ┌────┴─────┐
-    │  Body 2  │
-    └──────────┘
-
-Solution: Boolean union Body 1 and Body 2
-```
-
-### Orientation issues
-
-**Symptom**: Face normals point inward instead of outward.
-
-**Possible causes**:
-
-1. **Source CAD issue**: The original model had inconsistent normals
-2. **Import error**: The STEP translator reversed some normals
-
-**Resolution**:
-
-- Check face normals in the model tree (select a face, look at the normal vector)
-- If normals are inconsistent, fix in the source CAD system
-- Re-export and re-import
-
-## Import Failures
-
-### "File not found or inaccessible"
-
-**Symptom**: Import fails with "File not found or inaccessible."
-
-**Possible causes**:
-
-1. The file path is invalid
-2. The file is locked by another application
-3. The file was moved or deleted
-
-**Resolution**:
-
+**Solution**:
 - Verify the file exists at the specified path
-- Check that no other application has the file locked
-- Try copying the file to a different location
+- Check for typos in the path (especially on Windows: `\` vs `/`)
+- Try copying the file to a simpler path (e.g., `C:\temp\part.step`)
+- Ensure no other application has the file locked
 
-### "File exceeds size limit"
+### "Import failed: unsupported format"
 
-**Symptom**: Import fails with "File exceeds size limit."
+**Cause**: The file is not a STEP file.
 
-**Possible causes**:
+**Solution**:
+- ZylForge only imports STEP files (`.step` or `.stp`)
+- Convert your file to STEP using the originating CAD system
+- Check the file header in a text editor — STEP files start with
+  `ISO-10303-21;`
+- If the file has a `.step` extension but is actually another format, you'll
+  need to re-export from the source CAD system
 
-The file is larger than the configured maximum (default 500 MB).
+### "Import failed: invalid STEP format"
 
-**Resolution**:
+**Cause**: The file is corrupted or uses an unsupported STEP protocol.
 
-- Check the file size
+**Solution**:
+- Open the file in a text editor and verify it starts with `ISO-10303-21;`
+- Check that the file ends with `END-ISO-10303-21;`
+- Look for the `FILE_SCHEMA` line — ZylForge supports AP203 and AP214
+- Try re-exporting from the source CAD system
+- If the file is very large (>100 MB), try simplifying the geometry first
+
+### "Import failed: file exceeds size limit"
+
+**Cause**: The file is larger than the configured maximum (default 500 MB).
+
+**Solution**:
+- Check the file size — a 500 MB STEP file is extremely large
 - Increase the limit in Settings → Import → Max file size
-- Consider simplifying the geometry in the source CAD system
+- Simplify the geometry in the source CAD system
+- Export only the parts you need, not the entire assembly
 
-### "Parser timeout"
+### "Import failed: parser timeout"
 
-**Symptom**: Import fails with "Parser timeout."
+**Cause**: The parser took longer than the configured maximum (default 120
+seconds).
 
-**Possible causes**:
-
-The parser took longer than the configured maximum (default 120 seconds).
-
-**Resolution**:
-
+**Solution**:
 - The file may have an extremely high entity count
 - Increase the timeout in Settings → Import → Max parse time
-- Consider simplifying the geometry in the source CAD system
+- Simplify the geometry in the source CAD system
+- Try importing on a machine with more RAM
 
-### "Invalid STEP format"
+### "Shell not closed after import"
 
-**Symptom**: Import fails with "Invalid STEP format."
+**Cause**: The imported geometry is a surface model, not a solid.
 
-**Possible causes**:
+**Solution**:
+- Open shells cannot be used for volume-based operations (Boolean, FEA)
+- Check for missing faces or gaps in the source CAD model
+- Some CAD systems can auto-repair open shells before export
+- In ZylForge, you can try to close the shell by creating faces to fill gaps
+  and sewing them together
 
-1. The file is not actually a STEP file
-2. The file is corrupted
-3. The file uses an unsupported STEP protocol
+### Volume doesn't match expectations after import
 
-**Resolution**:
+**Cause**: Unit mismatch between the STEP file and your expectations.
 
-- Verify the file is actually a STEP file (open in text editor — should start
-  with `ISO-10303-21;`)
-- Try re-exporting from the source CAD system
-- Check that the file extension is `.step` or `.stp`
+**Solution**:
+- Check the file header for unit declarations:
+  - `SI_UNIT(.MILLI., .METRE.)` = millimeters
+  - `SI_UNIT(*, .METRE.)` = meters
+  - `CONVERSION_BASED_UNIT` = inches or custom units
+- If the file uses meters, the volume will be 10⁹ times too small
+- If the file uses inches, the volume will be 16,387 times too small
+  (25.4³ = 16,387)
+- ZylForge converts automatically if the units are declared; if not declared,
+  it assumes millimeters
 
-### Nothing renders after import
+## Boolean Operation Problems
 
-**Symptom**: Import succeeds but nothing appears in the viewport.
+### "Boolean failed: bodies do not intersect"
 
-**Possible causes**:
+**Cause**: The two bodies don't overlap, so there's nothing to subtract or
+intersect.
 
-1. **Empty file**: The STEP file has no geometry
-2. **Wrong units**: The geometry is so small it's invisible
-3. **Display issue**: The viewport camera is not pointed at the geometry
-4. **Parser rejection**: The model was rejected but the error wasn't shown
+**Solution**:
+- Check that the tool body actually overlaps the target body
+- Use the Measurement Panel to verify both bodies' bounding boxes
+- Move the tool body closer to the target body using Translate
+- Verify you're using the correct operation (subtract vs union vs intersect)
 
-**Resolution**:
+### "Boolean failed: non-manifold result"
 
-1. Check the status panel for import errors
-2. Try "Fit View" (`F`) to fit the viewport to the geometry
-3. Check the Measurement Panel — does it show any faces/edges?
-4. Check the model tree — does it list any bodies?
+**Cause**: The Boolean operation would create non-manifold geometry (edges
+shared by 3+ faces).
 
-## Unit Mismatches
+**Solution**:
+- This usually happens when the tool body is tangent to the target body
+  (touching at a single point or along an edge)
+- Move the tool body slightly so it clearly overlaps or is clearly separated
+- If you're trying to create a tangent Boolean, consider using a small overlap
+  instead
 
-### Part appears 25.4× too large
+### "Boolean failed: invalid input geometry"
 
-**Symptom**: Every dimension is 25.4× larger than expected.
+**Cause**: One or both input bodies are not valid solids.
 
-**Cause**: The STEP file was authored in inches but ZylForge interpreted it
-as millimetres. 25.4 is exactly the inch-to-mm conversion factor.
+**Solution**:
+- Check that both bodies are watertight (closed shells)
+- Check that both bodies are manifold (no edges shared by 3+ faces)
+- Repair any topology issues before attempting the Boolean
+- Try importing the problematic body again
 
-**Resolution**:
+### Boolean result has unexpected topology
 
-1. Check the STEP file header for unit declarations
-2. If units are not declared, ZylForge assumes millimetres
-3. In the source CAD system, ensure units are declared in the STEP export
-4. Or manually scale the geometry: `Scale = 1/25.4`
+**Cause**: The Boolean operation succeeded, but the result has more or fewer
+faces than expected.
 
-**Example**:
+**Explanation**: Boolean operations can create complex topology. When a
+cylinder intersects a flat face, the result includes:
+- The original flat face (trimmed)
+- The cylindrical face (trimmed)
+- The circular edge where they meet
 
-```text
-Expected bounding box: 100 × 50 × 20 mm
-Actual bounding box:   2540 × 1270 × 508 mm
-Ratio: 25.4× (exactly the inch-to-mm conversion)
+This is correct, even if it looks different from what you expected.
 
-Fix: Re-export from source with units declared, or scale by 1/25.4
-```
+## Fillet and Chamfer Problems
 
-### Part appears 1000× too large
-
-**Symptom**: Every dimension is 1000× larger than expected.
-
-**Cause**: The STEP file was authored in metres but ZylForge interpreted it
-as millimetres.
-
-**Resolution**:
-
-1. Check the STEP file header for unit declarations
-2. Re-export from source with millimetre units
-3. Or scale by 0.001
-
-### Part appears too small
-
-**Symptom**: The geometry is extremely small or invisible.
-
-**Possible causes**:
-
-1. The STEP file was authored in millimetres but ZylForge interpreted it as
-   metres
-2. The geometry is actually very small
-
-**Resolution**:
-
-1. Check the bounding box in the Measurement Panel
-2. If dimensions are 0.001× expected, the units are wrong
-3. Re-export from source with correct unit declarations
-
-## Operation Failures
-
-### Boolean fails: "Open shell"
-
-**Symptom**: Boolean operation fails with "Open shell" error.
-
-**Cause**: One or both operands are not watertight.
-
-**Resolution**:
-
-1. Check both bodies for watertightness
-2. Fix the open shell in the source CAD system
-3. Re-import and try again
-
-### Boolean fails: "No intersection"
-
-**Symptom**: Boolean subtract/intersect fails with "No intersection."
-
-**Cause**: The tool body doesn't intersect the base body.
-
-**Resolution**:
-
-1. Check that the tool body actually overlaps the base body
-2. Check the positions — the tool may be in the wrong location
-3. Translate the tool body to the correct position
-
-### Fillet fails: "Radius too large"
-
-**Symptom**: Fillet fails with "Radius too large."
+### "Fillet failed: radius too large"
 
 **Cause**: The fillet radius is larger than the geometry can accommodate.
 
-**Resolution**:
+**Solution**:
+- Reduce the fillet radius
+- Check the shortest edge in the geometry — the fillet radius must be less
+  than half the shortest edge length
+- For internal corners, the fillet radius must be less than the corner's
+  inscribed circle radius
 
-1. Reduce the fillet radius
-2. Check the geometry — very small features can't have large fillets
-3. Try filleting individual edges instead of all edges
+### "Fillet failed: topology not supported"
 
-### Chamfer fails: "Distance too large"
+**Cause**: The fillet algorithm cannot handle the requested topology.
 
-**Symptom**: Chamfer fails with "Distance too large."
+**Solution**:
+- Try filleting fewer edges at once (select specific edges instead of "all")
+- Avoid filleting edges that meet at complex vertices (where 4+ edges meet)
+- Try a smaller radius first, then increase gradually
+
+### "Chamfer failed: distance too large"
 
 **Cause**: The chamfer distance is larger than the geometry can accommodate.
 
-**Resolution**:
+**Solution**:
+- Reduce the chamfer distance
+- Check the shortest edge — the chamfer distance must be less than the edge
+  length
+- For internal corners, the chamfer distance must be less than the corner's
+  minimum dimension
 
-1. Reduce the chamfer distance
-2. Check the geometry — very small features can't have large chamfers
-3. Try chamfering individual edges instead of all edges
+### Fillet creates unexpected faces
 
-## Display Issues
+**Explanation**: Filleting an edge replaces it with a cylindrical blend face.
+Filleting all edges of a box adds 12 cylindrical faces + 8 vertex blend faces.
+This is correct — the fillet is working as expected.
 
-### Viewport is black
+## Topology Problems
 
-**Symptom**: The viewport shows nothing (black background).
+### "Non-manifold topology detected"
 
-**Possible causes**:
+**Cause**: Some edges are shared by more than 2 faces.
 
-1. WebGL is not available
-2. The camera is pointing away from the geometry
-3. The geometry is too small or too large
+**Explanation**: In a valid solid, every edge is shared by exactly 2 faces
+(incident-2). Non-manifold edges (shared by 3+ faces) indicate a topology
+error.
 
-**Resolution**:
+**Solution**:
+- This is usually a geometry quality issue from the source CAD system
+- Try repairing the geometry in the source system before re-importing
+- Some non-manifold topology is harmless for display but causes problems
+  with Boolean operations
 
-1. Check that your GPU drivers are up to date
-2. Try "Fit View" (`F`) to reset the camera
-3. Check the console for WebGL errors
+### "Boundary edges detected"
+
+**Cause**: Some edges are shared by only 1 face (open edges).
+
+**Explanation**: In a closed solid, every edge should be shared by exactly 2
+faces. Boundary edges indicate gaps in the shell.
+
+**Solution**:
+- Check for missing faces in the model tree
+- Try to identify where the gap is (look for edges with only 1 face)
+- Create faces to fill the gaps and sew them together
+- Re-import the geometry from the source CAD system
+
+### "Self-intersection detected"
+
+**Cause**: Some faces overlap or intersect each other.
+
+**Explanation**: Self-intersections create ambiguous geometry — the kernel
+can't determine which side of the face is "inside" and which is "outside."
+
+**Solution**:
+- This is usually a geometry quality issue from the source CAD system
+- Try repairing the geometry in the source system
+- Simplify the geometry to remove the self-intersection
+
+## Measurement Problems
+
+### Volume is 0
+
+**Cause**: The geometry is not a solid (it's a surface or wireframe).
+
+**Solution**:
+- Check that you have a closed shell (watertight)
+- Check that the geometry is a solid, not a surface model
+- Try creating a new solid from the geometry using Boolean operations
+
+### Volume is negative
+
+**Cause**: The shell orientation is inverted (normals point inward).
+
+**Solution**:
+- This is rare but can happen with imported geometry
+- The kernel should auto-correct orientation, but if it doesn't, try
+  re-importing the geometry
+- Check the face normals in the Model Tree
+
+### Volume doesn't match hand calculation
+
+**Cause**: Usually a unit mismatch or arithmetic error.
+
+**Solution**:
+- Check units: ZylForge uses millimeters. A 10 cm box is 100 mm, not 10.
+- Check your arithmetic: V = L × W × H for a box, V = π × r² × h for a
+  cylinder
+- Check for fillets and chamfers: they remove material, reducing volume
+- If the discrepancy is very small (<0.1%), it may be floating-point precision
+
+### Face count doesn't match expectations
+
+**Cause**: The topology is different from what you expected.
+
+**Explanation**: A box has 6 faces, but a box with a fillet on all 12 edges
+has 6 + 12 + 8 = 26 faces (original + edge blends + vertex blends). A box
+with 4 holes has 6 + 4 cylindrical faces = 10 faces.
+
+**Solution**:
+- Count carefully, accounting for all features
+- Use the Model Tree to inspect each face
+- Remember that fillets, chamfers, and holes add faces
+
+### Edge count doesn't match expectations
+
+**Cause**: The topology is different from what you expected.
+
+**Explanation**: A box has 12 edges. Filleting all edges replaces each edge
+with 2 new edges + the blend face's edges. The exact count depends on the
+fillet algorithm's vertex treatment.
+
+**Solution**:
+- Use the Model Tree to inspect each edge
+- Count edges per face and sum them (shared edges are counted once)
+- Remember that Euler's formula relates faces, edges, and vertices:
+  V - E + F = 2 (for a genus-0 solid)
+
+## Display Problems
+
+### Viewport is blank
+
+**Cause**: No geometry is loaded, or the camera is pointed in the wrong
+direction.
+
+**Solution**:
+- Check that the kernel is connected (status bar)
+- Check that you have created or imported geometry
+- Press `F` to fit the viewport to all geometry
+- Check that the viewport is not in wireframe mode with no wireframe visible
 
 ### Geometry appears transparent
 
-**Symptom**: The geometry appears transparent or ghosted.
+**Cause**: The material's opacity is set to less than 1.
 
-**Possible causes**:
+**Solution**:
+- Check the material settings in the viewport controls
+- Ensure the geometry is a solid, not a surface model
+- Try toggling wireframe mode (`W`) to see if the geometry is there
 
-1. The render mode is set to wireframe
-2. The geometry has very thin features
+### Geometry has black faces
 
-**Resolution**:
+**Cause**: Some faces have inverted normals (pointing inward instead of
+outward).
 
-1. Press `W` to toggle wireframe mode
-2. Check the render settings in View menu
+**Solution**:
+- This is usually a display issue, not a geometry issue
+- Try rotating the view to see if the faces appear correct from another angle
+- If the geometry is imported, re-import it — the source CAD system may have
+  exported inverted normals
 
-### Artifacts in the viewport
+### Geometry is very small or very large
 
-**Symptom**: The viewport shows visual artifacts (z-fighting, flickering).
+**Cause**: Unit mismatch during import, or the geometry was created with wrong
+dimensions.
 
-**Possible causes**:
+**Solution**:
+- Press `F` to fit the viewport — if the geometry is very small or very large,
+  you'll see the bounding box
+- Check the Measurement Panel for the bounding box dimensions
+- If the dimensions are wrong, check the import units or the operation
+  parameters
 
-1. **Z-fighting**: Two faces are at the same depth
-2. **Tessellation**: The render mesh has issues
-3. **GPU issue**: The GPU is struggling with the geometry
+## Operation Problems
 
-**Resolution**:
+### "Operation failed: no active body"
 
-1. Check for overlapping faces in the model tree
-2. Try increasing the tessellation tolerance
-3. Update GPU drivers
+**Cause**: You're trying to apply an operation but no body is active.
 
-## Diagnostic Commands
+**Solution**:
+- Create a body first (Box, Cylinder, or Import)
+- Or activate an existing body by clicking it in the viewport or Model Tree
 
-### Check Shell Validation
+### "Operation failed: kernel not connected"
 
-```typescript
-invokeCommand("get_topology_summary", {})
-// Returns: TopologySummary with face_count, edge_count, is_closed, etc.
-```
+**Cause**: The OCCT kernel process is not running.
 
-### Check Volume
+**Solution**:
+- Close and reopen ZylForge
+- Check that no other ZylForge instance is running
+- Check the system log for kernel errors
+- Verify your system meets the minimum requirements
 
-```typescript
-invokeCommand("measure_shape", {})
-// Returns: ShapeResult with volume_mm3, area_mm2, etc.
-```
+### "Operation failed: invalid parameters"
 
-### Check Import Status
+**Cause**: The operation parameters are invalid.
 
-```typescript
-invokeCommand("import_step_status", {})
-// Returns: ImportStatus with success, warnings, errors
-```
+**Solution**:
+- Check that all dimensions are positive
+- Check that angles are in the correct range (0-360° or 0-2π)
+- Check that fillet/chamfer radii are less than half the shortest edge
+- Read the error message for specific guidance
+
+## AI-Related Problems
+
+### "AI provider not configured"
+
+**Cause**: No AI provider API key is set.
+
+**Solution**:
+- Go to Settings → AI
+- Enter your API key for at least one provider
+- Click "Test Connection" to verify the key works
+
+### "AI tool call failed"
+
+**Cause**: The AI requested a tool call that the kernel rejected.
+
+**Solution**:
+- Read the error message — it usually explains why the tool call failed
+- Common causes: invalid parameters, no active body, kernel not connected
+- Try rephrasing your request to the AI
+
+### AI's numbers don't match the kernel
+
+**Cause**: The AI's text estimates are approximate; the kernel's measurements
+are exact.
+
+**Solution**:
+- Always trust the kernel's measurements over the AI's text
+- The AI may round or estimate; the kernel computes exactly
+- If you need exact numbers, ask the AI to request a measurement tool call
+
+## Getting Help
+
+If you can't resolve a geometry problem:
+
+1. **Check the error message**: It usually contains specific guidance
+2. **Check this guide**: Your problem may be covered above
+3. **Ask the AI**: The AI assistant can help diagnose geometry issues
+4. **Check the kernel log**: The kernel logs detailed error information
+5. **Simplify**: Try simplifying the geometry to isolate the problem
+6. **Re-import**: If the geometry was imported, try re-importing it
 
 ## Related Articles
 
-- [Geometry Basics](/help/concepts/geometry-basics) — B-Rep fundamentals
-- [Watertightness](/help/concepts/watertightness) — Shell closure checks
-- [Validation Basics](/help/concepts/validation-basics) — How geometry is validated
-- [Topology](/help/concepts/topology) — The full topological model
-- [STEP Import](/help/tutorials/importing-cad) — Importing STEP files
-- [Performance](/help/troubleshooting/performance) — Performance troubleshooting
-
-## Media Placeholders
-
-- `troubleshoot-open-shell.png` — Open shell with boundary edges highlighted
-- `troubleshoot-non-manifold.png` — Non-manifold edge example
-- `troubleshoot-unit-mismatch.png` — Unit mismatch (25.4× too large)
-- `troubleshoot-missing-face.png` — Box with missing face
-- `troubleshoot-boolean-fail.png` — Boolean operation failure
-- `troubleshoot-fillet-fail.png` — Fillet operation failure
-- `troubleshoot-viewport-black.png` — Black viewport
-- `troubleshoot-validation-panel.png` — Validation panel with all checks
+- [Geometry Basics](/help/concepts/geometry-basics) — Understanding BREP solids
+- [Topology](/help/concepts/topology) — The topological hierarchy
+- [Watertightness](/help/concepts/watertightness) — Shell closure validation
+- [Importing CAD](/help/tutorials/importing-cad) — STEP import in detail
+- [AI Assistant Tutorial](/help/tutorials/ai-assistant) — Using the AI engineer

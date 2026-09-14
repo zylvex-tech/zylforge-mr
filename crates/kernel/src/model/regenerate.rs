@@ -266,14 +266,29 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             }))
         }
         FeatureKind::DraftAngle => {
-            // Draft requires a cadrum extension (BRepOffsetAPI_DraftAngle) that
-            // does not exist in 0.8.16. Return a clear error during regeneration.
-            Err(ModelError::V3Schema(
-                "DraftAngle regeneration requires a cadrum C++ wrapper for \
-                 BRepOffsetAPI_DraftAngle that does not exist in cadrum 0.8.16. \
-                 Suppress this feature until the vendor crate is extended."
-                    .into(),
-            ))
+            // Draft angle is now implemented via BRepOffsetAPI_DraftAngle
+            // in the cadrum C++ bridge. Extract parameters and build the planned op.
+            let face_ids: Vec<u64> = feature
+                .parameters
+                .iter()
+                .filter(|(k, _)| k.starts_with("face_"))
+                .filter_map(|(_, v)| {
+                    if let ParameterValue::Literal { number } = v {
+                        Some(*number as u64)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            let angle_rad = resolve_role(model, &feature.id, &feature.parameters, "angle_rad")?;
+            let pdx = resolve_role(model, &feature.id, &feature.parameters, "pull_dir_x")?;
+            let pdy = resolve_role(model, &feature.id, &feature.parameters, "pull_dir_y")?;
+            let pdz = resolve_role(model, &feature.id, &feature.parameters, "pull_dir_z")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::DraftAngle {
+                face_ids,
+                angle_rad,
+                pull_direction: [pdx, pdy, pdz],
+            }))
         }
         FeatureKind::RectPattern => {
             let d1x = resolve_role(model, &feature.id, &feature.parameters, "dir1_x")?;

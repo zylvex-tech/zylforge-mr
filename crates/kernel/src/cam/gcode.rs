@@ -1,32 +1,95 @@
 //! G-code generator.
 //!
-//! Converts toolpath points into standard G-code (G0/G1, M3/M5, F, S).
+//! Converts toolpath points into standard G-code (G0/G1, G2/G3, M3/M5, F, S).
+//! Supports cutter compensation (G41/G42), work coordinate systems (G54–G59),
+//! tool length compensation (G43), and 4th/5th axis positioning (A/B).
 //! Follows LinuxCNC / GRBL compatible conventions.
 
 use super::toolpath::{MoveType, ToolpathPoint};
+use super::{CutterCompensation, WorkCoordinateSystem, MultiAxisConfig};
 
-/// Generate G-code lines from a toolpath.
+/// Configuration for G-code generation.
+#[derive(Debug, Clone)]
+pub struct GcodeConfig {
+    /// Tool number (T command).
+    pub tool_number: u32,
+    /// Program number (O command).
+    pub program_number: u32,
+    /// Cutter compensation mode (G41/G42).
+    pub cutter_compensation: CutterCompensation,
+    /// Work coordinate system (G54–G59).
+    pub work_coordinate: WorkCoordinateSystem,
+    /// Enable tool length compensation (G43).
+    pub tool_length_compensation: bool,
+    /// Tool length offset in mm (H command value).
+    pub tool_length_offset_mm: f64,
+    /// Multi-axis configuration (4th/5th axis).
+    pub multi_axis: MultiAxisConfig,
+    /// Enable coolant (M8 flood).
+    pub coolant_on: bool,
+}
+
+impl Default for GcodeConfig {
+    fn default() -> Self {
+        Self {
+            tool_number: 1,
+            program_number: 1,
+            cutter_compensation: CutterCompensation::Off,
+            work_coordinate: WorkCoordinateSystem::G54,
+            tool_length_compensation: false,
+            tool_length_offset_mm: 0.0,
+            multi_axis: MultiAxisConfig::default(),
+            coolant_on: false,
+        }
+    }
+}
+
+/// Generate G-code lines from a toolpath with full CNC configuration.
 ///
 /// The header includes safety commands (G21 metric, G90 absolute, G17 XY plane).
 /// The footer includes M5 spindle stop and M30 program end.
-pub fn generate_gcode(
+pub fn generate_gcode_with_config(
     toolpath: &[ToolpathPoint],
-    tool_number: u32,
-    program_number: u32,
+    config: &GcodeConfig,
 ) -> Vec<String> {
     let mut lines = Vec::new();
 
     // Header
-    lines.push(format!("O{:04} (ZylForge CAM Program)", program_number));
+    lines.push(format!("O{:04} (ZylForge CAM Program)", config.program_number));
     lines.push("G21 (metric, mm)".into());
     lines.push("G90 (absolute positioning)".into());
     lines.push("G17 (XY plane)".into());
     lines.push("G40 G80 (cancel cutter comp, cancel canned cycles)".into());
+    lines.push(format!("{} (work coordinate system)", config.work_coordinate));
     lines.push(String::new());
 
     // Tool change
-    lines.push(format!("T{} M6 (tool change)", tool_number));
+    lines.push(format!("T{} M6 (tool change)", config.tool_number));
     lines.push(String::new());
+
+    // Tool length compensation (G43)
+    if config.tool_length_compensation {
+        lines.push(format!(
+            "G43 H{} Z{:.4} (tool length compensation)",
+            config.tool_number, config.tool_length_offset_mm
+        ));
+    }
+
+    // Cutter compensation (G41/G42)
+    match config.cutter_compensation {
+        CutterCompensation::Off => {}
+        CutterCompensation::Left => {
+            lines.push(format!("G41 D{} (cutter compensation left)", config.tool_number));
+        }
+        CutterCompensation::Right => {
+            lines.push(format!("G42 D{} (cutter compensation right)", config.tool_number));
+        }
+    }
+
+    // Coolant control
+    if config.coolant_on {
+        lines.push("M8 (coolant flood on)".into());
+    }
 
     let mut current_feed = 0.0f64;
     let mut current_spindle = 0.0f64;
@@ -45,7 +108,14 @@ pub fn generate_gcode(
 
         match pt.move_type {
             MoveType::Rapid => {
-                lines.push(format!("G0 X{:.4} Y{:.4} Z{:.4}", pt.x, pt.y, pt.z));
+                let mut line = format!("G0 X{:.4} Y{:.4} Z{:.4}", pt.x, pt.y, pt.z);
+                if config.multi_axis.enable_4th_axis {
+                    line.push_str(&format!(" A{:.4}", config.multi_axis.a_angle_deg));
+                }
+                if config.multi_axis.enable_5th_axis {
+                    line.push_str(&format!(" B{:.4}", config.multi_axis.b_angle_deg));
+                }
+                lines.push(line);
             }
             MoveType::Linear | MoveType::Plunge => {
                 // Set feed rate if changed
@@ -54,6 +124,12 @@ pub fn generate_gcode(
                     current_feed = pt.feed_rate_mm_min;
                 }
                 let mut line = format!("G1 X{:.4} Y{:.4} Z{:.4}", pt.x, pt.y, pt.z);
+                if config.multi_axis.enable_4th_axis {
+                    line.push_str(&format!(" A{:.4}", config.multi_axis.a_angle_deg));
+                }
+                if config.multi_axis.enable_5th_axis {
+                    line.push_str(&format!(" B{:.4}", config.multi_axis.b_angle_deg));
+                }
                 if let Some(ref comment) = pt.comment {
                     line.push_str(&format!(" ({})", comment));
                 }
@@ -62,7 +138,40 @@ pub fn generate_gcode(
             MoveType::Retract => {
                 lines.push(format!("G0 Z{:.4}", pt.z));
             }
+            MoveType::ArcCw {
+                center_offset,
+                end_x,
+                end_y,
+            } => {
+                if pt.feed_rate_mm_min > 0.0 && (pt.feed_rate_mm_min - current_feed).abs() > 0.1 {
+                    lines.push(format!("F{:.1}", pt.feed_rate_mm_min));
+                    current_feed = pt.feed_rate_mm_min;
+                }
+                lines.push(format!(
+                    "G2 X{:.4} Y{:.4} Z{:.4} I{:.4} J{:.4}",
+                    end_x, end_y, pt.z, center_offset[0], center_offset[1]
+                ));
+            }
+            MoveType::ArcCcw {
+                center_offset,
+                end_x,
+                end_y,
+            } => {
+                if pt.feed_rate_mm_min > 0.0 && (pt.feed_rate_mm_min - current_feed).abs() > 0.1 {
+                    lines.push(format!("F{:.1}", pt.feed_rate_mm_min));
+                    current_feed = pt.feed_rate_mm_min;
+                }
+                lines.push(format!(
+                    "G3 X{:.4} Y{:.4} Z{:.4} I{:.4} J{:.4}",
+                    end_x, end_y, pt.z, center_offset[0], center_offset[1]
+                ));
+            }
         }
+    }
+
+    // Cancel cutter compensation before retract
+    if config.cutter_compensation != CutterCompensation::Off {
+        lines.push("G40 (cancel cutter compensation)".into());
     }
 
     // Footer
@@ -70,11 +179,31 @@ pub fn generate_gcode(
     if spindle_on {
         lines.push("M5 (spindle stop)".into());
     }
+    if config.coolant_on {
+        lines.push("M9 (coolant off)".into());
+    }
     lines.push("G0 Z50.0 (retract to safe Z)".into());
     lines.push("G0 X0 Y0 (return to origin)".into());
     lines.push("M30 (program end)".into());
 
     lines
+}
+
+/// Generate G-code lines from a toolpath.
+///
+/// The header includes safety commands (G21 metric, G90 absolute, G17 XY plane).
+/// The footer includes M5 spindle stop and M30 program end.
+pub fn generate_gcode(
+    toolpath: &[ToolpathPoint],
+    tool_number: u32,
+    program_number: u32,
+) -> Vec<String> {
+    let config = GcodeConfig {
+        tool_number,
+        program_number,
+        ..Default::default()
+    };
+    generate_gcode_with_config(toolpath, &config)
 }
 
 /// Compute total distance and time estimate from a toolpath.
@@ -88,10 +217,8 @@ pub fn compute_toolpath_stats(toolpath: &[ToolpathPoint]) -> (f64, f64, u32, u32
     if let Some(first) = toolpath.first() {
         match first.move_type {
             MoveType::Rapid => rapid_count += 1,
-            MoveType::Linear | MoveType::Plunge => {
-                if first.feed_rate_mm_min > 0.0 {
-                    cutting_count += 1;
-                }
+            MoveType::Linear | MoveType::Plunge if first.feed_rate_mm_min > 0.0 => {
+                cutting_count += 1;
             }
             _ => {}
         }
@@ -118,6 +245,57 @@ pub fn compute_toolpath_stats(toolpath: &[ToolpathPoint]) -> (f64, f64, u32, u32
     }
 
     (total_distance, total_time, rapid_count, cutting_count)
+}
+
+/// Generate a multi-axis move command (G0 or G1 with A/B axis).
+pub fn format_multi_axis_move(
+    x: f64,
+    y: f64,
+    z: f64,
+    a_angle: Option<f64>,
+    b_angle: Option<f64>,
+    is_rapid: bool,
+) -> String {
+    let g_code = if is_rapid { "G0" } else { "G1" };
+    let mut line = format!("{} X{:.4} Y{:.4} Z{:.4}", g_code, x, y, z);
+    if let Some(a) = a_angle {
+        line.push_str(&format!(" A{:.4}", a));
+    }
+    if let Some(b) = b_angle {
+        line.push_str(&format!(" B{:.4}", b));
+    }
+    line
+}
+
+/// Generate work coordinate system command (G54–G59).
+pub fn work_coordinate_command(wcs: &WorkCoordinateSystem) -> String {
+    format!("{} (work coordinate system)", wcs)
+}
+
+/// Generate cutter compensation command (G41/G42).
+pub fn cutter_compensation_command(comp: &CutterCompensation, tool_number: u32) -> String {
+    match comp {
+        CutterCompensation::Off => "G40 (cancel cutter compensation)".to_string(),
+        CutterCompensation::Left => format!("G41 D{} (cutter compensation left)", tool_number),
+        CutterCompensation::Right => format!("G42 D{} (cutter compensation right)", tool_number),
+    }
+}
+
+/// Generate tool length compensation command (G43).
+pub fn tool_length_compensation_command(tool_number: u32, offset_mm: f64) -> String {
+    format!(
+        "G43 H{} Z{:.4} (tool length compensation)",
+        tool_number, offset_mm
+    )
+}
+
+/// Generate coolant control command (M8/M9).
+pub fn coolant_command(on: bool) -> String {
+    if on {
+        "M8 (coolant flood on)".to_string()
+    } else {
+        "M9 (coolant off)".to_string()
+    }
 }
 
 #[cfg(test)]

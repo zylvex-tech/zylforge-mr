@@ -879,7 +879,7 @@ fn run_provider_stream(
         let detail = if detail.is_empty() {
             String::new()
         } else {
-            let detail = detail.replace('\n', " ").replace('\r', " ");
+            let detail = detail.replace(['\n', '\r'], " ");
             if detail.len() > 240 {
                 format!(" — {}", &detail[..240])
             } else {

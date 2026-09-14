@@ -345,3 +345,81 @@ pub fn validate_modelling_operation(
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Undo / Redo (Gate 5)
+// ---------------------------------------------------------------------------
+
+/// Snapshot the current geometry document state before a mutation.
+/// Returns the frame ID for the snapshot. Call this BEFORE executing a
+/// modelling operation so the user can undo it later.
+#[tauri::command]
+pub fn undo_snapshot(state: State<'_, AppState>, description: String) -> Result<u64, String> {
+    let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+    let model = state.session_model.lock().map_err(|e| e.to_string())?;
+    let mut stack = state.undo_stack.lock().map_err(|e| e.to_string())?;
+    let frame_id = stack.before_mutation(&description, &doc, &Some(model.clone()));
+    Ok(frame_id)
+}
+
+/// Undo the last operation, restoring the previous geometry document state.
+/// Returns the restored geometry document as JSON, or null if nothing to undo.
+#[tauri::command]
+pub fn undo_operation(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let mut doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+    let mut model = state.session_model.lock().map_err(|e| e.to_string())?;
+    let mut stack = state.undo_stack.lock().map_err(|e| e.to_string())?;
+
+    match stack.undo(&doc, &Some(model.clone())) {
+        Some((restored_doc, restored_model)) => {
+            *doc = restored_doc;
+            if let Some(m) = restored_model {
+                *model = m;
+            }
+            Ok(serde_json::json!({
+                "restored": true,
+                "undo_depth": stack.undo_depth(),
+                "redo_depth": stack.redo_depth(),
+            }))
+        }
+        None => Ok(serde_json::json!({
+            "restored": false,
+            "reason": "nothing to undo",
+        })),
+    }
+}
+
+/// Redo the last undone operation, restoring the next geometry document state.
+/// Returns the restored geometry document as JSON, or null if nothing to redo.
+#[tauri::command]
+pub fn redo_operation(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let mut doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+    let mut model = state.session_model.lock().map_err(|e| e.to_string())?;
+    let mut stack = state.undo_stack.lock().map_err(|e| e.to_string())?;
+
+    match stack.redo(&doc, &Some(model.clone())) {
+        Some((restored_doc, restored_model)) => {
+            *doc = restored_doc;
+            if let Some(m) = restored_model {
+                *model = m;
+            }
+            Ok(serde_json::json!({
+                "restored": true,
+                "undo_depth": stack.undo_depth(),
+                "redo_depth": stack.redo_depth(),
+            }))
+        }
+        None => Ok(serde_json::json!({
+            "restored": false,
+            "reason": "nothing to redo",
+        })),
+    }
+}
+
+/// Get the current undo/redo stack summary for UI display.
+#[tauri::command]
+pub fn undo_redo_summary(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let stack = state.undo_stack.lock().map_err(|e| e.to_string())?;
+    let summary = stack.summary();
+    serde_json::to_value(&summary).map_err(|e| e.to_string())
+}

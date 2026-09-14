@@ -1,0 +1,123 @@
+{
+  "id": "lesson-boolean-workflow",
+  "contentVersion": "2.1.0",
+  "schemaVersion": 1,
+  "moduleId": "boolean-workflow",
+  "title": "Boolean Workflow: Building Complex Parts",
+  "description": "Learn to plan and execute multi-step boolean workflows for real engineering parts.",
+  "domain": "mechanical",
+  "level": "INTERMEDIATE",
+  "estimatedMinutes": 45,
+  "prerequisites": ["lesson-boolean-ops"],
+  "learningObjectives": [
+    "Apply multi-step boolean workflows",
+    "Plan a part design using boolean operations",
+    "Debug failed boolean operations",
+    "Create a real engineering part using booleans"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": ["Boolean"],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "bool-wf-planning",
+      "title": "Planning a Boolean Workflow",
+      "content": "# Planning a Boolean Workflow\n\nBefore creating geometry, plan your part design:\n\n1. **Sketch the part** on paper or in a notebook\n2. **Identify the main body** — usually the largest or simplest shape\n3. **Identify features to add** (union) — bosses, ribs, mounting pads\n4. **Identify features to remove** (subtraction) — holes, slots, pockets\n5. **Determine the order** — some features depend on others\n\n## Order of Operations\n\nThe order matters in boolean workflows:\n\n- Create the main body FIRST\n- Add features (union) SECOND\n- Cut features (subtraction) LAST\n\nThis order ensures each boolean has a stable target to work with.\n\n## Example: Motor Mount\n\nA motor mount needs:\n- Main plate (extruded rectangle)\n- Four mounting bosses (union of cylinders)\n- Central bore (subtraction of cylinder)\n- Four bolt holes (subtraction of small cylinders)\n- Fillets on all edges (detail feature, applied AFTER booleans)"
+    },
+    {
+      "type": "text",
+      "id": "bool-wf-debugging",
+      "title": "Debugging Boolean Failures",
+      "content": "# Debugging Boolean Failures\n\nBoolean operations can fail. Here are common causes and fixes:\n\n## Tangential Contact\n**Problem:** Two solids touch at a single face or edge (zero-thickness contact).\n**Fix:** Slightly overlap the solids or add a small offset.\n\n## No Overlap\n**Problem:** The tool and target don't intersect.\n**Fix:** Check positioning. Use measurement tools to verify overlap.\n\n## Self-Intersection\n**Problem:** The tool body has invalid geometry (e.g., a self-intersecting surface).\n**Fix:** Recreate the tool body with clean geometry.\n\n## Degenerate Geometry\n**Problem:** Very thin slivers or near-zero-volume faces created.\n**Fix:** Adjust the tool position to avoid near-tangential operations.\n\n> **ZylForge tip:** If a boolean fails, try using the 'Sew' operation to clean the geometry first."
+    },
+    {
+      "type": "quiz",
+      "id": "bool-wf-quiz",
+      "title": "Knowledge Check: Boolean Workflow",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "What is the recommended order for boolean operations in a part design?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Subtraction first, then union, then main body"},
+            {"id": "b", "text": "Main body first, then union (add), then subtraction (cut)"},
+            {"id": "c", "text": "Order doesn't matter"},
+            {"id": "d", "text": "Intersection first, then union, then subtraction"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Create the main body first, add features with union second, and cut features with subtraction last. This ensures stable targets for each operation.",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "A boolean subtraction fails because the solids are barely touching. What is the most likely cause?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "The solids are too large"},
+            {"id": "b", "text": "Tangential contact — the solids touch but don't overlap"},
+            {"id": "c", "text": "The solids are different colours"},
+            {"id": "d", "text": "The target was created before the tool"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Tangential contact (touching at a single face/edge without overlap) causes ambiguous boolean results. Add a small overlap or offset.",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "Why should fillets be applied AFTER boolean operations, not before?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "edges change",
+          "explanation": "Boolean operations create new edges and faces. If you fillet before the boolean, the filleted edges may be removed or modified by the boolean, wasting the work. Apply fillets last to ensure they're on the final geometry.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "Match each boolean failure to its fix:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Tangential contact"},
+            {"id": "b", "text": "No overlap"},
+            {"id": "c", "text": "Self-intersecting tool"},
+            {"id": "d", "text": "Degenerate geometry"}
+          ],
+          "correctAnswer": "a:add-offset,b:check-positioning,c:recreate-tool,d:adjust-position",
+          "explanation": "Tangential contact needs a small offset, no overlap needs positioning checks, self-intersection needs a clean tool body, and degenerate geometry needs position adjustment.",
+          "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "Put these motor mount design steps in order:",
+          "type": "ORDERING",
+          "correctAnswer": "create-plate,add-bosses,bore-center,drill-holes,add-fillets",
+          "explanation": "Create the main plate first, add mounting bosses with union, bore the center with subtraction, drill bolt holes with subtraction, and add fillets last.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "bool-wf-exercise",
+      "title": "Exercise: Design a Motor Mount",
+      "description": "Design a motor mount plate with mounting bosses, a central bore, and bolt holes using a multi-step boolean workflow.",
+      "instructions": [
+        "Create a rectangular plate (120 × 80 × 10 mm) as the main body.",
+        "Create four cylindrical bosses (radius 12 mm, height 8 mm) at the corners — boolean UNION.",
+        "Create a central cylinder (radius 30 mm, height 15 mm) for the motor bore — boolean SUBTRACTION.",
+        "Create four small cylinders (radius 4 mm) through the bosses — boolean SUBTRACTION for bolt holes.",
+        "Apply fillets (radius 2 mm) to all exposed edges.",
+        "Explain why the order of operations matters for this part."
+      ],
+      "operationName": "Boolean",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW",
+      "validationCriteria": [
+        "Plate with four bosses correctly unioned",
+        "Central bore correctly subtracted",
+        "Bolt holes correctly subtracted through bosses",
+        "Fillets applied last",
+        "Student explains order of operations"
+      ]
+    }
+  ]
+}

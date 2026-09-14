@@ -16,9 +16,9 @@ export const KERNEL_ID = "OCCT 8.0.0 (cadrum 0.8.16)";
 export const CHARACTER_LIMIT = 25000;
 
 /**
- * Default endpoint for the (roadmap) ZylForge local daemon. The daemon does not
- * exist yet; the HTTP bridge is written against this contract so it works the day
- * the daemon ships. Overridable via the `ZYLFORGE_DAEMON_URL` environment variable.
+ * Default endpoint for the ZylForge local daemon. The daemon exposes the OCCT
+ * geometry session as an HTTP API for MCP commissioning. Overridable via the
+ * `ZYLFORGE_DAEMON_URL` environment variable.
  */
 export const DEFAULT_DAEMON_URL = "http://127.0.0.1:8787";
 

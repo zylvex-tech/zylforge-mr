@@ -110,8 +110,16 @@ export const SyncPanel: React.FC<SyncPanelProps> = ({
           data: projectData
         });
       } else if (backend.type === 'http' && backend.url) {
-        // TODO: Implement HTTP push
-        throw new Error('HTTP sync not yet implemented');
+        const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream' };
+        if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+        const res = await fetch(`${backend.url}/sync/push`, {
+          method: 'POST',
+          headers,
+          body: new Uint8Array(projectData).buffer as ArrayBuffer,
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP push failed: ${res.statusText}`);
+        }
       }
 
       setLastSync(new Date());
@@ -140,8 +148,20 @@ export const SyncPanel: React.FC<SyncPanelProps> = ({
           path: backend.path
         });
       } else if (backend.type === 'http' && backend.url) {
-        // TODO: Implement HTTP pull
-        throw new Error('HTTP sync not yet implemented');
+        const headers: Record<string, string> = {};
+        if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+        const res = await fetch(`${backend.url}/sync/pull`, {
+          method: 'GET',
+          headers,
+        });
+        if (res.status === 404) {
+          data = null;
+        } else if (!res.ok) {
+          throw new Error(`HTTP pull failed: ${res.statusText}`);
+        } else {
+          const buf = await res.arrayBuffer();
+          data = Array.from(new Uint8Array(buf));
+        }
       }
 
       if (data) {

@@ -1,0 +1,125 @@
+{
+  "id": "lesson-cam",
+  "contentVersion": "2.1.0",
+  "schemaVersion": 1,
+  "moduleId": "cam-intro",
+  "title": "CAM Fundamentals: From Digital to Physical",
+  "description": "Computer-Aided Manufacturing: bridging the gap between digital design and physical production.",
+  "domain": "mechanical",
+  "level": "ADVANCED",
+  "estimatedMinutes": 50,
+  "prerequisites": ["lesson-surface-ops"],
+  "learningObjectives": [
+    "Understand the CAD-to-CAM workflow",
+    "Identify common CNC operations: milling, turning, drilling",
+    "Understand the role of CAM software in manufacturing",
+    "Recognise how design decisions affect manufacturability"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "cam-intro",
+      "title": "What Is CAM?",
+      "content": "# Computer-Aided Manufacturing (CAM)\n\n**CAM** is the use of software to control machine tools in the manufacturing process. CAM takes your CAD geometry and generates instructions (G-code) that tell CNC machines how to cut the part.\n\n## The CAD-to-CAM Workflow\n\n1. **Design the part** in CAD (ZylForge)\n2. **Export the geometry** (STEP, IGES, or native format)\n3. **Import into CAM software**\n4. **Define the stock** (raw material block)\n5. **Select tools** (end mills, drills, etc.)\n6. **Generate toolpaths** (roughing, finishing, drilling)\n7. **Simulate** the machining process\n8. **Post-process** to G-code\n9. **Run on CNC machine**\n\n## Common CNC Operations\n\n### Milling\nA rotating cutting tool removes material from a stationary workpiece.\n\n- **3-axis milling**: tool moves in X, Y, Z\n- **5-axis milling**: tool also rotates (for complex geometry)\n- **Operations**: facing, contouring, pocketing, drilling\n\n### Turning\nA stationary cutting tool shapes a rotating workpiece.\n\n- **Operations**: facing, turning, boring, threading\n- **Used for**: cylindrical parts (shafts, bushings, pins)\n\n### Drilling\nCreates holes using a rotating drill bit.\n\n- **Operations**: drilling, reaming, tapping, counterboring\n- **Used for**: fastener holes, precision bores"
+    },
+    {
+      "type": "text",
+      "id": "cam-dfm",
+      "title": "Design for Manufacturability",
+      "content": "# Design for Manufacturability (DFM)\n\nYour design decisions directly affect how easily (and cheaply) a part can be manufactured.\n\n## CNC Machining DFM Rules\n\n### Internal Radii\n- **Always include fillets** on internal corners\n- Minimum radius = tool radius (typically 3mm or 5mm)\n- Sharp internal corners require EDM (expensive)\n\n### Wall Thickness\n- Minimum wall thickness: 0.8mm for aluminium, 1.5mm for steel\n- Thin walls vibrate during machining → poor surface finish\n\n### Hole Depth\n- Maximum hole depth = 4× diameter for standard drilling\n- Deeper holes require peck drilling or gun drilling (slower, costlier)\n\n### Undercuts\n- Avoid undercuts if possible (require special tools)\n- If needed, keep undercuts accessible with standard tools\n\n### Tolerances\n- Standard tolerance: ±0.1mm (easy to achieve)\n- Tight tolerance: ±0.025mm (requires careful machining)\n- Very tight: ±0.005mm (grinding/lapping, very expensive)\n\n## Tolerance Stack-Up\n\nWhen multiple features depend on each other, tolerances accumulate:\n\n- A ±0.1mm + B ±0.1mm = A+B ±0.2mm\n- Design with generous tolerances where possible\n- Use GD&T to control critical relationships"
+    },
+    {
+      "type": "quiz",
+      "id": "cam-quiz",
+      "title": "Knowledge Check: CAM",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "What is G-code?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "A 3D file format"},
+            {"id": "b", "text": "Machine instructions that control CNC tool movement"},
+            {"id": "c", "text": "A material specification"},
+            {"id": "d", "text": "A type of cutting tool"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "G-code is the standard language for CNC machine instructions. It tells the machine where to move, how fast, and what to do.",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "Why should you include fillets on internal corners in CNC-machined parts?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "To make the part look nicer"},
+            {"id": "b", "text": "Because sharp internal corners require the tool radius or EDM (expensive)"},
+            {"id": "c", "text": "To reduce the part weight"},
+            {"id": "d", "text": "To improve material properties"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "A rotating cutting tool naturally creates a radius at internal corners. Sharp corners require EDM (electrical discharge machining), which is much more expensive.",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "What is the standard machining tolerance for CNC parts (not tight tolerance)?",
+          "type": "NUMERIC",
+          "correctAnswer": "0.1",
+          "tolerance": 0.01,
+          "unit": "mm",
+          "explanation": "Standard machining tolerance is ±0.1mm. Tight tolerance (±0.025mm) and very tight (±0.005mm) require more careful and expensive machining.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "Match each CNC operation to its primary use case:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Milling"},
+            {"id": "b", "text": "Turning"},
+            {"id": "c", "text": "Drilling"},
+            {"id": "d", "text": "5-axis milling"}
+          ],
+          "correctAnswer": "a:prismatic-parts,b:cylindrical-parts,c:holes,d:complex-geometry",
+          "explanation": "Milling is for prismatic parts, turning for cylindrical parts, drilling for holes, and 5-axis milling for complex geometry that can't be reached with 3-axis.",
+          "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "A feature has tolerance ±0.1mm and another has ±0.15mm. If they depend on each other, what is the combined tolerance?",
+          "type": "NUMERIC",
+          "correctAnswer": "0.25",
+          "tolerance": 0.01,
+          "unit": "mm",
+          "explanation": "Tolerances stack: ±0.1 + ±0.15 = ±0.25mm. This is why you should design with generous tolerances where possible and use GD&T for critical relationships.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "cam-exercise",
+      "title": "Exercise: DFM Review",
+      "description": "Review a part design for manufacturability issues and suggest improvements.",
+      "instructions": [
+        "A bracket has: 2mm internal fillets (aluminium), 0.5mm wall thickness, 25mm deep holes (5mm diameter), and ±0.01mm tolerance on all features.",
+        "Identify ALL DFM issues in this design.",
+        "For each issue, explain WHY it's a problem and suggest a specific fix.",
+        "Estimate the cost impact: which issues make the part expensive vs. cheap to fix?",
+        "Redesign the part with DFM-correct values."
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Identifies all 4 DFM issues",
+        "Explains each issue clearly",
+        "Provides specific fixes",
+        "Understands cost implications"
+      ]
+    }
+  ]
+}

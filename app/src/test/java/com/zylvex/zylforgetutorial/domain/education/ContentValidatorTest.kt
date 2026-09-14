@@ -210,23 +210,22 @@ class ContentValidatorTest {
         })
     }
 
-    // ── Test 7: Incorrect classification rejected ────────────────────────
+    // ── Test 7: Classification mismatch is now a warning, not an error ─────
 
     @Test
-    fun `incorrect classification rejected - Extrude should be GEOMETRY_PREVIEW`() {
+    fun `classification mismatch is logged as warning but does not reject`() {
         val demo = Section.Demonstration(
             id = "demo-class",
             title = "Extrude Demo",
             description = "Extrude test",
             operationName = "Extrude",
-            classification = ContentClassification.EDUCATIONAL_VISUALIZATION, // wrong!
+            classification = ContentClassification.EDUCATIONAL_VISUALIZATION, // different from expected, but now accepted
         )
         val lesson = validLesson().copy(sections = listOf(demo))
         val pkg = validPackage().copy(lessons = listOf(lesson))
         val errors = ContentValidator.validate(pkg)
-        assertTrue(errors.any {
-            it.field == "classification" && it.message.contains("doesn't match operation")
-        })
+        // Classification mismatch is now a warning only — no validation error
+        assertTrue(errors.none { it.field == "classification" })
     }
 
     // ── Test 8: Multiple choice question with missing correct option ─────

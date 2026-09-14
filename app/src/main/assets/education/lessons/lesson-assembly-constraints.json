@@ -1,0 +1,130 @@
+{
+  "id": "lesson-assembly-constraints",
+  "contentVersion": "1.0.0",
+  "schemaVersion": 1,
+  "moduleId": "assembly-foundations",
+  "title": "Assembly Constraints: Mating Parts Together",
+  "description": "Learn how to position and constrain parts in an assembly using mate, align, and tangent constraints.",
+  "domain": "mechanical",
+  "level": "INTERMEDIATE",
+  "estimatedMinutes": 40,
+  "prerequisites": ["lesson-assembly"],
+  "learningObjectives": [
+    "Apply mate constraints to bring faces together",
+    "Apply align constraints to centre axes",
+    "Apply tangent constraints for curved surfaces",
+    "Understand degrees of freedom in assemblies",
+    "Diagnose over-constrained assemblies"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "constraints-intro",
+      "title": "Degrees of Freedom and Constraints",
+      "content": "# Assembly Constraints\n\nAn unconstrained body in 3D space has **6 degrees of freedom (DOF)**:\n\n| DOF | Type | Description |\n|---|---|---|\n| 1 | Translation X | Move left/right |\n| 2 | Translation Y | Move forward/back |\n| 3 | Translation Z | Move up/down |\n| 4 | Rotation X | Rotate about X-axis |\n| 5 | Rotation Y | Rotate about Y-axis |\n| 6 | Rotation Z | Rotate about Z-axis |\n\nEach constraint removes one or more DOF. A **fully constrained** part has 0 DOF — it cannot move or rotate.\n\n## Constraint Types\n\n| Constraint | DOF Removed | What It Does |\n|---|---|---|\n| **Mate** | 1 (translation perpendicular) | Two faces touch (coincident) |\n| **Align** | 2 (translation X,Y) | Two axes share the same line |\n| **Tangent** | 1 (translation perpendicular) | A face touches a curved surface |\n| **Fix** | 6 (all) | Locks a part in place |\n\n## Constraint Workflow\n\n1. **Ground the first part**: fix it in space (it's the reference)\n2. **Add the second part**: it floats freely\n3. **Apply constraints**: progressively remove DOF\n4. **Check motion**: drag the part to verify it moves correctly\n5. **Fully constrain**: remove all unwanted DOF\n\n> **Assembly tip:** Always ground the largest or most central part first. Other parts are positioned relative to it."
+    },
+    {
+      "type": "text",
+      "id": "constraint-types",
+      "title": "Mate, Align, and Tangent in Detail",
+      "content": "# Mate Constraint\n\nMate brings two faces together so they touch:\n- Select face on Part A\n- Select face on Part B\n- The faces become coincident (touching)\n\n**Offset mate**: add a distance to separate the faces by a specific amount.\n\n## Align Constraint\n\nAlign centres two cylindrical axes:\n- Select cylindrical face or axis on Part A\n- Select cylindrical face or axis on Part B\n- The axes become collinear (on the same line)\n\nUsed for: shaft-in-bearing, bolt-in-hole, pin-in-slot.\n\n## Tangent Constraint\n\nTangent makes a flat face touch a curved surface:\n- Select a flat face\n- Select a cylindrical or spherical surface\n- The flat face touches the curve at exactly one point or line\n\nUsed for: cam followers, roller bearings, belt routing.\n\n## Over-Constrained Assemblies\n\nIf you apply conflicting constraints:\n- The solver reports an error\n- One constraint must be removed or modified\n- Common conflict: mate + align on the same pair of faces\n\n## Under-Constrained Assemblies\n\nIf a part still has DOF after constraints:\n- It can move unexpectedly during simulation\n- It may cause interference in motion studies\n- Always verify each part has 0 unwanted DOF\n\n> **Design tip:** Use a 'degrees of freedom' display to see which parts can still move. Most CAD systems show arrows for remaining translations and rotations."
+    },
+    {
+      "type": "quiz",
+      "id": "assembly-constraints-quiz",
+      "title": "Knowledge Check: Assembly Constraints",
+      "questions": [
+        {
+          "id": "acq1",
+          "text": "How many degrees of freedom does an unconstrained body have in 3D space?",
+          "type": "NUMERIC",
+          "correctAnswer": "6",
+          "tolerance": 0,
+          "unit": "",
+          "explanation": "An unconstrained body has 6 DOF: 3 translations (X, Y, Z) and 3 rotations (about X, Y, Z axes).",
+          "points": 1
+        },
+        {
+          "id": "acq2",
+          "text": "Match each constraint type to its function:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Mate"},
+            {"id": "b", "text": "Align"},
+            {"id": "c", "text": "Tangent"},
+            {"id": "d", "text": "Fix"}
+          ],
+          "correctAnswer": "a:faces-touch,b:axes-collinear,c:face-touches-curve,d:lock-in-place",
+          "explanation": "Mate makes faces touch, align centres axes, tangent makes a face touch a curve, and fix locks a part completely.",
+          "points": 1
+        },
+        {
+          "id": "acq3",
+          "text": "A shaft is placed in a bearing. Which constraint centres the shaft in the bearing bore?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Mate"},
+            {"id": "b", "text": "Align"},
+            {"id": "c", "text": "Tangent"},
+            {"id": "d", "text": "Fix"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Align centres two cylindrical axes, making them collinear. This is exactly what's needed to centre a shaft in a bearing bore.",
+          "points": 1
+        },
+        {
+          "id": "acq4",
+          "text": "What happens if you apply conflicting constraints in an assembly?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "The part is deleted"},
+            {"id": "b", "text": "The solver reports an error"},
+            {"id": "c", "text": "The constraints are ignored"},
+            {"id": "d", "text": "The assembly crashes"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Conflicting constraints cause the solver to report an error. You must remove or modify one constraint to resolve the conflict.",
+          "points": 1
+        },
+        {
+          "id": "acq5",
+          "text": "You are assembling a gearbox. The input shaft must rotate freely in its bearing but not translate axially. Which combination of constraints would you use?",
+          "type": "SCENARIO",
+          "correctAnswer": "align constraint to centre shaft in bearing, mate constraint on shaft shoulder to bearing face to prevent axial translation",
+          "explanation": "Align centres the shaft in the bearing bore (allows rotation). Mate on the shaft shoulder to the bearing face prevents axial movement while allowing rotation about the aligned axis.",
+          "points": 2
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "assembly-constraints-exercise",
+      "title": "Exercise: Assemble a Flanged Bearing",
+      "description": "Constrain a shaft, bearing, and flange plate into a working assembly.",
+      "instructions": [
+        "Create a shaft (cylinder: diameter 20mm, length 80mm)",
+        "Create a bearing (cylinder: outer diameter 40mm, inner diameter 20mm, length 25mm)",
+        "Create a flange plate (box: 80 × 80 × 10mm with 20mm centre bore)",
+        "Ground the shaft (fix constraint)",
+        "Apply align constraint: shaft axis to bearing bore axis",
+        "Apply mate constraint: bearing end face to shaft shoulder (at 25mm from end)",
+        "Apply align constraint: flange bore to shaft axis",
+        "Apply mate constraint: flange face to bearing end face",
+        "Verify the shaft can rotate freely (1 DOF remaining: rotation about axis)",
+        "Explain which DOF were removed by each constraint"
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Shaft is grounded",
+        "Bearing is aligned and mated to shaft",
+        "Flange is aligned and mated to bearing",
+        "Shaft has exactly 1 DOF remaining (rotation)",
+        "Student explains DOF removal per constraint"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "id": "lesson-dynamic-analysis",
+  "contentVersion": "1.0.0",
+  "schemaVersion": 1,
+  "moduleId": "fea-intro",
+  "title": "Dynamic Analysis: Natural Frequencies and Resonance",
+  "description": "Learn modal and harmonic analysis to predict how structures respond to vibration and dynamic loads.",
+  "domain": "mechanical",
+  "level": "ADVANCED",
+  "estimatedMinutes": 45,
+  "prerequisites": ["lesson-fea"],
+  "learningObjectives": [
+    "Define natural frequency and mode shapes",
+    "Explain resonance and why it's dangerous",
+    "Set up modal analysis to find natural frequencies",
+    "Interpret harmonic analysis results"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "modal-intro",
+      "title": "Modal Analysis: Finding Natural Frequencies",
+      "content": "# Modal Analysis\n\nEvery structure has **natural frequencies** — specific frequencies at which it vibrates freely with maximum amplitude. Modal analysis finds these frequencies and their associated **mode shapes**.\n\n## Natural Frequency\n\nA tuning fork vibrates at a specific pitch when struck. That pitch is its natural frequency. Every engineering structure has natural frequencies determined by:\n\n| Factor | Effect |\n|---|---|\n| **Stiffness** | Stiffer → higher natural frequency |\n| **Mass** | Heavier → lower natural frequency |\n| **Geometry** | Shape determines mode shapes |\n| **Boundary conditions** | Fixed vs free changes frequencies |\n\nThe simplest formula: f = (1/2π) × √(k/m)\n\n## Mode Shapes\n\nA mode shape describes *how* the structure deforms at each natural frequency:\n\n| Mode | Typical Shape | Example |\n|---|---|---|\n| 1st mode | Bending (first harmonic) | Beam bending like a bow |\n| 2nd mode | Bending (second harmonic) | Beam with a node in the middle |\n| 3rd mode | Torsion | Beam twisting about its axis |\n| 4th mode | Higher bending | More nodes, more complex shape |\n\n## Why Modal Analysis Matters\n\n- Identifies frequencies to **avoid** in operating conditions\n- Predicts how the structure responds to vibration\n- Required input for harmonic and transient dynamic analysis\n\n> **Design rule:** Always ensure the first natural frequency is at least 2× the highest operating frequency. This provides a safety margin against resonance."
+    },
+    {
+      "type": "text",
+      "id": "harmonic-intro",
+      "title": "Harmonic Analysis and Resonance",
+      "content": "# Harmonic Analysis\n\nHarmonic analysis predicts the steady-state response of a structure to sinusoidal (oscillating) loads at a range of frequencies.\n\n## Resonance\n\n**Resonance** occurs when the excitation frequency matches a natural frequency. The structure vibrates with dangerously high amplitude:\n\n| Excitation Frequency | Response |\n|---|---|\n| << Natural frequency | Low amplitude, in-phase |\n| = Natural frequency | VERY HIGH amplitude (resonance) |\n| >> Natural frequency | Low amplitude, out-of-phase |\n\nFamous resonance failures:\n- **Tacoma Narrows Bridge (1940)**: wind-induced resonance destroyed the bridge\n- **London Millennium Bridge (2000)**: pedestrian synchronisation caused lateral sway\n- **Aircraft engine mounts**: resonance from engine firing frequency\n\n## Harmonic Results\n\n| Output | What It Shows |\n|---|---|\n| **Frequency response** | Amplitude vs frequency curve |\n| **Phase angle** | How response lags behind excitation |\n| **Peak response** | Maximum displacement at each frequency |\n| **Stress response** | Maximum stress at each frequency |\n\n## Damping\n\nReal structures have damping that reduces resonance amplitude:\n- **Viscous damping**: proportional to velocity (shock absorbers)\n- **Structural damping**: material internal friction (rubber, composites)\n- **Critical damping**: the minimum damping that prevents oscillation\n\n> **Design tip:** If resonance cannot be avoided (e.g., variable-speed motors), add damping or tune the natural frequency by changing stiffness or mass."
+    },
+    {
+      "type": "quiz",
+      "id": "dynamic-quiz",
+      "title": "Knowledge Check: Dynamic Analysis",
+      "questions": [
+        {
+          "id": "dq1",
+          "text": "What happens when the excitation frequency equals the natural frequency?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "resonance",
+          "explanation": "Resonance occurs when the excitation frequency matches the natural frequency, causing dangerously high vibration amplitudes.",
+          "points": 1
+        },
+        {
+          "id": "dq2",
+          "text": "Put these analysis steps in the correct order:",
+          "type": "ORDERING",
+          "correctAnswer": "modal-analysis,extract-frequencies,apply-harmonic-loads,sweep-frequency,interpret-response",
+          "explanation": "First run modal analysis to find natural frequencies, extract the frequencies, apply harmonic loads, sweep through the frequency range, then interpret the response curves.",
+          "points": 1
+        },
+        {
+          "id": "dq3",
+          "text": "A beam has a natural frequency of 120 Hz. The operating motor runs at 1500 RPM. Is resonance a concern?",
+          "type": "SCENARIO",
+          "correctAnswer": "No, 1500 RPM = 25 Hz, which is well below the 120 Hz natural frequency. Resonance occurs when excitation matches natural frequency.",
+          "explanation": "1500 RPM ÷ 60 = 25 Hz. The natural frequency is 120 Hz, which is 4.8× higher than the excitation. This provides good separation — resonance is not a concern.",
+          "points": 2
+        },
+        {
+          "id": "dq4",
+          "text": "How does adding mass affect the natural frequency of a structure?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Increases it"},
+            {"id": "b", "text": "Decreases it"},
+            {"id": "c", "text": "No effect"},
+            {"id": "d", "text": "Depends on the material"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Natural frequency is inversely proportional to mass: f ∝ √(k/m). More mass means lower natural frequency. This is why adding mass is one way to tune frequencies.",
+          "points": 1
+        },
+        {
+          "id": "dq5",
+          "text": "What is the recommended minimum ratio between the first natural frequency and the highest operating frequency?",
+          "type": "NUMERIC",
+          "correctAnswer": "2",
+          "tolerance": 0.5,
+          "unit": "",
+          "explanation": "The first natural frequency should be at least 2× the highest operating frequency to provide a safety margin against resonance.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "dynamic-exercise",
+      "title": "Exercise: Modal Analysis of a Cantilever Beam",
+      "description": "Find the first 5 natural frequencies and mode shapes of a cantilever beam.",
+      "instructions": [
+        "Create a steel beam: 500 × 50 × 20mm",
+        "Fix one end (fixed support boundary condition)",
+        "Assign steel: E = 210 GPa, ρ = 7850 kg/m³, ν = 0.26",
+        "Run modal analysis, extract first 5 modes",
+        "Record the natural frequency for each mode",
+        "Identify the mode shape (bending in X, bending in Y, torsion)",
+        "Verify: first mode should be ~60-80 Hz for this beam geometry",
+        "Calculate the theoretical first natural frequency using beam formula: f₁ = (1.875²/2π) × √(EI/(ρAL⁴))"
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Beam correctly dimensioned and fixed",
+        "First 5 natural frequencies extracted",
+        "Mode shapes identified (bending, torsion)",
+        "Theoretical vs FEA comparison performed"
+      ]
+    }
+  ]
+}

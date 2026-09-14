@@ -39,8 +39,28 @@ export const ProfileSchema = z
         "Circle centre in mm (defaults to origin)."
       ),
     }),
+    z.object({
+      profile: z.literal("ellipse"),
+      a_mm: z.number().finite().positive().describe("Semi-major axis in mm (> 0)."),
+      b_mm: z.number().finite().positive().describe("Semi-minor axis in mm (> 0)."),
+      normal: Vec3Schema.describe("Plane normal."),
+      center_mm: Vec3Schema.default([0, 0, 0] as [number, number, number]).describe(
+        "Ellipse centre in mm (defaults to origin)."
+      ),
+    }),
+    z.object({
+      profile: z.literal("spline"),
+      control_points_mm: z
+        .array(Vec3Schema)
+        .min(2, "a spline profile needs at least 2 control points")
+        .max(10000, "a spline profile may not exceed 10000 control points")
+        .describe("Control points for the spline curve."),
+      degree: z.number().int().min(1).max(10).default(3).describe("Spline degree (default 3 = cubic)."),
+      knots: z.array(z.number().finite()).default([]).describe("Knot vector (empty for auto)."),
+      weights: z.array(z.number().finite()).default([]).describe("Per-control-point weights (empty for uniform)."),
+    }),
   ])
-  .describe("A closed planar profile: a polygon or a circle.");
+  .describe("A closed planar profile: polygon, circle, ellipse, or spline.");
 
 /** Which edges an operation applies to (kernel `EdgeSetValue`, serde tag `edges`). */
 export const EdgeSetSchema = z

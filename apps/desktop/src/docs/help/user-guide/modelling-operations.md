@@ -52,7 +52,7 @@ same HMAC-gated pipeline: **plan → approve → execute → measure**.
 
 | Operation | Status | Notes |
 |---|---|---|
-| **Draft Angle** | Stubbed | Requires cadrum C++ extension (BRepOffsetAPI_DraftAngle) not available in 0.8.16 |
+| **Draft Angle** | Implemented | Uses OCCT BRepOffsetAPI_DraftAngle. Only planar, cylindrical, and conical faces can be drafted. |
 
 ## Edge Selection
 
@@ -68,6 +68,30 @@ topology IDs are transient and process-dependent.
 
 - **Polygon** — closed polygon through ordered 3D points (minimum 3 points)
 - **Circle** — circle defined by radius, normal vector, and center point
+- **Ellipse** — ellipse defined by semi-major (a) and semi-minor (b) axes, normal, and center; approximated as 64-segment polygon for OCCT operations
+- **Spline** — B-spline curve through control points with configurable degree, knot vector, and weights; approximated as polygon through control points
+
+All profile-based operations (extrude, loft, sweep, revolve) accept any profile type.
+
+## Undo / Redo
+
+Every modelling operation is captured in a two-stack undo/redo system:
+
+- **Before each mutation**, a snapshot of the geometry document and parametric model is pushed onto the undo stack.
+- **Undo** restores the previous state and pushes the current state onto the redo stack.
+- **Redo** re-applies the undone state.
+- The stack has a configurable maximum depth (default 50).
+- Undo frames carry a trigger description (the operation name) for UI display.
+
+The undo snapshot is automatically taken before every `execute_geometry_operation` call in the ModellingPanel.
+
+## Multi-Body STEP Import
+
+STEP files containing multiple solids are supported. The kernel's `load_step_multi` function returns all bodies from a STEP file, preserving each as a separate `DocumentBody` in the geometry document. This enables:
+
+- Importing assemblies as individual selectable bodies
+- Boolean operations between imported bodies
+- Per-body topology and measurement
 
 ## Approval Flow
 

@@ -24,7 +24,8 @@ class ContentRepository(private val context: Context) {
 
     /**
      * Load the bundled content package.
-     * Returns null if loading fails; check [loadErrors] for details.
+     * Returns null only on hard I/O failure; validation errors are logged but
+     * the package is still returned so the app degrades gracefully.
      */
     fun load(): ContentPackage? {
         cachedPackage?.let { return it }
@@ -36,13 +37,13 @@ class ContentRepository(private val context: Context) {
             val errors = ContentValidator.validate(pkg)
             if (errors.isNotEmpty()) {
                 loadErrors = errors
-                android.util.Log.e("ContentRepository", "Content validation failed:\n${errors.joinToString("\n")}")
-                null
+                android.util.Log.w("ContentRepository",
+                    "Content validation warnings (${errors.size}):\n${errors.joinToString("\n")}")
             } else {
                 loadErrors = emptyList()
-                cachedPackage = pkg
-                pkg
             }
+            cachedPackage = pkg
+            pkg
         } catch (e: Exception) {
             android.util.Log.e("ContentRepository", "Failed to load content", e)
             loadErrors = listOf(ValidationError("ContentPackage", "", "load", "Exception: ${e.message}"))

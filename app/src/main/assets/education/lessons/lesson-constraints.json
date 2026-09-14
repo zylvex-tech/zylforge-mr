@@ -1,0 +1,131 @@
+{
+  "id": "lesson-constraints",
+  "contentVersion": "2.1.0",
+  "schemaVersion": 1,
+  "moduleId": "constraints-joints",
+  "title": "Constraints and Joints: Mechanisms in Motion",
+  "description": "Advanced constraint types and mechanical joints: revolute, prismatic, cylindrical, and more.",
+  "domain": "mechanical",
+  "level": "INTERMEDIATE",
+  "estimatedMinutes": 50,
+  "prerequisites": ["lesson-assembly"],
+  "learningObjectives": [
+    "Define revolute, prismatic, and cylindrical joints",
+    "Understand how constraints reduce degrees of freedom",
+    "Model a simple mechanism with joints",
+    "Recognise over-constrained and under-constrained assemblies"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "cj-joints",
+      "title": "Mechanical Joints",
+      "content": "# Mechanical Joints\n\nMechanical joints define how parts move relative to each other. Each joint type allows specific motions and restricts others.\n\n## Joint Types\n\n### Revolute Joint (Pin Joint)\nAllows rotation about ONE axis. All other DOF are locked.\n\n**Example:** Door hinge, crankshaft bearing, wheel on an axle\n**DOF:** 1 (rotation)\n\n### Prismatic Joint (Slider)\nAllows translation along ONE axis. All other DOF are locked.\n\n**Example:** Drawer slide, piston in a cylinder, linear rail\n**DOF:** 1 (translation)\n\n### Cylindrical Joint\nAllows rotation AND translation along ONE axis.\n\n**Example:** Screw thread (rotation + translation), telescoping tube\n**DOF:** 2 (rotation + translation)\n\n### Spherical Joint (Ball Joint)\nAllows rotation about ALL THREE axes. No translation.\n\n**Example:** Hip joint, shoulder joint, tie rod end\n**DOF:** 3 (rotation only)\n\n### Planar Joint\nAllows translation in a plane and rotation about the plane normal.\n\n**Example:** Puck on an air table, sliding plate\n**DOF:** 3 (2 translation + 1 rotation)"
+    },
+    {
+      "type": "text",
+      "id": "cj-kinematics",
+      "title": "Kinematic Analysis",
+      "content": "# Kinematic Analysis\n\n**Kinematics** is the study of motion without considering forces. In CAD, kinematic analysis checks whether a mechanism moves correctly.\n\n## Degrees of Freedom Calculation\n\nFor a mechanism with N parts and J joints:\n\n**DOF = 6N - Σ(constraints per joint)**\n\nFor a valid mechanism:\n- DOF = 0: rigid structure (no motion)\n- DOF = 1: single-input mechanism (most common)\n- DOF > 1: multiple inputs needed (or under-constrained)\n- DOF < 0: over-constrained (internal stress)\n\n## Common Mechanisms\n\n### Four-Bar Linkage\n4 parts, 4 revolute joints → DOF = 1\nUsed in: wipers, landing gear, robotic arms\n\n### Slider-Crank\n4 parts, 3 revolute + 1 prismatic → DOF = 1\nUsed in: engines, pumps, compressors\n\n### Cam-Follower\n3 parts, 1 revolute + 1 cam joint → DOF = 1\nUsed in: valve trains, printing machines"
+    },
+    {
+      "type": "quiz",
+      "id": "cj-quiz",
+      "title": "Knowledge Check: Constraints and Joints",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "A revolute joint allows how many degrees of freedom?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "0"},
+            {"id": "b", "text": "1"},
+            {"id": "c", "text": "2"},
+            {"id": "d", "text": "3"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "A revolute joint allows rotation about one axis — exactly 1 DOF. All translation and other rotations are locked.",
+          "points": 1
+        },
+        {
+          "id": "q2",
+          "text": "What is the DOF of a four-bar linkage?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "0"},
+            {"id": "b", "text": "1"},
+            {"id": "c", "text": "2"},
+            {"id": "d", "text": "4"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "A four-bar linkage is a single-input mechanism with DOF = 1. One input motion determines the motion of all other links.",
+          "points": 1
+        },
+        {
+          "id": "q3",
+          "text": "A joint that allows rotation AND translation along one axis is called a ___ joint.",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "cylindrical",
+          "explanation": "A cylindrical joint allows both rotation and translation along a single axis. Examples include screw threads and telescoping tubes.",
+          "points": 1
+        },
+        {
+          "id": "q4",
+          "text": "Match each joint type to its real-world example:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Revolute joint"},
+            {"id": "b", "text": "Prismatic joint"},
+            {"id": "c", "text": "Spherical joint"},
+            {"id": "d", "text": "Cylindrical joint"}
+          ],
+          "correctAnswer": "a:door-hinge,b:drawer-slide,c:hip-joint,d:screw-thread",
+          "explanation": "A door hinge is a revolute joint (rotation only), a drawer slide is prismatic (translation only), a hip joint is spherical (3-axis rotation), and a screw thread is cylindrical (rotation + translation).",
+          "points": 1
+        },
+        {
+          "id": "q5",
+          "text": "If an assembly has DOF = -2, what does this mean?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "The assembly is under-constrained"},
+            {"id": "b", "text": "The assembly is a valid mechanism"},
+            {"id": "c", "text": "The assembly is over-constrained (internal stress)"},
+            {"id": "d", "text": "The assembly has 2 degrees of freedom"}
+          ],
+          "correctAnswer": "c",
+          "explanation": "Negative DOF means the assembly is over-constrained. More constraints are applied than needed, which creates internal stress and potential failure.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "cj-exercise",
+      "title": "Exercise: Design a Slider-Crank Mechanism",
+      "description": "Design a slider-crank mechanism (like a piston engine) using revolute and prismatic joints.",
+      "instructions": [
+        "Create a crankshaft (cylinder, radius 20 mm, length 40 mm) — this rotates.",
+        "Create a connecting rod (box, 100 × 10 × 5 mm) — this links crank to piston.",
+        "Create a piston (cylinder, radius 18 mm, height 30 mm) — this slides.",
+        "Apply a REVOLUTE joint between the crankshaft and the fixed frame.",
+        "Apply a REVOLUTE joint between the crankshaft and the connecting rod.",
+        "Apply a REVOLUTE joint between the connecting rod and the piston.",
+        "Apply a PRISMATIC joint between the piston and the cylinder bore.",
+        "Verify the mechanism has DOF = 1 (single input).",
+        "Explain why a slider-crank is used in engines."
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Crankshaft, connecting rod, and piston correctly created",
+        "Four joints correctly applied (3 revolute + 1 prismatic)",
+        "Mechanism has DOF = 1",
+        "Student explains engine application"
+      ]
+    }
+  ]
+}

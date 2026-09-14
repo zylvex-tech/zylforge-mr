@@ -48,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,21 +66,23 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zylvex.zylforgetutorial.auth.AuthViewModel
 import com.zylvex.zylforgetutorial.ui.components.DemoModeBanner
+import org.koin.androidx.compose.koinViewModel
 
 /**
- * Production authentication screen with email/password sign-in,
+ * Authentication screen with email/password sign-in,
  * sign-up flow, and social login placeholders.
  *
- * In production, this would integrate with Firebase Auth, Google Sign-In,
- * or the ZylForge identity backend. For now, it provides the complete UI
- * with local validation and simulated auth flow.
+ * Uses [AuthViewModel] from Koin — swap [DemoAuthService] for
+ * [FirebaseAuthService] to enable real authentication.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthScreen(
     onNavigateBack: () -> Unit,
     onAuthSuccess: () -> Unit,
+    authViewModel: AuthViewModel = koinViewModel(),
 ) {
     var isSignUp by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
@@ -87,40 +90,15 @@ fun AuthScreen(
     var confirmPassword by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var successMessage by remember { mutableStateOf<String?>(null) }
+    val isLoading by authViewModel.isLoading.collectAsState()
+    val errorMessage by authViewModel.errorMessage.collectAsState()
 
     fun validateAndSubmit() {
-        errorMessage = null
-        successMessage = null
-
-        if (email.isBlank()) {
-            errorMessage = "Email address is required"
-            return
+        if (isSignUp) {
+            authViewModel.signUp(email, password, confirmPassword, displayName)
+        } else {
+            authViewModel.signIn(email, password)
         }
-        if (!email.contains("@") || !email.contains(".")) {
-            errorMessage = "Please enter a valid email address"
-            return
-        }
-        if (password.length < 6) {
-            errorMessage = "Password must be at least 6 characters"
-            return
-        }
-        if (isSignUp && password != confirmPassword) {
-            errorMessage = "Passwords do not match"
-            return
-        }
-        if (isSignUp && displayName.isBlank()) {
-            errorMessage = "Display name is required"
-            return
-        }
-
-        isLoading = true
-        // Simulate auth delay (in production: call Firebase/backend)
-        successMessage = if (isSignUp) "Account created successfully!" else "Welcome back!"
-        isLoading = false
-        onAuthSuccess()
     }
 
     Scaffold(
@@ -380,7 +358,7 @@ fun AuthScreen(
                 )
                 TextButton(onClick = {
                     isSignUp = !isSignUp
-                    errorMessage = null
+                    authViewModel.clearError()
                 }) {
                     Text(
                         text = if (isSignUp) "Sign In" else "Sign Up",

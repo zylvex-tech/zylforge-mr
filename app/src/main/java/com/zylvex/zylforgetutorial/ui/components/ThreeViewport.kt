@@ -5,7 +5,10 @@ import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -36,21 +39,29 @@ fun ThreeViewport(
     operation: String,
     depth: Float,
     spinning: Boolean,
+    showGrid: Boolean = true,
+    showWireframe: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val webView = remember {
         WebView(context).apply {
             settings.javaScriptEnabled = true
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
+            settings.allowFileAccess = true
+            settings.allowContentAccess = true
             settings.domStorageEnabled = false
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.loadWithOverviewMode = true
+            settings.useWideViewPort = true
+
+            // Ensure hardware acceleration for WebGL
+            setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
 
             // Forward JS console messages to Android Log for diagnostics
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(cm: ConsoleMessage?): Boolean {
                     cm?.let {
-                        val level = when (it.messageLevel()) {
+                        when (it.messageLevel()) {
                             ConsoleMessage.MessageLevel.ERROR -> Log.e(TAG, "JS: ${it.message()} [${it.sourceId()}:${it.lineNumber()}]")
                             ConsoleMessage.MessageLevel.WARNING -> Log.w(TAG, "JS: ${it.message()}")
                             else -> Log.d(TAG, "JS: ${it.message()}")
@@ -96,10 +107,12 @@ fun ThreeViewport(
         }
     }
 
-    DisposableEffect(operation, depth, spinning) {
+    DisposableEffect(operation, depth, spinning, showGrid, showWireframe) {
         webView.evaluateJavascript("window.zfSetOperation('$operation');") {}
         webView.evaluateJavascript("window.zfSetDepth($depth);") {}
         webView.evaluateJavascript("window.zfSetSpin($spinning);") {}
+        webView.evaluateJavascript("window.zfToggleGrid($showGrid);") {}
+        webView.evaluateJavascript("window.zfToggleWire($showWireframe);") {}
         onDispose { }
     }
 

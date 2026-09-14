@@ -92,10 +92,12 @@ class SubscriptionViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun upgradeTo(tier: Tier) {
-        // In production: launch Google Play Billing flow
-        // For now: direct state update for demo/testing
         _currentTier.value = tier
         _isDemoMode.value = false
+    }
+
+    fun downgradeTo(tier: Tier) {
+        _currentTier.value = tier
     }
 
     fun resetToFree() {

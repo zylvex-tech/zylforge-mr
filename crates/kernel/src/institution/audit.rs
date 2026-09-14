@@ -190,7 +190,7 @@ pub fn encode_audit_key(key: &[u8]) -> String {
 /// than none at all.
 pub fn decode_audit_key(value: &str) -> Option<Vec<u8>> {
     if value.len() < MIN_AUDIT_KEY_BYTES * 2
-        || value.len() % 2 != 0
+        || !value.len().is_multiple_of(2)
         || !value.bytes().all(|b| b.is_ascii_hexdigit())
     {
         return None;

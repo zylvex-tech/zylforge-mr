@@ -1,0 +1,123 @@
+{
+  "id": "lesson-sketching-2d",
+  "contentVersion": "1.0.0",
+  "schemaVersion": 1,
+  "moduleId": "sketching-basics",
+  "title": "2D Sketching and Geometric Constraints",
+  "description": "Master the foundation of parametric modelling: 2D sketches with geometric and dimensional constraints. Every 3D feature starts with a 2D sketch.",
+  "domain": "mechanical",
+  "level": "BEGINNER",
+  "estimatedMinutes": 40,
+  "prerequisites": ["lesson-coordinate-systems"],
+  "learningObjectives": [
+    "Create a 2D sketch on a work plane",
+    "Apply geometric constraints: coincident, parallel, perpendicular, tangent",
+    "Apply dimensional constraints: length, angle, radius",
+    "Understand fully constrained vs under-constrained sketches",
+    "Follow sketch best practices for robust parametric models"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": [],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "sketch-intro",
+      "title": "What Is a 2D Sketch?",
+      "content": "# 2D Sketching\n\nA **2D sketch** is a flat drawing on a plane that defines the profile of a 3D feature. Every extrusion, revolve, loft, and sweep starts with a sketch.\n\nThink of a sketch as a blueprint: it tells the CAD system *what shape* to create, and the 3D operation tells it *how* to turn that shape into a solid.\n\n## Sketch Planes\n\nA sketch must be placed on a plane:\n\n| Plane | Orientation | Common Use |\n|---|---|---|\n| **XY (Top)** | Horizontal | Floor plates, base features |\n| **XZ (Front)** | Vertical, facing you | Side profiles, brackets |\n| **YZ (Right)** | Vertical, facing right | Cross-sections |\n| **Face of existing geometry** | Any orientation | Dependent features |\n\n## Sketch Elements\n\nA sketch contains:\n- **Geometry**: lines, arcs, circles, splines\n- **Constraints**: rules that control how geometry behaves\n- **Dimensions**: numerical values that control size\n\n## Fully Constrained Sketches\n\nA sketch is **fully constrained** when every geometric element is locked in position and size. The sketch turns from blue (under-constrained) to black (fully constrained).\n\n> **Best practice:** Always fully constrain your sketches. An under-constrained sketch can shift unexpectedly when you modify parameters, breaking downstream features."
+    },
+    {
+      "type": "text",
+      "id": "sketch-constraints",
+      "title": "Geometric and Dimensional Constraints",
+      "content": "# Geometric Constraints\n\nGeometric constraints define *relationships* between sketch elements:\n\n| Constraint | Symbol | What It Does |\n|---|---|---|\n| **Coincident** | Point on point | Two points share the same location |\n| **Parallel** | ∥ | Two lines never intersect |\n| **Perpendicular** | ⊥ | Two lines meet at 90° |\n| **Tangent** | T | A line touches a curve at exactly one point |\n| **Horizontal** | ↔ | A line is level |\n| **Vertical** | ↕ | A line is upright |\n| **Equal** | = | Two elements have the same size |\n| **Concentric** | ◎ | Two circles share the same centre |\n| **Symmetric** | ↔|↔ | Two elements are mirrored about a line |\n\n# Dimensional Constraints\n\nDimensional constraints define *sizes*:\n\n| Dimension | What It Controls |\n|---|---|\n| **Length** | Distance between two points |\n| **Angle** | Angle between two lines |\n| **Radius** | Size of an arc or circle |\n| **Diameter** | Full width of a circle |\n\n## Constraint Priority\n\nWhen constraints conflict, the CAD system resolves by:\n1. Fixed dimensions take priority\n2. Geometric constraints take priority over inferred constraints\n3. User-applied constraints take priority over automatic ones\n\n> **Engineering tip:** Apply geometric constraints FIRST (horizontal, vertical, parallel, perpendicular), then add dimensions. This gives the CAD solver the most stable system of equations."
+    },
+    {
+      "type": "quiz",
+      "id": "sketch-quiz",
+      "title": "Knowledge Check: 2D Sketching",
+      "questions": [
+        {
+          "id": "sq1",
+          "text": "A sketch turns from blue to black when it is:",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Deleted"},
+            {"id": "b", "text": "Fully constrained"},
+            {"id": "c", "text": "Under-constrained"},
+            {"id": "d", "text": "Over-constrained"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "A fully constrained sketch turns black, indicating every element is locked in position and size. Blue means under-constrained (free to move).",
+          "points": 1
+        },
+        {
+          "id": "sq2",
+          "text": "Which constraint makes two lines meet at exactly 90°?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "Parallel"},
+            {"id": "b", "text": "Tangent"},
+            {"id": "c", "text": "Perpendicular"},
+            {"id": "d", "text": "Coincident"}
+          ],
+          "correctAnswer": "c",
+          "explanation": "Perpendicular (⊥) constrains two lines to meet at exactly 90°. Parallel keeps lines from meeting, tangent touches a curve at one point.",
+          "points": 1
+        },
+        {
+          "id": "sq3",
+          "text": "What should you apply FIRST in a parametric sketch: geometric constraints or dimensions?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "geometric constraints",
+          "explanation": "Apply geometric constraints first (horizontal, vertical, parallel, perpendicular), then add dimensions. This gives the solver the most stable system of equations.",
+          "points": 1
+        },
+        {
+          "id": "sq4",
+          "text": "Put these sketch steps in the correct order:",
+          "type": "ORDERING",
+          "correctAnswer": "select-plane,draw-geometry,apply-geometric-constraints,add-dimensions,verify-fully-constrained",
+          "explanation": "First select the sketch plane, draw the rough geometry, apply geometric constraints to lock relationships, add dimensions for sizes, then verify the sketch is fully constrained.",
+          "points": 1
+        },
+        {
+          "id": "sq5",
+          "text": "You are designing a bracket that must mount to a wall with 4 bolt holes. The holes must be 60mm apart horizontally and 40mm apart vertically. Sketch the hole pattern on the XY plane. What geometric constraints would you apply to ensure the holes stay aligned if you later change the spacing?",
+          "type": "SCENARIO",
+          "correctAnswer": "horizontal and vertical constraints between hole centres, plus equal constraint on all hole diameters",
+          "explanation": "Horizontal constraints keep hole pairs at the same Y coordinate. Vertical constraints keep pairs at the same X coordinate. Equal constraint ensures all holes have the same diameter. Dimensional constraints set the 60mm and 40mm spacings.",
+          "points": 2
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "sketch-exercise",
+      "title": "Exercise: Sketch a Bearing Support Plate",
+      "description": "Create a fully constrained 2D sketch for a bearing support plate with a central bore and four mounting holes.",
+      "instructions": [
+        "Select the XY plane and start a new sketch",
+        "Draw a rectangle 120mm × 80mm (use line or rectangle tool)",
+        "Apply horizontal constraint to the top and bottom edges",
+        "Apply vertical constraint to the left and right edges",
+        "Add dimensions: 120mm width, 80mm height",
+        "Draw a circle at the centre of the rectangle (use centre point snap)",
+        "Add a concentric constraint between the circle and the rectangle centre",
+        "Add diameter dimension: 50mm for the central bore",
+        "Draw four small circles at the corners (15mm from edges)",
+        "Add equal constraint to all four small circles",
+        "Add diameter dimension: 10mm for mounting holes",
+        "Verify the sketch is fully constrained (all geometry turns black)"
+      ],
+      "operationName": null,
+      "classification": null,
+      "validationCriteria": [
+        "Rectangle is 120×80mm with horizontal/vertical constraints",
+        "Central bore is 50mm diameter, concentric with rectangle",
+        "Four mounting holes are 10mm diameter, equal size, 15mm from edges",
+        "Sketch is fully constrained (black geometry)"
+      ]
+    }
+  ]
+}

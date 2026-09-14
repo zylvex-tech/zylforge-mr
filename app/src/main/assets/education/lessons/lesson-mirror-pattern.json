@@ -1,0 +1,119 @@
+{
+  "id": "lesson-mirror-pattern",
+  "contentVersion": "1.0.0",
+  "schemaVersion": 1,
+  "moduleId": "detail-features",
+  "title": "Mirror and Pattern Features",
+  "description": "Create symmetric and repeated geometry efficiently using mirror and pattern operations.",
+  "domain": "mechanical",
+  "level": "INTERMEDIATE",
+  "estimatedMinutes": 35,
+  "prerequisites": ["lesson-fillet-chamfer"],
+  "learningObjectives": [
+    "Mirror features across a plane to create symmetric geometry",
+    "Create linear patterns for repeated features",
+    "Create circular patterns for radially repeated features",
+    "Choose between pattern vs manual placement"
+  ],
+  "classification": "CONCEPTUAL",
+  "requiredCapabilities": ["Mirror", "Pattern"],
+  "reviewStatus": "PUBLISHED",
+  "sections": [
+    {
+      "type": "text",
+      "id": "mirror-intro",
+      "title": "Mirror Features",
+      "content": "# Mirror Operations\n\nA **mirror** creates a copy of features on the opposite side of a plane. If your part is symmetric, you only need to model half — then mirror it.\n\n## Why Mirror?\n\n- **Reduce modelling time**: model half the features, mirror the rest\n- **Ensure symmetry**: the mirrored copy is geometrically identical\n- **Easier modifications**: change one side, the mirror updates automatically\n\n## Mirror Elements\n\n| Element | Description |\n|---|---|\n| **Features to mirror** | The source features (holes, bosses, cuts) |\n| **Mirror plane** | The plane of symmetry (XY, XZ, YZ, or a face) |\n\n## When to Use Mirror\n\n- Symmetric brackets (left/right mounting holes)\n- Bilateral parts (automotive body panels)\n- Radially symmetric features (after circular pattern)\n\n## Mirror vs Copy-Paste\n\nMirror creates a **dependent** copy — if the source changes, the mirror updates. Copy-paste creates an **independent** copy that doesn't track the original.\n\n> **Design tip:** Always mirror features, not bodies. Mirroring a body creates a new solid that may cause assembly issues. Mirroring features keeps a single solid body."
+    },
+    {
+      "type": "text",
+      "id": "pattern-intro",
+      "title": "Linear and Circular Patterns",
+      "content": "# Pattern Operations\n\nA **pattern** creates multiple copies of a feature in a regular arrangement.\n\n## Linear Pattern\n\nCopies features in one or two directions:\n- **Direction 1**: along an edge or axis\n- **Direction 2**: perpendicular to direction 1\n- **Count**: number of instances\n- **Spacing**: distance between instances\n\n| Parameter | Example |\n|---|---|\n| Count | 5 holes |\n| Spacing | 25mm apart |\n| Direction | Along X-axis |\n\n## Circular Pattern\n\nCopies features around an axis:\n- **Axis**: the centre of rotation\n- **Count**: number of instances\n- **Angle**: total angle (360° for full circle, 180° for half)\n\n| Parameter | Example |\n|---|---|\n| Axis | Central shaft |\n| Count | 6 bolt holes |\n| Angle | 360° (full circle) |\n\n## Pattern Tables\n\nFor irregular patterns, use a **pattern table** that specifies exact positions for each instance. This handles non-uniform spacing that linear patterns cannot.\n\n## Suppressing Instances\n\nMost CAD systems let you **suppress** individual pattern instances — remove specific copies while keeping the pattern definition. Useful for:\n- Missing bolt holes at corners\n- Features that would intersect other geometry\n\n> **Manufacturing tip:** Patterns align with CNC drilling cycles. A linear pattern of 8 holes can be drilled with a single G81 canned cycle in G-code, reducing machining time."
+    },
+    {
+      "type": "quiz",
+      "id": "mirror-pattern-quiz",
+      "title": "Knowledge Check: Mirror and Pattern",
+      "questions": [
+        {
+          "id": "mpq1",
+          "text": "What advantage does mirror have over copy-paste?",
+          "type": "FILL_IN_BLANK",
+          "correctAnswer": "dependent",
+          "explanation": "Mirror creates a dependent copy that updates when the source changes. Copy-paste creates an independent copy that doesn't track the original.",
+          "points": 1
+        },
+        {
+          "id": "mpq2",
+          "text": "Put these pattern creation steps in order:",
+          "type": "ORDERING",
+          "correctAnswer": "select-feature,choose-direction,set-count,set-spacing,confirm-pattern",
+          "explanation": "First select the feature to pattern, choose the pattern direction, set the instance count, set the spacing between instances, then confirm the pattern.",
+          "points": 1
+        },
+        {
+          "id": "mpq3",
+          "text": "A circular pattern has 6 instances around a 360° circle. What is the angular spacing between each instance?",
+          "type": "NUMERIC",
+          "correctAnswer": "60",
+          "tolerance": 0.1,
+          "unit": "degrees",
+          "explanation": "360° ÷ 6 instances = 60° between each instance.",
+          "points": 1
+        },
+        {
+          "id": "mpq4",
+          "text": "Match each pattern type to its best use case:",
+          "type": "MATCHING",
+          "options": [
+            {"id": "a", "text": "Linear pattern"},
+            {"id": "b", "text": "Circular pattern"},
+            {"id": "c", "text": "Pattern table"},
+            {"id": "d", "text": "Mirror"}
+          ],
+          "correctAnswer": "a:repeated-holes-in-row,b:bolt-holes-around-shaft,c:irregular-spaced-features,d:symmetric-parts",
+          "explanation": "Linear for row-aligned features, circular for radial features, tables for irregular spacing, mirror for bilateral symmetry.",
+          "points": 1
+        },
+        {
+          "id": "mpq5",
+          "text": "Why should you mirror features rather than bodies?",
+          "type": "MULTIPLE_CHOICE",
+          "options": [
+            {"id": "a", "text": "It's faster computationally"},
+            {"id": "b", "text": "Mirroring a body creates a new solid that may cause assembly issues"},
+            {"id": "c", "text": "Bodies cannot be mirrored"},
+            {"id": "d", "text": "Feature mirrors use less memory"}
+          ],
+          "correctAnswer": "b",
+          "explanation": "Mirroring a body creates a separate solid body. Mirroring features keeps a single solid, which is cleaner for assemblies and downstream operations.",
+          "points": 1
+        }
+      ]
+    },
+    {
+      "type": "exercise",
+      "id": "mirror-pattern-exercise",
+      "title": "Exercise: Pattern a Bearing Cap",
+      "description": "Create a bearing cap with bolt holes using linear and circular patterns.",
+      "instructions": [
+        "Create a cylindrical boss (diameter 60mm, height 15mm)",
+        "Create a rectangular base (100 × 40 × 10mm) centred under the boss",
+        "Create one bolt hole (diameter 8mm) at 35mm from centre along X-axis",
+        "Mirror the bolt hole across the YZ plane to create the second hole",
+        "Create four mounting holes (diameter 6mm) in a linear pattern along the base",
+        "Set pattern count to 4, spacing to 25mm",
+        "Explain why mirror was used for the bolt holes instead of linear pattern"
+      ],
+      "operationName": "Pattern",
+      "classification": "THREE_JS_GEOMETRY_PREVIEW",
+      "validationCriteria": [
+        "Cylindrical boss with rectangular base",
+        "Two bolt holes created via mirror",
+        "Four mounting holes in linear pattern",
+        "Student explains mirror vs pattern choice"
+      ]
+    }
+  ]
+}
