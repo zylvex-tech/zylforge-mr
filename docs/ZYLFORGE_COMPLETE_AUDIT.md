@@ -602,3 +602,232 @@ See **[ZYLFORGE_BRANDING_MEDIA.md](./ZYLFORGE_BRANDING_MEDIA.md)** for the compl
 - **Media assets needed:** 11 screenshots, 4 videos, 6 social media assets, 4 print assets, 7 app store assets
 - **Brand guidelines:** Do's and don'ts, brand protection
 - **Asset production timeline:** 8-week phased production
+
+---
+
+## Part 11: Verified Expansion Roadmap
+
+### Strategic Direction
+
+ZylForge is focused on becoming a **complete mechanical/fabrication Engineering OS** before expanding into plant infrastructure. The recommended path strengthens the existing OCCT kernel and fabrication workflows before adding piping, HVAC, civil, and point-cloud systems.
+
+### Priority 1 — Mechanical CAD Foundation
+
+These additions reuse the existing OCCT kernel and immediately improve real fabrication work.
+
+| Priority | Addition | Recommended First Scope | Current Status |
+| -------- | -------- | ----------------------- | -------------- |
+| 1 | Interactive 2D Sketch Workspace | Lines, arcs, circles, dimensions, constraints, trim, extend and solver diagnostics | 🟠 PARTIAL (solver exists, no interactive canvas) |
+| 2 | Advanced Hole Wizard | Simple, counterbore, countersink and tapped holes using versioned ISO/ANSI/DIN data | 🟡 FUNCTIONAL (direction ignored) |
+| 3 | Split Body / Cut with Plane | Split solids using datum planes, planar faces and workshop cutting planes | ⚪ ABSENT |
+| 4 | Direct Edit / Move Face | Translate and offset planar faces with kernel validation and history recording | ⚪ ABSENT |
+| 5 | Coil / Helical Sweep | Springs, augers and helical paths; reuse later for physical threads | ⚪ ABSENT |
+| 6 | Rib Feature | Reinforcing ribs created from open sketch lines | ⚪ ABSENT |
+| 7 | Thread Engine | Cosmetic thread metadata first; optional physical geometry for manufacturing/export | ⚪ ABSENT |
+| 8 | Thicken Surface | Convert valid surface bodies into watertight solids | ⚪ ABSENT |
+| 9 | Curve-Driven Pattern | Distribute holes, fasteners or features along paths | ⚪ ABSENT |
+| 10 | Table-Driven Pattern | Position features from coordinate tables or imported CSV data | ⚪ ABSENT |
+
+### Existing Partial Operations Requiring Completion
+
+Before expanding further, complete and properly test these existing partial operations:
+
+| Operation | Current Status | What's Missing |
+|-----------|----------------|----------------|
+| Draft | 🔴 STUB | cadrum C++ extension (`BRepOffsetAPI_DraftAngle`) |
+| Revolve | 🟡 FUNCTIONAL | Limited testing, edge cases |
+| Shell | 🟡 FUNCTIONAL | Limited testing, per-face thickness |
+| Sphere | 🟡 FUNCTIONAL | Zero geometry validation tests |
+| Hole direction | 🟡 FUNCTIONAL | Direction parameter ignored |
+| Rectangular Pattern | 🟡 FUNCTIONAL | Zero geometry tests |
+| Circular Pattern | 🟡 FUNCTIONAL | Zero geometry tests |
+| Mirror | 🟡 FUNCTIONAL | Zero geometry tests |
+| Offset | 🟡 FUNCTIONAL | Tested through replay bridge only |
+| Sew | 🟡 FUNCTIONAL | Tolerance passthrough needs fix |
+| Variable-radius fillet | ⚪ ABSENT | Not implemented |
+
+### Priority 1 — Structural Steelwork & Fabrication Tools
+
+The structural steelwork engine is the first plant-adjacent capability and the best fit for workshop-oriented fabrication companies.
+
+**Phase 1: Profile Catalogue**
+- Equal and unequal angles
+- Channels (C, U)
+- I/H sections (W, S, M)
+- Square and rectangular hollow sections (SHS, RHS)
+- Circular hollow sections (CHS)
+- Flat bars and plates
+- Grating profiles
+- Source, standard, edition, units and verification status on every entry
+
+**Phase 2: Frame Generator**
+- Member placement between two points
+- Orientation, rotation and offset
+- Trim, extend and mitre joints
+- End clearances
+
+**Phase 3: Connection Tools**
+- Base plates, end plates, cleats
+- Gusset plates, stiffeners, splice plates
+- Bolted connection metadata
+- Weld definitions
+
+**Phase 4: Support Library**
+- Pipe shoes
+- U-bolt supports
+- Cantilever brackets
+- Trapeze supports
+- Guide supports
+- Cable-tray brackets
+- Equipment support frames
+
+**Phase 5: Fabrication Outputs**
+- Member schedule, plate schedule
+- Bolt list, weld list, cut list
+- Material take-off, weight summary
+- Cost estimate structure
+- Assembly and part drawings
+
+### Priority 2 — ZylMind AI System
+
+Build on the existing provider registry, tool calling, approval gate and real kernel execution.
+
+**AI-1: Selection-Aware Engineering Assistant**
+- Edge → fillet, chamfer, measure, loop selection
+- Planar face → hole, sketch, offset, move face
+- Cylindrical face → thread, concentric mate, diameter measurement
+- Body → material, mass, FEA, CAM, duplicate
+- Structural member → trim, mitre, connection, cut list
+- Failed feature → explain, repair, suppress, roll back
+- Rule-driven first version; machine learning unnecessary
+
+**AI-2: Natural Language to Typed Feature Plan**
+- Convert user request to schema-validated, unit-safe, reviewable operation sequence
+- Show assumptions, request missing engineering values
+- Require approval before execution
+- Bind results to real kernel IDs and measurements
+- Never execute arbitrary generated code
+
+**AI-3: Kernel Operation Repair Assistant**
+- Translate OCCT failures into plain-language explanations
+- Identify selected geometry and parameters
+- Suggest safe parameter changes with preview
+- Require approval before retry
+- Preserve failed attempt in audit trail
+
+**AI-4: Fabrication Planning Assistant**
+- BOM, cut list, stock requirements, kerf allowances
+- Waste estimate, cutting sequence, purchased items
+- Fasteners, welding-process assumptions, inspection checklist
+- Quote-ready costing structure
+- Live prices must remain user-supplied; never invented
+
+**AI-5: DFM Assistant**
+- Minimum hole-to-edge distance, inaccessible welds
+- Excessively tight internal radii, tool-clearance problems
+- Material/operation incompatibility, stock-size mismatch
+- Deterministic rule engine decides pass/fail; AI explains
+
+**AI-6: Interference & Clearance Assistant**
+- Body-to-body interference, fastener clearance
+- Tool accessibility, member collision
+- Support-to-equipment clash, assembly clearance
+- Kernel determines interference; AI explains and prioritizes
+
+**AI-7: Evidence Inspector**
+- User instruction, generated plan, model/provider
+- Tools invoked, approval decision, kernel result
+- Measurements, validation status, assumptions, warnings
+- Timestamp, undo/revision relationship
+
+### Priority 2 — Contextual UI Improvements
+
+**Context-Sensitive Tool HUD**
+- Show 6–8 most relevant commands near viewport on selection
+- Keep sidebar and command palette available
+- Do not force radial menus on every user
+
+**Engineering Command Palette**
+- Search tools, materials, parameters, components, standards, projects, help, AI commands
+- Commands: `hole counterbore`, `set material ASTM A36`, `measure selected volume`, `generate cut list`, `show incomplete features`
+
+**Evidence Panel**
+- Inspector tab showing value source: user input, imported CAD, OCCT calculation, material database, FEA solver, AI proposal, manual override
+
+**Custom Workspace Layouts**
+- Part Design, Assembly, Fabrication, FEA, CAM, Structural Steel, Learning, Inspection
+- Persist panel sizes and layouts per user and project
+
+### Priority 2 — Engineering Notebook
+
+- Markdown and KaTeX/MathJax equations
+- Typed parameter references, material-property references
+- Kernel measurement references
+- Explicit "Apply to Model" action
+- Dependency and unit validation
+- Complete revision history and rollback
+- Notebook must never silently modify engineering geometry
+
+### Priority 3 — Large-Model Architecture
+
+Prepare for plant-scale projects before implementing plant tools:
+
+- Hierarchical scene graph with stable component identifiers
+- Spatial indexing and floating-origin coordinates
+- Incremental loading and geometry instancing
+- Level of detail and occlusion culling
+- Memory budgets and background tessellation
+- Project partitioning and reference-model loading
+- Keep WebGL as fallback until WebGPU is proven across supported hardware
+
+### Priority 3 — First Plant Capability (Narrow Piping Foundation)
+
+After structural steelwork, add:
+
+- Pipe catalogue (nominal diameter, schedule, material)
+- Elbows, tees, reducers, flanges, valves
+- Connectivity graph and centreline routing
+- Minimum bend/clearance checks
+- Line numbers and service
+- Pipe supports and material take-off
+- Basic isometric output
+- Pressure-code compliance outside first version unless standards data and qualified review are governed
+
+### Explicitly Deferred
+
+Do not add until ZylForge has customers, funding and a proven technical requirement:
+
+- Parasolid or ACIS kernels
+- Full dual-kernel architecture (SAL)
+- PyTorch C++ runtime, ONNX and Candle simultaneously
+- QUIC collaboration protocol
+- All seven plant disciplines (piping, civil, HVAC, electrical, structural, instrumentation, supports)
+- Billion-point LiDAR engine
+- Full generative topology optimization
+- Native B-rep lattice generation
+- Civil and architectural modelling
+- HVAC design
+- Electrical cable routing
+- 4K/8K or 120 FPS marketing claims without commissioned benchmarks
+
+### Recommended Implementation Sequence
+
+```
+Phase 1: Interactive 2D Sketch Workspace
+    ↓
+Phase 2: Advanced Hole Wizard
+    ↓
+Phase 3: Split Body / Cut with Plane
+    ↓
+Phase 4: Complete existing partials (Draft, Revolve, Shell, Patterns, Mirror, etc.)
+    ↓
+Phase 5: Structural Steelwork & Supports
+    ↓
+Phase 6: ZylMind AI System (selection-aware → feature planning → repair → fabrication → DFM → interference)
+    ↓
+Phase 7: Large-Model Architecture
+    ↓
+Phase 8: Narrow Piping Foundation
+```
+
+The correct next development slice is: **Interactive 2D Sketch Workspace → Advanced Hole Wizard → Split Body/Cut with Plane.**
