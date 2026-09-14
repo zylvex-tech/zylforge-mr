@@ -14,6 +14,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { SSAOPass } from "three/examples/jsm/postprocessing/SSAOPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import type { MeshData } from "../components/engineering/geometry-contract";
 import {
   buildEdgeHighlight,
@@ -65,6 +70,10 @@ export type ThreeViewportHandle = {
   ready: boolean;
   /** Diagnostics surfaced in the UI status strip. */
   stats: { triangles: number; edgeSegments: number; drawCalls: number };
+  /** Section plane control: set plane normal + position, or null to disable. */
+  setSectionPlane: (normal: [number, number, number], distance: number) => void;
+  clearSectionPlane: () => void;
+  sectionActive: boolean;
 };
 
 const SOLID_COLOR = VIEWPORT_BRAND.steel;
@@ -76,6 +85,7 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
 
   const containerElement = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const composerRef = useRef<EffectComposer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -95,6 +105,7 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
   const edgeHighlightRef = useRef<THREE.LineSegments | null>(null);
   const triangleFaceIdsRef = useRef<string[]>([]);
   const segmentEdgeIdsRef = useRef<string[]>([]);
+  const sectionPlaneRef = useRef<THREE.Plane | null>(null);
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
 
@@ -103,6 +114,8 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
   const [autoRotate, setAutoRotate] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [stats, setStats] = useState({ triangles: 0, edgeSegments: 0, drawCalls: 0 });
+
+  const [sectionActive, setSectionActive] = useState(false);
 
   const toggleAutoRotate = useCallback(() => {
     setAutoRotate((prev) => !prev);
@@ -145,7 +158,9 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor(0x000000, 0); // Transparent — the CSS vignette shows through.
-    renderer.setSize(container.clientWidth || 1, container.clientHeight || 1);
+    const width = container.clientWidth || 1;
+    const height = container.clientHeight || 1;
+    renderer.setSize(width, height);
     configureRendererPBR(renderer);
     container.appendChild(renderer.domElement);
 
@@ -154,6 +169,30 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
     const environment = createViewportEnvironment(renderer);
     scene.environment = environment.texture;
     environmentRef.current = environment;
+
+    // Postprocessing pipeline: RenderPass → SSAO → Bloom → OutputPass.
+    // SSAO adds contact shadows in creases; bloom gives subtle glow on highlights.
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+
+    // SSAO: screen-space ambient occlusion for depth cues in creases and corners.
+    const ssaoPass = new SSAOPass(scene, camera, width, height);
+    ssaoPass.kernelRadius = 0.8;
+    ssaoPass.minDistance = 0.001;
+    ssaoPass.maxDistance = 0.1;
+    composer.addPass(ssaoPass);
+
+    // Bloom: subtle glow on bright highlights (selection, rim light).
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(width, height),
+      0.15,  // strength — keep subtle
+      0.8,   // radius
+      0.9    // threshold — only the brightest pixels glow
+    );
+    composer.addPass(bloomPass);
+
+    composer.addPass(new OutputPass());
+    composerRef.current = composer;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = false;
@@ -191,6 +230,7 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
       const width = el.clientWidth || 1;
       const height = el.clientHeight || 1;
       rendererRef.current.setSize(width, height, false);
+      composerRef.current?.setSize(width, height);
       cameraRef.current.aspect = width / height;
       cameraRef.current.updateProjectionMatrix();
       invalidate();
@@ -223,11 +263,12 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
       if (!needsRenderRef.current && !autoRotating) return;
       if (autoRotating) controlsRef.current?.update();
       needsRenderRef.current = false;
-      const r = rendererRef.current;
-      const s = sceneRef.current;
-      const c = cameraRef.current;
-      if (!r || !s || !c) return;
-      r.render(s, c);
+      const comp = composerRef.current;
+      if (comp) {
+        comp.render();
+      } else {
+        renderer.render(scene, camera);
+      }
     };
     loop();
 
@@ -239,6 +280,8 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
       motionQuery.removeEventListener("change", onMotion);
       controls.removeEventListener("change", invalidate);
       controls.dispose();
+      composerRef.current?.passes.forEach((p) => p.dispose());
+      composerRef.current = null;
       disposeObject(solidRef.current);
       disposeObject(edgesRef.current);
       disposeObject(ghostGroupRef.current);
@@ -316,13 +359,15 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
     colors.fill(1);
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
 
-    const material = new THREE.MeshStandardMaterial({
+    const material = new THREE.MeshPhysicalMaterial({
       color: SOLID_COLOR,
       metalness: 0.25,
       roughness: 0.55,
       vertexColors: true,
       flatShading: false,
       side: THREE.DoubleSide,
+      clearcoat: 0.3,
+      clearcoatRoughness: 0.2,
     });
 
     const solid = new THREE.Mesh(geometry, material);
@@ -597,6 +642,45 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
     });
   }, []);
 
+  // ---- Section plane control ------------------------------------------------
+  const setSectionPlane = useCallback((normal: [number, number, number], distance: number) => {
+    const renderer = rendererRef.current;
+    const solid = solidRef.current;
+    if (!renderer || !solid) return;
+
+    const plane = new THREE.Plane(new THREE.Vector3(...normal), distance);
+    sectionPlaneRef.current = plane;
+    renderer.clippingPlanes = [plane];
+    renderer.localClippingEnabled = true;
+
+    // Apply clipping to the solid material
+    const material = solid.material as THREE.MeshPhysicalMaterial;
+    material.clippingPlanes = [plane];
+    material.clipShadows = true;
+    material.needsUpdate = true;
+
+    setSectionActive(true);
+    invalidate();
+  }, [invalidate]);
+
+  const clearSectionPlane = useCallback(() => {
+    const renderer = rendererRef.current;
+    const solid = solidRef.current;
+    if (!renderer) return;
+
+    sectionPlaneRef.current = null;
+    renderer.clippingPlanes = [];
+
+    if (solid) {
+      const material = solid.material as THREE.MeshPhysicalMaterial;
+      material.clippingPlanes = [];
+      material.needsUpdate = true;
+    }
+
+    setSectionActive(false);
+    invalidate();
+  }, [invalidate]);
+
   // ---- Auto-rotate sync ---------------------------------------------------
   useEffect(() => {
     const controls = controlsRef.current;
@@ -605,5 +689,5 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
     invalidate();
   }, [autoRotate, reducedMotion, invalidate]);
 
-  return { containerRef, resetCamera, zoomToFit, toggleGrid, gridVisible, ready, stats, autoRotate, toggleAutoRotate, reducedMotion };
+  return { containerRef, resetCamera, zoomToFit, toggleGrid, gridVisible, ready, stats, autoRotate, toggleAutoRotate, reducedMotion, setSectionPlane, clearSectionPlane, sectionActive };
 }

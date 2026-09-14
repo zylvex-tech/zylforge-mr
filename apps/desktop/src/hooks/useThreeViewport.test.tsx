@@ -12,6 +12,52 @@ const gpu = vi.hoisted(() => ({ renderers: [] as Array<{
   disposed: boolean;
 }> }));
 
+// The hook uses EffectComposer for postprocessing. In tests we need the mock
+// composer to delegate .render() back to the mock WebGLRenderer so the test
+// can observe scene/camera. We also need to store scene/camera from RenderPass
+// construction so the mock composer can forward them.
+const composerState = vi.hoisted(() => ({
+  renderer: null as null | { render(scene: THREE.Scene, camera: THREE.Camera): void },
+  scene: null as null | THREE.Scene,
+  camera: null as null | THREE.Camera,
+}));
+
+vi.mock("three/examples/jsm/postprocessing/EffectComposer.js", () => ({
+  EffectComposer: class {
+    constructor(renderer: unknown) { composerState.renderer = renderer as typeof composerState.renderer; }
+    addPass() {}
+    render() {
+      if (composerState.renderer && composerState.scene && composerState.camera) {
+        composerState.renderer.render(composerState.scene, composerState.camera);
+      }
+    }
+    setSize() {}
+    dispose() {}
+    passes: unknown[] = [];
+  },
+}));
+
+vi.mock("three/examples/jsm/postprocessing/RenderPass.js", () => ({
+  RenderPass: class {
+    constructor(scene: THREE.Scene, camera: THREE.Camera) {
+      composerState.scene = scene;
+      composerState.camera = camera;
+    }
+  },
+}));
+
+vi.mock("three/examples/jsm/postprocessing/SSAOPass.js", () => ({
+  SSAOPass: class { kernelRadius = 0; minDistance = 0; maxDistance = 0; constructor() {} },
+}));
+
+vi.mock("three/examples/jsm/postprocessing/UnrealBloomPass.js", () => ({
+  UnrealBloomPass: class { constructor() {} },
+}));
+
+vi.mock("three/examples/jsm/postprocessing/OutputPass.js", () => ({
+  OutputPass: class { constructor() {} },
+}));
+
 // Keep real scene, geometry, materials, and OrbitControls. Only replace the GPU
 // boundary: jsdom does not provide a WebGL context.
 vi.mock("three", async (importOriginal) => {
@@ -27,8 +73,16 @@ vi.mock("three", async (importOriginal) => {
       camera?: THREE.PerspectiveCamera;
       constructor() { gpu.renderers.push(this); }
       setPixelRatio() {}
+      getPixelRatio() { return 1; }
       setClearColor() {}
+      getClearColor() { return new actual.Color(0); }
+      getClearAlpha() { return 0; }
+      setClearAlpha() {}
       setSize() {}
+      getSize() { return { width: 800, height: 600 }; }
+      getRenderTarget() { return null; }
+      setRenderTarget() {}
+      clear() {}
       render(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
         this.scene = scene;
         this.camera = camera;
@@ -39,6 +93,7 @@ vi.mock("three", async (importOriginal) => {
     },
   };
 });
+
 vi.mock("../components/viewport/pbrMaterials", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../components/viewport/pbrMaterials")>();
   return { ...actual, createViewportEnvironment: () => ({ texture: new THREE.Texture(), dispose() {} }) };
@@ -71,7 +126,8 @@ function frame() {
   });
 }
 function current() {
-  const renderer = gpu.renderers.at(-1)!;
+  const renderer = gpu.renderers.at(-1);
+  if (!renderer) throw new Error("No renderer instance found");
   if (!renderer.scene || !renderer.camera) throw new Error("Viewport has not rendered");
   return { renderer, scene: renderer.scene, camera: renderer.camera };
 }
