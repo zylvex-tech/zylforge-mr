@@ -40,7 +40,10 @@ export type FeaMesh = {
 export type BoundaryCondition =
   | { type: "fixed"; node_ids: number[] }
   | { type: "force"; node_ids: number[]; fx: number; fy: number; fz: number }
-  | { type: "pressure"; face_nodes: [number, number, number][]; pressure_pa: number };
+  | { type: "pressure"; face_nodes: [number, number, number][]; pressure_pa: number }
+  | { type: "thermal"; node_ids: number[]; temperature_k: number }
+  | { type: "heat_flux"; face_nodes: [number, number, number][]; flux_w_m2: number }
+  | { type: "convection"; face_nodes: [number, number, number][]; h_coeff: number; ambient_temperature_k: number };
 
 /** Per-element stress result */
 export type ElementStress = {
@@ -69,6 +72,11 @@ export type FeaResults = {
   element_count: number;
   node_count: number;
   converged: boolean;
+  solver?: string;
+  modal_frequencies_hz?: number[];
+  thermal_converged?: boolean;
+  max_temperature_k?: number;
+  min_temperature_k?: number;
 };
 
 /** FEA support check result */
@@ -116,6 +124,83 @@ export async function feaRunAnalysis(
   return JSON.parse(result);
 }
 
+/** Run a steady-state thermal analysis */
+export async function feaRunThermal(
+  materialId: string,
+  mesh: FeaMesh,
+  boundaryConditions: BoundaryCondition[],
+): Promise<{ temperatures: number[]; converged: boolean; max_temperature_k: number; min_temperature_k: number }> {
+  const result = await invoke<string>("fea_run_thermal", {
+    materialId,
+    meshJson: JSON.stringify(mesh),
+    boundaryConditions,
+  });
+  return JSON.parse(result);
+}
+
+/** Run a modal analysis to find natural frequencies */
+export async function feaRunModal(
+  materialId: string,
+  mesh: FeaMesh,
+  boundaryConditions: BoundaryCondition[],
+  nModes: number,
+): Promise<{ frequencies_hz: number[]; n_modes: number }> {
+  const result = await invoke<string>("fea_run_modal", {
+    materialId,
+    meshJson: JSON.stringify(mesh),
+    boundaryConditions,
+    nModes,
+  });
+  return JSON.parse(result);
+}
+
+/** Per-element density from a topology optimization run */
+export type ElementDensity = {
+  element_id: number;
+  density: number;
+  compliance: number;
+  sensitivity: number;
+};
+
+/** Convergence history entry from a topology optimization run */
+export type IterationHistory = {
+  iteration: number;
+  compliance: number;
+  max_change: number;
+  volume_fraction: number;
+};
+
+/** Topology optimization result (matches the Rust TopologyOptResult wire shape). */
+export type TopologyOptResult = {
+  converged: boolean;
+  iterations: number;
+  final_compliance: number;
+  final_volume_fraction: number;
+  elements: ElementDensity[];
+  history: IterationHistory[];
+  optimized_mesh: FeaMesh;
+  removed_elements: number;
+  volume_reduction_pct: number;
+};
+
+/** Run a SIMP topology optimization on a mesh + loads. */
+export async function topoptRun(
+  materialId: string,
+  mesh: FeaMesh,
+  boundaryConditions: BoundaryCondition[],
+  volumeFraction: number,
+  maxIterations?: number,
+): Promise<TopologyOptResult> {
+  const result = await invoke<string>("topopt_run", {
+    materialId,
+    meshJson: JSON.stringify(mesh),
+    boundaryConditions,
+    volumeFraction,
+    maxIterations: maxIterations ?? null,
+  });
+  return JSON.parse(result);
+}
+
 // ---------------------------------------------------------------------------
 // Helper utilities
 // ---------------------------------------------------------------------------
@@ -133,6 +218,18 @@ export function formatDisplacement(m: number): string {
   if (m >= 1e-3) return `${(m * 1000).toFixed(3)} mm`;
   if (m >= 1e-6) return `${(m * 1e6).toFixed(1)} µm`;
   return `${(m * 1e9).toFixed(1)} nm`;
+}
+
+/** Format a temperature in Kelvin to human-readable */
+export function formatTemperature(k: number): string {
+  return `${k.toFixed(1)} K (${(k - 273.15).toFixed(1)} °C)`;
+}
+
+/** Format a frequency in Hz to human-readable */
+export function formatFrequency(hz: number): string {
+  if (hz >= 1e6) return `${(hz / 1e6).toFixed(2)} MHz`;
+  if (hz >= 1e3) return `${(hz / 1e3).toFixed(2)} kHz`;
+  return `${hz.toFixed(2)} Hz`;
 }
 
 /** Get safety factor color for visualization */

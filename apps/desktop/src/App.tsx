@@ -56,6 +56,7 @@ import StandardsScreen from "./components/engineering/StandardsScreen";
 import ViewportScreen from "./components/viewport/ViewportScreen";
 import FeaScreen from "./components/engineering/FeaScreen";
 import CamScreen from "./components/engineering/CamScreen";
+import ManufacturingScreen from "./components/engineering/ManufacturingScreen";
 import EngineeringPackageScreen from "./components/engineering/EngineeringPackageScreen";
 import SketchScreen from "./components/engineering/SketchScreen";
 import AssemblyScreen from "./components/engineering/AssemblyScreen";
@@ -205,6 +206,7 @@ function App() {
                       <Route path="engineering/validation" element={<EngineeringCommandCenter />} />
                       <Route path="engineering/analysis" element={<FeaScreen />} />
                       <Route path="engineering/manufacturing" element={<CamScreen />} />
+                      <Route path="engineering/production" element={<ManufacturingScreen />} />
                       <Route path="engineering/package" element={<EngineeringPackageScreen />} />
                       <Route path="engineering/materials" element={<MaterialsScreen />} />
                       <Route path="engineering/machines" element={<MachinesScreen />} />

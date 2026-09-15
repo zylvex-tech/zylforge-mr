@@ -1419,6 +1419,115 @@ fn assembly_generate_exploded_view(
 }
 
 // ---------------------------------------------------------------------------
+// Topology Optimization IPC Commands
+// ---------------------------------------------------------------------------
+
+/// Run a SIMP topology optimization on an FEA setup. The kernel's real
+/// density-based optimizer runs and every result (densities, compliance, the
+/// optimized mesh) is measured by the kernel — nothing is inferred.
+///
+/// The wire shape mirrors `fea_run_analysis`: the renderer names a material,
+/// sends a mesh and boundary conditions, and the kernel resolves the real
+/// material properties — the frontend never fabricates a `FeaMaterial`.
+#[tauri::command]
+fn topopt_run(
+    material_id: String,
+    mesh_json: String,
+    boundary_conditions: Vec<serde_json::Value>,
+    volume_fraction: f64,
+    max_iterations: Option<u32>,
+) -> Result<String, String> {
+    let material = zylforge_kernel::fea::standard_material(&material_id)
+        .ok_or_else(|| format!("Unknown FEA material: {material_id}"))?;
+
+    let mesh: zylforge_kernel::fea::FeaMesh =
+        serde_json::from_str(&mesh_json).map_err(|e| format!("Invalid mesh JSON: {e}"))?;
+
+    let bcs: Vec<zylforge_kernel::fea::BoundaryCondition> = boundary_conditions
+        .iter()
+        .map(|v| serde_json::from_value(v.clone()).map_err(|e| format!("Invalid BC: {e}")))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    if !volume_fraction.is_finite() || volume_fraction <= 0.0 || volume_fraction >= 1.0 {
+        return Err("Invalid volume fraction: must be a finite number in (0, 1)".into());
+    }
+
+    let config = zylforge_kernel::topopt::TopologyOptConfig {
+        fea_setup: zylforge_kernel::fea::FeaSetup {
+            mesh,
+            material,
+            boundary_conditions: bcs,
+        },
+        volume_fraction,
+        max_iterations: max_iterations.unwrap_or(100) as usize,
+        ..Default::default()
+    };
+    let result = zylforge_kernel::topopt::optimize(&config).map_err(|e| e.to_string())?;
+    serde_json::to_string(&result).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Manufacturing IPC Commands
+// ---------------------------------------------------------------------------
+
+/// List the kernel's authoritative material database (id, name, category,
+/// density, cost). The frontend loads its material pickers from here so the
+/// kernel — not a static copy — owns the truth.
+#[tauri::command]
+fn materials_all() -> Result<String, String> {
+    let materials: Vec<serde_json::Value> = zylforge_kernel::materials::all_materials()
+        .iter()
+        .map(|m| {
+            serde_json::json!({
+                "id": m.id,
+                "name": m.name,
+                "category": m.category,
+                "density_kg_m3": m.density_kg_m3,
+                "yield_strength_mpa": m.yield_strength_pa / 1e6,
+                "cost_per_kg_usd": m.cost_per_kg_usd,
+            })
+        })
+        .collect();
+    serde_json::to_string(&materials).map_err(|e| e.to_string())
+}
+
+/// Estimate manufacturing cost for a part volume and machining parameters.
+#[tauri::command]
+fn manufacturing_estimate_cost(
+    params_json: String,
+) -> Result<String, String> {
+    let params: zylforge_kernel::manufacturing::CostParams =
+        serde_json::from_str(&params_json).map_err(|e| format!("Invalid cost params: {e}"))?;
+    let material = zylforge_kernel::materials::get_material(&params.material_id)
+        .ok_or_else(|| format!("Unknown material: {}", params.material_id))?;
+    let estimate = zylforge_kernel::manufacturing::estimate_cost(&material, &params);
+    serde_json::to_string(&estimate).map_err(|e| e.to_string())
+}
+
+/// Generate a fabrication plan (operation sequence) for a part.
+#[tauri::command]
+fn manufacturing_fabrication_plan(
+    part_name: String,
+    material_id: String,
+    has_milling: bool,
+    has_turning: bool,
+    has_drilling: bool,
+    surface_finish_ra_um: f64,
+) -> Result<String, String> {
+    let material = zylforge_kernel::materials::get_material(&material_id)
+        .ok_or_else(|| format!("Unknown material: {material_id}"))?;
+    let plan = zylforge_kernel::manufacturing::generate_fabrication_plan(
+        &part_name,
+        &material,
+        has_milling,
+        has_turning,
+        has_drilling,
+        surface_finish_ra_um,
+    );
+    serde_json::to_string(&plan).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
 // CAM IPC Commands
 // ---------------------------------------------------------------------------
 
@@ -1772,6 +1881,9 @@ fn main() {
             fea_run_analysis,
             fea_run_thermal,
             fea_run_modal,
+            topopt_run,
+            manufacturing_estimate_cost,
+            manufacturing_fabrication_plan,
             assembly_detect_interference,
             assembly_generate_exploded_view,
             cam_feeds_speeds_lookup,

@@ -1,8 +1,10 @@
 // Sketch domain — the frontend half of the 2D constraint solver.
 //
-// Provides TypeScript types that mirror the kernel's `sketch` module and a
-// thin IPC wrapper for solving constraints natively. The kernel solver uses
+// Provides TypeScript types that mirror the kernel's `sketch` module and the
+// IPC wrapper for solving constraints natively. The kernel solver uses
 // Newton-Raphson with Levenberg-Marquardt damping for robust convergence.
+
+import { invoke } from "@tauri-apps/api/core";
 
 export type SketchPointId = number;
 export type SketchEdgeId = number;
@@ -55,6 +57,20 @@ export type SketchSolveResult = {
   /** Updated point positions after solving (same order as input). */
   points: SketchSolverPoint[];
 };
+
+/**
+ * Solve a 2D sketch constraint system on the kernel's Newton-Raphson solver.
+ *
+ * This is the single IPC bridge for sketch solving; the canvas and any other
+ * surface should call this rather than invoking `sketch_solve` directly, so the
+ * wire contract lives in one place.
+ */
+export async function solveSketch(request: SketchSolveRequest): Promise<SketchSolveResult> {
+  const resultJson = await invoke<string>("sketch_solve", {
+    inputJson: JSON.stringify(request),
+  });
+  return JSON.parse(resultJson) as SketchSolveResult;
+}
 
 /**
  * Convert the interactive SketchCanvas document to a kernel-compatible

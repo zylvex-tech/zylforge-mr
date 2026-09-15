@@ -3,13 +3,19 @@ import {
   feaSupportedCheck,
   feaMeshGenerate,
   feaRunAnalysis,
+  feaRunThermal,
+  feaRunModal,
+  topoptRun,
   formatStress,
   formatDisplacement,
+  formatTemperature,
+  formatFrequency,
   safetyFactorColor,
   type FeaMesh,
   type FeaResults,
   type FeaSupportCheck,
   type BoundaryCondition,
+  type TopologyOptResult,
 } from "../../domain/fea";
 
 type Phase =
@@ -18,6 +24,9 @@ type Phase =
   | { step: "meshed"; mesh: FeaMesh }
   | { step: "solving" }
   | { step: "solved"; results: FeaResults }
+  | { step: "thermal_solved"; temperatures: number[]; converged: boolean; max_t: number; min_t: number }
+  | { step: "modal_solved"; frequencies: number[] }
+  | { step: "topopt_solved"; result: TopologyOptResult }
   | { step: "error"; message: string };
 
 const MATERIALS = [
@@ -33,6 +42,12 @@ export default function FeaPanel() {
   const [dims, setDims] = useState({ dx: 100, dy: 20, dz: 10 });
   const [materialId, setMaterialId] = useState("a36");
   const [forceX, setForceX] = useState(10000);
+  const [analysisType, setAnalysisType] = useState<"structural" | "thermal" | "modal" | "topopt">("structural");
+  const [temperatureBC, setTemperatureBC] = useState(373.15);
+  const [ambientTemp, setAmbientTemp] = useState(293.15);
+  const [convectionCoeff, setConvectionCoeff] = useState(10.0);
+  const [nModes, setNModes] = useState(6);
+  const [volumeFraction, setVolumeFraction] = useState(0.5);
   const [phase, setPhase] = useState<Phase>({ step: "idle" });
   const [support, setSupport] = useState<FeaSupportCheck | null>(null);
   const generationRef = useRef(0);
@@ -72,25 +87,63 @@ export default function FeaPanel() {
     const gen = ++generationRef.current;
     setPhase({ step: "solving" });
     try {
-      // Find fixed nodes (x ≈ 0 face)
       const fixedNodes = phase.mesh.nodes
         .filter((n) => Math.abs(n.x) < 1e-10)
         .map((n) => n.id);
-
-      // Find force nodes (x ≈ max face)
       const maxX = Math.max(...phase.mesh.nodes.map((n) => n.x));
       const forceNodes = phase.mesh.nodes
         .filter((n) => Math.abs(n.x - maxX) < 1e-10)
         .map((n) => n.id);
 
-      const bcs: BoundaryCondition[] = [
-        { type: "fixed", node_ids: fixedNodes },
-        { type: "force", node_ids: forceNodes, fx: forceX, fy: 0, fz: 0 },
-      ];
-
-      const results = await feaRunAnalysis(materialId, phase.mesh, bcs);
-      if (gen !== generationRef.current) return;
-      setPhase({ step: "solved", results });
+      if (analysisType === "structural") {
+        const bcs: BoundaryCondition[] = [
+          { type: "fixed", node_ids: fixedNodes },
+          { type: "force", node_ids: forceNodes, fx: forceX, fy: 0, fz: 0 },
+        ];
+        const results = await feaRunAnalysis(materialId, phase.mesh, bcs);
+        if (gen !== generationRef.current) return;
+        setPhase({ step: "solved", results });
+      } else if (analysisType === "thermal") {
+        const hotNodes = phase.mesh.nodes
+          .filter((n) => Math.abs(n.x) < 1e-10)
+          .map((n) => n.id);
+        const coldFaces: [number, number, number][] = [];
+        // Apply convection on the max-X face elements
+        for (const elem of phase.mesh.elements) {
+          const n0 = phase.mesh.nodes.find((n) => n.id === elem.n0);
+          const n1 = phase.mesh.nodes.find((n) => n.id === elem.n1);
+          const n2 = phase.mesh.nodes.find((n) => n.id === elem.n2);
+          if (n0 && n1 && n2 && Math.abs(n0.x - maxX) < 1e-10 && Math.abs(n1.x - maxX) < 1e-10 && Math.abs(n2.x - maxX) < 1e-10) {
+            coldFaces.push([elem.n0, elem.n1, elem.n2]);
+          }
+        }
+        const bcs: BoundaryCondition[] = [
+          { type: "thermal", node_ids: hotNodes, temperature_k: temperatureBC },
+        ];
+        if (coldFaces.length > 0) {
+          bcs.push({ type: "convection", face_nodes: coldFaces, h_coeff: convectionCoeff, ambient_temperature_k: ambientTemp });
+        }
+        const thermal = await feaRunThermal(materialId, phase.mesh, bcs);
+        if (gen !== generationRef.current) return;
+        setPhase({ step: "thermal_solved", temperatures: thermal.temperatures, converged: thermal.converged, max_t: thermal.max_temperature_k, min_t: thermal.min_temperature_k });
+      } else if (analysisType === "modal") {
+        // Modal analysis
+        const bcs: BoundaryCondition[] = [
+          { type: "fixed", node_ids: fixedNodes },
+        ];
+        const modal = await feaRunModal(materialId, phase.mesh, bcs, nModes);
+        if (gen !== generationRef.current) return;
+        setPhase({ step: "modal_solved", frequencies: modal.frequencies_hz });
+      } else {
+        // Topology optimization — fixed face is the non-design (preserve) region.
+        const bcs: BoundaryCondition[] = [
+          { type: "fixed", node_ids: fixedNodes },
+          { type: "force", node_ids: forceNodes, fx: forceX, fy: 0, fz: 0 },
+        ];
+        const result = await topoptRun(materialId, phase.mesh, bcs, volumeFraction, 100);
+        if (gen !== generationRef.current) return;
+        setPhase({ step: "topopt_solved", result });
+      }
     } catch (e) {
       if (gen !== generationRef.current) return;
       setPhase({ step: "error", message: String(e) });
@@ -170,6 +223,21 @@ export default function FeaPanel() {
         </label>
       </div>
 
+      {/* Analysis type */}
+      <label>
+        Analysis:
+        <select
+          value={analysisType}
+          onChange={(e) => { setAnalysisType(e.target.value as "structural" | "thermal" | "modal"); invalidateOnInput("meshed"); }}
+          style={{ marginLeft: 8 }}
+        >
+          <option value="structural">Structural (linear elastic)</option>
+          <option value="thermal">Thermal (steady-state)</option>
+          <option value="modal">Modal (natural frequencies)</option>
+          <option value="topopt">Topology optimization (SIMP)</option>
+        </select>
+      </label>
+
       {/* Material */}
       <label>
         Material:
@@ -186,16 +254,88 @@ export default function FeaPanel() {
         </select>
       </label>
 
-      {/* Force */}
-      <label>
-        Force X (N):
-        <input
-          type="number"
-          value={forceX}
+      {/* Structural / topopt: Force */}
+      {(analysisType === "structural" || analysisType === "topopt") && (
+        <label>
+          Force X (N):
+          <input
+            type="number"
+            value={forceX}
             onChange={(e) => { setForceX(+e.target.value); invalidateOnInput("meshed"); }}
-          style={{ width: 80, marginLeft: 8 }}
-        />
-      </label>
+            style={{ width: 80, marginLeft: 8 }}
+          />
+        </label>
+      )}
+
+      {/* Thermal: boundary conditions */}
+      {analysisType === "thermal" && (
+        <>
+          <label>
+            Hot face temperature (K):
+            <input
+              type="number"
+              value={temperatureBC}
+              onChange={(e) => { setTemperatureBC(+e.target.value); invalidateOnInput("meshed"); }}
+              style={{ width: 80, marginLeft: 8 }}
+            />
+          </label>
+          <label>
+            Ambient temperature (K):
+            <input
+              type="number"
+              value={ambientTemp}
+              onChange={(e) => { setAmbientTemp(+e.target.value); invalidateOnInput("meshed"); }}
+              style={{ width: 80, marginLeft: 8 }}
+            />
+          </label>
+          <label>
+            Convection coeff (W/m²K):
+            <input
+              type="number"
+              value={convectionCoeff}
+              onChange={(e) => { setConvectionCoeff(+e.target.value); invalidateOnInput("meshed"); }}
+              style={{ width: 80, marginLeft: 8 }}
+            />
+          </label>
+        </>
+      )}
+
+      {/* Modal: number of modes */}
+      {analysisType === "modal" && (
+        <label>
+          Number of modes:
+          <input
+            type="number"
+            value={nModes}
+            min={1}
+            max={50}
+            onChange={(e) => { setNModes(+e.target.value); invalidateOnInput("meshed"); }}
+            style={{ width: 60, marginLeft: 8 }}
+          />
+        </label>
+      )}
+
+      {/* Topology optimization: target volume fraction */}
+      {analysisType === "topopt" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <label>
+            Target volume fraction: {volumeFraction.toFixed(2)}
+            <input
+              type="range"
+              min={0.05}
+              max={0.95}
+              step={0.05}
+              value={volumeFraction}
+              onChange={(e) => { setVolumeFraction(+e.target.value); invalidateOnInput("meshed"); }}
+              style={{ width: 220, marginLeft: 8 }}
+            />
+          </label>
+          <div style={{ fontSize: 11, color: "var(--zf-text-muted)" }}>
+            SIMP removes material under fixed loads until this fraction of the design
+            domain remains. Fixed face = non-design region.
+          </div>
+        </div>
+      )}
 
       {/* Actions */}
       <div style={{ display: "flex", gap: 8 }}>
@@ -218,10 +358,10 @@ export default function FeaPanel() {
         </div>
       )}
 
-      {/* Results */}
+      {/* Results: Structural */}
       {phase.step === "solved" && (
         <div style={{ marginTop: 8 }}>
-          <h4 style={{ margin: "8px 0" }}>Results</h4>
+          <h4 style={{ margin: "8px 0" }}>Structural Results</h4>
           <table style={{ width: "100%", fontSize: 13, borderCollapse: "collapse" }}>
             <tbody>
               <tr>
@@ -277,6 +417,98 @@ export default function FeaPanel() {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Results: Thermal */}
+      {phase.step === "thermal_solved" && (
+        <div style={{ marginTop: 8 }}>
+          <h4 style={{ margin: "8px 0" }}>Thermal Results</h4>
+          <table style={{ width: "100%", fontSize: 13, borderCollapse: "collapse" }}>
+            <tbody>
+              <tr>
+                <td style={{ padding: "4px 8px", color: "var(--zf-text-muted)" }}>Converged</td>
+                <td style={{ padding: "4px 8px" }}>{phase.converged ? "Yes" : "No"}</td>
+              </tr>
+              <tr>
+                <td style={{ padding: "4px 8px", color: "var(--zf-text-muted)" }}>Max Temperature</td>
+                <td style={{ padding: "4px 8px" }}>{formatTemperature(phase.max_t)}</td>
+              </tr>
+              <tr>
+                <td style={{ padding: "4px 8px", color: "var(--zf-text-muted)" }}>Min Temperature</td>
+                <td style={{ padding: "4px 8px" }}>{formatTemperature(phase.min_t)}</td>
+              </tr>
+              <tr>
+                <td style={{ padding: "4px 8px", color: "var(--zf-text-muted)" }}>Nodes</td>
+                <td style={{ padding: "4px 8px" }}>{phase.temperatures.length}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Results: Modal */}
+      {phase.step === "modal_solved" && (
+        <div style={{ marginTop: 8 }}>
+          <h4 style={{ margin: "8px 0" }}>Modal Results — Natural Frequencies</h4>
+          <table style={{ width: "100%", fontSize: 13, borderCollapse: "collapse" }}>
+            <thead>
+              <tr>
+                <th style={{ textAlign: "left", padding: "4px 8px" }}>Mode</th>
+                <th style={{ textAlign: "right", padding: "4px 8px" }}>Frequency</th>
+              </tr>
+            </thead>
+            <tbody>
+              {phase.frequencies.map((f, i) => (
+                <tr key={i}>
+                  <td style={{ padding: "4px 8px" }}>{i + 1}</td>
+                  <td style={{ padding: "4px 8px", textAlign: "right" }}>{formatFrequency(f)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Results: Topology optimization */}
+      {phase.step === "topopt_solved" && (
+        <div style={{ marginTop: 8 }}>
+          <h4 style={{ margin: "8px 0" }}>Topology Optimization Results</h4>
+          <table style={{ width: "100%", fontSize: 13, borderCollapse: "collapse" }}>
+            <tbody>
+              <tr>
+                <td style={{ padding: "4px 8px", color: "var(--zf-text-muted)" }}>Converged</td>
+                <td style={{ padding: "4px 8px" }}>{phase.result.converged ? "Yes" : "No"}</td>
+              </tr>
+              <tr>
+                <td style={{ padding: "4px 8px", color: "var(--zf-text-muted)" }}>Iterations</td>
+                <td style={{ padding: "4px 8px" }}>{phase.result.iterations}</td>
+              </tr>
+              <tr>
+                <td style={{ padding: "4px 8px", color: "var(--zf-text-muted)" }}>Final volume fraction</td>
+                <td style={{ padding: "4px 8px" }}>{phase.result.final_volume_fraction.toFixed(3)}</td>
+              </tr>
+              <tr>
+                <td style={{ padding: "4px 8px", color: "var(--zf-text-muted)" }}>Volume reduction</td>
+                <td style={{ padding: "4px 8px" }}>{phase.result.volume_reduction_pct.toFixed(1)}%</td>
+              </tr>
+              <tr>
+                <td style={{ padding: "4px 8px", color: "var(--zf-text-muted)" }}>Final compliance</td>
+                <td style={{ padding: "4px 8px" }}>{phase.result.final_compliance.toExponential(3)}</td>
+              </tr>
+              <tr>
+                <td style={{ padding: "4px 8px", color: "var(--zf-text-muted)" }}>Elements removed</td>
+                <td style={{ padding: "4px 8px" }}>{phase.result.removed_elements}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div style={{ fontSize: 12, color: "var(--zf-text-muted)", marginTop: 6 }}>
+            Optimized mesh: {phase.result.optimized_mesh.nodes.length} nodes,{" "}
+            {phase.result.optimized_mesh.elements.length} elements.
+            {phase.result.history.length > 0 && (
+              <> Compliance: {phase.result.history[0].compliance.toExponential(2)} → {phase.result.history[phase.result.history.length - 1].compliance.toExponential(2)}.</>
+            )}
           </div>
         </div>
       )}

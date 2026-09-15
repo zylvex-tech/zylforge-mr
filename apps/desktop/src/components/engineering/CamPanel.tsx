@@ -9,8 +9,10 @@ import {
   type CamSetup,
   type CamResults,
   type CutParams,
+  type CutterCompensation,
   type MaterialFamilyId,
   type ToolMaterialId,
+  type WorkCoordinateSystem,
 } from "../../domain/cam";
 
 type Phase =
@@ -36,6 +38,14 @@ export default function CamPanel() {
   const [targetDepth, setTargetDepth] = useState(-10);
   const [stepDown, setStepDown] = useState(2);
   const [strategy, setStrategy] = useState<"contour" | "pocket" | "drill">("contour");
+  const [cutterComp, setCutterComp] = useState<CutterCompensation>("Off");
+  const [wcs, setWcs] = useState<WorkCoordinateSystem>("G54");
+  const [toolLenComp, setToolLenComp] = useState(false);
+  const [toolLenOffset, setToolLenOffset] = useState(0);
+  const [axis4, setAxis4] = useState(false);
+  const [axis5, setAxis5] = useState(false);
+  const [aAngle, setAAngle] = useState(0);
+  const [bAngle, setBAngle] = useState(0);
   const [phase, setPhase] = useState<Phase>({ step: "idle" });
   const [cutParams, setCutParams] = useState<CutParams | null>(null);
   const generationRef = useRef(0);
@@ -116,17 +126,17 @@ export default function CamPanel() {
             safe_height_mm: 5,
             feed_rate_mm_min: feedRate,
             spindle_speed_rpm: rpm,
-            cutter_compensation: "Off",
-            work_coordinate: "G54",
+            cutter_compensation: cutterComp,
+            work_coordinate: wcs,
             multi_axis: {
-              enable_4th_axis: false,
-              enable_5th_axis: false,
-              a_angle_deg: 0,
-              b_angle_deg: 0,
-              max_angular_velocity: 0,
+              enable_4th_axis: axis4,
+              enable_5th_axis: axis5,
+              a_angle_deg: axis4 ? aAngle : 0,
+              b_angle_deg: axis5 ? bAngle : 0,
+              max_angular_velocity: 3600,
             },
-            tool_length_compensation: false,
-            tool_length_offset_mm: 0,
+            tool_length_compensation: toolLenComp,
+            tool_length_offset_mm: toolLenOffset,
           },
         ],
       };
@@ -221,6 +231,102 @@ export default function CamPanel() {
           <option value="drill">Drill</option>
         </select>
       </label>
+
+      {/* Cutter compensation + WCS */}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <label>
+          Cutter comp:
+          <select
+            value={cutterComp}
+            onChange={(e) => { setCutterComp(e.target.value as CutterCompensation); invalidateOnInput(); }}
+            style={{ marginLeft: 4 }}
+          >
+            <option value="Off">Off (G40)</option>
+            <option value="Left">Left (G41)</option>
+            <option value="Right">Right (G42)</option>
+          </select>
+        </label>
+        <label>
+          Work offset:
+          <select
+            value={wcs}
+            onChange={(e) => { setWcs(e.target.value as WorkCoordinateSystem); invalidateOnInput(); }}
+            style={{ marginLeft: 4 }}
+          >
+            <option value="G54">G54</option>
+            <option value="G55">G55</option>
+            <option value="G56">G56</option>
+            <option value="G57">G57</option>
+            <option value="G58">G58</option>
+            <option value="G59">G59</option>
+          </select>
+        </label>
+      </div>
+
+      {/* Tool length compensation */}
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <label style={{ display: "flex", gap: 4, alignItems: "center" }}>
+          <input
+            type="checkbox"
+            checked={toolLenComp}
+            onChange={(e) => { setToolLenComp(e.target.checked); invalidateOnInput(); }}
+          />
+          Tool length comp (G43)
+        </label>
+        {toolLenComp && (
+          <label>
+            Offset (mm):
+            <input
+              type="number"
+              value={toolLenOffset}
+              onChange={(e) => { setToolLenOffset(+e.target.value); invalidateOnInput(); }}
+              style={{ width: 60, marginLeft: 4 }}
+            />
+          </label>
+        )}
+      </div>
+
+      {/* 4th / 5th axis */}
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <label style={{ display: "flex", gap: 4, alignItems: "center" }}>
+          <input
+            type="checkbox"
+            checked={axis4}
+            onChange={(e) => { setAxis4(e.target.checked); invalidateOnInput(); }}
+          />
+          4th axis (A)
+        </label>
+        {axis4 && (
+          <label>
+            A°:
+            <input
+              type="number"
+              value={aAngle}
+              onChange={(e) => { setAAngle(+e.target.value); invalidateOnInput(); }}
+              style={{ width: 50, marginLeft: 4 }}
+            />
+          </label>
+        )}
+        <label style={{ display: "flex", gap: 4, alignItems: "center" }}>
+          <input
+            type="checkbox"
+            checked={axis5}
+            onChange={(e) => { setAxis5(e.target.checked); invalidateOnInput(); }}
+          />
+          5th axis (B)
+        </label>
+        {axis5 && (
+          <label>
+            B°:
+            <input
+              type="number"
+              value={bAngle}
+              onChange={(e) => { setBAngle(+e.target.value); invalidateOnInput(); }}
+              style={{ width: 50, marginLeft: 4 }}
+            />
+          </label>
+        )}
+      </div>
 
       {/* Depth */}
       <div style={{ display: "flex", gap: 8 }}>

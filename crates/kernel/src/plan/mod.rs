@@ -2891,6 +2891,29 @@ mod tests {
     }
 
     #[test]
+    fn export_step_declares_ap214_schema() {
+        // T1.10: the exported file must be a STEP part 21 file whose header
+        // declares the AP214 (automotive design) schema — the schema OCCT's
+        // writer emits and institutional CAD tools interoperate with. Asserted
+        // on the full header section, not just the ISO magic bytes.
+        let mut plan = plan_from_request("100x50x20 box").unwrap();
+        let authority = ApprovalAuthority::generate();
+        authorize_plan(&mut plan, &authority).unwrap();
+        let approved = ApprovedOperation::from(&plan);
+        let bytes = export_step_bytes(&approved, &authority).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        let header_end = text.find("DATA;").expect("STEP file has a DATA; section");
+        let header = &text[..header_end];
+        assert!(header.contains("ISO-10303-21"));
+        assert!(
+            header.contains("FILE_SCHEMA")
+                && (header.contains("AUTOMOTIVE_DESIGN") || header.contains("AP214")),
+            "FILE_SCHEMA must declare AP214/AUTOMOTIVE_DESIGN, got header: {header}"
+        );
+        assert!(header.contains("FILE_NAME"));
+    }
+
+    #[test]
     fn execute_rejects_missing_or_mismatched_approval_before_geometry() {
         let mut plan = plan_from_request("100x50x20 box").unwrap();
         let authority = ApprovalAuthority::generate();

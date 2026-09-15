@@ -199,6 +199,7 @@ export class CollaborationManager {
   private syncBackend: SyncBackend | null = null;
   private changeMerger: ChangeMerger = new ChangeMerger();
   private listeners: Set<(change: CollaborationChange) => void> = new Set();
+  private transport: ((payload: string) => void) | null = null;
 
   /**
    * Set the sync backend.
@@ -222,6 +223,15 @@ export class CollaborationManager {
   }
 
   /**
+   * Register a transport (e.g. a WebRTC data-channel send) so broadcast
+   * changes reach connected peers. The manager stays transport-agnostic;
+   * the panel owns the RTCPeerConnection and supplies this sender.
+   */
+  setTransport(send: ((payload: string) => void) | null): void {
+    this.transport = send;
+  }
+
+  /**
    * Broadcast a change to all connected peers.
    */
   broadcastChange(change: CollaborationChange): void {
@@ -231,7 +241,10 @@ export class CollaborationManager {
     // Notify listeners
     this.listeners.forEach(listener => listener(change));
 
-    // TODO: Send to WebRTC data channel
+    // Send to every connected peer over the registered transport (WebRTC
+    // data channel). When no transport is registered the change is still
+    // merged locally and pushed to the sync backend on the next sync().
+    this.transport?.(JSON.stringify(change));
   }
 
   /**
@@ -244,6 +257,10 @@ export class CollaborationManager {
 
   /**
    * Sync with the configured backend.
+   *
+   * Pull: deserialize the remote change set (JSON-encoded CollaborationChange
+   * array, the same format push() writes) and apply each change through the
+   * CRDT merger so peers converge. Push: send the merged local change set.
    */
   async sync(): Promise<void> {
     if (!this.syncBackend) {
@@ -251,11 +268,28 @@ export class CollaborationManager {
     }
 
     try {
-      // Pull latest changes
+      // Pull and apply remote changes.
       const remoteData = await this.syncBackend.pull();
-      if (remoteData) {
-        // TODO: Deserialize and apply remote changes
-        console.log('Pulled remote changes:', remoteData.length, 'bytes');
+      if (remoteData && remoteData.length > 0) {
+        try {
+          const text = new TextDecoder().decode(remoteData);
+          const changes = JSON.parse(text) as unknown;
+          if (Array.isArray(changes)) {
+            for (const change of changes) {
+              if (
+                change &&
+                typeof change === "object" &&
+                typeof (change as CollaborationChange).featureId === "string" &&
+                typeof (change as CollaborationChange).timestamp === "number"
+              ) {
+                // LWW merge: only applied if newer than what we have.
+                this.applyRemoteChange(change as CollaborationChange);
+              }
+            }
+          }
+        } catch (err) {
+          console.error("Failed to deserialize remote changes:", err);
+        }
       }
 
       // Push local changes

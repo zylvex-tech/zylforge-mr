@@ -578,7 +578,7 @@ export const CLEAN_ACTIVE_TOOL: AiToolDefinition = {
 
 export const DRAFT_ANGLE_TOOL: AiToolDefinition = {
   name: "draft_angle",
-  description: "Apply a draft angle to selected faces for mold/die requirements. STUBBED — requires cadrum C++ extension not available in 0.8.16; will return an error.",
+  description: "Apply a draft angle to selected faces for mold/die requirements. Implemented via OCCT BRepOffsetAPI_DraftAngle through the cadrum bridge. Only planar, cylindrical, and conical faces can be drafted. The body must already exist; face IDs come from the current topology.",
   parameters: {
     type: "object",
     properties: {

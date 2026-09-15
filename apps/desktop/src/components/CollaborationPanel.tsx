@@ -243,8 +243,9 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
     }
   }, []);
 
-  // Broadcast a change to the connected peer over the WebRTC data channel and
-  // record it in the local CRDT merger for convergence.
+  // Broadcast a change to the connected peer(s). The manager owns the CRDT
+  // merge and fans the payload out over the registered WebRTC transport (set
+  // when a data channel opens) plus any sync-backend push on the next sync().
   const broadcastChange = useCallback((change: {
     id: string;
     featureId: string;
@@ -253,14 +254,18 @@ export const CollaborationPanel: React.FC<CollaborationPanelProps> = ({
     data: unknown;
   }) => {
     collaborationManager.broadcastChange(change);
-    if (dataChannelRef.current?.readyState === "open") {
-      dataChannelRef.current.send(JSON.stringify(change));
-    }
   }, []);
 
-  // Cleanup on unmount
+  // Register / clear the WebRTC transport so manager.broadcastChange() sends
+  // over the data channel whenever it is open.
   useEffect(() => {
+    collaborationManager.setTransport((payload) => {
+      if (dataChannelRef.current?.readyState === "open") {
+        dataChannelRef.current.send(payload);
+      }
+    });
     return () => {
+      collaborationManager.setTransport(null);
       if (peerConnectionRef.current) {
         peerConnectionRef.current.close();
       }

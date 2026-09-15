@@ -84,6 +84,7 @@ export const PRODUCT_COMMANDS: readonly ProductCommand[] = [
   { id: "tools.modelling", label: "Modelling Workspace", placement: "Tools", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/modelling" } },
   { id: "tools.sketch", label: "2D Sketch", placement: "Tools", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/sketch" } },
   { id: "tools.release", label: "Release Certificates", placement: "Tools", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/release" } },
+  { id: "tools.production", label: "Manufacturing Planning", placement: "Tools", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/production" } },
 
   // ---- Window ----
   { id: "window.minimize", label: "Minimize", placement: "Window", status: "LIVE", action: { kind: "command", event: { kind: "window:minimize" } } },
@@ -114,7 +115,7 @@ export const PRODUCT_COMMANDS: readonly ProductCommand[] = [
 // in their rendered URL form so command targets can be checked without parsing
 // React component source in tests.
 export const PRODUCT_ROUTES: readonly ProductRoute[] = [
-  ...["/app/workspace", "/app/projects", "/app/engineering", "/app/engineering/workbench", "/app/engineering/materials", "/app/engineering/machines", "/app/engineering/standards", "/app/engineering/viewport", "/app/engineering/modelling", "/app/engineering/sketch", "/app/engineering/release", "/app/education/lecturer/submission-review", "/app/ai", "/app/education", "/app/institution", "/app/collaboration", "/app/xr", "/app/integrations", "/app/admin", "/app/settings"].map((path) => ({ path, status: "LIVE" as LifecycleStatus })),
+  ...["/app/workspace", "/app/projects", "/app/engineering", "/app/engineering/workbench", "/app/engineering/materials", "/app/engineering/machines", "/app/engineering/standards", "/app/engineering/viewport", "/app/engineering/modelling", "/app/engineering/sketch", "/app/engineering/release", "/app/engineering/production", "/app/education/lecturer/submission-review", "/app/ai", "/app/education", "/app/institution", "/app/collaboration", "/app/xr", "/app/integrations", "/app/admin", "/app/settings"].map((path) => ({ path, status: "LIVE" as LifecycleStatus })),
   ...["/help/tutorials", "/help/learning", "/help/user-guide", "/help/manuals", "/help/documentation", "/help/concepts", "/help/commands", "/help/api", "/help/ai-guide", "/help/troubleshooting", "/help/whats-new", "/help/release-notes", "/help/report", "/help/shortcuts", "/help/diagnostics", "/help/about"].map((path) => ({ path, status: "LIVE" as LifecycleStatus })),
   { path: "/auth/signin", status: "PARTIAL" },
 ];

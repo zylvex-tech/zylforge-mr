@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import SketchCanvas from "./SketchCanvas";
 import type { SketchDocument } from "./SketchCanvas";
 import { useCallback, useState } from "react";
@@ -17,19 +16,10 @@ export default function SketchScreen() {
   const handleSolveRequest = useCallback(
     async (doc: SketchDocument): Promise<SketchDocument | null> => {
       try {
-        // Convert canvas doc to kernel format.
-        const { canvasDocToSolveRequest } = await import("../../domain/sketch");
+        // Convert canvas doc to kernel format and solve via the domain bridge.
+        const { canvasDocToSolveRequest, solveSketch } = await import("../../domain/sketch");
         const request = canvasDocToSolveRequest(doc);
-
-        const resultJson = await invoke<string>("sketch_solve", {
-          inputJson: JSON.stringify(request),
-        });
-        const result = JSON.parse(resultJson) as {
-          converged: boolean;
-          iterations: number;
-          max_residual: number;
-          points: { id: number; x: number; y: number }[];
-        };
+        const result = await solveSketch(request);
 
         if (result.converged) {
           setSolveStatus(

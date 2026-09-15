@@ -20,7 +20,39 @@ When blocked: document here, propose 2+ solutions with tradeoffs, escalate only 
 
 ## Current
 
-_None._
+### 2026-09-15 — IGES export unavailable in vendored OCCT prebuilt (T1.9)
+- Status: **OPEN**
+- Blocked task: Tier 1 item T1.9 — IGES export via cadrum/OCCT
+- Description: The vendored OCCT 8.0.0 prebuilt (`vendor/occt-8.0.0`, both this
+  copy and `.cert-wt2/vendor`) ships the IGES **headers** (`inc/IGESControl_*`,
+  `inc/BRepToIGES_*`, `inc/DEIGES_*`) but **no linkable IGES toolkit**: the
+  `win64/vc14/lib` directory contains 24 static libs including `TKDESTEP`, with
+  no `TKDEIGES` (OCCT 8's data-exchange IGES toolkit) and zero `IGESControl`
+  symbols in any shipped lib (verified by symbol grep across TKDE/TKDECascade/
+  TKXSBase/TKDESTEP). Writing the `IGESControl_Writer` C++/FFI code in
+  `vendor/cadrum-0.8.16/cpp/wrapper.cpp` now would compile against headers but
+  fail at link time with unresolved externals — there is nothing to link.
+- Attempted: Searched both vendored OCCT copies for IGES libs (none); grepped all
+  shipped `.lib` binaries for `IGESControl` symbols (0 hits); checked for an
+  OCCT source tree to build TKDEIGES locally (none vendored); confirmed
+  `OCC_LIBS` in `vendor/cadrum-0.8.16/build.rs` lists no IGES toolkit.
+- Proposed solutions:
+  1. **Rebuild the OCCT prebuilt with IGES enabled** (build OCCT 8.0.0 from
+     source with `BUILD_MODULE_DataExchange=ON`, which produces TKDEIGES, then
+     regenerate the `vendor/occt-8.0.0` tarball layout) — correct and permanent,
+     but requires the OCCT source build toolchain (CMake + MSVC), roughly a
+     multi-hour build, and must reproduce the exact vc14 static-lib layout
+     cadrum's build.rs expects.
+  2. **Ask upstream cadrum for IGES support** (upstream already structures I/O
+     as stream callbacks; an upstream `write_iges` would come with a prebuilt
+     tarball containing TKDEIGES) — zero local toolchain work, but depends on
+     upstream scheduling and a cadrum version bump past 0.8.16.
+  3. **Ship STEP-only for Tier 1 and defer IGES to Tier 2** — zero cost now, and
+     STEP (AP214/AP242) already covers the institutional interchange need IGES
+     was meant to serve; IGES is a legacy format mainly relevant to very old
+     toolchains.
+- Escalated to human: no (option 3 recommended; IGES deferred until either an
+  OCCT rebuild or an upstream cadrum release provides TKDEIGES)
 
 ---
 
