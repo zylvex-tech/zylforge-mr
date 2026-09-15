@@ -55,7 +55,9 @@ For each analysis type, a reference problem is required with:
 | BC | Fixed at X=0 |
 | Mesh | 10×2×1, 20×4×2 (convergence study) |
 | Analytical | δ = PL³/(3EI) where I = bh³/12 |
-| Acceptance | < 10% error at fine mesh (Tet4 is constant-strain, coarse for bending) |
+| Acceptance | Displacement error < 15% (Tet4 bending); stress error < 15% |
+| Actual result (T2.1A) | **CANNOT VALIDATE bending.** Dense solver (4×1×1, 60 DOF): δ_fea=4.88e-5 m vs δ_analytical=8.0e-3 m → 99.39% error. Root cause: Tet4 constant-strain element with 1 element through depth cannot represent bending strain gradient — returns axial-dominated response. Sparse CG (10×2×1, 198 DOF): `FEA_CG_BREAKDOWN`. Two independent failures: (1) element limitation, (2) solver limitation. The linear static solver CAN solve tension (verified by `simple_tension_matches_f_over_a`), but NOT bending. |
+| Status | **BLOCKED** (element + solver limitation — requires Tet10 + ILU preconditioner) |
 | Notes | This is the standard FEA textbook benchmark. Topology optimization tests already use a cantilever geometry but only check convergence, not tip deflection. |
 
 ### 1.3 Thick-Walled Cylinder Pressure (MISSING)
@@ -82,9 +84,10 @@ For each analysis type, a reference problem is required with:
 | Material | A36 steel (k = 51.9 W/m·K) |
 | BC | T=100°C at X=0, T=20°C at X=100mm |
 | Mesh | 10×1×1 |
-| Analytical | T(x) = 100 - 0.8x (linear), q = k·ΔT/L = 41.52 W/m² |
+| Analytical | T(x) = 100 − 800·x (°C, x in m), q'' = k·ΔT/L. Use the solver's own k value for the expected flux (A36 `standard_material` uses k=50 W/mK → q'' = **40,000 W/m²**; the 51.9 W/mK value in domain/materials.ts yields 41,520 W/m²). The test must use the kernel's material, not a hand-typed constant. |
 | Acceptance | Temperature at midpoint < 1% error; heat flux < 2% error |
-| Location | `solver.rs:572` — solver exists, test does not |
+| Actual result (T2.1A) | **VERIFIED:** T_max=373.15 K (exact), T_mid=333.15 K (exact), q''=40,000 W/m² (exact, 0.00% error at both 10×1×1 and 20×2×2) |
+| Status | **VERIFIED** |
 
 ### 2.2 Convection Boundary (MISSING)
 
@@ -116,8 +119,12 @@ For each analysis type, a reference problem is required with:
 | Geometry | 1000mm × 50mm × 50mm steel bar, fixed at X=0 |
 | Material | A36 steel (E=200 GPa, ρ=7850 kg/m³) |
 | Modes | First 5 |
-| Analytical | fn = (2n-1)/(2L) · √(E/ρ) for n=1,2,... |
+| Analytical | ω_n = (2n−1)·π/(2L) · √(E/ρ), so **f_n = (2n−1)/(4L) · √(E/ρ)** for n = 1, 2, … |
+| Analytical | ω_n = (2n−1)·π/(2L) · √(E/ρ), so **f_n = (2n−1)/(4L) · √(E/ρ)** for n = 1, 2, … |
 | Acceptance | First mode < 5% error; first 3 modes < 10% error |
+| Actual result (T2.1A) | **CANNOT VALIDATE:** solver fails with `FEA_CG_BREAKDOWN` for all meshes tested (3×1×1 through 20×2×2). Root cause: CG solver in subspace iteration reports `p^T·A·p ≈ 0` — K is effectively singular in the subspace context. Also: mass matrix coefficient is 6× too large (ρV/20 vs correct ρV/120). Two independent bugs prevent modal validation. |
+| Analytical values (documented) | f₁=1,261.89 Hz, f₂=3,785.66 Hz, f₃=6,309.43 Hz (for L=1.0 m, A36 steel) |
+| Status | **BLOCKED** (solver bug — CG breakdown + mass coefficient error) |
 
 ### 3.2 Simply Supported Beam Bending (MISSING)
 

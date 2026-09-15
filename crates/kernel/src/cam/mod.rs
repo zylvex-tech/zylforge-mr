@@ -464,4 +464,91 @@ mod tests {
         };
         assert!(setup.validate().is_ok());
     }
+
+    // -----------------------------------------------------------------------
+    // T2.1A — CAM validation tests
+    // -----------------------------------------------------------------------
+
+    /// Verify that lookup_cut_params returns data for every supported
+    /// material/tool combination and that values are dimensionally consistent.
+    #[test]
+    fn feeds_speeds_data_contract_all_families() {
+        use MaterialFamily::*;
+        use ToolMaterial::*;
+        let combos = [
+            (Steel, HSS),
+            (Steel, Carbide),
+            (Aluminum, HSS),
+            (Aluminum, Carbide),
+            (Titanium, HSS),
+            (Titanium, Carbide),
+        ];
+        for (mat, tool) in &combos {
+            let p = lookup_cut_params(*mat, *tool);
+            assert!(p.sfm > 0.0, "{:?}/{:?}: SFM must be positive", mat, tool);
+            assert!(
+                p.feed_per_tooth_mm > 0.0,
+                "{:?}/{:?}: feed/tooth must be positive",
+                mat,
+                tool
+            );
+            assert!(
+                p.doc_range_mm[0] > 0.0,
+                "{:?}/{:?}: min DOC must be positive",
+                mat,
+                tool
+            );
+            assert!(
+                p.doc_range_mm[1] > p.doc_range_mm[0],
+                "{:?}/{:?}: max DOC > min DOC",
+                mat,
+                tool
+            );
+            if let Some(woc) = p.woc_range_mm {
+                assert!(
+                    woc[0] > 0.0,
+                    "{:?}/{:?}: min WOC must be positive",
+                    mat,
+                    tool
+                );
+                assert!(woc[1] > woc[0], "{:?}/{:?}: max WOC > min WOC", mat, tool);
+            }
+        }
+    }
+
+    /// Verify that the RPM formula is dimensionally correct.
+    /// RPM = (SFM × 12) / (π × D_inches), D_inches = D_mm / 25.4
+    #[test]
+    fn rpm_formula_is_dimensionally_correct() {
+        // 10mm tool, SFM=100: RPM = (100*12)/(pi*10/25.4) ≈ 970.9
+        let rpm = compute_rpm(100.0, 10.0);
+        let expected = (100.0 * 12.0) / (std::f64::consts::PI * 10.0 / 25.4);
+        assert!(
+            (rpm - expected).abs() < 0.01,
+            "RPM formula: got {}, expected {}",
+            rpm,
+            expected,
+        );
+        // Zero diameter must not panic
+        assert_eq!(compute_rpm(100.0, 0.0), 0.0);
+    }
+
+    /// Verify feed rate and MRR formulas.
+    #[test]
+    fn feed_rate_and_mrr_formulas() {
+        let rpm = 1000.0;
+        let feed = compute_feed_rate(rpm, 0.1, 4);
+        assert!(
+            (feed - 400.0).abs() < 0.01,
+            "feed = RPM * fpt * flutes = 1000*0.1*4 = 400, got {}",
+            feed,
+        );
+        // MRR (cm³/min) = feed(mm/min) * DOC(mm) * WOC(mm) / 1000
+        let mrr = compute_mrr(400.0, 2.0, 10.0);
+        assert!(
+            (mrr - 8.0).abs() < 0.01,
+            "MRR = feed*DOC*WOC/1000 = 400*2*10/1000 = 8.0 cm3/min, got {}",
+            mrr,
+        );
+    }
 }

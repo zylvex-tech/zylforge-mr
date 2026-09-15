@@ -1088,4 +1088,60 @@ mod tests {
                 .is_err()
         );
     }
+
+    // -----------------------------------------------------------------------
+    // T2.1A — CAM toolpath validation tests
+    // -----------------------------------------------------------------------
+
+    /// Verify that pocket step-over controls the number of lateral passes.
+    /// With a 100mm × 50mm boundary, 10mm tool, and 50% step-over:
+    /// pass_spacing = 10 * 0.5 = 5mm
+    /// pocket width in Y = 50 - 2*(10/2) = 40mm
+    /// expected Y passes ≈ 40/5 + 1 = 9
+    #[test]
+    fn pocket_step_over_controls_pass_count() {
+        let boundary: Vec<[f64; 2]> = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]];
+        let tool_dia = 10.0;
+
+        for (step_over, label, min_passes, max_passes) in [
+            (0.5, "50%", 7, 11),
+            (0.3, "30%", 11, 16),
+            (0.8, "80%", 4, 7),
+        ] {
+            let toolpath = generate_pocket(
+                &boundary, -4.0, 2.0, 5.0, step_over, tool_dia, 1000.0, 5000.0,
+            )
+            .unwrap();
+
+            // Count unique Y positions of linear cutting moves at the first depth
+            let mut first_z = None;
+            let y_positions: Vec<f64> = toolpath
+                .iter()
+                .filter(|p| p.move_type == MoveType::Linear)
+                .filter(|p| {
+                    let z = first_z.get_or_insert(p.z);
+                    (p.z - *z).abs() < 1e-6
+                })
+                .map(|p| p.y)
+                .collect();
+            let unique_y: std::collections::HashSet<i64> = y_positions
+                .iter()
+                .map(|y| (y * 1000.0).round() as i64)
+                .collect();
+            let pass_count = unique_y.len();
+
+            eprintln!(
+                "[pocket {label}] step_over={:.0}%, unique Y passes={}",
+                step_over * 100.0,
+                pass_count,
+            );
+            assert!(
+                pass_count >= min_passes && pass_count <= max_passes,
+                "[{label}] expected {}-{} Y passes, got {}",
+                min_passes,
+                max_passes,
+                pass_count,
+            );
+        }
+    }
 }

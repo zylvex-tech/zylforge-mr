@@ -397,4 +397,137 @@ mod tests {
         assert!(gcode.iter().any(|l| l.contains("F500.0")));
         assert!(gcode.iter().any(|l| l.contains("F1000.0")));
     }
+
+    // -----------------------------------------------------------------------
+    // T2.1A — CAM G-code validation tests
+    // -----------------------------------------------------------------------
+
+    /// Verify cutter compensation lifecycle: G41 activation before cutting,
+    /// correct tool reference, G40 cancellation before retract.
+    #[test]
+    fn cutter_comp_left_lifecycle() {
+        let config = GcodeConfig {
+            tool_number: 5,
+            cutter_compensation: CutterCompensation::Left,
+            ..Default::default()
+        };
+        let gcode = generate_gcode_with_config(&sample_toolpath(), &config);
+        let g41_line = gcode.iter().position(|l| l.contains("G41"));
+        // Match G1 followed by a space or coordinate letter (X/Y/Z),
+        // excluding G10, G17, G18, G19 etc.
+        let first_cut = gcode.iter().position(|l| {
+            l.starts_with("G1 ")
+                || l.starts_with("G1X")
+                || l.starts_with("G1Y")
+                || l.starts_with("G1Z")
+        });
+        let g40_line = gcode
+            .iter()
+            .position(|l| l.starts_with("G40 ") && l.contains("cancel cutter"));
+        let retract = gcode.iter().position(|l| l.contains("G0 Z"));
+
+        assert!(g41_line.is_some(), "G41 must appear in output");
+        assert!(first_cut.is_some(), "G1 cutting move must appear");
+        assert!(
+            g41_line.unwrap() < first_cut.unwrap(),
+            "G41 (line {}) must activate before first cut (line {})",
+            g41_line.unwrap(),
+            first_cut.unwrap(),
+        );
+        assert!(
+            gcode[g41_line.unwrap()].contains("D5"),
+            "G41 must reference tool number: got '{}'",
+            gcode[g41_line.unwrap()],
+        );
+        assert!(g40_line.is_some(), "G40 cancellation must appear");
+        assert!(retract.is_some(), "retract must appear");
+        assert!(
+            g40_line.unwrap() < retract.unwrap(),
+            "G40 (line {}) must cancel before retract (line {})",
+            g40_line.unwrap(),
+            retract.unwrap(),
+        );
+    }
+
+    /// Verify cutter compensation right mode.
+    #[test]
+    fn cutter_comp_right_emits_g42() {
+        let config = GcodeConfig {
+            tool_number: 3,
+            cutter_compensation: CutterCompensation::Right,
+            ..Default::default()
+        };
+        let gcode = generate_gcode_with_config(&sample_toolpath(), &config);
+        assert!(
+            gcode.iter().any(|l| l.contains("G42") && l.contains("D3")),
+            "G42 D3 must appear for right compensation with tool 3",
+        );
+        // Must not appear in Off mode
+        let config_off = GcodeConfig {
+            cutter_compensation: CutterCompensation::Off,
+            ..Default::default()
+        };
+        let gcode_off = generate_gcode_with_config(&sample_toolpath(), &config_off);
+        assert!(
+            !gcode_off
+                .iter()
+                .any(|l| l.contains("G41") || l.contains("G42")),
+            "Off mode must not emit G41 or G42",
+        );
+    }
+
+    /// Verify WCS emission for each supported coordinate system.
+    #[test]
+    fn wcs_emits_correct_g_code() {
+        use super::WorkCoordinateSystem;
+        let wcs_codes = [
+            (WorkCoordinateSystem::G54, "G54"),
+            (WorkCoordinateSystem::G55, "G55"),
+            (WorkCoordinateSystem::G56, "G56"),
+            (WorkCoordinateSystem::G57, "G57"),
+            (WorkCoordinateSystem::G58, "G58"),
+            (WorkCoordinateSystem::G59, "G59"),
+        ];
+        for (wcs, expected_code) in &wcs_codes {
+            let config = GcodeConfig {
+                work_coordinate: *wcs,
+                ..Default::default()
+            };
+            let gcode = generate_gcode_with_config(&sample_toolpath(), &config);
+            assert!(
+                gcode.iter().any(|l| l.contains(expected_code)),
+                "WCS {:?} must emit {} in output",
+                wcs,
+                expected_code,
+            );
+        }
+    }
+
+    /// Verify tool-length compensation (G43) lifecycle.
+    #[test]
+    fn tool_length_compensation_lifecycle() {
+        let config = GcodeConfig {
+            tool_number: 7,
+            tool_length_compensation: true,
+            tool_length_offset_mm: 50.0,
+            ..Default::default()
+        };
+        let gcode = generate_gcode_with_config(&sample_toolpath(), &config);
+        let g43_line = gcode.iter().find(|l| l.contains("G43"));
+        assert!(
+            g43_line.is_some(),
+            "G43 must appear when tool_length_compensation=true"
+        );
+        let line = g43_line.unwrap();
+        assert!(
+            line.contains("H7"),
+            "G43 must reference tool number as H offset: got '{}'",
+            line
+        );
+        assert!(
+            line.contains("50"),
+            "G43 must include offset value: got '{}'",
+            line
+        );
+    }
 }
