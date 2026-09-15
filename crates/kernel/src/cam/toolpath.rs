@@ -114,9 +114,7 @@ pub enum ToolpathStrategy {
     /// ProfileFromGeometry: extract a 2D wire from an OCCT face boundary,
     /// project to XY plane, then contour machine along that wire.
     /// `face_boundary_3d` is the ordered list of 3D points along the face edge.
-    ProfileFromGeometry {
-        face_boundary_3d: Vec<[f64; 3]>,
-    },
+    ProfileFromGeometry { face_boundary_3d: Vec<[f64; 3]> },
 }
 
 /// Generate a contour toolpath.
@@ -827,14 +825,31 @@ mod tests {
         // Ramp should produce linear segments instead of plunges
         let ramp_moves: Vec<_> = toolpath
             .iter()
-            .filter(|p| p.comment.as_deref().unwrap_or("").starts_with("Ramp segment"))
+            .filter(|p| {
+                p.comment
+                    .as_deref()
+                    .unwrap_or("")
+                    .starts_with("Ramp segment")
+            })
             .collect();
-        assert_eq!(ramp_moves.len(), 8, "should have 8 ramp segments (4 per depth level)");
+        assert_eq!(
+            ramp_moves.len(),
+            8,
+            "should have 8 ramp segments (4 per depth level)"
+        );
     }
 
     #[test]
     fn contour_rejects_too_few_points() {
-        let result = generate_contour(&[[0.0, 0.0], [1.0, 0.0]], -5.0, 1.0, 5.0, 1000.0, 5000.0, None);
+        let result = generate_contour(
+            &[[0.0, 0.0], [1.0, 0.0]],
+            -5.0,
+            1.0,
+            5.0,
+            1000.0,
+            5000.0,
+            None,
+        );
         assert!(result.is_err());
     }
 
@@ -919,7 +934,10 @@ mod tests {
             .iter()
             .find(|p| p.move_type == MoveType::Plunge)
             .unwrap();
-        assert!((plunge.feed_rate_mm_min - 200.0).abs() < 1.0, "plunge should be at 40% of 1000 / 2 = 200");
+        assert!(
+            (plunge.feed_rate_mm_min - 200.0).abs() < 1.0,
+            "plunge should be at 40% of 1000 / 2 = 200"
+        );
     }
 
     #[test]
@@ -930,15 +948,8 @@ mod tests {
             [50.0, 30.0, 10.0],
             [0.0, 30.0, 10.0],
         ];
-        let toolpath = generate_profile_from_geometry(
-            &face_3d,
-            -5.0,
-            2.5,
-            5.0,
-            800.0,
-            6000.0,
-        )
-        .unwrap();
+        let toolpath =
+            generate_profile_from_geometry(&face_3d, -5.0, 2.5, 5.0, 800.0, 6000.0).unwrap();
 
         // Should have Z values at -2.5 and -5.0 (two depth levels), all XY projected
         let linear: Vec<_> = toolpath
@@ -948,7 +959,11 @@ mod tests {
         assert!(linear.len() > 0);
         // All Z coords on cutting moves should be negative
         for pt in &linear {
-            assert!(pt.z < 0.0, "projected profile Z should be negative, got {}", pt.z);
+            assert!(
+                pt.z < 0.0,
+                "projected profile Z should be negative, got {}",
+                pt.z
+            );
         }
     }
 
@@ -983,19 +998,28 @@ mod tests {
 
         let lead_out: Vec<_> = toolpath
             .iter()
-            .filter(|p| p.comment.as_deref().unwrap_or("").starts_with("Lead-out ramp"))
+            .filter(|p| {
+                p.comment
+                    .as_deref()
+                    .unwrap_or("")
+                    .starts_with("Lead-out ramp")
+            })
             .collect();
-        assert_eq!(lead_out.len(), 8, "should have 8 lead-out ramp segments (4 per depth level)");
+        assert_eq!(
+            lead_out.len(),
+            8,
+            "should have 8 lead-out ramp segments (4 per depth level)"
+        );
     }
 
     #[test]
     fn arc_contour_generates_arc_move() {
         let toolpath = generate_arc_contour(
-            [50.0, 50.0], // center
-            30.0,         // radius
-            0.0,          // start angle
+            [50.0, 50.0],         // center
+            30.0,                 // radius
+            0.0,                  // start angle
             std::f64::consts::PI, // end angle (half circle)
-            false,        // counter-clockwise
+            false,                // counter-clockwise
             -5.0,
             5.0,
             800.0,
@@ -1005,11 +1029,25 @@ mod tests {
 
         // Should have: rapid + plunge + arc + retract = 4 points
         assert_eq!(toolpath.len(), 4);
-        let arc = toolpath.iter().find(|p| matches!(p.move_type, MoveType::ArcCcw { .. })).unwrap();
-        if let MoveType::ArcCcw { center_offset, end_x, end_y } = &arc.move_type {
+        let arc = toolpath
+            .iter()
+            .find(|p| matches!(p.move_type, MoveType::ArcCcw { .. }))
+            .unwrap();
+        if let MoveType::ArcCcw {
+            center_offset,
+            end_x,
+            end_y,
+        } = &arc.move_type
+        {
             // End point should be at (20, 50) for half-circle CCW from (80, 50)
-            assert!((end_x - 20.0).abs() < 0.1, "end_x should be ≈20, got {end_x}");
-            assert!((end_y - 50.0).abs() < 0.1, "end_y should be ≈50, got {end_y}");
+            assert!(
+                (end_x - 20.0).abs() < 0.1,
+                "end_x should be ≈20, got {end_x}"
+            );
+            assert!(
+                (end_y - 50.0).abs() < 0.1,
+                "end_y should be ≈50, got {end_y}"
+            );
             // Center offset I = 50-80 = -30, J = 50-50 = 0
             assert!((center_offset[0] - (-30.0)).abs() < 0.1);
             assert!(center_offset[1].abs() < 0.1);
@@ -1034,12 +1072,20 @@ mod tests {
         .unwrap();
 
         assert_eq!(toolpath.len(), 4);
-        assert!(toolpath.iter().any(|p| matches!(p.move_type, MoveType::ArcCw { .. })));
+        assert!(toolpath
+            .iter()
+            .any(|p| matches!(p.move_type, MoveType::ArcCw { .. })));
     }
 
     #[test]
     fn arc_contour_rejects_bad_params() {
-        assert!(generate_arc_contour([0.0, 0.0], -5.0, 0.0, 1.0, false, -5.0, 5.0, 100.0, 1000.0).is_err());
-        assert!(generate_arc_contour([0.0, 0.0], 5.0, 0.0, 1.0, false, 5.0, 10.0, 100.0, 1000.0).is_err());
+        assert!(
+            generate_arc_contour([0.0, 0.0], -5.0, 0.0, 1.0, false, -5.0, 5.0, 100.0, 1000.0)
+                .is_err()
+        );
+        assert!(
+            generate_arc_contour([0.0, 0.0], 5.0, 0.0, 1.0, false, 5.0, 10.0, 100.0, 1000.0)
+                .is_err()
+        );
     }
 }

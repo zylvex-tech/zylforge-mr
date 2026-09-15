@@ -1331,7 +1331,10 @@ fn fea_run_thermal(
     let (temperatures, converged) =
         zylforge_kernel::fea::solver::solve_thermal(&setup).map_err(|e| e.to_string())?;
 
-    let max_temp = temperatures.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let max_temp = temperatures
+        .iter()
+        .cloned()
+        .fold(f64::NEG_INFINITY, f64::max);
     let min_temp = temperatures.iter().cloned().fold(f64::INFINITY, f64::min);
 
     let result = serde_json::json!({
@@ -1368,8 +1371,8 @@ fn fea_run_modal(
         boundary_conditions: bcs,
     };
 
-    let frequencies =
-        zylforge_kernel::fea::solver::solve_modal(&setup, n_modes as usize).map_err(|e| e.to_string())?;
+    let frequencies = zylforge_kernel::fea::solver::solve_modal(&setup, n_modes as usize)
+        .map_err(|e| e.to_string())?;
 
     let result = serde_json::json!({
         "frequencies_hz": frequencies,
@@ -1493,9 +1496,7 @@ fn materials_all() -> Result<String, String> {
 
 /// Estimate manufacturing cost for a part volume and machining parameters.
 #[tauri::command]
-fn manufacturing_estimate_cost(
-    params_json: String,
-) -> Result<String, String> {
+fn manufacturing_estimate_cost(params_json: String) -> Result<String, String> {
     let params: zylforge_kernel::manufacturing::CostParams =
         serde_json::from_str(&params_json).map_err(|e| format!("Invalid cost params: {e}"))?;
     let material = zylforge_kernel::materials::get_material(&params.material_id)
@@ -1571,7 +1572,10 @@ fn cam_generate_toolpath(setup_json: String) -> Result<String, String> {
     let mut all_points = Vec::new();
 
     // Use the first operation's CAM config for G-code generation
-    let first_op = setup.operations.first().ok_or("No operations in CAM setup")?;
+    let first_op = setup
+        .operations
+        .first()
+        .ok_or("No operations in CAM setup")?;
 
     for op in &setup.operations {
         let points = match &op.strategy {

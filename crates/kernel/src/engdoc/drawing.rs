@@ -262,7 +262,8 @@ pub fn generate_section_cut(
     label: &str,
 ) -> Option<SectionCut> {
     // Normalize the plane normal.
-    let n_len = (plane_normal[0].powi(2) + plane_normal[1].powi(2) + plane_normal[2].powi(2)).sqrt();
+    let n_len =
+        (plane_normal[0].powi(2) + plane_normal[1].powi(2) + plane_normal[2].powi(2)).sqrt();
     if n_len < 1e-12 {
         return None;
     }
@@ -278,7 +279,11 @@ pub fn generate_section_cut(
     let sec_x = [1.0 - dot_xn * n[0], -dot_xn * n[1], -dot_xn * n[2]];
     let sec_x_len = (sec_x[0].powi(2) + sec_x[1].powi(2) + sec_x[2].powi(2)).sqrt();
     let sec_x = if sec_x_len > 1e-12 {
-        [sec_x[0] / sec_x_len, sec_x[1] / sec_x_len, sec_x[2] / sec_x_len]
+        [
+            sec_x[0] / sec_x_len,
+            sec_x[1] / sec_x_len,
+            sec_x[2] / sec_x_len,
+        ]
     } else {
         // Normal is along X — use world Y instead.
         let dot_yn = n[1];
@@ -295,7 +300,11 @@ pub fn generate_section_cut(
 
     // Project a 3D point into section-local 2D.
     let to_2d = |p: [f64; 3]| -> [f64; 2] {
-        let d = [p[0] - plane_point[0], p[1] - plane_point[1], p[2] - plane_point[2]];
+        let d = [
+            p[0] - plane_point[0],
+            p[1] - plane_point[1],
+            p[2] - plane_point[2],
+        ];
         [
             d[0] * sec_x[0] + d[1] * sec_x[1] + d[2] * sec_x[2],
             d[0] * sec_y[0] + d[1] * sec_y[1] + d[2] * sec_y[2],

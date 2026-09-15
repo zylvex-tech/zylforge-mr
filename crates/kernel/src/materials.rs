@@ -73,7 +73,8 @@ impl Material {
 
     /// Fatigue endurance limit (S-N curve endurance strength at 10^6 cycles)
     pub fn fatigue_endurance_limit_pa(&self) -> Option<f64> {
-        self.fatigue_sn_curve.iter()
+        self.fatigue_sn_curve
+            .iter()
             .find(|dp| dp.cycles >= 1e6)
             .map(|dp| dp.stress_amplitude_pa)
     }
@@ -106,7 +107,10 @@ impl Material {
                 let log_c1 = dp1.cycles.log10();
                 let log_c2 = dp2.cycles.log10();
                 let t = (log_c - log_c1) / (log_c2 - log_c1);
-                Some(dp1.stress_amplitude_pa * (dp2.stress_amplitude_pa / dp1.stress_amplitude_pa).powf(t))
+                Some(
+                    dp1.stress_amplitude_pa
+                        * (dp2.stress_amplitude_pa / dp1.stress_amplitude_pa).powf(t),
+                )
             }
             (Some(i), _) | (_, Some(i)) => Some(self.fatigue_sn_curve[i].stress_amplitude_pa),
             _ => None,
@@ -140,11 +144,26 @@ pub fn all_materials() -> Vec<Material> {
             description: "Low-carbon steel, general-purpose structural applications".into(),
             cost_per_kg_usd: 0.85,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e3, stress_amplitude_pa: 900e6 },
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 600e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 400e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 250e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 250e6 },
+                FatigueDataPoint {
+                    cycles: 1e3,
+                    stress_amplitude_pa: 900e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 600e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 400e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 250e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 250e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Poor,
             ultimate_tensile_strength_pa: 440e6,
@@ -163,11 +182,26 @@ pub fn all_materials() -> Vec<Material> {
             description: "Medium-carbon steel, higher strength than 1018".into(),
             cost_per_kg_usd: 0.90,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e3, stress_amplitude_pa: 1000e6 },
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 700e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 480e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 320e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 320e6 },
+                FatigueDataPoint {
+                    cycles: 1e3,
+                    stress_amplitude_pa: 1000e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 700e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 480e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 320e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 320e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Poor,
             ultimate_tensile_strength_pa: 585e6,
@@ -186,11 +220,26 @@ pub fn all_materials() -> Vec<Material> {
             description: "Chromium-molybdenum alloy steel, excellent fatigue resistance".into(),
             cost_per_kg_usd: 1.20,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e3, stress_amplitude_pa: 900e6 },
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 700e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 550e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 480e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 460e6 },
+                FatigueDataPoint {
+                    cycles: 1e3,
+                    stress_amplitude_pa: 900e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 700e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 550e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 480e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 460e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Fair,
             ultimate_tensile_strength_pa: 1020e6,
@@ -209,11 +258,26 @@ pub fn all_materials() -> Vec<Material> {
             description: "Nickel-chromium-molybdenum steel, ultra-high strength".into(),
             cost_per_kg_usd: 2.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e3, stress_amplitude_pa: 1100e6 },
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 850e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 680e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 580e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 550e6 },
+                FatigueDataPoint {
+                    cycles: 1e3,
+                    stress_amplitude_pa: 1100e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 850e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 680e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 580e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 550e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Fair,
             ultimate_tensile_strength_pa: 1280e6,
@@ -232,10 +296,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Austenitic stainless, excellent corrosion resistance".into(),
             cost_per_kg_usd: 3.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 500e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 380e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 300e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 280e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 500e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 380e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 300e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 280e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 505e6,
@@ -254,10 +330,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Marine-grade stainless, superior corrosion resistance".into(),
             cost_per_kg_usd: 4.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 480e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 360e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 290e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 270e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 480e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 360e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 290e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 270e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 515e6,
@@ -276,10 +364,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Precipitation-hardened stainless, aerospace applications".into(),
             cost_per_kg_usd: 8.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 900e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 700e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 580e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 550e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 900e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 700e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 580e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 550e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 1310e6,
@@ -298,10 +398,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Hot-work tool steel, die casting and forging dies".into(),
             cost_per_kg_usd: 6.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 1200e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 950e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 800e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 760e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 1200e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 950e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 800e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 760e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Fair,
             ultimate_tensile_strength_pa: 1900e6,
@@ -321,10 +433,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "General-purpose structural aluminum, good machinability".into(),
             cost_per_kg_usd: 2.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 350e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 250e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 180e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 165e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 350e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 250e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 180e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 165e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 310e6,
@@ -343,10 +467,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Aerospace-grade aluminum, very high strength-to-weight".into(),
             cost_per_kg_usd: 3.80,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 550e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 400e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 300e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 270e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 550e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 400e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 300e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 270e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 572e6,
@@ -365,10 +501,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Aircraft structural aluminum, excellent fatigue resistance".into(),
             cost_per_kg_usd: 3.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 480e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 350e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 260e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 230e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 480e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 350e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 260e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 230e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 483e6,
@@ -387,9 +535,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Marine aluminum, excellent corrosion resistance".into(),
             cost_per_kg_usd: 2.80,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 180e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 140e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 125e6 },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 180e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 140e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 125e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 228e6,
@@ -408,9 +565,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Cast aluminum, automotive and aerospace castings".into(),
             cost_per_kg_usd: 2.20,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 150e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 110e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 95e6 },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 150e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 110e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 95e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 262e6,
@@ -429,9 +595,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Precision cast plate, excellent dimensional stability".into(),
             cost_per_kg_usd: 4.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 100e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 75e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 65e6 },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 100e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 75e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 65e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 165e6,
@@ -451,10 +626,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Commercially pure titanium, excellent corrosion resistance".into(),
             cost_per_kg_usd: 35.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 400e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 300e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 230e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 210e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 400e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 300e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 230e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 210e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 345e6,
@@ -473,10 +660,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Workhorse titanium alloy, aerospace and medical implants".into(),
             cost_per_kg_usd: 50.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 800e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 600e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 480e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 440e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 800e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 600e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 480e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 440e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 950e6,
@@ -495,10 +694,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Extra-low interstitial, medical implant grade".into(),
             cost_per_kg_usd: 65.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 750e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 560e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 450e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 420e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 750e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 560e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 450e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 420e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 860e6,
@@ -518,9 +729,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Electrolytic tough pitch copper, electrical conductors".into(),
             cost_per_kg_usd: 8.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 100e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 80e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 70e6 },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 100e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 80e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 70e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 210e6,
@@ -539,9 +759,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Free-machining brass, excellent machinability".into(),
             cost_per_kg_usd: 6.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 150e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 120e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 100e6 },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 150e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 120e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 100e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 340e6,
@@ -560,9 +789,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "High-leaded tin bronze, bearing and bushing applications".into(),
             cost_per_kg_usd: 9.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 130e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 100e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 85e6 },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 130e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 100e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 85e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 240e6,
@@ -582,10 +820,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Superalloy, turbine blades and high-temperature fasteners".into(),
             cost_per_kg_usd: 45.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 900e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 700e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 550e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 500e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 900e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 700e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 550e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 500e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 1240e6,
@@ -604,9 +854,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Nickel-copper alloy, hydrofluoric acid environments".into(),
             cost_per_kg_usd: 30.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 280e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 220e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 200e6 },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 280e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 220e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 200e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 550e6,
@@ -625,9 +884,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Nickel-molybdenum-chromium, extreme corrosion environments".into(),
             cost_per_kg_usd: 55.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 400e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 320e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 290e6 },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 400e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 320e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 290e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 785e6,
@@ -647,9 +915,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Lightweight structural magnesium, automotive and electronics".into(),
             cost_per_kg_usd: 4.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 180e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 130e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 110e6 },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 180e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 130e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 110e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Poor,
             ultimate_tensile_strength_pa: 260e6,
@@ -668,9 +945,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "High-strength magnesium alloy, aerospace applications".into(),
             cost_per_kg_usd: 6.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 220e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 160e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 140e6 },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 220e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 160e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 140e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Poor,
             ultimate_tensile_strength_pa: 340e6,
@@ -690,9 +976,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Zinc alloy, die casting and architectural hardware".into(),
             cost_per_kg_usd: 2.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 150e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 110e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 95e6 },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 150e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 110e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 95e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Fair,
             ultimate_tensile_strength_pa: 330e6,
@@ -712,9 +1007,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Acrylonitrile butadiene styrene, consumer products".into(),
             cost_per_kg_usd: 1.80,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 30e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 20e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 15e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 30e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 20e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 15e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 44e6,
@@ -733,9 +1037,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "High impact strength, optical clarity".into(),
             cost_per_kg_usd: 3.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 45e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 32e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 24e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 45e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 32e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 24e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 65e6,
@@ -754,9 +1067,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Engineering thermoplastic, gears and bearings".into(),
             cost_per_kg_usd: 3.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 55e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 40e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 30e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 55e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 40e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 30e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 85e6,
@@ -775,9 +1097,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Higher melting point than Nylon 6, automotive connectors".into(),
             cost_per_kg_usd: 3.20,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 60e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 42e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 32e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 60e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 42e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 32e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 87e6,
@@ -796,9 +1127,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Precision mechanical parts, low friction".into(),
             cost_per_kg_usd: 4.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 50e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 35e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 27e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 50e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 35e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 27e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 72e6,
@@ -817,10 +1157,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "High-performance polymer, aerospace and medical".into(),
             cost_per_kg_usd: 90.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 80e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 60e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 48e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 45e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 80e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 60e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 48e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 45e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 100e6,
@@ -839,9 +1191,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Ultra-low friction, chemical resistance, seals and gaskets".into(),
             cost_per_kg_usd: 15.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 15e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 10e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 8e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 15e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 10e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 8e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 25e6,
@@ -860,9 +1221,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Ultra-high molecular weight polyethylene, wear surfaces".into(),
             cost_per_kg_usd: 3.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 18e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 12e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 9e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 18e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 12e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 9e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 48e6,
@@ -881,9 +1251,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Polyvinyl chloride, pipes and chemical equipment".into(),
             cost_per_kg_usd: 1.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 35e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 25e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 18e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 35e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 25e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 18e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 52e6,
@@ -902,9 +1281,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Chemical resistance, living hinges, containers".into(),
             cost_per_kg_usd: 1.20,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 25e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 18e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 14e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 25e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 18e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 14e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 40e6,
@@ -923,9 +1311,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "High-density polyethylene, tanks and cutting boards".into(),
             cost_per_kg_usd: 1.30,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 22e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 16e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 12e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 22e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 16e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 12e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 32e6,
@@ -944,9 +1341,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Optical clarity, light diffusers and displays".into(),
             cost_per_kg_usd: 3.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 50e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 35e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 26e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 50e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 35e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 26e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 75e6,
@@ -966,10 +1372,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Unidirectional carbon fiber in epoxy matrix, aerospace structures".into(),
             cost_per_kg_usd: 80.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 1200e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 900e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 700e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 650e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 1200e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 900e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 700e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 650e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 1500e6,
@@ -988,10 +1406,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Woven carbon fiber layup, balanced properties in all directions".into(),
             cost_per_kg_usd: 70.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 600e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 450e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 350e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 320e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 600e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 450e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 350e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 320e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 600e6,
@@ -1010,10 +1440,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "E-glass in epoxy, marine and wind turbine blades".into(),
             cost_per_kg_usd: 8.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 350e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 260e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 200e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 180e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 350e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 260e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 200e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 180e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 450e6,
@@ -1032,10 +1474,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Glass-epoxy laminate, electrical insulation and structural".into(),
             cost_per_kg_usd: 12.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 300e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 220e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 170e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 150e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 300e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 220e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 170e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 150e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 380e6,
@@ -1054,10 +1508,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Flame-retardant glass-epoxy, PCB substrates".into(),
             cost_per_kg_usd: 15.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 250e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 190e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 150e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 130e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 250e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 190e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 150e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 130e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 310e6,
@@ -1073,13 +1539,26 @@ pub fn all_materials() -> Vec<Material> {
             poisson_ratio: 0.34,
             yield_strength_pa: 1380e6,
             thermal_conductivity_w_mk: 0.20,
-            description: "Aramid fiber composite, ballistic protection and impact structures".into(),
+            description: "Aramid fiber composite, ballistic protection and impact structures"
+                .into(),
             cost_per_kg_usd: 50.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 900e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 700e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 550e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 500e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 900e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 700e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 550e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 500e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 1380e6,
@@ -1098,10 +1577,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Ultra-high molecular weight polyethylene fiber, armor and ropes".into(),
             cost_per_kg_usd: 120.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 1800e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 1400e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 1100e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 1000e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 1800e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 1400e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 1100e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 1000e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 3500e6,
@@ -1121,10 +1612,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "High-hardness ceramic, wear-resistant components".into(),
             cost_per_kg_usd: 25.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 350e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 280e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 220e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 200e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 350e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 280e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 220e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 200e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 350e6,
@@ -1143,10 +1646,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Extreme hardness and thermal conductivity, armor and abrasive".into(),
             cost_per_kg_usd: 40.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 400e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 320e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 250e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 230e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 400e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 320e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 250e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 230e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 450e6,
@@ -1165,10 +1680,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "High-temperature structural ceramic, bearings and turbochargers".into(),
             cost_per_kg_usd: 55.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 600e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 480e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 380e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 350e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 600e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 480e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 380e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 350e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 800e6,
@@ -1187,10 +1714,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Toughness-grade ceramic, dental implants and cutting tools".into(),
             cost_per_kg_usd: 60.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 700e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 560e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 450e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 420e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 700e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 560e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 450e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 420e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 900e6,
@@ -1209,10 +1748,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Third hardest material, body armor and blast nozzles".into(),
             cost_per_kg_usd: 80.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 350e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 280e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 220e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 200e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 350e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 280e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 220e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 200e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 350e6,
@@ -1231,10 +1782,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Cemented carbide, cutting tools and wear parts".into(),
             cost_per_kg_usd: 45.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 1200e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 950e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 750e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 700e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 1200e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 950e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 750e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 700e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 1500e6,
@@ -1254,9 +1817,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Wide temperature range, seals and gaskets".into(),
             cost_per_kg_usd: 8.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 8e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 5e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 3e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 8e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 5e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 3e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 10e6,
@@ -1275,9 +1847,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "High elasticity, tires and vibration dampers".into(),
             cost_per_kg_usd: 2.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 20e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 14e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 10e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 20e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 14e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 10e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Fair,
             ultimate_tensile_strength_pa: 25e6,
@@ -1296,9 +1877,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Weather-resistant elastomer, seals and roofing".into(),
             cost_per_kg_usd: 3.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 12e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 8e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 6e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 12e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 8e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 6e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 15e6,
@@ -1317,9 +1907,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Oil-resistant elastomer, gaskets and hoses".into(),
             cost_per_kg_usd: 3.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 15e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 10e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 7e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 15e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 10e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 7e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 20e6,
@@ -1338,9 +1937,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Hard elastomer, wheels and wear-resistant parts".into(),
             cost_per_kg_usd: 4.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 30e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 20e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 15e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 30e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 20e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 15e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 50e6,
@@ -1360,9 +1968,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Hardwood, furniture and structural beams".into(),
             cost_per_kg_usd: 1.50,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 35e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 25e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 18e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 35e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 25e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 18e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Fair,
             ultimate_tensile_strength_pa: 50e6,
@@ -1381,9 +1998,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Dense hardwood, flooring and workbenches".into(),
             cost_per_kg_usd: 2.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 40e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 30e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 22e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 40e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 30e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 22e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Fair,
             ultimate_tensile_strength_pa: 58e6,
@@ -1402,9 +2028,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Portland cement concrete, structural foundations".into(),
             cost_per_kg_usd: 0.10,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 15e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 12e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 10e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 15e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 12e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 10e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Fair,
             ultimate_tensile_strength_pa: 30e6,
@@ -1423,9 +2058,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Window and container glass, most common glass type".into(),
             cost_per_kg_usd: 1.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 45e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 35e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 28e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 45e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 35e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 28e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 70e6,
@@ -1444,9 +2088,18 @@ pub fn all_materials() -> Vec<Material> {
             description: "Thermal shock resistant, lab glassware and cookware".into(),
             cost_per_kg_usd: 3.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 55e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 42e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 34e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 55e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 42e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 34e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 75e6,
@@ -1466,10 +2119,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Highest melting point metal, electrodes and radiation shielding".into(),
             cost_per_kg_usd: 30.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 600e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 480e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 380e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 350e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 600e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 480e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 380e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 350e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 1000e6,
@@ -1488,10 +2153,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "High-temperature structural metal, furnace components".into(),
             cost_per_kg_usd: 40.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 450e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 360e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 290e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 260e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 450e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 360e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 290e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 260e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 650e6,
@@ -1510,10 +2187,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Biomedical implant alloy, joint replacements".into(),
             cost_per_kg_usd: 80.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 500e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 400e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 320e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 290e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 500e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 400e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 320e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 290e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 800e6,
@@ -1532,10 +2221,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Shape memory and superelastic, medical stents and actuators".into(),
             cost_per_kg_usd: 150.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 450e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 350e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 280e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 250e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 450e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 350e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 280e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 250e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 900e6,
@@ -1554,10 +2255,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Near-zero thermal expansion, precision instruments and molds".into(),
             cost_per_kg_usd: 25.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 280e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 220e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 180e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 160e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 280e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 220e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 180e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 160e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Fair,
             ultimate_tensile_strength_pa: 500e6,
@@ -1576,10 +2289,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Thermal expansion matches glass, electronic packages".into(),
             cost_per_kg_usd: 30.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 300e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 240e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 190e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 170e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 300e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 240e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 190e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 170e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Fair,
             ultimate_tensile_strength_pa: 500e6,
@@ -1598,10 +2323,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "High-temperature oxidation resistant, gas turbine components".into(),
             cost_per_kg_usd: 35.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 350e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 280e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 220e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 200e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 350e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 280e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 220e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 200e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Excellent,
             ultimate_tensile_strength_pa: 655e6,
@@ -1620,10 +2357,22 @@ pub fn all_materials() -> Vec<Material> {
             description: "Iron-nickel superalloy, jet engine fasteners".into(),
             cost_per_kg_usd: 25.00,
             fatigue_sn_curve: vec![
-                FatigueDataPoint { cycles: 1e4, stress_amplitude_pa: 500e6 },
-                FatigueDataPoint { cycles: 1e5, stress_amplitude_pa: 400e6 },
-                FatigueDataPoint { cycles: 1e6, stress_amplitude_pa: 320e6 },
-                FatigueDataPoint { cycles: 1e7, stress_amplitude_pa: 290e6 },
+                FatigueDataPoint {
+                    cycles: 1e4,
+                    stress_amplitude_pa: 500e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e5,
+                    stress_amplitude_pa: 400e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e6,
+                    stress_amplitude_pa: 320e6,
+                },
+                FatigueDataPoint {
+                    cycles: 1e7,
+                    stress_amplitude_pa: 290e6,
+                },
             ],
             corrosion_resistance: CorrosionResistance::Good,
             ultimate_tensile_strength_pa: 1000e6,
@@ -1665,7 +2414,11 @@ mod tests {
     #[test]
     fn test_material_count() {
         let materials = all_materials();
-        assert!(materials.len() >= 68, "Expected 68+ materials, got {}", materials.len());
+        assert!(
+            materials.len() >= 68,
+            "Expected 68+ materials, got {}",
+            materials.len()
+        );
     }
 
     #[test]
@@ -1695,10 +2448,26 @@ mod tests {
     #[test]
     fn test_all_materials_have_valid_properties() {
         for m in all_materials() {
-            assert!(m.density_kg_m3 > 0.0, "Material {} has invalid density", m.id);
-            assert!(m.elastic_modulus_pa > 0.0, "Material {} has invalid elastic modulus", m.id);
-            assert!(m.poisson_ratio > 0.0 && m.poisson_ratio < 0.5, "Material {} has invalid Poisson ratio", m.id);
-            assert!(m.yield_strength_pa > 0.0, "Material {} has invalid yield strength", m.id);
+            assert!(
+                m.density_kg_m3 > 0.0,
+                "Material {} has invalid density",
+                m.id
+            );
+            assert!(
+                m.elastic_modulus_pa > 0.0,
+                "Material {} has invalid elastic modulus",
+                m.id
+            );
+            assert!(
+                m.poisson_ratio > 0.0 && m.poisson_ratio < 0.5,
+                "Material {} has invalid Poisson ratio",
+                m.id
+            );
+            assert!(
+                m.yield_strength_pa > 0.0,
+                "Material {} has invalid yield strength",
+                m.id
+            );
             assert!(!m.id.is_empty(), "Material has empty ID");
             assert!(!m.name.is_empty(), "Material has empty name");
         }

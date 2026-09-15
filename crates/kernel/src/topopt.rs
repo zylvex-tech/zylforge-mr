@@ -22,9 +22,11 @@
 //! - Bendsoe & Sigmund, "Topology Optimization — Theory, Methods and Applications" (2003)
 //! - Sigmund, "A 99 line topology optimization code written in Matlab" (2001)
 
-use crate::fea::solver::solve as fea_solve;
-use crate::fea::{ElementStress, FeaMesh, FeaNode, FeaResults, FeaSetup, FeaTetra4, NodeDisplacement};
 use crate::error::{KernelError, KernelResult};
+use crate::fea::solver::solve as fea_solve;
+use crate::fea::{
+    ElementStress, FeaMesh, FeaNode, FeaResults, FeaSetup, FeaTetra4, NodeDisplacement,
+};
 use serde::{Deserialize, Serialize};
 
 /// Penalization power for SIMP method (typically 3.0).
@@ -324,13 +326,8 @@ pub fn optimize(config: &TopologyOptConfig) -> KernelResult<TopologyOptResult> {
         // stiffnesses. Since the CG solver assembles globally, we need to
         // build the stiffness matrix ourselves.
 
-        let (u, k_elem_cache) = solve_with_densities(
-            &config.fea_setup,
-            &rho,
-            penalty,
-            rho_min,
-            &node_pos,
-        )?;
+        let (u, k_elem_cache) =
+            solve_with_densities(&config.fea_setup, &rho, penalty, rho_min, &node_pos)?;
 
         // --- Step 2: Compute element compliance and sensitivity ---
         let mut compliance = vec![0.0f64; n_elem];
@@ -404,9 +401,8 @@ pub fn optimize(config: &TopologyOptConfig) -> KernelResult<TopologyOptResult> {
 
                 // OC update: ρ_new = (-(∂c/∂ρ) / (λ · v_e))^(η) · ρ_old
                 // where η = 1/2 (damping), but constrained by move limit
-                let be = (-filtered_sensitivity[i]
-                    / (lambda_mid * elem_volumes[i]).max(1e-30))
-                .sqrt(); // η = 0.5 for OC
+                let be =
+                    (-filtered_sensitivity[i] / (lambda_mid * elem_volumes[i]).max(1e-30)).sqrt(); // η = 0.5 for OC
 
                 let rho_update = be * rho[i];
 
@@ -475,13 +471,8 @@ pub fn optimize(config: &TopologyOptConfig) -> KernelResult<TopologyOptResult> {
         if max_change < config.tolerance && iter > 10 {
             converged = true;
             // Final FEA solve with converged densities
-            let (u_final, _) = solve_with_densities(
-                &config.fea_setup,
-                &rho,
-                penalty,
-                rho_min,
-                &node_pos,
-            )?;
+            let (u_final, _) =
+                solve_with_densities(&config.fea_setup, &rho, penalty, rho_min, &node_pos)?;
 
             // Compute final stress results
             let final_stresses =
@@ -1198,10 +1189,7 @@ mod tests {
             "should remove some elements, removed {}",
             result.removed_elements
         );
-        assert!(
-            result.volume_reduction_pct > 0.0,
-            "should reduce volume"
-        );
+        assert!(result.volume_reduction_pct > 0.0, "should reduce volume");
     }
 
     #[test]

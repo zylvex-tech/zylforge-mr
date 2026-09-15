@@ -56,9 +56,8 @@ impl LocalFileBackend {
 
 impl SyncBackend for LocalFileBackend {
     fn push(&self, data: &[u8]) -> KernelResult<()> {
-        std::fs::write(&self.path, data).map_err(|e| {
-            KernelError::SyncConflict(format!("Local file push failed: {}", e))
-        })
+        std::fs::write(&self.path, data)
+            .map_err(|e| KernelError::SyncConflict(format!("Local file push failed: {}", e)))
     }
 
     fn pull(&self) -> KernelResult<Option<Vec<u8>>> {
@@ -115,9 +114,9 @@ impl SyncBackend for HttpBackend {
         if let Some(ref token) = self.auth_token {
             req = req.bearer_auth(token);
         }
-        let resp = req.send().map_err(|e| {
-            KernelError::SyncConflict(format!("HTTP push failed: {}", e))
-        })?;
+        let resp = req
+            .send()
+            .map_err(|e| KernelError::SyncConflict(format!("HTTP push failed: {}", e)))?;
         if !resp.status().is_success() {
             return Err(KernelError::SyncConflict(format!(
                 "HTTP push returned status {}",
@@ -133,9 +132,9 @@ impl SyncBackend for HttpBackend {
         if let Some(ref token) = self.auth_token {
             req = req.bearer_auth(token);
         }
-        let resp = req.send().map_err(|e| {
-            KernelError::SyncConflict(format!("HTTP pull failed: {}", e))
-        })?;
+        let resp = req
+            .send()
+            .map_err(|e| KernelError::SyncConflict(format!("HTTP pull failed: {}", e)))?;
         if resp.status().as_u16() == 404 {
             return Ok(None);
         }
@@ -145,9 +144,9 @@ impl SyncBackend for HttpBackend {
                 resp.status()
             )));
         }
-        let bytes = resp.bytes().map_err(|e| {
-            KernelError::SyncConflict(format!("HTTP pull body read failed: {}", e))
-        })?;
+        let bytes = resp
+            .bytes()
+            .map_err(|e| KernelError::SyncConflict(format!("HTTP pull body read failed: {}", e)))?;
         Ok(Some(bytes.to_vec()))
     }
 

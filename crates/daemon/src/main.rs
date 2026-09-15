@@ -46,7 +46,10 @@ const RATE_WINDOW_SECS: u64 = 1;
 /// the supplied bearer token is missing or incorrect. Called at the top of each
 /// protected handler (kept explicit rather than a Tower layer so the failure
 /// path is auditable and unit-testable without standing up the full router).
-fn require_auth(headers: &HeaderMap, api_key: &Option<String>) -> Result<(), (StatusCode, &'static str)> {
+fn require_auth(
+    headers: &HeaderMap,
+    api_key: &Option<String>,
+) -> Result<(), (StatusCode, &'static str)> {
     let Some(expected) = api_key else {
         return Ok(()); // Auth disabled — open local service.
     };
@@ -57,7 +60,10 @@ fn require_auth(headers: &HeaderMap, api_key: &Option<String>) -> Result<(), (St
     match presented {
         Some(token) if token == expected => Ok(()),
         Some(_) => Err((StatusCode::UNAUTHORIZED, "invalid daemon API key")),
-        None => Err((StatusCode::UNAUTHORIZED, "missing Authorization bearer token")),
+        None => Err((
+            StatusCode::UNAUTHORIZED,
+            "missing Authorization bearer token",
+        )),
     }
 }
 
@@ -68,7 +74,9 @@ struct RateLimiter {
 
 impl RateLimiter {
     fn new() -> Self {
-        Self { counts: Mutex::new(std::collections::HashMap::new()) }
+        Self {
+            counts: Mutex::new(std::collections::HashMap::new()),
+        }
     }
 
     /// Returns true if the client (keyed by IP) is within the rate budget for the
@@ -395,8 +403,8 @@ async fn fea_analysis(
     Json(body): Json<FeaAnalysisRequest>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     // Get material properties from the kernel's FEA material library.
-    let material = zylforge_kernel::fea::standard_material(&body.material)
-        .ok_or(StatusCode::BAD_REQUEST)?;
+    let material =
+        zylforge_kernel::fea::standard_material(&body.material).ok_or(StatusCode::BAD_REQUEST)?;
 
     // Create a simple box mesh for demonstration.
     let mesh = zylforge_kernel::fea::mesher::mesh_box(100.0, 50.0, 20.0, 4, 2, 2)
@@ -450,24 +458,27 @@ async fn cam_toolpath(
     let strategy = match body.strategy.as_str() {
         "contour" => {
             // Expect boundary as array of [x,y] points.
-            let boundary: Vec<[f64; 2]> = serde_json::from_value(
-                body.geometry["boundary"].clone()
-            ).unwrap_or_else(|_| vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]]);
+            let boundary: Vec<[f64; 2]> = serde_json::from_value(body.geometry["boundary"].clone())
+                .unwrap_or_else(|_| vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]]);
             zylforge_kernel::cam::ToolpathStrategy::Contour { boundary }
         }
         "pocket" => {
-            let boundary: Vec<[f64; 2]> = serde_json::from_value(
-                body.geometry["boundary"].clone()
-            ).unwrap_or_else(|_| vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]]);
+            let boundary: Vec<[f64; 2]> = serde_json::from_value(body.geometry["boundary"].clone())
+                .unwrap_or_else(|_| vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]]);
             let step_over = body.geometry["step_over"].as_f64().unwrap_or(0.5);
-            zylforge_kernel::cam::ToolpathStrategy::Pocket { boundary, step_over }
+            zylforge_kernel::cam::ToolpathStrategy::Pocket {
+                boundary,
+                step_over,
+            }
         }
         "finish" => {
-            let boundary: Vec<[f64; 2]> = serde_json::from_value(
-                body.geometry["boundary"].clone()
-            ).unwrap_or_else(|_| vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]]);
+            let boundary: Vec<[f64; 2]> = serde_json::from_value(body.geometry["boundary"].clone())
+                .unwrap_or_else(|_| vec![[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]]);
             let finish_feed_factor = body.geometry["finish_feed_factor"].as_f64().unwrap_or(0.5);
-            zylforge_kernel::cam::ToolpathStrategy::FinishPass { boundary, finish_feed_factor }
+            zylforge_kernel::cam::ToolpathStrategy::FinishPass {
+                boundary,
+                finish_feed_factor,
+            }
         }
         _ => return Err(StatusCode::BAD_REQUEST),
     };
@@ -477,7 +488,9 @@ async fn cam_toolpath(
     let step_down = body.geometry["step_down_mm"].as_f64().unwrap_or(2.0);
     let safe_height = body.geometry["safe_height_mm"].as_f64().unwrap_or(5.0);
     let feed_rate = body.geometry["feed_rate_mm_min"].as_f64().unwrap_or(1000.0);
-    let spindle_speed = body.geometry["spindle_speed_rpm"].as_f64().unwrap_or(8000.0);
+    let spindle_speed = body.geometry["spindle_speed_rpm"]
+        .as_f64()
+        .unwrap_or(8000.0);
 
     let operation = zylforge_kernel::cam::CamOperation {
         id: "daemon-op-1".into(),
@@ -508,30 +521,33 @@ async fn cam_toolpath(
                 None,
             )
         }
-        zylforge_kernel::cam::ToolpathStrategy::Pocket { boundary, step_over } => {
-            zylforge_kernel::cam::toolpath::generate_pocket(
-                boundary,
-                operation.target_depth_mm,
-                operation.step_down_mm,
-                operation.safe_height_mm,
-                *step_over,
-                tool.diameter_mm,
-                operation.feed_rate_mm_min,
-                operation.spindle_speed_rpm,
-            )
-        }
-        zylforge_kernel::cam::ToolpathStrategy::FinishPass { boundary, finish_feed_factor } => {
-            zylforge_kernel::cam::toolpath::generate_finish_pass(
-                boundary,
-                operation.target_depth_mm,
-                operation.safe_height_mm,
-                operation.feed_rate_mm_min,
-                operation.spindle_speed_rpm,
-                *finish_feed_factor,
-            )
-        }
+        zylforge_kernel::cam::ToolpathStrategy::Pocket {
+            boundary,
+            step_over,
+        } => zylforge_kernel::cam::toolpath::generate_pocket(
+            boundary,
+            operation.target_depth_mm,
+            operation.step_down_mm,
+            operation.safe_height_mm,
+            *step_over,
+            tool.diameter_mm,
+            operation.feed_rate_mm_min,
+            operation.spindle_speed_rpm,
+        ),
+        zylforge_kernel::cam::ToolpathStrategy::FinishPass {
+            boundary,
+            finish_feed_factor,
+        } => zylforge_kernel::cam::toolpath::generate_finish_pass(
+            boundary,
+            operation.target_depth_mm,
+            operation.safe_height_mm,
+            operation.feed_rate_mm_min,
+            operation.spindle_speed_rpm,
+            *finish_feed_factor,
+        ),
         _ => return Err(StatusCode::BAD_REQUEST),
-    }.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    }
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     Ok(Json(serde_json::json!({
         "move_count": toolpath_points.len(),
@@ -670,9 +686,7 @@ async fn release_verify(
     let certificate: zylforge_kernel::release::ReleaseCertificate =
         serde_json::from_str(certificate_json).map_err(|_| StatusCode::BAD_REQUEST)?;
 
-    let trusted_public_key_hex = body["trusted_public_key_hex"]
-        .as_str()
-        .unwrap_or("");
+    let trusted_public_key_hex = body["trusted_public_key_hex"].as_str().unwrap_or("");
 
     let verdict = zylforge_kernel::release::verify_release_certificate(
         trusted_public_key_hex,
@@ -820,14 +834,19 @@ mod tests {
             "create_work_plane",
             "create_work_axis",
         ];
-        assert_eq!(known_ops.len(), 26, "known_ops must list exactly 26 operations");
+        assert_eq!(
+            known_ops.len(),
+            26,
+            "known_ops must list exactly 26 operations"
+        );
     }
 
     #[test]
     fn provenance_hash_is_deterministic() {
         use sha2::{Digest, Sha256};
 
-        let op = serde_json::json!({ "op": "create_box", "dx_mm": 100.0, "dy_mm": 50.0, "dz_mm": 20.0 });
+        let op =
+            serde_json::json!({ "op": "create_box", "dx_mm": 100.0, "dy_mm": 50.0, "dz_mm": 20.0 });
         let canonical = serde_json::to_vec(&op).unwrap();
 
         let hash1 = {
@@ -849,8 +868,10 @@ mod tests {
     fn provenance_hash_differs_for_different_ops() {
         use sha2::{Digest, Sha256};
 
-        let op_a = serde_json::json!({ "op": "create_box", "dx_mm": 100.0, "dy_mm": 50.0, "dz_mm": 20.0 });
-        let op_b = serde_json::json!({ "op": "create_box", "dx_mm": 200.0, "dy_mm": 50.0, "dz_mm": 20.0 });
+        let op_a =
+            serde_json::json!({ "op": "create_box", "dx_mm": 100.0, "dy_mm": 50.0, "dz_mm": 20.0 });
+        let op_b =
+            serde_json::json!({ "op": "create_box", "dx_mm": 200.0, "dy_mm": 50.0, "dz_mm": 20.0 });
 
         let hash = |v: &serde_json::Value| -> String {
             let canonical = serde_json::to_vec(v).unwrap();
@@ -859,7 +880,11 @@ mod tests {
             hex::encode(h.finalize())
         };
 
-        assert_ne!(hash(&op_a), hash(&op_b), "different parameters must yield different hashes");
+        assert_ne!(
+            hash(&op_a),
+            hash(&op_b),
+            "different parameters must yield different hashes"
+        );
     }
 
     #[test]
@@ -870,7 +895,10 @@ mod tests {
         let dy = a[1] - b[1];
         let dz = a[2] - b[2];
         let dist = (dx * dx + dy * dy + dz * dz).sqrt();
-        assert!((dist - 5.0).abs() < 1e-9, "3-4-0 distance must be 5.0, got {dist}");
+        assert!(
+            (dist - 5.0).abs() < 1e-9,
+            "3-4-0 distance must be 5.0, got {dist}"
+        );
     }
 
     #[test]
@@ -897,6 +925,9 @@ mod tests {
         assert_eq!(json["kind"], "volume");
         assert_eq!(json["unit"], "mm3");
         assert_eq!(json["validated"], true);
-        assert!(json.get("note").is_none(), "note should be omitted when None");
+        assert!(
+            json.get("note").is_none(),
+            "note should be omitted when None"
+        );
     }
 }

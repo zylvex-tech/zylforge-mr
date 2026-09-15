@@ -32,11 +32,7 @@ pub struct SketchSolveOutput {
 
 /// Solve a sketch constraint system and return converged point positions.
 pub fn solve_sketch(input: SketchSolveInput) -> Result<SketchSolveOutput, String> {
-    let mut solver = SketchSolver::new(
-        input.points,
-        input.edges,
-        input.constraints,
-    );
+    let mut solver = SketchSolver::new(input.points, input.edges, input.constraints);
 
     let result = solver.solve(input.max_iterations, input.tolerance);
 

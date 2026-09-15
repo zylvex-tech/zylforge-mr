@@ -115,11 +115,11 @@ impl CsrMatrix {
 // Conjugate Gradient solver for symmetric positive-definite systems
 // ---------------------------------------------------------------------------
 
-    /// Solve A·x = b using the Preconditioned Conjugate Gradient method.
-    ///
-    /// Uses diagonal (Jacobi) preconditioning. Returns the solution vector and
-    /// the number of iterations taken.
-    fn conjugate_gradient(
+/// Solve A·x = b using the Preconditioned Conjugate Gradient method.
+///
+/// Uses diagonal (Jacobi) preconditioning. Returns the solution vector and
+/// the number of iterations taken.
+fn conjugate_gradient(
     a: &CsrMatrix,
     b: &[f64],
     tol: f64,
@@ -333,8 +333,7 @@ pub fn solve(setup: &FeaSetup) -> KernelResult<FeaResults> {
                         for j in 0..3 {
                             let row = na * 3 + i;
                             let col = nb * 3 + j;
-                            k_global[row * n_dof + col] +=
-                                k_elem[(a * 3 + i) * 12 + (b * 3 + j)];
+                            k_global[row * n_dof + col] += k_elem[(a * 3 + i) * 12 + (b * 3 + j)];
                         }
                     }
                 }
@@ -397,7 +396,11 @@ pub fn solve(setup: &FeaSetup) -> KernelResult<FeaResults> {
         element_count: mesh.elements.len(),
         node_count: mesh.nodes.len(),
         converged: true,
-        solver: if use_sparse { "sparse_cg".to_string() } else { "dense_gauss".to_string() },
+        solver: if use_sparse {
+            "sparse_cg".to_string()
+        } else {
+            "dense_gauss".to_string()
+        },
         modal_frequencies_hz: vec![], // No modal analysis in linear elastic solver
         thermal_converged: false,
         max_temperature_k: 0.0,
@@ -571,14 +574,12 @@ pub fn solve_thermal(setup: &FeaSetup) -> KernelResult<(Vec<f64>, bool)> {
     let mat = &setup.material;
     let n_nodes = mesh.nodes.len();
     if n_nodes == 0 {
-        return Err(KernelError::Geometry("FEA_EMPTY_MESH: no nodes in mesh".into()));
+        return Err(KernelError::Geometry(
+            "FEA_EMPTY_MESH: no nodes in mesh".into(),
+        ));
     }
 
-    let node_pos: Vec<[f64; 3]> = mesh
-        .nodes
-        .iter()
-        .map(|n| [n.x, n.y, n.z])
-        .collect();
+    let node_pos: Vec<[f64; 3]> = mesh.nodes.iter().map(|n| [n.x, n.y, n.z]).collect();
 
     // Thermal conductivity (scalar, isotropic)
     let k_th = mat.thermal_conductivity_w_mk;
@@ -597,7 +598,10 @@ pub fn solve_thermal(setup: &FeaSetup) -> KernelResult<(Vec<f64>, bool)> {
     // Apply thermal BCs to load vector
     for bc in &setup.boundary_conditions {
         match bc {
-            super::BoundaryCondition::Thermal { node_ids, temperature_k } => {
+            super::BoundaryCondition::Thermal {
+                node_ids,
+                temperature_k,
+            } => {
                 for &nid in node_ids {
                     let i = nid as usize;
                     if i < n_dof {
@@ -605,21 +609,25 @@ pub fn solve_thermal(setup: &FeaSetup) -> KernelResult<(Vec<f64>, bool)> {
                     }
                 }
             }
-            super::BoundaryCondition::HeatFlux { face_nodes, flux_w_m2 } => {
+            super::BoundaryCondition::HeatFlux {
+                face_nodes,
+                flux_w_m2,
+            } => {
                 for face in face_nodes {
                     let [n0, n1, n2] = *face;
                     let p0 = node_pos[n0 as usize];
                     let p1 = node_pos[n1 as usize];
                     let p2 = node_pos[n2 as usize];
                     // Face area
-                    let e1 = [p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2]];
-                    let e2 = [p2[0]-p0[0], p2[1]-p0[1], p2[2]-p0[2]];
+                    let e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+                    let e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
                     let cross = [
-                        e1[1]*e2[2] - e1[2]*e2[1],
-                        e1[2]*e2[0] - e1[0]*e2[2],
-                        e1[0]*e2[1] - e1[1]*e2[0],
+                        e1[1] * e2[2] - e1[2] * e2[1],
+                        e1[2] * e2[0] - e1[0] * e2[2],
+                        e1[0] * e2[1] - e1[1] * e2[0],
                     ];
-                    let area = 0.5 * (cross[0]*cross[0] + cross[1]*cross[1] + cross[2]*cross[2]).sqrt();
+                    let area = 0.5
+                        * (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
                     let q_face = flux_w_m2 * area / 3.0;
                     for &nid in &[n0, n1, n2] {
                         let i = nid as usize;
@@ -629,21 +637,26 @@ pub fn solve_thermal(setup: &FeaSetup) -> KernelResult<(Vec<f64>, bool)> {
                     }
                 }
             }
-            super::BoundaryCondition::Convection { face_nodes, h_coeff, ambient_temperature_k } => {
+            super::BoundaryCondition::Convection {
+                face_nodes,
+                h_coeff,
+                ambient_temperature_k,
+            } => {
                 // Convection adds h*A/3 to diagonal and h*A/3*T_amb to load
                 for face in face_nodes {
                     let [n0, n1, n2] = *face;
                     let p0 = node_pos[n0 as usize];
                     let p1 = node_pos[n1 as usize];
                     let p2 = node_pos[n2 as usize];
-                    let e1 = [p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2]];
-                    let e2 = [p2[0]-p0[0], p2[1]-p0[1], p2[2]-p0[2]];
+                    let e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+                    let e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
                     let cross = [
-                        e1[1]*e2[2] - e1[2]*e2[1],
-                        e1[2]*e2[0] - e1[0]*e2[2],
-                        e1[0]*e2[1] - e1[1]*e2[0],
+                        e1[1] * e2[2] - e1[2] * e2[1],
+                        e1[2] * e2[0] - e1[0] * e2[2],
+                        e1[0] * e2[1] - e1[1] * e2[0],
                     ];
-                    let area = 0.5 * (cross[0]*cross[0] + cross[1]*cross[1] + cross[2]*cross[2]).sqrt();
+                    let area = 0.5
+                        * (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
                     let h_a_3 = h_coeff * area / 3.0;
                     for &nid in &[n0, n1, n2] {
                         let i = nid as usize;
@@ -673,20 +686,26 @@ pub fn solve_thermal(setup: &FeaSetup) -> KernelResult<(Vec<f64>, bool)> {
 
         // Add convection diagonal terms
         for bc in &setup.boundary_conditions {
-            if let super::BoundaryCondition::Convection { face_nodes, h_coeff, .. } = bc {
+            if let super::BoundaryCondition::Convection {
+                face_nodes,
+                h_coeff,
+                ..
+            } = bc
+            {
                 for face in face_nodes {
                     let [n0, n1, n2] = *face;
                     let p0 = node_pos[n0 as usize];
                     let p1 = node_pos[n1 as usize];
                     let p2 = node_pos[n2 as usize];
-                    let e1 = [p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2]];
-                    let e2 = [p2[0]-p0[0], p2[1]-p0[1], p2[2]-p0[2]];
+                    let e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+                    let e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
                     let cross = [
-                        e1[1]*e2[2] - e1[2]*e2[1],
-                        e1[2]*e2[0] - e1[0]*e2[2],
-                        e1[0]*e2[1] - e1[1]*e2[0],
+                        e1[1] * e2[2] - e1[2] * e2[1],
+                        e1[2] * e2[0] - e1[0] * e2[2],
+                        e1[0] * e2[1] - e1[1] * e2[0],
                     ];
-                    let area = 0.5 * (cross[0]*cross[0] + cross[1]*cross[1] + cross[2]*cross[2]).sqrt();
+                    let area = 0.5
+                        * (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
                     let h_a_3 = h_coeff * area / 3.0;
                     for &nid in &[n0, n1, n2] {
                         let i = nid as usize;
@@ -699,10 +718,17 @@ pub fn solve_thermal(setup: &FeaSetup) -> KernelResult<(Vec<f64>, bool)> {
         }
 
         for elem in &mesh.elements {
-            let ids = [elem.n0 as usize, elem.n1 as usize, elem.n2 as usize, elem.n3 as usize];
+            let ids = [
+                elem.n0 as usize,
+                elem.n1 as usize,
+                elem.n2 as usize,
+                elem.n3 as usize,
+            ];
             let coords: Vec<[f64; 3]> = ids.iter().map(|&i| node_pos[i]).collect();
             let volume = tetra_volume(&coords);
-            if volume <= 0.0 { continue; }
+            if volume <= 0.0 {
+                continue;
+            }
 
             // Gradient matrix for linear tet (constant gradient)
             let grads = tetra_gradients(&coords, volume)?;
@@ -737,20 +763,26 @@ pub fn solve_thermal(setup: &FeaSetup) -> KernelResult<(Vec<f64>, bool)> {
 
         // Convection diagonal
         for bc in &setup.boundary_conditions {
-            if let super::BoundaryCondition::Convection { face_nodes, h_coeff, .. } = bc {
+            if let super::BoundaryCondition::Convection {
+                face_nodes,
+                h_coeff,
+                ..
+            } = bc
+            {
                 for face in face_nodes {
                     let [n0, n1, n2] = *face;
                     let p0 = node_pos[n0 as usize];
                     let p1 = node_pos[n1 as usize];
                     let p2 = node_pos[n2 as usize];
-                    let e1 = [p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2]];
-                    let e2 = [p2[0]-p0[0], p2[1]-p0[1], p2[2]-p0[2]];
+                    let e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+                    let e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
                     let cross = [
-                        e1[1]*e2[2] - e1[2]*e2[1],
-                        e1[2]*e2[0] - e1[0]*e2[2],
-                        e1[0]*e2[1] - e1[1]*e2[0],
+                        e1[1] * e2[2] - e1[2] * e2[1],
+                        e1[2] * e2[0] - e1[0] * e2[2],
+                        e1[0] * e2[1] - e1[1] * e2[0],
                     ];
-                    let area = 0.5 * (cross[0]*cross[0] + cross[1]*cross[1] + cross[2]*cross[2]).sqrt();
+                    let area = 0.5
+                        * (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
                     let h_a_3 = h_coeff * area / 3.0;
                     for &nid in &[n0, n1, n2] {
                         let i = nid as usize;
@@ -763,10 +795,17 @@ pub fn solve_thermal(setup: &FeaSetup) -> KernelResult<(Vec<f64>, bool)> {
         }
 
         for elem in &mesh.elements {
-            let ids = [elem.n0 as usize, elem.n1 as usize, elem.n2 as usize, elem.n3 as usize];
+            let ids = [
+                elem.n0 as usize,
+                elem.n1 as usize,
+                elem.n2 as usize,
+                elem.n3 as usize,
+            ];
             let coords: Vec<[f64; 3]> = ids.iter().map(|&i| node_pos[i]).collect();
             let volume = tetra_volume(&coords);
-            if volume <= 0.0 { continue; }
+            if volume <= 0.0 {
+                continue;
+            }
 
             let grads = tetra_gradients(&coords, volume)?;
             for a in 0..4 {
@@ -793,7 +832,10 @@ pub fn solve_thermal(setup: &FeaSetup) -> KernelResult<(Vec<f64>, bool)> {
     };
 
     // Check convergence: residual norm
-    let max_temp = temperatures.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let max_temp = temperatures
+        .iter()
+        .cloned()
+        .fold(f64::NEG_INFINITY, f64::max);
     let min_temp = temperatures.iter().cloned().fold(f64::INFINITY, f64::min);
     let converged = max_temp.is_finite() && min_temp.is_finite();
 
@@ -827,10 +869,18 @@ fn tetra_gradients(coords: &[[f64; 3]], volume: f64) -> KernelResult<[f64; 12]> 
     let c4 = -c1 - c2 - c3;
 
     Ok([
-        a1/v6, b1/v6, c1/v6,
-        a2/v6, b2/v6, c2/v6,
-        a3/v6, b3/v6, c3/v6,
-        a4/v6, b4/v6, c4/v6,
+        a1 / v6,
+        b1 / v6,
+        c1 / v6,
+        a2 / v6,
+        b2 / v6,
+        c2 / v6,
+        a3 / v6,
+        b3 / v6,
+        c3 / v6,
+        a4 / v6,
+        b4 / v6,
+        c4 / v6,
     ])
 }
 
@@ -844,17 +894,15 @@ pub fn solve_modal(setup: &FeaSetup, n_modes: usize) -> KernelResult<Vec<f64>> {
     let mat = &setup.material;
     let n_nodes = mesh.nodes.len();
     if n_nodes == 0 {
-        return Err(KernelError::Geometry("FEA_EMPTY_MESH: no nodes in mesh".into()));
+        return Err(KernelError::Geometry(
+            "FEA_EMPTY_MESH: no nodes in mesh".into(),
+        ));
     }
     if n_modes == 0 {
         return Ok(vec![]);
     }
 
-    let node_pos: Vec<[f64; 3]> = mesh
-        .nodes
-        .iter()
-        .map(|n| [n.x, n.y, n.z])
-        .collect();
+    let node_pos: Vec<[f64; 3]> = mesh.nodes.iter().map(|n| [n.x, n.y, n.z]).collect();
 
     let n_dof = n_nodes * 3;
     let c = constitutive_matrix(mat);
@@ -865,10 +913,17 @@ pub fn solve_modal(setup: &FeaSetup, n_modes: usize) -> KernelResult<Vec<f64>> {
     let mut m_triplets: Vec<(usize, usize, f64)> = Vec::new();
 
     for elem in &mesh.elements {
-        let ids = [elem.n0 as usize, elem.n1 as usize, elem.n2 as usize, elem.n3 as usize];
+        let ids = [
+            elem.n0 as usize,
+            elem.n1 as usize,
+            elem.n2 as usize,
+            elem.n3 as usize,
+        ];
         let coords: Vec<[f64; 3]> = ids.iter().map(|&i| node_pos[i]).collect();
         let volume = tetra_volume(&coords);
-        if volume <= 0.0 { continue; }
+        if volume <= 0.0 {
+            continue;
+        }
 
         let k_elem = element_stiffness(&coords, &c)?;
 
@@ -1053,7 +1108,7 @@ fn solve_small_generalized_eig(
         l_inv[i][i] = 1.0 / l[i][i];
         for j in (0..i).rev() {
             let mut sum = 0.0;
-            for kk in (j+1)..=i {
+            for kk in (j + 1)..=i {
                 sum += l[i][kk] * l_inv[kk][j];
             }
             l_inv[i][j] = -sum / l[i][j];
@@ -1096,7 +1151,7 @@ fn solve_small_generalized_eig(
         let mut p = 0;
         let mut q = 1;
         for i in 0..n {
-            for j in (i+1)..n {
+            for j in (i + 1)..n {
                 if a[i][j].abs() > max_off {
                     max_off = a[i][j].abs();
                     p = i;
@@ -1151,12 +1206,17 @@ fn solve_small_generalized_eig(
 
     // Sort by eigenvalue
     let mut indices: Vec<usize> = (0..n).collect();
-    indices.sort_by(|&a, &b| eigenvalues[a].partial_cmp(&eigenvalues[b]).unwrap_or(std::cmp::Ordering::Equal));
+    indices.sort_by(|&a, &b| {
+        eigenvalues[a]
+            .partial_cmp(&eigenvalues[b])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
     let sorted_values: Vec<f64> = indices.iter().map(|&i| eigenvalues[i]).collect();
-    let sorted_vectors: Vec<Vec<f64>> = indices.iter().map(|&i| {
-        (0..n).map(|j| eigenvectors[j][i]).collect()
-    }).collect();
+    let sorted_vectors: Vec<Vec<f64>> = indices
+        .iter()
+        .map(|&i| (0..n).map(|j| eigenvectors[j][i]).collect())
+        .collect();
 
     Ok((sorted_values, sorted_vectors))
 }
@@ -1164,7 +1224,11 @@ fn solve_small_generalized_eig(
 /// Apply loads from boundary conditions to the global force vector.
 ///
 /// Public for use by topology optimization module.
-pub fn apply_loads_public(f: &mut [f64], setup: &FeaSetup, node_pos: &[[f64; 3]]) -> KernelResult<()> {
+pub fn apply_loads_public(
+    f: &mut [f64],
+    setup: &FeaSetup,
+    node_pos: &[[f64; 3]],
+) -> KernelResult<()> {
     apply_loads(f, setup, node_pos)
 }
 
@@ -1622,11 +1686,7 @@ mod tests {
     #[test]
     fn csr_matrix_from_coo_and_mv() {
         // Build a 3×3 identity matrix via COO triplets
-        let triplets = vec![
-            (0, 0, 1.0),
-            (1, 1, 1.0),
-            (2, 2, 1.0),
-        ];
+        let triplets = vec![(0, 0, 1.0), (1, 1, 1.0), (2, 2, 1.0)];
         let a = CsrMatrix::from_coo(3, &triplets);
         assert_eq!(a.n, 3);
 
@@ -1641,11 +1701,7 @@ mod tests {
     #[test]
     fn csr_matrix_symmetrization() {
         // Only insert upper triangle (0,1,5.0); from_coo should add (1,0,5.0)
-        let triplets = vec![
-            (0, 0, 2.0),
-            (0, 1, 5.0),
-            (1, 1, 3.0),
-        ];
+        let triplets = vec![(0, 0, 2.0), (0, 1, 5.0), (1, 1, 3.0)];
         let a = CsrMatrix::from_coo(2, &triplets);
 
         // A · [1, 0] = [2, 5]
@@ -1663,22 +1719,34 @@ mod tests {
     fn conjugate_gradient_solves_small_system() {
         // Solve A·x = b where A = [[4, 1], [1, 3]], b = [1, 2]
         // from_coo symmetrizes, so we only provide upper triangle + diagonal
-        let triplets = vec![
-            (0, 0, 4.0),
-            (0, 1, 1.0),
-            (1, 1, 3.0),
-        ];
+        let triplets = vec![(0, 0, 4.0), (0, 1, 1.0), (1, 1, 3.0)];
         let a = CsrMatrix::from_coo(2, &triplets);
         let b = vec![1.0, 2.0];
 
         // Verify the matrix is correct: A·[1,0] = [4,1], A·[0,1] = [1,3]
         let r0 = a.mv(&[1.0, 0.0]);
-        assert!((r0[0] - 4.0).abs() < 1e-15, "A[0,0] should be 4, got {}", r0[0]);
-        assert!((r0[1] - 1.0).abs() < 1e-15, "A[1,0] should be 1, got {}", r0[1]);
+        assert!(
+            (r0[0] - 4.0).abs() < 1e-15,
+            "A[0,0] should be 4, got {}",
+            r0[0]
+        );
+        assert!(
+            (r0[1] - 1.0).abs() < 1e-15,
+            "A[1,0] should be 1, got {}",
+            r0[1]
+        );
 
         let r1 = a.mv(&[0.0, 1.0]);
-        assert!((r1[0] - 1.0).abs() < 1e-15, "A[0,1] should be 1, got {}", r1[0]);
-        assert!((r1[1] - 3.0).abs() < 1e-15, "A[1,1] should be 3, got {}", r1[1]);
+        assert!(
+            (r1[0] - 1.0).abs() < 1e-15,
+            "A[0,1] should be 1, got {}",
+            r1[0]
+        );
+        assert!(
+            (r1[1] - 3.0).abs() < 1e-15,
+            "A[1,1] should be 3, got {}",
+            r1[1]
+        );
 
         // Solve: exact solution is x = A⁻¹·b
         // A⁻¹ = (1/11)·[[3, -1], [-1, 4]]
@@ -1702,8 +1770,18 @@ mod tests {
 
         // Verify: A·x ≈ b
         let ax = a.mv(&x);
-        assert!((ax[0] - b[0]).abs() < 1e-9, "A·x[0] should be {}, got {}", b[0], ax[0]);
-        assert!((ax[1] - b[1]).abs() < 1e-9, "A·x[1] should be {}, got {}", b[1], ax[1]);
+        assert!(
+            (ax[0] - b[0]).abs() < 1e-9,
+            "A·x[0] should be {}, got {}",
+            b[0],
+            ax[0]
+        );
+        assert!(
+            (ax[1] - b[1]).abs() < 1e-9,
+            "A·x[1] should be {}, got {}",
+            b[1],
+            ax[1]
+        );
     }
 
     #[test]
@@ -1725,7 +1803,11 @@ mod tests {
                 x[i]
             );
         }
-        assert!(iters <= 2, "diagonal CG should converge in 1-2 iterations, took {}", iters);
+        assert!(
+            iters <= 2,
+            "diagonal CG should converge in 1-2 iterations, took {}",
+            iters
+        );
     }
 
     #[test]
@@ -1765,9 +1847,22 @@ mod tests {
         // row n-1: (-1)·1 + 2·1 = 1
         let ones = vec![1.0f64; n];
         let a_ones = a.mv(&ones);
-        assert!((a_ones[0] - 1.0).abs() < 1e-10, "row 0: expected 1, got {}", a_ones[0]);
-        assert!((a_ones[1] - 0.0).abs() < 1e-10, "row 1: expected 0, got {}", a_ones[1]);
-        assert!((a_ones[n - 1] - 1.0).abs() < 1e-10, "row {}: expected 1, got {}", n - 1, a_ones[n - 1]);
+        assert!(
+            (a_ones[0] - 1.0).abs() < 1e-10,
+            "row 0: expected 1, got {}",
+            a_ones[0]
+        );
+        assert!(
+            (a_ones[1] - 0.0).abs() < 1e-10,
+            "row 1: expected 0, got {}",
+            a_ones[1]
+        );
+        assert!(
+            (a_ones[n - 1] - 1.0).abs() < 1e-10,
+            "row {}: expected 1, got {}",
+            n - 1,
+            a_ones[n - 1]
+        );
 
         let b: Vec<f64> = vec![1.0; n];
 

@@ -66,7 +66,8 @@ impl FeaMaterial {
 
     /// Fatigue endurance limit (S-N curve endurance strength at 10^6 cycles)
     pub fn fatigue_endurance_limit_pa(&self) -> Option<f64> {
-        self.fatigue_sn_curve.iter()
+        self.fatigue_sn_curve
+            .iter()
             .find(|(cycles, _)| *cycles >= 1e6)
             .map(|(_, stress)| *stress)
     }
@@ -578,10 +579,10 @@ mod tests {
                 [0.577, 0.577, 0.577],
             ],
             indices: vec![
-                0, 2, 1,  // bottom
-                0, 1, 3,  // front
-                0, 3, 2,  // left
-                1, 2, 3,  // right
+                0, 2, 1, // bottom
+                0, 1, 3, // front
+                0, 3, 2, // left
+                1, 2, 3, // right
             ],
             face_ids: vec![1, 2, 3, 4],
             edges: vec![],
@@ -605,11 +606,11 @@ mod tests {
         let render_mesh = crate::geometry::MeshData {
             schema_version: 1,
             vertices: vec![
-                [0.0, 0.0, 0.0],   // v0 face0
-                [100.0, 0.0, 0.0], // v1 face0
-                [0.0, 100.0, 0.0], // v2 face0
-                [0.0, 0.0, 0.0],   // v3 face1 (duplicate of v0)
-                [0.0, 100.0, 0.0], // v4 face1 (duplicate of v2)
+                [0.0, 0.0, 0.0],     // v0 face0
+                [100.0, 0.0, 0.0],   // v1 face0
+                [0.0, 100.0, 0.0],   // v2 face0
+                [0.0, 0.0, 0.0],     // v3 face1 (duplicate of v0)
+                [0.0, 100.0, 0.0],   // v4 face1 (duplicate of v2)
                 [100.0, 100.0, 0.0], // v5 face1
             ],
             normals: vec![[0.0, 0.0, 1.0]; 6],

@@ -103,16 +103,11 @@ pub fn export_obj(mesh: &MeshData, name: &str) -> KernelResult<String> {
         ));
     }
 
-    let mut out = String::with_capacity(
-        mesh.vertices.len() * 40 + mesh.indices.len() * 10,
-    );
+    let mut out = String::with_capacity(mesh.vertices.len() * 40 + mesh.indices.len() * 10);
 
     out.push_str(&format!("# ZylForge OBJ export: {}\n", name));
     out.push_str(&format!("# Vertices: {}\n", mesh.vertices.len()));
-    out.push_str(&format!(
-        "# Faces: {}\n\n",
-        mesh.indices.len() / 3
-    ));
+    out.push_str(&format!("# Faces: {}\n\n", mesh.indices.len() / 3));
 
     // Vertex positions.
     for v in &mesh.vertices {
@@ -410,10 +405,7 @@ pub fn export_svg_projection(
             continue;
         }
         let (sx, sy) = project(&edge.points_mm[0]);
-        out.push_str(&format!(
-            r#"  <path class="edge" d="M {:.3} {:.3}"#,
-            sx, sy
-        ));
+        out.push_str(&format!(r#"  <path class="edge" d="M {:.3} {:.3}"#, sx, sy));
         for pt in edge.points_mm.iter().skip(1) {
             let (px, py) = project(pt);
             out.push_str(&format!(" L {:.3} {:.3}", px, py));
@@ -451,14 +443,18 @@ pub fn export_3mf(mesh: &MeshData, name: &str) -> KernelResult<Vec<u8>> {
 
     // Build the 3D model XML.
     let mut xml = String::with_capacity(mesh.vertices.len() * 60 + mesh.indices.len() * 20);
-    xml.push_str(r#"<?xml version="1.0" encoding="UTF-8"?>
+    xml.push_str(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US"
   xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
   xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02">
-  <metadata name="Title">"#);
+  <metadata name="Title">"#,
+    );
     xml.push_str(name);
     xml.push_str("</metadata>\n  <metadata name=\"Application\">ZylForge v1.0</metadata>\n");
-    xml.push_str("  <resources>\n    <object id=\"1\" type=\"model\">\n      <mesh>\n        <vertices>\n");
+    xml.push_str(
+        "  <resources>\n    <object id=\"1\" type=\"model\">\n      <mesh>\n        <vertices>\n",
+    );
 
     for (i, v) in mesh.vertices.iter().enumerate() {
         xml.push_str(&format!(
@@ -570,16 +566,8 @@ mod tests {
         // A single triangle.
         MeshData {
             schema_version: 1,
-            vertices: vec![
-                [0.0, 0.0, 0.0],
-                [10.0, 0.0, 0.0],
-                [5.0, 10.0, 0.0],
-            ],
-            normals: vec![
-                [0.0, 0.0, 1.0],
-                [0.0, 0.0, 1.0],
-                [0.0, 0.0, 1.0],
-            ],
+            vertices: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [5.0, 10.0, 0.0]],
+            normals: vec![[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]],
             indices: vec![0, 1, 2],
             face_ids: vec![1],
             edges: vec![

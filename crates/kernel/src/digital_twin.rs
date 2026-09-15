@@ -435,8 +435,7 @@ impl DigitalTwin {
                         let dt = (history[n - 1].timestamp_ms - history[n - 2].timestamp_ms) as f64
                             / 1000.0;
                         if dt > 0.0 {
-                            let rate =
-                                (history[n - 1].value - history[n - 2].value).abs() / dt;
+                            let rate = (history[n - 1].value - history[n - 2].value).abs() / dt;
                             rate > rule.threshold
                         } else {
                             false
@@ -1139,8 +1138,6 @@ mod tests {
     }
 
     fn windows_contains(haystack: &[u8], needle: &[u8]) -> bool {
-        haystack
-            .windows(needle.len())
-            .any(|w| w == needle)
+        haystack.windows(needle.len()).any(|w| w == needle)
     }
 }

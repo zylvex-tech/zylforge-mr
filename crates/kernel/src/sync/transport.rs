@@ -66,9 +66,8 @@ impl SyncTransport for LocalFileTransport {
         let json = serde_json::to_vec_pretty(message).map_err(|e| {
             KernelError::SyncConflict(format!("Failed to serialize message: {}", e))
         })?;
-        std::fs::write(&path, json).map_err(|e| {
-            KernelError::SyncConflict(format!("Failed to write message: {}", e))
-        })
+        std::fs::write(&path, json)
+            .map_err(|e| KernelError::SyncConflict(format!("Failed to write message: {}", e)))
     }
 
     fn broadcast(&self, message: &SyncMessage) -> KernelResult<()> {
@@ -77,9 +76,8 @@ impl SyncTransport for LocalFileTransport {
         let json = serde_json::to_vec_pretty(message).map_err(|e| {
             KernelError::SyncConflict(format!("Failed to serialize message: {}", e))
         })?;
-        std::fs::write(&path, json).map_err(|e| {
-            KernelError::SyncConflict(format!("Failed to write broadcast: {}", e))
-        })
+        std::fs::write(&path, json)
+            .map_err(|e| KernelError::SyncConflict(format!("Failed to write broadcast: {}", e)))
     }
 
     fn is_connected(&self, peer_id: &str) -> bool {

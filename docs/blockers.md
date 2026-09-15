@@ -21,8 +21,10 @@ When blocked: document here, propose 2+ solutions with tradeoffs, escalate only 
 ## Current
 
 ### 2026-09-15 — IGES export unavailable in vendored OCCT prebuilt (T1.9)
-- Status: **OPEN**
-- Blocked task: Tier 1 item T1.9 — IGES export via cadrum/OCCT
+- Status: **OPEN — TIER 2 / P1 / ZYLFORGE 1.0 REQUIRED / BLOCKED BY CURRENT OCCT DISTRIBUTION**
+- Blocked task: IGES export via cadrum/OCCT (moved from Tier 1 item T1.9 to
+  the start of Tier 2 interoperability; **mandatory** for the ZylForge 1.0
+  interoperability requirement — not optional, not dropped)
 - Description: The vendored OCCT 8.0.0 prebuilt (`vendor/occt-8.0.0`, both this
   copy and `.cert-wt2/vendor`) ships the IGES **headers** (`inc/IGESControl_*`,
   `inc/BRepToIGES_*`, `inc/DEIGES_*`) but **no linkable IGES toolkit**: the
@@ -51,8 +53,32 @@ When blocked: document here, propose 2+ solutions with tradeoffs, escalate only 
      STEP (AP214/AP242) already covers the institutional interchange need IGES
      was meant to serve; IGES is a legacy format mainly relevant to very old
      toolchains.
-- Escalated to human: no (option 3 recommended; IGES deferred until either an
-  OCCT rebuild or an upstream cadrum release provides TKDEIGES)
+- Decision (maintainer, 2026-09-15, post-Tier-1 checkpoint): implementation
+  moves to Tier 2 via **solution 1** — build and control ZylForge's own
+  reproducible OCCT 8.x distribution with the required DataExchange modules
+  (TKDEIGES included), rather than waiting indefinitely for upstream cadrum.
+  Dependency chain for the Tier 2 work:
+
+  ```
+  OCCT source/version
+         ↓
+  ZylForge reproducible OCCT build
+         ↓
+  Required toolkits (STEP, IGES, geometry/modeling)
+         ↓
+  cadrum/ZylForge wrapper
+         ↓
+  Rust interoperability API
+         ↓
+  IGES import/export
+         ↓
+  round-trip validation
+  ```
+
+  Solution 2 (upstream cadrum) remains a fallback if the local build proves
+  impractical. Solution 3's implicit "defer past 1.0" outcome is **rejected** —
+  IGES stays in the ZylForge 1.0 interoperability requirement.
+- Escalated to human: yes — decision received 2026-09-15 and recorded here.
 
 ---
 

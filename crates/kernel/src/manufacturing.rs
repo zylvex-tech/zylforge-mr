@@ -60,17 +60,24 @@ pub struct CostParams {
     pub quantity: u32,
 }
 
-fn default_waste_factor() -> f64 { 1.15 }
-fn default_machine_rate() -> f64 { 75.0 }
-fn default_labor_rate() -> f64 { 55.0 }
-fn default_overhead() -> f64 { 1.35 }
-fn default_quantity() -> u32 { 1 }
+fn default_waste_factor() -> f64 {
+    1.15
+}
+fn default_machine_rate() -> f64 {
+    75.0
+}
+fn default_labor_rate() -> f64 {
+    55.0
+}
+fn default_overhead() -> f64 {
+    1.35
+}
+fn default_quantity() -> u32 {
+    1
+}
 
 /// Compute a manufacturing cost estimate from material properties and machining parameters.
-pub fn estimate_cost(
-    material: &Material,
-    params: &CostParams,
-) -> CostEstimate {
+pub fn estimate_cost(material: &Material, params: &CostParams) -> CostEstimate {
     // Material cost: volume × density × cost_per_kg × waste_factor × quantity.
     let volume_m3 = params.volume_mm3 * 1e-9;
     let mass_kg = volume_m3 * material.density_kg_m3 * params.waste_factor as f64;
@@ -92,14 +99,22 @@ pub fn estimate_cost(
     let line_items = vec![
         CostLineItem {
             category: "Material".into(),
-            description: format!("{} × {:.3} kg (incl. {:.0}% waste)", material.name, mass_kg, (params.waste_factor - 1.0) * 100.0),
+            description: format!(
+                "{} × {:.3} kg (incl. {:.0}% waste)",
+                material.name,
+                mass_kg,
+                (params.waste_factor - 1.0) * 100.0
+            ),
             unit_cost: material.cost_per_kg_usd,
             quantity: mass_kg,
             total_cost: material_cost,
         },
         CostLineItem {
             category: "Machining".into(),
-            description: format!("{:.1} min at ${:.0}/hr", params.machining_time_min, params.machine_rate_usd_hr),
+            description: format!(
+                "{:.1} min at ${:.0}/hr",
+                params.machining_time_min, params.machine_rate_usd_hr
+            ),
             unit_cost: params.machine_rate_usd_hr,
             quantity: machining_hours,
             total_cost: machining_cost,
@@ -113,7 +128,10 @@ pub fn estimate_cost(
         },
         CostLineItem {
             category: "Overhead".into(),
-            description: format!("{:.0}% of subtotal", (params.overhead_multiplier - 1.0) * 100.0),
+            description: format!(
+                "{:.0}% of subtotal",
+                (params.overhead_multiplier - 1.0) * 100.0
+            ),
             unit_cost: overhead_cost,
             quantity: 1.0,
             total_cost: overhead_cost,
@@ -177,7 +195,10 @@ pub fn generate_fabrication_plan(
     steps.push(FabricationStep {
         step_number: step_num,
         operation: "Stock Preparation".into(),
-        description: format!("Cut {} stock to approximate size. Verify material cert matches {}.", material.category, material.name),
+        description: format!(
+            "Cut {} stock to approximate size. Verify material cert matches {}.",
+            material.category, material.name
+        ),
         machine: "Band Saw / Shear".into(),
         estimated_time_min: 10.0,
         tools: vec!["Band saw blade".into()],
@@ -204,7 +225,9 @@ pub fn generate_fabrication_plan(
         steps.push(FabricationStep {
             step_number: step_num,
             operation: "Rough Milling".into(),
-            description: "Remove bulk material to within 0.5mm of final geometry. Use aggressive parameters.".into(),
+            description:
+                "Remove bulk material to within 0.5mm of final geometry. Use aggressive parameters."
+                    .into(),
             machine: "CNC Mill".into(),
             estimated_time_min: 20.0,
             tools: vec!["Roughing end mill".into()],
@@ -266,10 +289,16 @@ pub fn generate_fabrication_plan(
     steps.push(FabricationStep {
         step_number: step_num,
         operation: "Deburring".into(),
-        description: "Remove all burrs and sharp edges. Break edges 0.2-0.5mm unless otherwise specified.".into(),
+        description:
+            "Remove all burrs and sharp edges. Break edges 0.2-0.5mm unless otherwise specified."
+                .into(),
         machine: "Manual / Bench".into(),
         estimated_time_min: 10.0,
-        tools: vec!["Deburring tool".into(), "File".into(), "Scotch-Brite".into()],
+        tools: vec![
+            "Deburring tool".into(),
+            "File".into(),
+            "Scotch-Brite".into(),
+        ],
         notes: "No sharp edges allowed. Check all hole entries.".into(),
     });
     step_num += 1;
@@ -279,10 +308,15 @@ pub fn generate_fabrication_plan(
     steps.push(FabricationStep {
         step_number: step_num,
         operation: "Final Inspection".into(),
-        description: "Verify all dimensions against drawing. Check surface finish. Document results.".into(),
+        description:
+            "Verify all dimensions against drawing. Check surface finish. Document results.".into(),
         machine: "CMM / Manual".into(),
         estimated_time_min: 15.0,
-        tools: vec!["Calipers".into(), "Micrometers".into(), "Surface roughness tester".into()],
+        tools: vec![
+            "Calipers".into(),
+            "Micrometers".into(),
+            "Surface roughness tester".into(),
+        ],
         notes: "Complete inspection report. Flag any non-conformances.".into(),
     });
     total_time += 15.0;
@@ -311,11 +345,11 @@ pub fn generate_fabrication_plan(
 /// A welding process type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WeldProcess {
-    Gmaw,  // MIG/MAG
-    Gtaw,  // TIG
-    Fcaw,  // Flux-cored
-    Saw,   // Submerged arc
-    Smaw,  // Stick
+    Gmaw, // MIG/MAG
+    Gtaw, // TIG
+    Fcaw, // Flux-cored
+    Saw,  // Submerged arc
+    Smaw, // Stick
 }
 
 impl WeldProcess {
@@ -333,7 +367,7 @@ impl WeldProcess {
 /// A welding joint specification.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WeldJoint {
-    pub joint_type: String,      // "Butt", "Fillet", "Lap", "T-joint", "Edge"
+    pub joint_type: String, // "Butt", "Fillet", "Lap", "T-joint", "Edge"
     pub material: String,
     pub thickness_mm: f64,
     pub process: WeldProcess,
@@ -369,10 +403,7 @@ pub fn compute_heat_input(amperage_a: f64, voltage_v: f64, travel_speed_mm_min: 
 }
 
 /// Recommend welding parameters for a given material and thickness.
-pub fn recommend_weld_params(
-    material: &str,
-    thickness_mm: f64,
-) -> WeldJoint {
+pub fn recommend_weld_params(material: &str, thickness_mm: f64) -> WeldJoint {
     let material_lower = material.to_lowercase();
 
     // Determine process and parameters based on material and thickness.
@@ -434,7 +465,12 @@ pub fn recommend_weld_params(
     let heat_input = compute_heat_input(amps, volts, speed);
 
     WeldJoint {
-        joint_type: if thickness_mm <= 6.0 { "Fillet" } else { "Butt" }.into(),
+        joint_type: if thickness_mm <= 6.0 {
+            "Fillet"
+        } else {
+            "Butt"
+        }
+        .into(),
         material: material.to_string(),
         thickness_mm,
         process,
@@ -525,8 +561,16 @@ pub fn evaluate_iso3834(
     checks.push(ComplianceCheck {
         clause: "5.3".into(),
         requirement: "Welding procedure specifications shall be prepared".into(),
-        status: if has_wps { ComplianceStatus::Compliant } else { ComplianceStatus::NonCompliant },
-        evidence: if has_wps { "WPS documented and qualified per ISO 15614".into() } else { "No WPS found".into() },
+        status: if has_wps {
+            ComplianceStatus::Compliant
+        } else {
+            ComplianceStatus::NonCompliant
+        },
+        evidence: if has_wps {
+            "WPS documented and qualified per ISO 15614".into()
+        } else {
+            "No WPS found".into()
+        },
         notes: String::new(),
     });
 
@@ -534,8 +578,16 @@ pub fn evaluate_iso3834(
     checks.push(ComplianceCheck {
         clause: "5.2".into(),
         requirement: "Welders and welding operators shall be qualified".into(),
-        status: if has_welder_qualification { ComplianceStatus::Compliant } else { ComplianceStatus::NonCompliant },
-        evidence: if has_welder_qualification { "Welder qualifications per ISO 9606-1".into() } else { "No welder qualifications found".into() },
+        status: if has_welder_qualification {
+            ComplianceStatus::Compliant
+        } else {
+            ComplianceStatus::NonCompliant
+        },
+        evidence: if has_welder_qualification {
+            "Welder qualifications per ISO 9606-1".into()
+        } else {
+            "No welder qualifications found".into()
+        },
         notes: String::new(),
     });
 
@@ -543,8 +595,16 @@ pub fn evaluate_iso3834(
     checks.push(ComplianceCheck {
         clause: "6.1".into(),
         requirement: "Parent material shall be traceable".into(),
-        status: if has_material_traceability { ComplianceStatus::Compliant } else { ComplianceStatus::NonCompliant },
-        evidence: if has_material_traceability { "Material certificates with heat numbers".into() } else { "No traceability documentation".into() },
+        status: if has_material_traceability {
+            ComplianceStatus::Compliant
+        } else {
+            ComplianceStatus::NonCompliant
+        },
+        evidence: if has_material_traceability {
+            "Material certificates with heat numbers".into()
+        } else {
+            "No traceability documentation".into()
+        },
         notes: String::new(),
     });
 
@@ -560,16 +620,32 @@ pub fn evaluate_iso3834(
         } else {
             ComplianceStatus::NonCompliant
         },
-        evidence: if has_ndt_plan { "NDT plan per applicable standard".into() } else { "No NDT plan".into() },
-        notes: if !ndt_required { "NDT not required for elementary level".into() } else { String::new() },
+        evidence: if has_ndt_plan {
+            "NDT plan per applicable standard".into()
+        } else {
+            "No NDT plan".into()
+        },
+        notes: if !ndt_required {
+            "NDT not required for elementary level".into()
+        } else {
+            String::new()
+        },
     });
 
     // Visual inspection.
     checks.push(ComplianceCheck {
         clause: "8.1".into(),
         requirement: "Visual inspection of all welds".into(),
-        status: if has_visual_inspection { ComplianceStatus::Compliant } else { ComplianceStatus::NonCompliant },
-        evidence: if has_visual_inspection { "Visual inspection procedure documented".into() } else { "No visual inspection procedure".into() },
+        status: if has_visual_inspection {
+            ComplianceStatus::Compliant
+        } else {
+            ComplianceStatus::NonCompliant
+        },
+        evidence: if has_visual_inspection {
+            "Visual inspection procedure documented".into()
+        } else {
+            "No visual inspection procedure".into()
+        },
         notes: String::new(),
     });
 
@@ -577,8 +653,16 @@ pub fn evaluate_iso3834(
     checks.push(ComplianceCheck {
         clause: "8.3".into(),
         requirement: "Dimensional inspection of welded assemblies".into(),
-        status: if has_dimensional_inspection { ComplianceStatus::Compliant } else { ComplianceStatus::NonCompliant },
-        evidence: if has_dimensional_inspection { "Dimensional inspection records".into() } else { "No dimensional inspection records".into() },
+        status: if has_dimensional_inspection {
+            ComplianceStatus::Compliant
+        } else {
+            ComplianceStatus::NonCompliant
+        },
+        evidence: if has_dimensional_inspection {
+            "Dimensional inspection records".into()
+        } else {
+            "No dimensional inspection records".into()
+        },
         notes: String::new(),
     });
 
@@ -586,8 +670,16 @@ pub fn evaluate_iso3834(
     checks.push(ComplianceCheck {
         clause: "7.2".into(),
         requirement: "Post-weld heat treatment when required".into(),
-        status: if has_heat_treatment { ComplianceStatus::Compliant } else { ComplianceStatus::RequiresReview },
-        evidence: if has_heat_treatment { "PWHT procedure and records".into() } else { "PWHT may be required for thick sections".into() },
+        status: if has_heat_treatment {
+            ComplianceStatus::Compliant
+        } else {
+            ComplianceStatus::RequiresReview
+        },
+        evidence: if has_heat_treatment {
+            "PWHT procedure and records".into()
+        } else {
+            "PWHT may be required for thick sections".into()
+        },
         notes: "PWHT required for material thickness > 35mm (carbon steel)".into(),
     });
 
@@ -595,13 +687,24 @@ pub fn evaluate_iso3834(
     checks.push(ComplianceCheck {
         clause: "9".into(),
         requirement: "Repair procedure for non-conformances".into(),
-        status: if has_repair_procedure { ComplianceStatus::Compliant } else { ComplianceStatus::PartiallyCompliant },
-        evidence: if has_repair_procedure { "Repair procedure documented".into() } else { "No formal repair procedure".into() },
+        status: if has_repair_procedure {
+            ComplianceStatus::Compliant
+        } else {
+            ComplianceStatus::PartiallyCompliant
+        },
+        evidence: if has_repair_procedure {
+            "Repair procedure documented".into()
+        } else {
+            "No formal repair procedure".into()
+        },
         notes: String::new(),
     });
 
     // Overall status.
-    let non_compliant_count = checks.iter().filter(|c| c.status == ComplianceStatus::NonCompliant).count();
+    let non_compliant_count = checks
+        .iter()
+        .filter(|c| c.status == ComplianceStatus::NonCompliant)
+        .count();
     let overall_status = if non_compliant_count == 0 {
         ComplianceStatus::Compliant
     } else if non_compliant_count <= 2 {
@@ -613,16 +716,19 @@ pub fn evaluate_iso3834(
     // Recommendations.
     let mut recommendations = Vec::new();
     if !has_wps {
-        recommendations.push("Prepare and qualify welding procedure specifications per ISO 15614.".into());
+        recommendations
+            .push("Prepare and qualify welding procedure specifications per ISO 15614.".into());
     }
     if !has_welder_qualification {
         recommendations.push("Qualify all welders per ISO 9606-1 before production.".into());
     }
     if !has_material_traceability {
-        recommendations.push("Establish material traceability system with heat number tracking.".into());
+        recommendations
+            .push("Establish material traceability system with heat number tracking.".into());
     }
     if ndt_required && !has_ndt_plan {
-        recommendations.push("Develop NDT plan specifying methods, extent, and acceptance criteria.".into());
+        recommendations
+            .push("Develop NDT plan specifying methods, extent, and acceptance criteria.".into());
     }
     if !has_repair_procedure {
         recommendations.push("Document repair procedure for weld defects including re-weld and re-inspection requirements.".into());
@@ -697,7 +803,13 @@ mod tests {
         };
         let estimate = estimate_cost(&mat, &params);
         // 10x quantity should be roughly 10x cost.
-        let single = estimate_cost(&mat, &CostParams { quantity: 1, ..params.clone() });
+        let single = estimate_cost(
+            &mat,
+            &CostParams {
+                quantity: 1,
+                ..params.clone()
+            },
+        );
         assert!(estimate.total_cost > single.total_cost * 9.0);
     }
 
@@ -734,7 +846,14 @@ mod tests {
     fn iso3834_compliant_when_all_present() {
         let report = evaluate_iso3834(
             Iso3834Level::Part2,
-            true, true, true, true, true, true, true, true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
         );
         assert_eq!(report.overall_status, ComplianceStatus::Compliant);
         assert!(report.recommendations.is_empty());
@@ -744,7 +863,14 @@ mod tests {
     fn iso3834_non_compliant_when_missing_critical() {
         let report = evaluate_iso3834(
             Iso3834Level::Part2,
-            false, false, false, false, false, false, false, false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
         );
         assert_eq!(report.overall_status, ComplianceStatus::NonCompliant);
         assert!(report.recommendations.len() >= 3);

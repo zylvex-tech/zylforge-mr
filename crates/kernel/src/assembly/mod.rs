@@ -55,7 +55,11 @@ impl ComponentInstance {
     }
 
     pub fn position(&self) -> DVec3 {
-        DVec3::new(self.transform[3][0], self.transform[3][1], self.transform[3][2])
+        DVec3::new(
+            self.transform[3][0],
+            self.transform[3][1],
+            self.transform[3][2],
+        )
     }
 
     pub fn set_position(&mut self, pos: DVec3) {
@@ -69,20 +73,11 @@ impl ComponentInstance {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum MateConstraint {
     /// Two faces are coincident (flush).
-    Coincident {
-        face_a: FaceRef,
-        face_b: FaceRef,
-    },
+    Coincident { face_a: FaceRef, face_b: FaceRef },
     /// Two faces are parallel.
-    Parallel {
-        face_a: FaceRef,
-        face_b: FaceRef,
-    },
+    Parallel { face_a: FaceRef, face_b: FaceRef },
     /// Two faces are perpendicular.
-    Perpendicular {
-        face_a: FaceRef,
-        face_b: FaceRef,
-    },
+    Perpendicular { face_a: FaceRef, face_b: FaceRef },
     /// Two faces are separated by a fixed distance.
     Distance {
         face_a: FaceRef,
@@ -151,9 +146,7 @@ impl AssemblyModel {
 
             for constraint in &self.constraints {
                 let (ref_a, ref_b, target_dist, _target_angle) = match constraint {
-                    MateConstraint::Coincident { face_a, face_b } => {
-                        (face_a, face_b, 0.0, 0.0)
-                    }
+                    MateConstraint::Coincident { face_a, face_b } => (face_a, face_b, 0.0, 0.0),
                     MateConstraint::Parallel { face_a, face_b } => {
                         // Parallel is orientation-only; skip positional correction.
                         (face_a, face_b, -1.0, 0.0)
@@ -403,7 +396,10 @@ mod tests {
         let result = asm.solve(100, 0.01);
         assert!(result.converged, "Coincident constraint should converge");
 
-        let pos_b = asm.get_component(&ComponentId::new("b")).unwrap().position();
+        let pos_b = asm
+            .get_component(&ComponentId::new("b"))
+            .unwrap()
+            .position();
         assert!(
             (pos_b.x).abs() < 0.01,
             "B should be at x≈0 (coincident with A), got {}",
@@ -440,7 +436,10 @@ mod tests {
         let result = asm.solve(200, 0.01);
         assert!(result.converged, "Distance constraint should converge");
 
-        let pos_b = asm.get_component(&ComponentId::new("b")).unwrap().position();
+        let pos_b = asm
+            .get_component(&ComponentId::new("b"))
+            .unwrap()
+            .position();
         let dist = (pos_b - DVec3::ZERO).length();
         assert!(
             (dist - 50.0).abs() < 0.1,
@@ -460,7 +459,10 @@ mod tests {
 
         // No constraints — fixed component should not move.
         let _result = asm.solve(10, 0.01);
-        let pos = asm.get_component(&ComponentId::new("a")).unwrap().position();
+        let pos = asm
+            .get_component(&ComponentId::new("a"))
+            .unwrap()
+            .position();
         assert_eq!(pos, DVec3::new(10.0, 20.0, 30.0));
     }
 
@@ -474,12 +476,21 @@ mod tests {
         asm.add_component(comp_a);
         asm.add_component(comp_b);
         asm.add_constraint(MateConstraint::Perpendicular {
-            face_a: FaceRef { component: ComponentId::new("a"), face_id: 1 },
-            face_b: FaceRef { component: ComponentId::new("b"), face_id: 2 },
+            face_a: FaceRef {
+                component: ComponentId::new("a"),
+                face_id: 1,
+            },
+            face_b: FaceRef {
+                component: ComponentId::new("b"),
+                face_id: 2,
+            },
         });
         // Perpendicular is orientation-only; positional solver should still converge.
         let result = asm.solve(100, 0.01);
-        assert!(result.converged, "Perpendicular constraint should converge (positional)");
+        assert!(
+            result.converged,
+            "Perpendicular constraint should converge (positional)"
+        );
     }
 
     #[test]
@@ -497,7 +508,10 @@ mod tests {
         // when bounding boxes are larger than 5mm (default 100mm).
         // This tests the interference detection infrastructure exists.
         let report = asm.detect_interference(100.0);
-        assert!(report.has_interference, "Overlapping boxes should be detected");
+        assert!(
+            report.has_interference,
+            "Overlapping boxes should be detected"
+        );
     }
 
     #[test]

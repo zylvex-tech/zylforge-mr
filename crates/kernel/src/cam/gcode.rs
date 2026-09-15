@@ -6,7 +6,7 @@
 //! Follows LinuxCNC / GRBL compatible conventions.
 
 use super::toolpath::{MoveType, ToolpathPoint};
-use super::{CutterCompensation, WorkCoordinateSystem, MultiAxisConfig};
+use super::{CutterCompensation, MultiAxisConfig, WorkCoordinateSystem};
 
 /// Configuration for G-code generation.
 #[derive(Debug, Clone)]
@@ -48,19 +48,22 @@ impl Default for GcodeConfig {
 ///
 /// The header includes safety commands (G21 metric, G90 absolute, G17 XY plane).
 /// The footer includes M5 spindle stop and M30 program end.
-pub fn generate_gcode_with_config(
-    toolpath: &[ToolpathPoint],
-    config: &GcodeConfig,
-) -> Vec<String> {
+pub fn generate_gcode_with_config(toolpath: &[ToolpathPoint], config: &GcodeConfig) -> Vec<String> {
     let mut lines = Vec::new();
 
     // Header
-    lines.push(format!("O{:04} (ZylForge CAM Program)", config.program_number));
+    lines.push(format!(
+        "O{:04} (ZylForge CAM Program)",
+        config.program_number
+    ));
     lines.push("G21 (metric, mm)".into());
     lines.push("G90 (absolute positioning)".into());
     lines.push("G17 (XY plane)".into());
     lines.push("G40 G80 (cancel cutter comp, cancel canned cycles)".into());
-    lines.push(format!("{} (work coordinate system)", config.work_coordinate));
+    lines.push(format!(
+        "{} (work coordinate system)",
+        config.work_coordinate
+    ));
     lines.push(String::new());
 
     // Tool change
@@ -79,10 +82,16 @@ pub fn generate_gcode_with_config(
     match config.cutter_compensation {
         CutterCompensation::Off => {}
         CutterCompensation::Left => {
-            lines.push(format!("G41 D{} (cutter compensation left)", config.tool_number));
+            lines.push(format!(
+                "G41 D{} (cutter compensation left)",
+                config.tool_number
+            ));
         }
         CutterCompensation::Right => {
-            lines.push(format!("G42 D{} (cutter compensation right)", config.tool_number));
+            lines.push(format!(
+                "G42 D{} (cutter compensation right)",
+                config.tool_number
+            ));
         }
     }
 

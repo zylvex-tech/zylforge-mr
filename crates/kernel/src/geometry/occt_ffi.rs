@@ -2417,7 +2417,11 @@ mod tests {
         let area_before = box_shape.area_mm2();
 
         let rotated = box_shape
-            .rotate_around([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], std::f64::consts::FRAC_PI_2)
+            .rotate_around(
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0],
+                std::f64::consts::FRAC_PI_2,
+            )
             .expect("rotate must succeed");
 
         let vol_after = rotated.volume_mm3();
@@ -2521,7 +2525,11 @@ mod tests {
         let shape = OcctShape::extrude_profile(&profile, [0.0, 0.0, 30.0]).expect("extrude");
         // A rectangular prism has 6 faces and 12 edges.
         assert_eq!(shape.face_count(), 6, "rectangular prism must have 6 faces");
-        assert_eq!(shape.edge_count(), 12, "rectangular prism must have 12 edges");
+        assert_eq!(
+            shape.edge_count(),
+            12,
+            "rectangular prism must have 12 edges"
+        );
         assert!(shape.is_watertight(), "extruded prism must be watertight");
     }
 

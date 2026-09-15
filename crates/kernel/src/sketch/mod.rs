@@ -198,8 +198,15 @@ impl SketchSolver {
 
         for _iter in 0..max_iterations {
             unpack(&mut self.points, &x);
-            let residuals =
-                eval_residuals(&x, &mut self.points, &self.constraints, &self.circles, &id_to_idx, &edge_map, &circle_map);
+            let residuals = eval_residuals(
+                &x,
+                &mut self.points,
+                &self.constraints,
+                &self.circles,
+                &id_to_idx,
+                &edge_map,
+                &circle_map,
+            );
 
             let max_residual = residuals.iter().map(|r| r.abs()).fold(0.0f64, f64::max);
             if max_residual < tolerance {
@@ -225,8 +232,14 @@ impl SketchSolver {
                 x[j] += epsilon;
                 unpack(&mut self.points, &x);
                 for (i, constraint) in self.constraints.iter().enumerate() {
-                    let r_perturbed =
-                        eval_constraint(constraint, &mut self.points, &self.circles, &id_to_idx, &edge_map, &circle_map);
+                    let r_perturbed = eval_constraint(
+                        constraint,
+                        &mut self.points,
+                        &self.circles,
+                        &id_to_idx,
+                        &edge_map,
+                        &circle_map,
+                    );
                     jacobian[i][j] = (r_perturbed - residuals[i]) / epsilon;
                 }
                 x[j] = saved;
@@ -268,8 +281,15 @@ impl SketchSolver {
             // Try the step.
             let x_new: Vec<f64> = x.iter().zip(delta.iter()).map(|(a, b)| a + b).collect();
             unpack(&mut self.points, &x_new);
-            let new_residuals =
-                eval_residuals(&x_new, &mut self.points, &self.constraints, &self.circles, &id_to_idx, &edge_map, &circle_map);
+            let new_residuals = eval_residuals(
+                &x_new,
+                &mut self.points,
+                &self.constraints,
+                &self.circles,
+                &id_to_idx,
+                &edge_map,
+                &circle_map,
+            );
             let new_cost: f64 = new_residuals.iter().map(|r| r * r).sum();
 
             if new_cost < cost {
@@ -291,8 +311,15 @@ impl SketchSolver {
         }
 
         unpack(&mut self.points, &x);
-        let residuals =
-            eval_residuals(&x, &mut self.points, &self.constraints, &self.circles, &id_to_idx, &edge_map, &circle_map);
+        let residuals = eval_residuals(
+            &x,
+            &mut self.points,
+            &self.constraints,
+            &self.circles,
+            &id_to_idx,
+            &edge_map,
+            &circle_map,
+        );
         let max_residual = residuals.iter().map(|r| r.abs()).fold(0.0f64, f64::max);
 
         SolveResult {
@@ -332,7 +359,11 @@ fn eval_constraint(
                 let dx = points[ib].x - points[ia].x;
                 let dy = points[ib].y - points[ia].y;
                 // Use the larger component for better gradient.
-                if dx.abs() > dy.abs() { dx } else { dy }
+                if dx.abs() > dy.abs() {
+                    dx
+                } else {
+                    dy
+                }
             } else {
                 0.0
             }
@@ -365,8 +396,7 @@ fn eval_constraint(
             }
         }
         SketchConstraint::Parallel(ea, eb) => {
-            if let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) =
-                (edge_map.get(ea), edge_map.get(eb))
+            if let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) = (edge_map.get(ea), edge_map.get(eb))
             {
                 let ax = points[ea_idx].x - points[sa].x;
                 let ay = points[ea_idx].y - points[sa].y;
@@ -379,8 +409,7 @@ fn eval_constraint(
             }
         }
         SketchConstraint::Perpendicular(ea, eb) => {
-            if let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) =
-                (edge_map.get(ea), edge_map.get(eb))
+            if let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) = (edge_map.get(ea), edge_map.get(eb))
             {
                 let ax = points[ea_idx].x - points[sa].x;
                 let ay = points[ea_idx].y - points[sa].y;
@@ -393,8 +422,7 @@ fn eval_constraint(
             }
         }
         SketchConstraint::EqualLength(ea, eb) => {
-            if let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) =
-                (edge_map.get(ea), edge_map.get(eb))
+            if let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) = (edge_map.get(ea), edge_map.get(eb))
             {
                 let ax = points[ea_idx].x - points[sa].x;
                 let ay = points[ea_idx].y - points[sa].y;
@@ -409,8 +437,7 @@ fn eval_constraint(
         }
         SketchConstraint::Tangent(ea, eb) => {
             // Simplified: treat tangent as parallel at shared endpoint.
-            if let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) =
-                (edge_map.get(ea), edge_map.get(eb))
+            if let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) = (edge_map.get(ea), edge_map.get(eb))
             {
                 let ax = points[ea_idx].x - points[sa].x;
                 let ay = points[ea_idx].y - points[sa].y;
@@ -423,8 +450,7 @@ fn eval_constraint(
         }
         SketchConstraint::Angle(ea, eb, target_angle) => {
             // Angle between two edges via atan2 of cross and dot products.
-            if let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) =
-                (edge_map.get(ea), edge_map.get(eb))
+            if let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) = (edge_map.get(ea), edge_map.get(eb))
             {
                 let ax = points[ea_idx].x - points[sa].x;
                 let ay = points[ea_idx].y - points[sa].y;
@@ -441,9 +467,10 @@ fn eval_constraint(
         SketchConstraint::Radius(circle_id, target_radius) => {
             if let Some(&ci) = circle_map.get(circle_id) {
                 let circle = &circles[ci];
-                if let (Some(&center_idx), Some(&rim_idx)) =
-                    (id_to_idx.get(&circle.center), id_to_idx.get(&circle.rim_point))
-                {
+                if let (Some(&center_idx), Some(&rim_idx)) = (
+                    id_to_idx.get(&circle.center),
+                    id_to_idx.get(&circle.rim_point),
+                ) {
                     let dx = points[rim_idx].x - points[center_idx].x;
                     let dy = points[rim_idx].y - points[center_idx].y;
                     let current_radius = (dx * dx + dy * dy).sqrt();
@@ -458,9 +485,10 @@ fn eval_constraint(
         SketchConstraint::Diameter(circle_id, target_diameter) => {
             if let Some(&ci) = circle_map.get(circle_id) {
                 let circle = &circles[ci];
-                if let (Some(&center_idx), Some(&rim_idx)) =
-                    (id_to_idx.get(&circle.center), id_to_idx.get(&circle.rim_point))
-                {
+                if let (Some(&center_idx), Some(&rim_idx)) = (
+                    id_to_idx.get(&circle.center),
+                    id_to_idx.get(&circle.rim_point),
+                ) {
                     let dx = points[rim_idx].x - points[center_idx].x;
                     let dy = points[rim_idx].y - points[center_idx].y;
                     let current_diameter = 2.0 * (dx * dx + dy * dy).sqrt();
@@ -602,13 +630,23 @@ mod tests {
         // Center at (0,0), rim at (100,0) → radius = 100.
         // Constrain radius to 50 → rim should move to (50,0).
         let points = vec![
-            SketchPoint { id: PointId(0), x: 0.0, y: 0.0 },
-            SketchPoint { id: PointId(1), x: 100.0, y: 0.0 },
+            SketchPoint {
+                id: PointId(0),
+                x: 0.0,
+                y: 0.0,
+            },
+            SketchPoint {
+                id: PointId(1),
+                x: 100.0,
+                y: 0.0,
+            },
         ];
         let edges = vec![];
-        let circles = vec![
-            SketchCircle { id: EdgeId(0), center: PointId(0), rim_point: PointId(1) },
-        ];
+        let circles = vec![SketchCircle {
+            id: EdgeId(0),
+            center: PointId(0),
+            rim_point: PointId(1),
+        }];
         let constraints = vec![
             SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
             SketchConstraint::Radius(EdgeId(0), 50.0),
@@ -617,12 +655,19 @@ mod tests {
         let mut solver = SketchSolver::new(points, edges, constraints);
         solver.circles = circles;
         let result = solver.solve(200, 1e-6);
-        assert!(result.converged, "Circle radius constraint should converge: residual={}", result.max_residual);
+        assert!(
+            result.converged,
+            "Circle radius constraint should converge: residual={}",
+            result.max_residual
+        );
 
         let dx = solver.points[1].x - solver.points[0].x;
         let dy = solver.points[1].y - solver.points[0].y;
         let radius = (dx * dx + dy * dy).sqrt();
-        assert!((radius - 50.0).abs() < 0.1, "Radius should be ≈50, got {radius}");
+        assert!(
+            (radius - 50.0).abs() < 0.1,
+            "Radius should be ≈50, got {radius}"
+        );
     }
 
     #[test]
@@ -630,13 +675,23 @@ mod tests {
         // Center at (5,5), rim at (105,5) → diameter = 200.
         // Constrain diameter to 80 → rim should move to (45,5).
         let points = vec![
-            SketchPoint { id: PointId(0), x: 5.0, y: 5.0 },
-            SketchPoint { id: PointId(1), x: 105.0, y: 5.0 },
+            SketchPoint {
+                id: PointId(0),
+                x: 5.0,
+                y: 5.0,
+            },
+            SketchPoint {
+                id: PointId(1),
+                x: 105.0,
+                y: 5.0,
+            },
         ];
         let edges = vec![];
-        let circles = vec![
-            SketchCircle { id: EdgeId(0), center: PointId(0), rim_point: PointId(1) },
-        ];
+        let circles = vec![SketchCircle {
+            id: EdgeId(0),
+            center: PointId(0),
+            rim_point: PointId(1),
+        }];
         let constraints = vec![
             SketchConstraint::FixPoint(PointId(0), 5.0, 5.0),
             SketchConstraint::Diameter(EdgeId(0), 80.0),
@@ -645,12 +700,19 @@ mod tests {
         let mut solver = SketchSolver::new(points, edges, constraints);
         solver.circles = circles;
         let result = solver.solve(200, 1e-6);
-        assert!(result.converged, "Circle diameter constraint should converge: residual={}", result.max_residual);
+        assert!(
+            result.converged,
+            "Circle diameter constraint should converge: residual={}",
+            result.max_residual
+        );
 
         let dx = solver.points[1].x - solver.points[0].x;
         let dy = solver.points[1].y - solver.points[0].y;
         let diameter = 2.0 * (dx * dx + dy * dy).sqrt();
-        assert!((diameter - 80.0).abs() < 0.1, "Diameter should be ≈80, got {diameter}");
+        assert!(
+            (diameter - 80.0).abs() < 0.1,
+            "Diameter should be ≈80, got {diameter}"
+        );
     }
 
     #[test]

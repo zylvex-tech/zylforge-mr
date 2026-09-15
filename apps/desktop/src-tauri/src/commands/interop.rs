@@ -37,24 +37,16 @@ fn default_svg_height() -> f64 {
 /// Export the loaded shape's mesh to a file interchange format.
 /// Returns the exported bytes (binary formats) or UTF-8 string (text formats)
 /// as a base64-encoded string for IPC transport.
-pub fn export_mesh(
-    mesh: &MeshData,
-    input: &InteropExportInput,
-) -> Result<Vec<u8>, String> {
+pub fn export_mesh(mesh: &MeshData, input: &InteropExportInput) -> Result<Vec<u8>, String> {
     match input.format {
         ExportFormat::Stl => interop::export_stl_binary(mesh, &input.name),
-        ExportFormat::Obj => interop::export_obj(mesh, &input.name)
-            .map(|s| s.into_bytes()),
+        ExportFormat::Obj => interop::export_obj(mesh, &input.name).map(|s| s.into_bytes()),
         ExportFormat::Gltf => interop::export_glb(mesh, &input.name),
-        ExportFormat::Dxf => interop::export_dxf(mesh, &input.name)
-            .map(|s| s.into_bytes()),
-        ExportFormat::Svg => interop::export_svg_projection(
-            mesh,
-            input.svg_width,
-            input.svg_height,
-            &input.name,
-        )
-        .map(|s| s.into_bytes()),
+        ExportFormat::Dxf => interop::export_dxf(mesh, &input.name).map(|s| s.into_bytes()),
+        ExportFormat::Svg => {
+            interop::export_svg_projection(mesh, input.svg_width, input.svg_height, &input.name)
+                .map(|s| s.into_bytes())
+        }
         ExportFormat::ThreeMf => interop::export_3mf(mesh, &input.name),
     }
     .map_err(|e| e.to_string())

@@ -706,9 +706,15 @@ fn timeout_override_or(default_secs: u64) -> Duration {
 }
 
 /// Locate the `zylforge-step-parser` binary, in order:
-/// 1. `ZYLFORGE_STEP_PARSER` env override
+/// 1. `ZYLFORGE_STEP_PARSER` env override (debug builds only)
 /// 2. Sibling of the current executable (release install: both exes together)
 /// 3. `target/{debug,release}/` discovered by walking up toward the workspace root
+///
+/// Rule 3 applies to debug binaries and to this crate's own test binaries —
+/// including release-mode test runs, whose executables live in
+/// `target/{profile}/deps/` where the sibling rule cannot find the worker.
+/// A non-test release binary (an installed app) stays sibling-only and never
+/// reaches back into a developer's build tree.
 fn locate_parser_binary() -> Option<PathBuf> {
     let env_override = std::env::var_os("ZYLFORGE_STEP_PARSER").map(PathBuf::from);
     let current_exe = std::env::current_exe().ok();
@@ -717,6 +723,7 @@ fn locate_parser_binary() -> Option<PathBuf> {
         current_exe,
         Path::new(env!("CARGO_MANIFEST_DIR")),
         cfg!(debug_assertions),
+        cfg!(debug_assertions) || cfg!(test),
     )
 }
 
@@ -725,6 +732,7 @@ fn locate_parser_binary_from(
     current_exe: Option<PathBuf>,
     workspace_start: &Path,
     allow_env_override: bool,
+    allow_build_tree_search: bool,
 ) -> Option<PathBuf> {
     #[cfg(windows)]
     const BIN: &str = "zylforge-step-parser.exe";
@@ -744,13 +752,20 @@ fn locate_parser_binary_from(
         }
     }
 
-    if !cfg!(debug_assertions) && !allow_env_override {
+    if !allow_env_override && !allow_build_tree_search {
         return None;
     }
 
     let mut dir = workspace_start.to_path_buf();
+    // Prefer the worker built for the running profile: a release test run
+    // must exercise the release worker, not a stale debug sidecar.
+    let profiles: [&str; 2] = if cfg!(debug_assertions) {
+        ["debug", "release"]
+    } else {
+        ["release", "debug"]
+    };
     for _ in 0..5 {
-        for profile in ["debug", "release"] {
+        for profile in profiles {
             let cand = dir.join("target").join(profile).join(BIN);
             if cand.is_file() {
                 return Some(cand);
@@ -896,9 +911,111 @@ mod tests {
         std::fs::write(&override_path, b"not a parser").unwrap();
 
         let resolved =
-            locate_parser_binary_from(Some(override_path.clone()), None, dir.path(), false);
+            locate_parser_binary_from(Some(override_path.clone()), None, dir.path(), false, false);
 
         assert_ne!(resolved, Some(override_path));
+    }
+
+    #[test]
+    fn build_tree_search_resolves_debug_profile_worker() {
+        // A: debug/test discovery works. The test-binary walk must find the
+        // worker under target/debug even when the sibling rule has nothing
+        // (test executables live in target/{profile}/deps/).
+        let dir = tempfile::tempdir().unwrap();
+        let profile_dir = dir.path().join("target").join("debug");
+        std::fs::create_dir_all(&profile_dir).unwrap();
+        let worker = profile_dir.join(parser_binary_name());
+        std::fs::write(&worker, b"worker fixture").unwrap();
+
+        let resolved = locate_parser_binary_from(None, None, dir.path(), false, true);
+        assert_eq!(resolved, Some(worker));
+    }
+
+    #[test]
+    fn release_test_discovery_resolves_release_worker() {
+        // B: regression for the P1 release-engineering work item — a
+        // release-mode TEST binary must discover target/release's worker
+        // (env override stays untrusted, matching the release posture).
+        let dir = tempfile::tempdir().unwrap();
+        let profile_dir = dir.path().join("target").join("release");
+        std::fs::create_dir_all(&profile_dir).unwrap();
+        let worker = profile_dir.join(parser_binary_name());
+        std::fs::write(&worker, b"worker fixture").unwrap();
+
+        let resolved = locate_parser_binary_from(None, None, dir.path(), false, true);
+        assert_eq!(resolved, Some(worker));
+    }
+
+    #[test]
+    fn installed_release_discovery_stays_sibling_only() {
+        // C: a non-test release binary (simulated by allow_build_tree_search
+        // = false) resolves ONLY the packaged sibling — never the build tree,
+        // never an environment-supplied decoy.
+        let dir = tempfile::tempdir().unwrap();
+        let sibling = dir.path().join(parser_binary_name());
+        std::fs::write(&sibling, b"installed worker").unwrap();
+
+        let build_dir = dir.path().join("target").join("release");
+        std::fs::create_dir_all(&build_dir).unwrap();
+        std::fs::write(build_dir.join(parser_binary_name()), b"build tree worker").unwrap();
+        let decoy = dir.path().join("decoy.exe");
+        std::fs::write(&decoy, b"decoy").unwrap();
+
+        let resolved = locate_parser_binary_from(
+            Some(decoy),
+            Some(dir.path().join("app.exe")),
+            dir.path(),
+            false,
+            false,
+        );
+        assert_eq!(resolved, Some(sibling));
+
+        // And with no sibling at all, the installed binary finds nothing —
+        // even though a build-tree worker exists.
+        let dir = tempfile::tempdir().unwrap();
+        let build_dir = dir.path().join("target").join("release");
+        std::fs::create_dir_all(&build_dir).unwrap();
+        std::fs::write(build_dir.join(parser_binary_name()), b"build tree worker").unwrap();
+        let resolved = locate_parser_binary_from(None, None, dir.path(), false, false);
+        assert_eq!(resolved, None);
+    }
+
+    #[test]
+    fn invalid_override_and_missing_worker_resolve_to_none() {
+        // D: explicit invalid paths fail safely — a non-existent override is
+        // ignored (not returned), and an absent sibling falls through without
+        // inventing a location.
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("does-not-exist.exe");
+        let resolved = locate_parser_binary_from(Some(missing), None, dir.path(), true, true);
+        assert_eq!(resolved, None);
+
+        let resolved = locate_parser_binary_from(
+            None,
+            Some(dir.path().join("lonely.exe")),
+            dir.path(),
+            false,
+            false,
+        );
+        assert_eq!(resolved, None);
+    }
+
+    #[test]
+    fn discovery_never_searches_path_or_cwd() {
+        // E: no arbitrary PATH / cwd search. A file named exactly like the
+        // worker sitting next to the (empty) workspace root — reachable by a
+        // bare-name Command::new spawn via PATH semantics — must NOT be
+        // discovered. The only discovery sources are the explicit env
+        // override, the executable sibling, and target/{profile}/ under the
+        // workspace walk.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(parser_binary_name()), b"impostor").unwrap();
+
+        let resolved = locate_parser_binary_from(None, None, dir.path(), true, true);
+        assert_eq!(
+            resolved, None,
+            "same-directory impostor must not be discovered (no PATH/cwd search)"
+        );
     }
 
     #[test]
