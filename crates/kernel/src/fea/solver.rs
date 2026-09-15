@@ -2184,20 +2184,20 @@ mod tests {
     /// Modal analysis: fixed-free longitudinal rod, f_n = (2n−1)/(4L)·√(E/ρ).
     ///
     /// KNOWN LIMITATION: the modal solver CANNOT produce valid frequencies.
-    /// Two independent bugs prevent it:
     ///
-    /// 1. **Mass matrix coefficient:** the consistent mass matrix uses ρV/20
-    ///    instead of the correct ρV/120 (6x too large). This shifts all
-    ///    frequencies by √6 ≈ 2.45x, but the matrix remains SPD, so this
-    ///    alone would not prevent convergence.
+    /// The CG solver in the subspace iteration reports `p^T·A·p ≈ 0`
+    /// (breakdown threshold 1e-30) for meshes with more than ~20 free DOFs,
+    /// indicating K is effectively singular in the subspace context. This
+    /// prevents the solver from producing any frequencies at all.
     ///
-    /// 2. **CG breakdown in subspace iteration:** the solver uses CG to solve
-    ///    K·v_new = M·v_old at each subspace iteration. For meshes with more
-    ///    than ~20 free DOFs, CG reports `p^T·A·p ≈ 0` (breakdown threshold
-    ///    1e-30), indicating K is effectively singular in the subspace context.
-    ///    This prevents the solver from producing any frequencies at all.
+    /// FORENSIC NOTE — mass matrix coefficient: the code uses ρV/20 where V
+    /// is physical tetrahedral volume (computed as |det J|/6 in `tetra_volume`).
+    /// For linear Tet4 consistent mass: ∫(Ni·Nj) = V/20·(1 + δ_ij), giving
+    /// diagonal = 2·ρV/20 and off-diagonal = ρV/20. Mass conservation is
+    /// verified: 1^T M 1 = ρV (scalar) / 3ρV (3D). The coefficient ρV/20 is
+    /// CORRECT — it is NOT a bug. The CG breakdown is the sole blocker.
     ///
-    /// This test documents both failures. It PASSES by asserting the solver
+    /// This test documents the failure. It PASSES by asserting the solver
     /// returns an error, capturing the exact failure mode for future solver
     /// improvement tracking.
     #[test]
@@ -2250,6 +2250,7 @@ mod tests {
             eprintln!("  Analytical mode {n}: f = {f_n:.2} Hz");
         }
         eprintln!("FEA cannot compute these frequencies (CG breakdown in subspace iteration).");
-        eprintln!("Required fixes: (1) mass coefficient rho*V/120, (2) ILU0/SSOR preconditioner.");
+        eprintln!("Mass coefficient rho*V/20 is correct (verified by mass conservation).");
+        eprintln!("Required fix: CG preconditioner (ILU0/SSOR) or direct eigensolver for small problems.");
     }
 }
