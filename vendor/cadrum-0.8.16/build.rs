@@ -137,6 +137,12 @@ fn find_occt_dirs(occt_root: &Path) -> Option<[PathBuf; 2]> {
 }
 
 /// OCCT toolkits to link against (OCCT 7.8+ / 8.x naming).
+///
+/// TKDEIGES and its CAF dependencies (TKCDF, TKLCAF, TKXCAF) are included
+/// unconditionally so the IGES import/export path is available in all builds.
+/// The `color` feature gates only the C++ `CADRUM_COLOR` define and the
+/// XCAF-colored STEP path; the CAF libs themselves are always linked because
+/// TKDEIGES depends on them at the C++ level regardless of the color flag.
 const OCC_LIBS: &[&str] = &[
 	"TKernel",
 	"TKMath",
@@ -158,13 +164,10 @@ const OCC_LIBS: &[&str] = &[
 	"TKOffset",
 	"TKFillet",
 	"TKDESTEP",
-	#[cfg(feature = "color")]
+	"TKDEIGES",
 	"TKLCAF",
-	#[cfg(feature = "color")]
 	"TKXCAF",
-	#[cfg(feature = "color")]
 	"TKCAF",
-	#[cfg(feature = "color")]
 	"TKCDF",
 ];
 
