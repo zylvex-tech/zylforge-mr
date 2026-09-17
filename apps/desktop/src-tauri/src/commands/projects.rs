@@ -7,6 +7,9 @@ use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
 
+use crate::commands::util::{
+    has_project_extension, has_step_extension, resolve_export_path, unix_time_ms,
+};
 use crate::{AppState, SessionProjectContext};
 
 // ---------------------------------------------------------------------------
@@ -53,30 +56,8 @@ pub fn classify_project_error(message: String) -> String {
     project_error(code, message)
 }
 
-fn has_project_extension(path: &Path) -> bool {
-    path.to_string_lossy()
-        .to_ascii_lowercase()
-        .ends_with(".zylforge.json")
-}
-
-fn has_step_extension(path: &Path) -> bool {
-    matches!(
-        path.extension()
-            .and_then(|ext| ext.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref(),
-        Some("step" | "stp")
-    )
-}
-
 pub fn validated_existing_step_path(path: &Path) -> Result<PathBuf, String> {
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()
-            .map_err(|e| format!("could not resolve working directory: {e}"))?
-            .join(path)
-    };
+    let absolute = resolve_export_path(path.to_string_lossy().as_ref())?;
     if !has_step_extension(&absolute) {
         return Err("STEP path must end with .step or .stp".to_string());
     }
@@ -123,13 +104,6 @@ fn validated_source_path(project_path: &Path, source_path: &str) -> Result<PathB
         return Err("source STEP file does not exist or is not a regular file".to_string());
     }
     Ok(resolved)
-}
-
-fn unix_time_ms() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
 }
 
 fn supported_project_schema(parsed: &serde_json::Value) -> Result<u64, String> {
