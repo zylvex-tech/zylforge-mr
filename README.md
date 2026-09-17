@@ -12,6 +12,25 @@ ZylForge is an AI-native Engineering Operating System. AI proposes — the deter
 
 ## Current production status
 
+### How to read the claims in this file
+
+Six different things get called "done" in software, and ZylForge deliberately
+separates them. A capability is only described here at the weakest level its
+evidence actually supports:
+
+| State | Means |
+|---|---|
+| `IMPLEMENTED` | Source exists and compiles. Nothing more is implied. |
+| `WIRED` | Reachable from a real entry point (IPC command, UI control, CLI). |
+| `TESTED` | An automated test asserts its behaviour and passes. |
+| `VALIDATED` | The *physical/engineering result* was checked against ground truth — a known volume, a hand calculation, a reference part. |
+| `RUNTIME-EVIDENCED` | Someone ran the real binary on real hardware and recorded the outcome. |
+| `PRODUCTION-READY` | All of the above, plus release provenance, failure-mode handling, and reproducibility on a clean machine. |
+
+The shipped engineering vertical below is `VALIDATED` and partially
+`RUNTIME-EVIDENCED` on Windows. **No part of ZylForge is `PRODUCTION-READY`
+today.** This section is a status, not a claim.
+
 The verified engineering vertical is available in the Tauri desktop app:
 
 - **Parametric modelling** — sketch profiles (polygon/circle), extrude, boolean
@@ -125,7 +144,12 @@ zylforge-mr/
 # Build first: geometry tests spawn the zylforge-step-parser binary
 cargo build --workspace
 
-# Kernel tests (507: geometry, modelling, provenance, release, undo/redo)
+# Kernel tests. Measured 2026-09-17 on Windows: 620 pass, 2 fail
+# (622 total across lib + integration). The 2 failures are IGES round-trip
+# geometry fidelity, not infrastructure: both shapes now import (a box
+# round-trips at 0.0000% volume error), but a filleted boolean part drifts
+# 2.2555% against a 2% assertion. The assertion was NOT loosened to hide it.
+# See docs/audit/T2_1B_R2_DURABLE_CXX_BRIDGE_CLOSURE.md §9.
 cargo test -p zylforge-kernel --lib
 
 # Daemon tests (6: ops list, provenance hash, distance, serialization)
@@ -141,7 +165,8 @@ cargo test -p zylforge-desktop -- --test-threads=1
 # Release verifier
 cargo test -p zylforge-verify
 
-# Frontend (562 tests). tsc is part of the build.
+# Frontend (569 tests across 80 files as measured 2026-09-17).
+# tsc is part of the build.
 cd apps/desktop && npm test
 ```
 
