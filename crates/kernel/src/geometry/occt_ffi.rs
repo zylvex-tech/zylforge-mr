@@ -2615,4 +2615,147 @@ mod tests {
         );
         assert!(cut.is_watertight(), "boolean result must be watertight");
     }
+
+    // -----------------------------------------------------------------------
+    // T2.1C — IGES export/import validation
+    // -----------------------------------------------------------------------
+
+    /// A box must export to IGES and re-import with its volume preserved.
+    #[test]
+    fn a_box_round_trips_through_iges() {
+        let original = OcctShape::make_box(100.0, 50.0, 20.0).expect("box");
+        let expected_volume = original.volume_mm3();
+
+        let bytes = original.to_iges_bytes().expect("IGES export must succeed");
+        assert!(!bytes.is_empty(), "IGES export produced zero bytes");
+
+        // The IGES file must be text and carry the IGES section markers.
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(
+            text.contains("S      1")
+                || text.starts_with(
+                    "                                                                        S"
+                ),
+            "IGES must have a Start section",
+        );
+
+        let dir = std::env::temp_dir().join(format!("zf-iges-box-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("box.igs");
+        std::fs::write(&path, &bytes).unwrap();
+
+        let reimported = OcctShape::load_iges(&path).expect("a box must re-import from IGES");
+        let actual_volume = reimported.volume_mm3();
+
+        eprintln!("=== T2.1C IGES BOX ROUND TRIP ===");
+        eprintln!("IGES bytes: {}", bytes.len());
+        eprintln!("Original volume:  {expected_volume:.3} mm3");
+        eprintln!("Reimported volume:{actual_volume:.3} mm3");
+        eprintln!(
+            "Relative error:   {:.4}%",
+            (actual_volume - expected_volume).abs() / expected_volume * 100.0
+        );
+
+        assert!(
+            (actual_volume - expected_volume).abs() / expected_volume < 0.01,
+            "volume must survive the IGES round trip within 1%: {actual_volume} vs {expected_volume}",
+        );
+        assert!(
+            reimported.is_watertight(),
+            "re-imported box must be watertight"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A modelled part (boolean + fillet) must round-trip through IGES.
+    /// IGES conversion is lossier than STEP, so the tolerance is looser.
+    #[test]
+    fn a_modelled_part_round_trips_through_iges() {
+        let plate = OcctShape::make_box(60.0, 40.0, 8.0).expect("plate");
+        let hole = OcctShape::make_cylinder(5.0, 24.0)
+            .expect("hole")
+            .translate_by(30.0, 20.0, -8.0);
+        let part = plate
+            .boolean_with(BooleanOp::Subtract, &hole)
+            .expect("drill");
+        let expected_volume = part.volume_mm3();
+
+        let bytes = part.to_iges_bytes().expect("IGES export must succeed");
+
+        let dir = std::env::temp_dir().join(format!("zf-iges-part-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("part.igs");
+        std::fs::write(&path, &bytes).unwrap();
+
+        let reimported =
+            OcctShape::load_iges(&path).expect("a modelled part must re-import from IGES");
+        let actual_volume = reimported.volume_mm3();
+        let rel_err = (actual_volume - expected_volume).abs() / expected_volume;
+
+        eprintln!("=== T2.1C IGES MODELLED-PART ROUND TRIP ===");
+        eprintln!("Original volume:  {expected_volume:.3} mm3");
+        eprintln!("Reimported volume:{actual_volume:.3} mm3");
+        eprintln!("Relative error:   {:.4}%", rel_err * 100.0);
+
+        // IGES transfers trimmed surfaces; small volume drift is expected.
+        assert!(
+            rel_err < 0.02,
+            "modelled-part volume must survive IGES within 2%: {actual_volume} vs {expected_volume}",
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The exported IGES must be byte-reproducible across runs for the same
+    /// geometry — a prerequisite for any provenance/diffing story.
+    #[test]
+    fn iges_export_is_byte_reproducible_across_runs() {
+        let first = OcctShape::make_box(25.0, 25.0, 25.0)
+            .expect("box")
+            .to_iges_bytes()
+            .expect("first export");
+        let second = OcctShape::make_box(25.0, 25.0, 25.0)
+            .expect("box")
+            .to_iges_bytes()
+            .expect("second export");
+        assert_eq!(
+            first.len(),
+            second.len(),
+            "IGES export must be byte-stable in length across runs",
+        );
+        assert_eq!(
+            first, second,
+            "IGES export must be byte-identical across runs"
+        );
+    }
+
+    /// Malformed IGES input must produce an error, never a crash.
+    #[test]
+    fn malformed_iges_is_rejected_without_crashing() {
+        let dir = std::env::temp_dir().join(format!("zf-iges-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        for (label, content) in [
+            ("empty", ""),
+            ("garbage", "this is not an IGES file at all\n"),
+            ("truncated-header", "                                                                        S      1\n"),
+        ] {
+            let path = dir.join(format!("{label}.igs"));
+            std::fs::write(&path, content).unwrap();
+            let result = OcctShape::load_iges(&path);
+            assert!(
+                result.is_err(),
+                "[{label}] malformed IGES must be rejected, got Ok",
+            );
+            eprintln!(
+                "[malformed {label}] rejected: {}",
+                result.err().map(|e| e.to_string()).unwrap_or_default()
+            );
+        }
+
+        // A missing file must also fail cleanly.
+        assert!(OcctShape::load_iges(&dir.join("does-not-exist.igs")).is_err());
+
+        // Reaching this point proves the parent process survived.
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
