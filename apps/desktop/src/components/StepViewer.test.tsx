@@ -15,7 +15,7 @@ import StepViewer from "./StepViewer";
 //   * `loadedShape` starts null, so the child EngineeringViewport early-returns
 //     before it ever touches WebGL.
 // So a clean mount is strong evidence that every id the effect references —
-// including the 11 geometry-creation controls added for the real
+// including the 12 geometry-creation controls added for the real
 // plan → approve → build → export flow — exists in the DOM.
 describe("StepViewer workbench screen", () => {
   afterEach(cleanup);
@@ -31,6 +31,7 @@ describe("StepViewer workbench screen", () => {
     "#op-export",
     "#export-path",
     "#export-op-btn",
+    "#export-iges-btn",
     "#op-status",
   ];
 
@@ -53,6 +54,7 @@ describe("StepViewer workbench screen", () => {
     // Approve and export are dead until there is something to approve/export.
     expect(container.querySelector<HTMLButtonElement>("#approve-op-btn")!.disabled).toBe(true);
     expect(container.querySelector<HTMLButtonElement>("#export-op-btn")!.disabled).toBe(true);
+    expect(container.querySelector<HTMLButtonElement>("#export-iges-btn")!.disabled).toBe(true);
     // No kernel exists in a browser/jsdom build, so planning is disabled too —
     // the control is never live without a real backend behind it.
     expect(container.querySelector<HTMLButtonElement>("#plan-op-btn")!.disabled).toBe(true);

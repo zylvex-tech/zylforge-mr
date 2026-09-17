@@ -107,6 +107,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     const opExport = $<HTMLDivElement>("#op-export");
     const exportPathInput = $<HTMLInputElement>("#export-path");
     const exportOpBtn = $<HTMLButtonElement>("#export-op-btn");
+    const exportIgesBtn = $<HTMLButtonElement>("#export-iges-btn");
     const opStatus = $<HTMLParagraphElement>("#op-status");
     const modalityNote = $<HTMLParagraphElement>("#modality-note");
     const dropZone = $<HTMLDivElement>("#drop-zone");
@@ -898,9 +899,10 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       // Discard clears a plan or failure when nothing is in flight.
       discardOpBtn.disabled = busy || opState.status === "idle" || opState.status === "planning";
 
-      // Export writes a real STEP file; offer it once a concrete plan exists.
+      // Export writes a real STEP or IGES file; offer both once a concrete plan exists.
       opExport.hidden = exportable === null;
       exportOpBtn.disabled = busy || exportable === null;
+      exportIgesBtn.disabled = busy || exportable === null;
       if (exportable && !exportPathInput.value.trim()) {
         exportPathInput.value = operationStepFilename(exportable.operation);
       }
@@ -1026,6 +1028,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       } finally {
         exportOpBtn.textContent = old;
         exportOpBtn.disabled = isOperationBusy(opState) || exportableOperation(opState) === null;
+        exportIgesBtn.disabled = isOperationBusy(opState) || exportableOperation(opState) === null;
       }
     }
 
@@ -1046,6 +1049,43 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     }
     function onExportOpClick() {
       void exportOperation();
+    }
+
+    // Export the active body as IGES (B-Rep topology, not a mesh). Reuses the
+    // same destination path input; the backend derives the shape from the body's
+    // STEP payload and writes a .igs/.iges file. See interop_export_iges_file.
+    async function exportIgesOperation(): Promise<void> {
+      if (isOperationBusy(opState)) return;
+      const path = exportPathInput.value.trim();
+      if (!path) {
+        opStatus.textContent = "Enter a destination path ending in .igs or .iges to export IGES.";
+        return;
+      }
+      const old = exportIgesBtn.textContent;
+      exportIgesBtn.disabled = true;
+      exportIgesBtn.textContent = "Exporting…";
+      const t0 = performance.now();
+      try {
+        const confirmation = await invoke<string>("interop_export_iges_file", { path });
+        const ms = performance.now() - t0;
+        opStatus.textContent = confirmation;
+        log("export_iges", confirmation, "ok", ms);
+        opTiming.textContent = `Exported in ${ms.toFixed(0)} ms`;
+        lastOp.textContent = `Last operation: IGES export · ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`;
+      } catch (e) {
+        const ms = performance.now() - t0;
+        const msg = String(e);
+        opStatus.textContent = `IGES export failed: ${msg}`;
+        log("export_iges", msg, "err", ms);
+        activateTab("logs");
+      } finally {
+        exportIgesBtn.textContent = old;
+        exportIgesBtn.disabled = false;
+      }
+    }
+
+    function onExportIgesClick() {
+      void exportIgesOperation();
     }
     function onCreateKeydown(e: KeyboardEvent) {
       if (e.key === "Enter") {
@@ -1208,6 +1248,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     approveOpBtn.addEventListener("click", onApproveOpClick);
     discardOpBtn.addEventListener("click", onDiscardOpClick);
     exportOpBtn.addEventListener("click", onExportOpClick);
+    exportIgesBtn.addEventListener("click", onExportIgesClick);
     createPrompt.addEventListener("keydown", onCreateKeydown);
     exportPathInput.addEventListener("keydown", onExportKeydown);
     pathInput.addEventListener("keydown", onPathKeydown);
@@ -1350,6 +1391,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       approveOpBtn.removeEventListener("click", onApproveOpClick);
       discardOpBtn.removeEventListener("click", onDiscardOpClick);
       exportOpBtn.removeEventListener("click", onExportOpClick);
+      exportIgesBtn.removeEventListener("click", onExportIgesClick);
       createPrompt.removeEventListener("keydown", onCreateKeydown);
       exportPathInput.removeEventListener("keydown", onExportKeydown);
       pathInput.removeEventListener("keydown", onPathKeydown);
@@ -1663,6 +1705,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
                 <input type="text" id="export-path" spellCheck={false}
                        placeholder="C:/exports/box_100x50x20mm.step" />
                 <button id="export-op-btn" className="btn" disabled>Export STEP</button>
+                <button id="export-iges-btn" className="btn" disabled>Export IGES</button>
               </div>
             </div>
             <p id="op-status" className="note" aria-live="polite"></p>

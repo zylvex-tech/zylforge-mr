@@ -62,6 +62,16 @@ pub fn has_step_extension(path: &Path) -> bool {
     )
 }
 
+pub fn has_iges_extension(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("igs" | "iges")
+    )
+}
+
 pub fn has_project_extension(path: &Path) -> bool {
     path.to_string_lossy()
         .to_ascii_lowercase()

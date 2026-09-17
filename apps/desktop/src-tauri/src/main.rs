@@ -19,6 +19,7 @@ use zylforge_kernel::{
 };
 mod commands;
 mod credential;
+pub use commands::util::has_iges_extension;
 pub use commands::util::has_project_extension;
 pub use commands::util::has_step_extension;
 pub use commands::util::replace_file_with_backup;
@@ -1802,6 +1803,61 @@ fn interop_export_iges(state: State<'_, AppState>, name: String) -> Result<Strin
     Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
 }
 
+/// Export the active document body's B-Rep to an IGES file on disk.
+///
+/// Mirrors `interop_export`'s file handling (path resolution, extension check,
+/// existence guard, parent-dir creation) but produces IGES topology instead of a
+/// mesh. The active body's STEP payload is re-derived into an OCCT shape, which
+/// is handed to OCCT's IGES writer.
+#[tauri::command]
+fn interop_export_iges_file(state: State<'_, AppState>, path: String) -> Result<String, String> {
+    let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+    let active = doc
+        .active_body()
+        .ok_or_else(|| "no active body to export; create a body first".to_string())?;
+
+    let occt_shape = zylforge_kernel::geometry::occt_ffi::load_step_bytes(&active.step_bytes)
+        .map_err(|e| e.to_string())?;
+    let bytes = zylforge_kernel::interop::export_iges(&occt_shape, &active.label)
+        .map_err(|e| e.to_string())?;
+
+    let target = {
+        let p = PathBuf::from(&path);
+        if p.is_absolute() {
+            p
+        } else {
+            std::env::current_dir()
+                .map_err(|e| format!("could not resolve working directory: {e}"))?
+                .join(p)
+        }
+    };
+    if !has_iges_extension(&target) {
+        return Err("export path must end with .igs or .iges".to_string());
+    }
+    if target.exists() {
+        return Err(format!(
+            "a file already exists at {}; remove it first or choose a different name",
+            target.display()
+        ));
+    }
+    if let Some(parent) = target.parent() {
+        if !parent.exists() {
+            std::fs::create_dir_all(parent).map_err(|e| {
+                format!(
+                    "could not create export directory {}: {e}",
+                    parent.display()
+                )
+            })?;
+        }
+    }
+    std::fs::write(&target, &bytes).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "Wrote {} bytes of IGES to {}",
+        bytes.len(),
+        target.display()
+    ))
+}
+
 fn main() {
     // Initialize kernel
     if let Err(e) = kernel_init() {
@@ -1924,7 +1980,8 @@ fn main() {
             undo_redo_summary,
             sketch_solve,
             interop_export,
-            interop_export_iges
+            interop_export_iges,
+            interop_export_iges_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
