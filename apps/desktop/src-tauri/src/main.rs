@@ -19,7 +19,6 @@ use zylforge_kernel::{
 };
 mod commands;
 mod credential;
-pub use commands::util::has_iges_extension;
 pub use commands::util::has_project_extension;
 pub use commands::util::has_step_extension;
 pub use commands::util::replace_file_with_backup;
@@ -27,6 +26,7 @@ pub use commands::util::serialize_shape;
 pub use commands::util::serialize_shape_data;
 pub use commands::util::serialize_shape_data_with_volume;
 pub use commands::util::unix_time_ms;
+pub use commands::util::{prepare_export_target, resolve_export_path};
 use commands::*;
 
 /// The Phase 7 session project context: which project the desktop session is
@@ -688,41 +688,12 @@ fn export_geometry_operation_inner(
     // Resolve relative paths against the process working directory so the
     // renderer can type "box.step" and get a predictable absolute location
     // rather than a file hidden inside the Tauri working directory.
-    let target = {
-        let p = PathBuf::from(&path);
-        if p.is_absolute() {
-            p
-        } else {
-            std::env::current_dir()
-                .map_err(|e| format!("could not resolve working directory: {e}"))?
-                .join(p)
-        }
-    };
+    let target = resolve_export_path(&path)?;
     // Authenticate the complete operation before inspecting or touching the
     // requested destination. Unauthorized renderer payloads must fail closed
     // before any export-path behavior is observable.
     zylforge_kernel::plan::verify_approved(&approved, authority).map_err(|e| e.to_string())?;
-    if !has_step_extension(&target) {
-        return Err("export path must end with .step or .stp".to_string());
-    }
-    if target.exists() {
-        return Err(format!(
-            "a file already exists at {}; remove it first or choose a different name",
-            target.display()
-        ));
-    }
-    // Auto-create parent directories so the user can type "C:/exports/box.step"
-    // without manually mkdir-ing first.
-    if let Some(parent) = target.parent() {
-        if !parent.exists() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                format!(
-                    "could not create export directory {}: {e}",
-                    parent.display()
-                )
-            })?;
-        }
-    }
+    prepare_export_target(&target, &["step", "stp"])?;
     // The ISOLATED worker builds the solid, serializes the STEP bytes, and
     // writes the file atomically (refusing overwrite). For operations that
     // exist only in the document (e.g. TranslateActive), export the active
@@ -1821,35 +1792,8 @@ fn interop_export_iges_file(state: State<'_, AppState>, path: String) -> Result<
     let bytes = zylforge_kernel::interop::export_iges(&occt_shape, &active.label)
         .map_err(|e| e.to_string())?;
 
-    let target = {
-        let p = PathBuf::from(&path);
-        if p.is_absolute() {
-            p
-        } else {
-            std::env::current_dir()
-                .map_err(|e| format!("could not resolve working directory: {e}"))?
-                .join(p)
-        }
-    };
-    if !has_iges_extension(&target) {
-        return Err("export path must end with .igs or .iges".to_string());
-    }
-    if target.exists() {
-        return Err(format!(
-            "a file already exists at {}; remove it first or choose a different name",
-            target.display()
-        ));
-    }
-    if let Some(parent) = target.parent() {
-        if !parent.exists() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                format!(
-                    "could not create export directory {}: {e}",
-                    parent.display()
-                )
-            })?;
-        }
-    }
+    let target = resolve_export_path(&path)?;
+    prepare_export_target(&target, &["igs", "iges"])?;
     std::fs::write(&target, &bytes).map_err(|e| e.to_string())?;
     Ok(format!(
         "Wrote {} bytes of IGES to {}",

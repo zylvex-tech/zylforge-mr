@@ -62,20 +62,73 @@ pub fn has_step_extension(path: &Path) -> bool {
     )
 }
 
-pub fn has_iges_extension(path: &Path) -> bool {
-    matches!(
-        path.extension()
-            .and_then(|ext| ext.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref(),
-        Some("igs" | "iges")
-    )
-}
-
 pub fn has_project_extension(path: &Path) -> bool {
     path.to_string_lossy()
         .to_ascii_lowercase()
         .ends_with(".zylforge.json")
+}
+
+/// Resolve a user-typed export path to an absolute one.
+///
+/// A relative path is resolved against the process working directory, so
+/// `exports/box.step` lands somewhere predictable instead of inside whatever
+/// directory the Tauri process happens to have been launched from.
+pub fn resolve_export_path(path: &str) -> Result<std::path::PathBuf, String> {
+    let candidate = std::path::PathBuf::from(path);
+    if candidate.is_absolute() {
+        return Ok(candidate);
+    }
+    Ok(std::env::current_dir()
+        .map_err(|e| format!("could not resolve working directory: {e}"))?
+        .join(candidate))
+}
+
+/// Validate a resolved export destination and make it writable.
+///
+/// Shared by every "write a CAD file to a user-typed path" command so the
+/// behaviour cannot drift between formats (it previously did: STEP and IGES
+/// each carried their own copy of this logic, with no test on either):
+///   * the extension must be one of `allowed_extensions`, case-insensitively;
+///   * an existing file is refused - an export never clobbers;
+///   * a missing parent directory is created, so a user can type
+///     `C:/exports/box.step` without mkdir-ing first.
+///
+/// The error text names the allowed extensions, so a caller passing
+/// `&["step", "stp"]` reports exactly `export path must end with .step or .stp`.
+pub fn prepare_export_target(target: &Path, allowed_extensions: &[&str]) -> Result<(), String> {
+    let extension = target
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase);
+    let extension_ok = extension
+        .as_deref()
+        .map(|ext| allowed_extensions.contains(&ext))
+        .unwrap_or(false);
+    if !extension_ok {
+        let list = allowed_extensions
+            .iter()
+            .map(|ext| format!(".{ext}"))
+            .collect::<Vec<_>>()
+            .join(" or ");
+        return Err(format!("export path must end with {list}"));
+    }
+    if target.exists() {
+        return Err(format!(
+            "a file already exists at {}; remove it first or choose a different name",
+            target.display()
+        ));
+    }
+    if let Some(parent) = target.parent() {
+        if !parent.exists() {
+            fs::create_dir_all(parent).map_err(|e| {
+                format!(
+                    "could not create export directory {}: {e}",
+                    parent.display()
+                )
+            })?;
+        }
+    }
+    Ok(())
 }
 
 pub fn unix_time_ms() -> u128 {
@@ -164,4 +217,109 @@ pub fn serialize_shape_data(data: &ShapeData) -> Result<String, String> {
 pub fn serialize_shape_data_with_volume(data: &ShapeData, volume: f64) -> Result<String, String> {
     let handle = ShapeHandle::from_shape_data(data.clone());
     serialize_shape(&handle, volume)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    /// A fresh empty directory for one test, unique per label so tests cannot
+    /// collide with each other or with a leftover run.
+    fn scratch_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "zylforge-util-{label}-{}-{}",
+            std::process::id(),
+            unix_time_ms()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn an_absolute_export_path_is_returned_unchanged() {
+        let absolute = std::env::temp_dir().join("zylforge-abs-check.step");
+        let resolved = resolve_export_path(&absolute.to_string_lossy()).unwrap();
+        assert_eq!(resolved, absolute);
+    }
+
+    #[test]
+    fn a_relative_export_path_is_resolved_against_the_working_directory() {
+        let resolved = resolve_export_path("exports/box.step").unwrap();
+        assert!(
+            resolved.is_absolute(),
+            "a relative path must be resolved, got {resolved:?}"
+        );
+        assert!(
+            resolved.ends_with(Path::new("exports").join("box.step")),
+            "the relative tail must survive resolution, got {resolved:?}"
+        );
+    }
+
+    #[test]
+    fn prepare_accepts_the_allowed_extensions_case_insensitively() {
+        let dir = scratch_dir("ext-ok");
+        for name in ["a.step", "b.STP", "c.Step"] {
+            let target = dir.join(name);
+            assert!(
+                prepare_export_target(&target, &["step", "stp"]).is_ok(),
+                "{name} must be accepted"
+            );
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn prepare_accepts_the_iges_extensions() {
+        let dir = scratch_dir("iges");
+        for name in ["part.igs", "part.IGES"] {
+            let target = dir.join(name);
+            assert!(
+                prepare_export_target(&target, &["igs", "iges"]).is_ok(),
+                "{name} must be accepted"
+            );
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn prepare_rejects_a_disallowed_extension_and_names_the_allowed_ones() {
+        let dir = scratch_dir("ext-bad");
+        let err = prepare_export_target(&dir.join("box.igs"), &["step", "stp"]).unwrap_err();
+        assert!(err.contains(".step"), "error must name .step, got: {err}");
+        assert!(err.contains(".stp"), "error must name .stp, got: {err}");
+
+        // A file with no extension at all is refused too.
+        let err = prepare_export_target(&dir.join("box"), &["step", "stp"]).unwrap_err();
+        assert!(err.contains("export path must end with"), "{err}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn prepare_refuses_to_clobber_an_existing_file() {
+        let dir = scratch_dir("clobber");
+        let target = dir.join("box.step");
+        fs::write(&target, b"already here").unwrap();
+
+        let err = prepare_export_target(&target, &["step", "stp"]).unwrap_err();
+        assert!(err.contains("already exists"), "{err}");
+        // The existing bytes must be untouched: an export never overwrites.
+        assert_eq!(fs::read(&target).unwrap(), b"already here");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn prepare_creates_a_missing_parent_directory() {
+        let dir = scratch_dir("mkdir");
+        let target = dir.join("nested").join("deeper").join("box.step");
+        assert!(!target.parent().unwrap().exists());
+
+        prepare_export_target(&target, &["step", "stp"]).unwrap();
+        assert!(
+            target.parent().unwrap().exists(),
+            "a missing parent directory must be created"
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
 }
