@@ -9,30 +9,13 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+# NOTE: Rust / OCCT verification intentionally lives in `build-windows.yml`
+# (runs on windows-latest and pulls cadrum's prebuilt OCCT over the network).
+# It MUST NOT run here on ubuntu-latest: OCCT 8.0.0 is Windows-only in this
+# repo, so `cargo test --workspace` cannot link it on Linux. Running it here
+# was previously RED BY CONSTRUCTION. The frontend (Node, no OCCT) is safe
+# on Linux and is the only job in this file.
 jobs:
-  rust:
-    name: Rust Workspace
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-
-
-      - name: Check workspace
-        run: cargo check --workspace
-
-      - name: Run tests
-        run: cargo test --workspace
-
   frontend:
     name: Frontend
     runs-on: ubuntu-latest

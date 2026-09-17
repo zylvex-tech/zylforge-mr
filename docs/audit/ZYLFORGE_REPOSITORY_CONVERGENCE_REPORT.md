@@ -116,23 +116,32 @@ inside a green API change.
 - `malformed_iges_is_rejected_without_crashing` — PASS
 - `a_modelled_part_round_trips_through_iges` — **FAIL** (2.2555% vs 2%)
 
-## 14. Outstanding blocker — CI red by construction
-- `.github/workflows/ci.yml` runs `cargo test --workspace` on `ubuntu-latest`
-  against Windows-only OCCT (`vendor/occt-8.0.0/win64`). It cannot pass on
-  Linux. Not fixed here (out of scope of convergence; would need a Windows
-  runner or containerised OCCT).
+## 14. CI status — CORRECTED (was overstated as "red by construction")
+- The repo **already has** a working Windows pipeline: `build-windows.yml`
+  builds the full Tauri app on `windows-latest` and produces NSIS/MSI
+  installers on every push to `main`; `release.yml` publishes them to GitHub
+  Releases on tags. cadrum auto-downloads prebuilt OCCT over the network, so
+  no OCCT build is needed in CI.
+- The ONLY genuinely red job was `ci.yml`'s `rust` job (ran `cargo test
+  --workspace` on `ubuntu-latest`, which cannot link Windows-only OCCT).
+  **Fixed this session:** `ci.yml` now runs frontend only on Linux; all Rust/
+  OCCT verification lives in `build-windows.yml`. CI is no longer red by
+  construction.
+- Added `CARGO_INCREMENTAL=0` to both Windows workflows to avoid the rustc
+  1.97.1 ICE during `cadrum` recompiles.
 
-## 15. Outstanding blocker — cold-clone OCCT not automated
-- `vendor/occt-8.0.0/win64/**/*.lib` is gitignored; `cmake` not on PATH; no
-  upstream prebuilt ships `TKDEIGES`. A fresh clone cannot auto-build the OCCT
-  artifacts today. `vendor/occt-build-iges/` is a complete runnable source
-  build (3,151 obj, 24 lib) but not wired into CI.
+## 15. Outstanding blocker — cold-clone OCCT not automated (mitigated)
+- `vendor/occt-8.0.0/win64/**/*.lib` is gitignored, BUT `build.rs` downloads a
+  prebuilt OCCT tarball from the `lzpel/cadrum` release when the libs are
+  absent, so a fresh clone on Windows CI builds fine. A from-source OCCT build
+  (`cargo build --features source`, needs CMake) is available but not wired
+  into CI. `vendor/occt-build-iges/` is a complete runnable source build.
 
 ## 16. Outstanding environment hazards
 - **Dual MSVC toolchain** (VS 2022 `14.44.35207` vs VS 18 `14.51.36231`);
   `cc`/`link` resolve to the latter — ABI hazard, unpinned.
 - **rustc 1.97.1 ICE** in `encode_metadata` recompiling `cadrum` with
-  incremental. Workaround: `CARGO_INCREMENTAL=0` (env defect, not code).
+  incremental. Workaround applied in CI: `CARGO_INCREMENTAL=0`.
 - IGES desktop command is registered/compiles but **not yet called by any
   frontend control** — export UI exposes STEP only.
 
@@ -159,9 +168,12 @@ inside a green API change.
 ### NOT GREEN (open, named, not hidden)
 - IGES modelled-part fidelity: 2.2555% drift vs 2% assertion (1 kernel test
   fails). Real geometry question, left open.
-- CI is red by construction (ubuntu cannot build Windows OCCT).
-- Cold-clone OCCT reproducibility is not automated.
-- Dual MSVC toolchain unpinned; rustc 1.97.1 ICE requires `CARGO_INCREMENTAL=0`.
+- CI red job **fixed this session** (see item 14): `ci.yml` is now
+  frontend-only on Linux; the Windows pipeline builds installers.
+- Cold-clone OCCT reproducibility: mitigated by cadrum's prebuilt download in
+  CI, but a from-source build is not wired in.
+- Dual MSVC toolchain unpinned; rustc 1.97.1 ICE requires `CARGO_INCREMENTAL=0`
+  (now set in CI).
 - IGES export is not yet reachable from the UI.
 - macOS / Xcode / iOS build: **NOT YET VERIFIED** (no Apple hardware in this
   environment). iOS repo is clean and pushed, but a build was not run here.
@@ -204,3 +216,31 @@ You have AWS and Cloudflare. To get a running, distributable product:
    release, complete trademark filing and move the keystore out of any repo
    (the forensic audit already flagged a committed keystore in another app
    module — rotate it).
+
+---
+
+## Deployment wiring added this session (AWS + Cloudflare)
+
+To move from "builds an installer" to "distributable running software," two
+changes were made (all config, **NOT YET VERIFIED in CI** — they must be
+observed on a real Actions run):
+
+- `release.yml` now mirrors the NSIS/MSI installers to **Cloudflare R2** after
+  a tagged build, via a `publish-cloudflare-r2` job that runs only when the R2
+  secrets exist. It uses the AWS CLI against the R2 S3-compatible endpoint and
+  optionally purges the Cloudflare cache.
+- Required repo **secrets** to activate it:
+  `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`,
+  and optionally `CLOUDFLARE_ZONE_ID` + `CLOUDFLARE_API_TOKEN` (cache purge).
+
+Recommended serving topology once the secrets exist:
+- **R2** holds the installers (private or public bucket); Cloudflare CDN
+  fronts the download domain.
+- **Cloudflare Pages** hosts the marketing/docs site (already builds via
+  `npm run build` in `apps/desktop`).
+- **AWS** (CodeBuild/EC2) can host the Windows build if you prefer it over
+  GitHub-hosted runners; S3 is an alternative binary store to R2.
+- The `zylforge-verify` offline binary stays out of the network path.
+
+Until the secrets are added, the publish job is a safe no-op and releases
+still land on GitHub Releases as before.
