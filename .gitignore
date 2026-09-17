@@ -118,3 +118,14 @@ tasks/
 media-assets/
 
 config.toml
+
+# WorkBuddy local agent memory/state
+.workbuddy-ai/
+
+# Isolated Cargo recovery/verification targets
+/target-cxx-recovery/
+/target-r2/
+/target-r2b/
+
+# Local OCCT/IGES build tree
+/vendor/occt-build-iges/
