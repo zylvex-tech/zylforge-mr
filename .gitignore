@@ -39,6 +39,12 @@ vendor/occt-8.0.0/**/*.exe
 # Agent-local files
 .agents/
 
+# iOS app is a SEPARATE repository (zylvex-tech/education-ios.git) with its own
+# history and remote. It is intentionally NOT tracked by this parent repo to
+# avoid a nested-repo double-commit. Its content is authoritative in its own
+# repo and is fully pushed there. Do not force-add it.
+/ios/
+
 # OS files
 .DS_Store
 Thumbs.db
