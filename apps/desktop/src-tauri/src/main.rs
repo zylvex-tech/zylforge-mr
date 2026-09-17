@@ -1780,6 +1780,28 @@ fn interop_export(
     Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
 }
 
+/// Export the loaded shape's B-Rep to IGES.
+///
+/// IGES is the only export format here that is NOT mesh-based — it needs the
+/// real B-Rep topology, so it cannot go through `export_mesh`. The active
+/// document body's STEP payload is re-derived into an OCCT shape and handed
+/// to OCCT's IGES writer.
+#[tauri::command]
+fn interop_export_iges(state: State<'_, AppState>, name: String) -> Result<String, String> {
+    let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+    let active = doc
+        .active_body()
+        .ok_or_else(|| "no active body to export; create a body first".to_string())?;
+
+    let occt_shape = zylforge_kernel::geometry::occt_ffi::load_step_bytes(&active.step_bytes)
+        .map_err(|e| e.to_string())?;
+    let bytes =
+        zylforge_kernel::interop::export_iges(&occt_shape, &name).map_err(|e| e.to_string())?;
+
+    use base64::Engine;
+    Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
+}
+
 fn main() {
     // Initialize kernel
     if let Err(e) = kernel_init() {
@@ -1901,7 +1923,8 @@ fn main() {
             redo_operation,
             undo_redo_summary,
             sketch_solve,
-            interop_export
+            interop_export,
+            interop_export_iges
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
