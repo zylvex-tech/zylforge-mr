@@ -1,0 +1,501 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ZylForge proposed brand token foundation",
+  "description": "Repository-specific governance schema. Not a production token source.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "architectureState",
+    "productionReady",
+    "tokens"
+  ],
+  "properties": {
+    "$schema": {
+      "const": "brand.tokens.schema.json"
+    },
+    "architectureState": {
+      "const": "LOCKED"
+    },
+    "productionReady": {
+      "const": false
+    },
+    "tokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "product.accent.primary",
+        "product.accent.secondary",
+        "parent.accent.blue",
+        "parent.accent.orange",
+        "surface.canvas",
+        "surface.raised",
+        "surface.document",
+        "text.primary",
+        "text.secondary",
+        "interaction.focus",
+        "interaction.action",
+        "feedback.success",
+        "feedback.warning",
+        "feedback.error",
+        "feedback.neutral",
+        "typography.display.family",
+        "typography.body.family",
+        "typography.numeric.family",
+        "typography.document.family",
+        "typography.equation.family",
+        "typography.body.size",
+        "typography.body.lineHeight",
+        "typography.heading.weight"
+      ],
+      "properties": {
+        "product.accent.primary": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "product.accent.secondary": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "parent.accent.blue": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "parent.accent.orange": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "surface.canvas": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "surface.raised": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "surface.document": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "text.primary": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "text.secondary": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "interaction.focus": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "interaction.action": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "feedback.success": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "feedback.warning": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "feedback.error": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "feedback.neutral": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "color"
+                }
+              }
+            }
+          ]
+        },
+        "typography.display.family": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "fontFamily"
+                }
+              }
+            }
+          ]
+        },
+        "typography.body.family": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "fontFamily"
+                }
+              }
+            }
+          ]
+        },
+        "typography.numeric.family": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "fontFamily"
+                }
+              }
+            }
+          ]
+        },
+        "typography.document.family": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "fontFamily"
+                }
+              }
+            }
+          ]
+        },
+        "typography.equation.family": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "fontFamily"
+                }
+              }
+            }
+          ]
+        },
+        "typography.body.size": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "dimension"
+                }
+              }
+            }
+          ]
+        },
+        "typography.body.lineHeight": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "number"
+                }
+              }
+            }
+          ]
+        },
+        "typography.heading.weight": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/token"
+            },
+            {
+              "properties": {
+                "$type": {
+                  "const": "number"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "token": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$type",
+        "$value",
+        "state",
+        "description",
+        "source",
+        "evidence"
+      ],
+      "properties": {
+        "$type": {
+          "enum": [
+            "color",
+            "fontFamily",
+            "dimension",
+            "number"
+          ]
+        },
+        "$value": {
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
+        "state": {
+          "enum": [
+            "PROPOSED",
+            "VALIDATED"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "reference",
+              "reviewer",
+              "scope"
+            ],
+            "properties": {
+              "reference": {
+                "type": "string",
+                "minLength": 1
+              },
+              "reviewer": {
+                "type": "string",
+                "minLength": 1
+              },
+              "scope": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "VALIDATED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "$value": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "evidence": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "$type": {
+                "const": "number"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "$value": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "$value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

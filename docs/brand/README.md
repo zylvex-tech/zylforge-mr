@@ -1,34 +1,13 @@
-# ZylForge Brand Baseline
+# Brand documentation index
 
-ZylForge is an engineering intelligence product. The identity should feel
-precise, calm, industrial, and trustworthy rather than like a generic AI
-assistant or a consumer CAD tool.
+[BRAND.md](BRAND.md) is the sole canonical brand authority. This index defines no independent brand rules.
 
-## Logo system
+- [Engineering Document Standard](ENGINEERING_DOCUMENT_STANDARD.md): subordinate document requirements.
+- [Design System Specification](../design/DESIGN_SYSTEM_SPEC.md): subordinate UI guidance.
+- [Asset Register](ASSET_REGISTER.md): provenance and approval status.
+- [Concept Study 01](concepts/CONCEPT_STUDY_01.md): visual direction only.
+- [Token schema](tokens/brand.tokens.schema.json) and [proposed tokens](tokens/brand.tokens.proposed.json): non-production foundation.
+- [Experience-brand skill](../../.agents/skills/zylforge-experience-brand/SKILL.md): inheriting execution instructions.
+- [Historical branding/media document](../ZYLFORGE_BRANDING_MEDIA.md): superseded reference.
 
-The primary mark is the angular `Z` monogram in
-[`logo/zylforge-mark.svg`](logo/zylforge-mark.svg). Its three planes represent
-geometry, computation, and shared engineering context. The silhouette remains
-recognizable at favicon size and works in one color.
-
-Use the mark with the `ZylForge` wordmark in product chrome, documentation, and
-the public site. Do not stretch, rotate, add effects, or place it over noisy
-imagery. Maintain clear space equal to one quarter of the mark width.
-
-## Contact map
-
-These are role addresses to provision through the chosen mail provider. They
-must not be presented as active until provisioned and tested:
-
-- `hello@zylforge.com` — general enquiries
-- `support@zylforge.com` — product support
-- `engineering@zylforge.com` — technical and engineering enquiries
-- `sales@zylforge.com` — commercial enquiries
-- `partnerships@zylforge.com` — partnerships
-- `education@zylforge.com` — education programmes
-- `security@zylforge.com` — security reports
-- `privacy@zylforge.com` — privacy requests
-- `press@zylforge.com` — media enquiries
-- `careers@zylforge.com` — hiring
-
-No address above is claimed to exist by this repository.
+Dated audits, production records, and website plans retain their historical content. Earlier contact-address proposals do not prove any mailbox is provisioned; operational contact details require independent verification.

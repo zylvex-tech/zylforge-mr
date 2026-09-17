@@ -1,3 +1,5 @@
+> **HISTORICAL / SUPERSEDED — 2026-09-16.** Earlier proposals are preserved below, not active instructions. [BRAND.md](brand/BRAND.md) is the sole canonical brand authority. Palettes, slogans, capabilities, and asset requests below are not current approval.
+
 # ZylForge — Branding & Media Assets Document
 
 ---

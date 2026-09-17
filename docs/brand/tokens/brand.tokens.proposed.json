@@ -1,0 +1,191 @@
+{
+  "$schema": "brand.tokens.schema.json",
+  "architectureState": "LOCKED",
+  "productionReady": false,
+  "tokens": {
+    "product.accent.primary": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Aurora teal/cyan direction; exact value unselected",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "product.accent.secondary": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Supporting cyan role; exact value unselected",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "parent.accent.blue": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Zylvex blue direction; exact value unselected",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "parent.accent.orange": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Zylvex orange direction; exact value unselected",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "surface.canvas": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Black/graphite environment",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "surface.raised": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Raised surface",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "surface.document": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Restrained white engineering document",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "text.primary": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Primary text paired with target surface",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "text.secondary": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Secondary text paired with target surface",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "interaction.focus": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Visible focus indication",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "interaction.action": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Action presentation; confers no approval",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "feedback.success": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Feedback only; no engineering state inference",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "feedback.warning": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Warning presentation",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "feedback.error": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Error presentation",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "feedback.neutral": {
+      "$type": "color",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Neutral feedback",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "typography.display.family": {
+      "$type": "fontFamily",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Display/headings family",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "typography.body.family": {
+      "$type": "fontFamily",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "UI/body family",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "typography.numeric.family": {
+      "$type": "fontFamily",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Technical numeric family",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "typography.document.family": {
+      "$type": "fontFamily",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Document prose family",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "typography.equation.family": {
+      "$type": "fontFamily",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Equation glyph family",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "typography.body.size": {
+      "$type": "dimension",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Body sizing pending platform checks",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "typography.body.lineHeight": {
+      "$type": "number",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Body line-height ratio pending validation",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    },
+    "typography.heading.weight": {
+      "$type": "number",
+      "$value": null,
+      "state": "PROPOSED",
+      "description": "Heading weight pending validation",
+      "source": "Phase 34 written semantic requirements; no visual value selected or sampled from Concept Study 01.",
+      "evidence": []
+    }
+  }
+}

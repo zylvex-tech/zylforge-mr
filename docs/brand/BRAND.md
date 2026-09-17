@@ -1,225 +1,107 @@
 # ZylForge Brand System
 
-> **Status:** Canonical brand definition. All external materials (website, deck,
-> app chrome, docs) derive from this file. Version 1.0 — 2026-09-08.
->
-> **Parent:** [Zylvex Technologies Ltd](https://www.zylvex.tech) · **Product site:** [zylforge.com](https://www.zylforge.com)
+Version 2.0 — 2026-09-16. Phase 34 approved governance foundation.
 
----
+## Authority and decision
 
-## 1. Positioning
+This file is the **single canonical brand authority** in this repository. The owner's Phase 34 approval with two mandatory corrections is the decision basis. Written approved requirements govern; generated images cannot override them. This foundation records governance, not shipped capabilities or production artwork.
 
-**ZylForge** is the **AI-native Engineering Operating System** — a sovereign,
-physics-first platform that takes a mechanical idea from concept to manufacture:
-model, analyse, document, and release, entirely on the engineer's own machine.
+Authority hierarchy:
 
-**One-liner (universal):**
-> From idea to manufacture — one sovereign engineering OS.
+1. `docs/brand/BRAND.md`: identity, terminology, relationships, visual direction, approval gates.
+2. [Engineering Document Standard](ENGINEERING_DOCUMENT_STANDARD.md): delegated document requirements; [Design System Specification](../design/DESIGN_SYSTEM_SPEC.md): subordinate UI guidance. Neither independently defines the brand.
+3. [Asset Register](ASSET_REGISTER.md), [Concept Study 01](concepts/CONCEPT_STUDY_01.md), and [proposed tokens](tokens/brand.tokens.proposed.json): subordinate provenance, direction, and candidate values.
+4. [Experience-brand skill](../../.agents/skills/zylforge-experience-brand/SKILL.md): execution instructions inheriting this hierarchy.
+5. Runtime files describe implementation, not brand approval. Historical documents, dated audits, plans, and screenshots are non-authoritative history.
 
-**One-liner (university/Nigeria):**
-> The engineering operating system that runs on your campus, not someone else's cloud.
+The [README](README.md) is navigation only. Do not create competing brand guides. This decision reuses the existing authority to remove duplication while preserving historical evidence.
 
-**Category:** AI-orchestrated CAD / FEA / CAM / engineering documentation, air-gapped.
+## Canonical identity
 
-**Proof pillars (never claim beyond these):**
-1. **Real geometry** — OCCT 8.0.0 kernel, deterministic, verifiable measurements.
-2. **Fail-closed governance** — AI never drives the machine directly; every
-   operation passes an HMAC-signed approval gate.
-3. **Sovereign** — local-first, no cloud dependency, IP never leaves the device.
-4. **Idea → manufacture** — model, FEA, CAM/G-code, drawings, BOM, release cert.
+| Role | Approved wording |
+|---|---|
+| Product | ZylForge |
+| Supporting identity | Engineering OS by Zylvex Technologies |
+| Parent | Zylvex Technologies Limited |
+| Category | Engineering OS |
+| Expanded positioning | AI-Native Engineering Operating System |
+| Brand promise | Engineering Intelligence. Proven by Evidence. |
+| Origin | Engineered in Nigeria. Built for the world. |
+| Campaign/exhibition | From Intent to Engineered Reality. |
+| AI identity | ZylMind — ZylForge Engineering Intelligence |
 
----
+ZylForge is the product; Zylvex Technologies Limited is the parent. The shortened parent name in the supporting identity is intentional. Earlier slogans are superseded for new material. Use the full AI identity on introduction; ZylMind may follow.
 
-## 2. Brand personality
+## Legal entity
 
-| Trait | Means | Shows up as |
-|-------|-------|-------------|
-| **Sovereign** | Independent, self-owned, African-origin world-class | "Runs on your machine." Ownership language. |
-| **Precise** | Engineering rigor, no hand-waving | Real numbers, tolerances, provenance hashes. |
-| **Immersive** | Cinematic, spatial, holographic-industrial | Depth, glass, glow, motion — never flat. |
-| **Honest** | States limits plainly; earns trust | "UNKNOWN is never a pass." No fabricated capability. |
-| **Forged** | Strength, heat, transformation | The name. Cyan-hot on graphite. Metal + light. |
+| Field | Value |
+|---|---|
+| Legal name | ZYLVEX TECHNOLOGIES LIMITED |
+| Registration | RC 9864490 |
+| Jurisdiction | Incorporated in Nigeria |
+| Incorporated | 16 September 2026 |
+| Product relationship | ZylForge — Engineering OS by Zylvex Technologies |
 
-**Voice:** Confident, technical, plain. Short declarative sentences. We show the
-measurement, not the adjective. We never oversell — the honesty *is* the pitch.
+This is the only corporate identification approved for repository use. Do **not** publish the TIN, registered or residential addresses, director dates of birth, personal telephone numbers, shareholder information, or personal identification documents. Corporate registry source documents are not vendored into this software repository.
 
----
+Voice is precise, professional, technical, and evidence-based. Names and promises do not establish capability, certification, safety, licensing features, or availability. Do not repeat blanket offline/privacy claims or claims that every operation has an approval gate without scoped evidence.
 
-## 3. Logo & mark
+## Product architecture
 
-- **Wordmark:** `ZylForge` — "Zyl" in text-1, "Forge" in accent cyan, or full
-  monochrome on busy backgrounds. Set in the display sans (see §5).
-- **Mark:** the stylized `Z` glyph (`apps/desktop/src/assets/zylforge-mark.svg`),
-  usable standalone at ≥ 24 px.
-- **Clear space:** ≥ the height of the `Z` on all sides.
-- **Don't:** stretch, recolor outside palette, add drop shadows to the wordmark,
-  place cyan wordmark on cyan.
-- **Lockup with parent:** "ZylForge — a Zylvex Technologies product" in footers.
+The nine workspace names are **Design**, **Simulate**, **Manufacture**, **Plant & Infrastructure**, **Reality**, **Twin**, **Research**, **Learn**, and **Cloud**. Names are approved; runtime availability is not asserted.
 
----
+**ZylForge Learn** is the workspace inside ZylForge. **ZylForge Academy** is the larger education platform/website. They are not interchangeable.
 
-## 4. Color system
+Commercial entitlement names: **ZylForge Individual**, **ZylForge Professional**, **ZylForge Enterprise**, **ZylForge Education & Research**. Prices, feature allocation, availability, and enforcement are outside this foundation.
 
-ZylForge is a **product under Zylvex Technologies** and must read as one family with
-the live parent site (zylvex.tech). The authoritative family system is
-**Zinc-950 + teal**: a near-black zinc base, cool grey mid-tones, and a teal
-accent — "the teal is the life in the machine."
+## Approved visual direction and applications
 
-> **Source of truth:** the live Zylvex site (`C:\Projects\zylvex-website`,
-> `tailwind.config.ts` + `app/globals.css`). External ZylForge materials (website,
-> deck) MUST use these exact values.
+[Concept Study 01](concepts/CONCEPT_STUDY_01.md) is **APPROVED VISUAL DIRECTION — NOT PRODUCTION ARTWORK**.
 
-### Zylvex family palette (authoritative — website + deck)
+- Product: Aurora teal/cyan identity in a black/graphite industrial technology environment.
+- Parent: restrained Zylvex blue/orange corporate identity, separate from the product palette.
+- Imagery: real engineering, machining, fabrication, and scientific subjects; traceable context wherever claims are made.
+- Campaign: confident engineering imagery with the approved campaign line; no invented performance claims.
+- Stationery/print: clear identity hierarchy and readable information; production dimensions remain subject to review.
+- Workwear: practical professional applications; approved artwork and supplier checks before manufacture.
+- Engineering documents: restrained white Evidence Voice, with customer identity and evidence primary.
+- Exhibition: sophisticated engineering-focused environment, demonstrable work, and clear parent/product relationship.
+- Merchandise: professional technical objects with restrained branding; no generated lettering as production artwork.
 
-| Token | Hex | Role |
-|-------|-----|------|
-| `--z-bg` | `#09090B` | Page background (Zinc-950) |
-| `--z-mid` | `#111113` | Mid background |
-| `--z-surface` | `#18181B` | Card / surface (Zinc-900) |
-| `--z-elevated` | `#27272A` | Elevated surface (Zinc-800) |
-| `--z-border` | `#3F3F46` | Borders (Zinc-700) |
-| `--z-text` | `#FAFAFA` | Primary text |
-| `--z-secondary` | `#A1A1AA` | Secondary text |
-| `--z-muted` | `#71717A` | Muted text |
-| `--z-teal` | `#00D4C8` | **Primary accent — teal** |
-| `--z-teal-grad` | `#22D3EE` | Gradient partner (hero text) |
-| `--z-amber` | `#F59E0B` | Secondary accent |
-| success `#22C55E` · warning `#F59E0B` · error `#EF4444` | | Semantic |
+Aurora here does not approve the runtime theme's exact values or violet effects. No HEX/RGB values, print conversions, logo geometry, type metrics, dimensions, or accessibility claims come from the concept.
 
-- Fonts: **Inter** (headings 700–800, body 400) + **JetBrains Mono**, via `next/font`.
-- Radii: button 8px, card 16px, modal 20px, pill 100px.
-- Glass: `.dark-glass` = `rgba(9,9,11,0.85)` + `backdrop-filter: blur(20px) saturate(180%)`.
-- Motion: framer-motion, 150–400 ms, `cubic-bezier(0.16, 1, 0.3, 1)`, parallax ≤ 30 px.
+## Typography architecture
 
-> ⚠️ **Brand governance flag:** the live site uses teal `#00D4C8`, but the written
-> brand docs (`zylvex-company/01-brand`) specify `#00B4D8`. One is stale. Until the
-> brand owner reconciles, external ZylForge materials follow the **live** value
-> (`#00D4C8`) so the sibling site matches what actually renders.
+Separate display/headings, body/UI, engineering numeric data, and document/equation roles. Preserve readable tables, distinguishable technical symbols, mathematical notation, and tabular numerals where appropriate.
 
-### ZylForge desktop-app palette (in-app tokens)
+Existing Inter, Space Grotesk, JetBrains Mono, and system fallbacks are implementation references, not validated production selections. Families, licensing/embedding, glyph coverage, weights, sizes, line heights, tracking, and platform rendering remain PROPOSED pending validation. Font binaries are unchanged.
 
-The desktop app ships six themes via `--zf-*` tokens (see `apps/desktop/src/domain/theme.ts`).
-Its signature accent has historically been cyan `#22d3ee` (cyan-400) — visually a
-near-sibling of the family teal `#00D4C8`. **Recommendation:** migrate the app's
-default accent toward the family teal so app and site align; this is a scoped
-theme-token change, not a component rewrite (components already read `--zf-accent`,
-never hardcoded hex).
+## Token and accessibility gate
 
-| `--zf-*` token | Value (Forge Night default) | Role |
-|----------------|------------------------------|------|
-| `--zf-bg` | `#06090f` → align to `#09090B` | App background |
-| `--zf-surface-1..4` | `#0b0f16`…`#1c2432` | Wells → cards |
-| `--zf-text-1/2/3` | `#e6edf3` / `#a9b6c6` / `#6b7a8d` | Text tiers |
-| `--zf-accent` | `#22d3ee` → align to `#00D4C8` | Primary action |
-| `--zf-teal` | `#2dd4bf` | Validation / success paths |
-| `--zf-ok/warn/err/info` | `#34d399` / `#fbbf24` / `#f87171` / `#60a5fa` | Semantic |
+Semantic architecture is **LOCKED** for this foundation. Each visual value is **PROPOSED** or **VALIDATED**; architecture approval does not validate a value.
 
-### Semantic (theme-independent meaning)
+The [schema](tokens/brand.tokens.schema.json) and [proposed tokens](tokens/brand.tokens.proposed.json) separate product, parent, surface, text, interaction, feedback, and typography roles. Unselected values are null and PROPOSED. VALIDATED requires a non-null value and evidence records; schema validation alone cannot establish evidence truth. This repository-specific format is not a claim of design-tool interchange compliance.
 
-- **Action / interactive** → accent teal
-- **Validated / measured-true** → teal / success green
-- **Caution / unverified** → amber/warn
-- **Fail-closed / refused** → error red
-- **Provenance / hashes** → muted mono
+Do not create production `brand.tokens.json` in this phase. Promotion belongs to the later Penpot/accessibility/cross-platform gate: reviewed artwork/fonts, role/state foreground-background contrast evidence, non-color indicators, focus/interaction review, platform rendering, and print/export review. Record reviewer decisions and evidence before promotion. Accessibility: **NOT YET VALIDATED**. Prior audits do not validate these new brand values.
 
-### The 6 desktop modes
+## Independent state semantics
 
-The product ships six themes; all map the SAME semantic tokens so components
-never hardcode hex. Immersive layer (glow, glass, depth) is theme-aware.
+- Capability reporting: LIVE / PARTIAL / SCAFFOLD / MOCK / PLANNED / BLOCKED, with current evidence.
+- Document lifecycle: DRAFT / CALCULATED / VALIDATED / REVIEWED / APPROVED / RELEASED, governed by the document standard.
+- Token review: PROPOSED / VALIDATED, applying only to visual values.
 
-| # | Mode | Base | Accent | Feel |
-|---|------|------|--------|------|
-| 1 | **Forge Night** (default) | Zinc/graphite `#09090B`/`#0b0e14` | Teal `#00D4C8` | Cinematic dark lab |
-| 2 | **Cryogenic** | Blue-black `#07131f` | Ice `#67e8f9` | Cold, clinical, deep |
-| 3 | **Blueprint Lab** | Navy `#07182e` | Blueprint `#60a5fa` | Classic drafting |
-| 4 | **Titanium** | Warm graphite `#111315` | Amber-steel `#fbbf24` | Industrial, machined |
-| 5 | **Spectral** | Violet-black `#100d1c` | Cyan-violet `#22d3ee` | Futuristic, XR |
-| 6 | **Precision Day (Light)** | Paper `#eef3f7` | Teal `#0891b2` | Bright shop-floor / print |
+Themes change presentation only. Color, selected theme, badges, or validated tokens cannot approve engineering work. AI proposes; calculations and validators supply scoped evidence; authorized engineers approve. Preserve actual approval mechanisms. No fake success or silent no-op.
 
-### Immersive layer (the "wow")
+## Documents and co-branding
 
-- **Glass panels:** `backdrop-filter: blur(20px) saturate(180%)` + zinc border at
-  50% opacity + surface tint at ~85% opacity.
-- **Accent glow:** interactive/active elements carry a teal glow
-  (`box-shadow: 0 0 30px rgba(0,212,200,0.15)`; hero blobs `0 0 80px rgba(0,212,200,0.12)`).
-- **Depth:** three shadow tiers; viewport uses a radial vignette + faint grid for
-  the "holo-stage" feel.
-- **Motion:** 150–400 ms `cubic-bezier(0.16, 1, 0.3, 1)`; hover lifts 1–2 px; hero
-  uses slow parallax (≤ 30 px) on the 3D stage. Respect `prefers-reduced-motion`.
-- **No** neon/cyberpunk, **no** rainbow/holographic gradients (teal-only), **no** emoji.
+The [Engineering Document Standard](ENGINEERING_DOCUMENT_STANDARD.md) governs drawings, analysis reports, the official ZylForge Fabrication Job Pack, research outputs, and co-branding. Customer/institution identity is primary. Required provenance cannot be removed or falsified. QR verification does not establish certification, compliance, or safety.
 
----
+## Scope and supersession
 
-## 5. Typography
+Phase 34 changes governance documentation only. Runtime themes, UI, desktop/web applications, website, Android, Apple/iOS, kernels, CXX, OCCT, IGES, FEA, CAM, cloud, logos, and font binaries remain untouched. No commit or push.
 
-| Role | Family | Use |
-|------|--------|-----|
-| **Display / headings** | `"Space Grotesk", "Inter", system-ui` | Hero, section titles, wordmark |
-| **UI / body** | `"Inter", "Segoe UI", system-ui` | All interface + prose |
-| **Mono / numeric** | `"JetBrains Mono", "Cascadia Mono", Consolas` | Measurements, hashes, G-code, tables |
+The old brand text conflated parent/product palettes and prescribed competing slogans and exact values. The README independently prescribed logo rules. Those active rules are superseded here. Historical media content receives a notice; dated audits and plans remain unchanged.
 
-- Tabular numerals for all measured values (`font-variant-numeric: tabular-nums`).
-- Headings: tight tracking (`-0.02em`), weight 600–700.
-- Body: 1.5 line-height, weight 400–450.
+Known discrepancies: runtime themes are Forge, Precision Light, Blueprint, Alloy, Field, and Aurora; older documents use other names. Desktop/web tokens differ. Existing marks differ and no production master is selected. Earlier offline/privacy and capability absolutes need current evidence; the old skill's build/subsystem claims were time-sensitive and are not adopted as present facts.
 
----
-
-## 6. Iconography & imagery
-
-- **Icons:** line icons, 1.5 px stroke, rounded joins (existing `assets/icons/nav`).
-- **Hero imagery:** holographic wireframe assemblies (jet engines, gearboxes,
-  brackets) glowing cyan over graphite + glass facilities — matches the
-  ZylForge Core inspiration frame. Real engineering subjects only, never generic
-  stock "tech."
-- **Screenshots:** always the real app in Forge Night, with a measured result
-  visible (provenance panel, FEA contour, or G-code) — proof over polish.
-
----
-
-## 7. Company & contact (external footer block)
-
-**Zylvex Technologies Ltd** — Pan-African engineering software company.
-Building infrastructure for autonomous engineering and digital ownership,
-demonstrating world-class physical-AI engineering software from Africa.
-
-- **Product:** ZylForge — AI-native Engineering OS (this product)
-- **Sibling products:** Eagle Rock (aerothermal propulsion suite), AERI Initiative (university lab hardware)
-- **HQ:** 4B5, Bonny Island, Rivers State, Nigeria
-- **Email:** contact@zylvex.tech
-- **Phone:** +234 (0) 813 915 1102
-- **Social:** https://github.com/zylvex-tech
-- **Founder / Lead:** Haroon Ahmed Amin
-- **Web:** zylvex.tech (company) · zylforge.com (product)
-
-> Company identity confirmed: Founder Haroon Ahmed Amin; phone +234 (0) 813 915 1102;
-> GitHub https://github.com/zylvex-tech. These appear in the website footer, deck
-> closing slide, and in-app About.
-
----
-
-## 8. Messaging bank
-
-**Headlines**
-- "From idea to manufacture."
-- "The engineering OS that answers to you."
-- "Real geometry. Verified. Sovereign."
-- "AI proposes. The engineer approves. The kernel proves."
-
-**University (Nigeria)**
-- "Train engineers on the real thing — on your own campus, offline."
-- "One licence. Every lab. No cloud, no data leaving Nigeria."
-- "Built in Africa, for engineering education everywhere."
-
-**Trust line (always available)**
-- "ZylForge never lets AI touch the machine directly. Every operation is
-  human-approved and cryptographically sealed."
-
----
-
-## 9. Do / Don't
-
-**Do:** show real measurements; keep cyan for action only; use glass+glow for
-depth; state limits honestly; credit Zylvex parent.
-
-**Don't:** claim capabilities not shipped; use cyan as body text; flatten the UI;
-mix more than one accent hue per screen; use generic stock tech imagery.
+Next gate: Penpot foundations and components, production artwork and typography review, accessibility and platform validation, then a separately scoped implementation proposal. No Penpot library, production artwork, token promotion, or UI implementation is claimed complete.
