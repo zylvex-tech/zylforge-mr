@@ -1,39 +1,52 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="zylforge">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#06090f" />
+    <meta name="theme-color" content="#09090b" />
 
-    <title>ZylForge — From idea to manufacture. One sovereign engineering OS.</title>
+    <title>ZylForge — Engineering OS by Zylvex Technologies</title>
     <meta
       name="description"
-      content="ZylForge is an AI-native, air-gapped Engineering Operating System: parametric CAD, FEA, and CAM/G-code on a real OCCT 8.0.0 geometry kernel. Local-first, human-approved, cryptographically sealed. A Zylvex Technologies product."
+      content="Build software. Engineer the physical world. ZylForge connects engineering design, software development, manufacturing intelligence and technical learning—supported by evidence at every stage."
     />
 
-    <!-- Social preview -->
+    <!-- Canonical Open Graph / Social Media Preview -->
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="ZylForge — one sovereign engineering OS" />
+    <meta property="og:title" content="ZylForge — Engineering OS by Zylvex Technologies" />
     <meta
       property="og:description"
-      content="Air-gapped AI-native CAD / FEA / CAM. AI proposes, the engineer approves, the kernel proves. Built by Zylvex Technologies."
+      content="Build software. Engineer the physical world. Engineering Intelligence. Proven by Evidence. Engineered in Nigeria. Built for the world."
     />
+    <meta property="og:url" content="https://www.zylforge.com/" />
     <meta property="og:site_name" content="ZylForge" />
+    <meta property="og:image" content="https://www.zylforge.com/media/brand/og-image.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="ZylForge — Engineering OS by Zylvex Technologies" />
+    <meta
+      name="twitter:description"
+      content="Build software. Engineer the physical world. Engineering Intelligence. Proven by Evidence."
+    />
 
-    <!--
-      Fonts ship locally via @fontsource packages (imported in src/main.tsx), so
-      the site is fully offline-safe with no CDN dependency.
-
-      Documented online fallback (only if @fontsource is ever removed):
-      <link rel="preconnect" href="https://fonts.googleapis.com" />
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-      <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
-        rel="stylesheet"
-      />
-    -->
+    <!-- Pre-render theme application script to prevent FOUC / color flashes -->
+    <script>
+      (function () {
+        try {
+          var validThemes = ['zylforge', 'forge', 'precision', 'blueprint', 'alloy', 'field', 'midnight', 'ocean'];
+          var t = localStorage.getItem('zf-theme');
+          if (t === 'core') t = 'forge';
+          if (t === 'light') t = 'precision';
+          if (t === 'arctic') t = 'blueprint';
+          if (!t || validThemes.indexOf(t) === -1) {
+            t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'precision' : 'zylforge';
+          }
+          document.documentElement.dataset.theme = t;
+          document.documentElement.style.colorScheme = (t === 'precision') ? 'light' : 'dark';
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

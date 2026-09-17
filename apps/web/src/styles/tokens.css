@@ -1,61 +1,23 @@
 /* =====================================================================
-   ZylForge — Brand tokens
-   Aligned to the LIVE Zylvex Technologies parent system (zylvex.tech):
-   Zinc-950 graphite base, teal #00D4C8 primary accent (cyan #22D3EE
-   gradient partner), amber secondary. One family with the parent site.
-   Components reference these variables — never hardcode hex.
+   ZylForge — Design Tokens & Core Variables
+   Imports eight-theme system; provides base typography, spacing,
+   radii, depth, and compatibility aliases.
    ===================================================================== */
 
+@import './themes.css';
+
 :root {
-  /* ---- Base / surfaces (Zinc scale) ---- */
-  --zf-bg: #09090b;          /* Zinc-950 */
-  --zf-mid: #111113;
-  --zf-surface-1: #111113;
-  --zf-surface-2: #18181b;   /* Zinc-900 surface */
-  --zf-surface-3: #27272a;   /* Zinc-800 elevated */
-  --zf-surface-4: #27272a;
-  --zf-inset: #09090b;
-
-  /* ---- Lines ---- */
-  --zf-line: #3f3f46;                    /* Zinc-700 */
-  --zf-line-strong: #52525b;             /* Zinc-600 */
-  --zf-line-subtle: rgba(63, 63, 70, 0.4);
-
-  /* ---- Text ---- */
-  --zf-text-1: #fafafa;      /* primary */
-  --zf-text-2: #a1a1aa;      /* secondary / body */
-  --zf-text-3: #71717a;      /* muted */
-
-  /* ---- Accent (teal primary · cyan partner · amber secondary) ---- */
-  --zf-accent: #00d4c8;
-  --zf-accent-strong: #00b3a8;
-  --zf-accent-2: #22d3ee;    /* gradient partner */
-  --zf-teal: #00d4c8;        /* alias → primary (single accent family) */
-  --zf-amber: #f59e0b;       /* secondary accent */
-  --zf-emerald: #10b981;     /* gradient tail */
-
-  /* ---- Semantic ---- */
-  --zf-ok: #22c55e;
-  --zf-warn: #f59e0b;
-  --zf-err: #ef4444;
-
-  /* Accent channels for translucent glows */
-  --zf-accent-rgb: 0, 212, 200;
-  --zf-accent2-rgb: 34, 211, 238;
-  --zf-teal-rgb: 0, 212, 200;
-  --zf-amber-rgb: 245, 158, 11;
-
-  /* ---- Typography (Inter display + body, JetBrains Mono numeric) ---- */
-  --zf-font-display: "Inter", "Segoe UI", system-ui, sans-serif;
-  --zf-font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  /* ---- Typography (Inter display + body, JetBrains Mono technical) ---- */
+  --zf-font-display: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --zf-font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --zf-font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, Consolas, monospace;
 
-  /* ---- Radii (parent scale) ---- */
-  --zf-r-sm: 8px;      /* buttons, inputs */
-  --zf-r-md: 8px;      /* buttons, small cards */
-  --zf-r-lg: 16px;     /* cards */
-  --zf-r-xl: 20px;     /* modals, large panels */
-  --zf-r-pill: 100px;  /* badges, pills */
+  /* ---- Radii (Zinc / Industrial scale) ---- */
+  --zf-r-sm: 6px;
+  --zf-r-md: 8px;
+  --zf-r-lg: 14px;
+  --zf-r-xl: 20px;
+  --zf-r-pill: 9999px;
 
   /* ---- Spacing scale ---- */
   --zf-s-1: 4px;
@@ -70,32 +32,72 @@
   --zf-s-10: 128px;
 
   /* ---- Depth shadows ---- */
-  --zf-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
-  --zf-shadow-2: 0 8px 24px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.35);
-  --zf-shadow-3: 0 24px 64px rgba(0, 0, 0, 0.6), 0 8px 24px rgba(0, 0, 0, 0.45);
+  --zf-shadow-1: 0 1px 3px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.24);
+  --zf-shadow-2: 0 8px 24px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --zf-shadow-3: 0 24px 64px rgba(0, 0, 0, 0.6), 0 8px 24px rgba(0, 0, 0, 0.4);
 
-  /* ---- Teal glow (parent spec) ---- */
-  --zf-glow-teal: 0 0 80px rgba(0, 212, 200, 0.12);
-  --zf-glow-teal-sm: 0 0 30px rgba(0, 212, 200, 0.15);
-  --zf-glow: 0 0 0 1px rgba(0, 212, 200, 0.4), 0 0 30px rgba(0, 212, 200, 0.15);
-  --zf-glow-soft: 0 0 30px rgba(0, 212, 200, 0.15);
-
-  /* ---- Dark glass (parent spec) ---- */
-  --zf-glass-bg: rgba(9, 9, 11, 0.85);
-  --zf-glass-border: rgba(63, 63, 70, 0.5);
-  --zf-glass-blur: blur(20px) saturate(180%);
-
-  /* ---- Focus / selection ---- */
-  --zf-focus-ring: 0 0 0 3px rgba(0, 212, 200, 0.3);
-  --zf-selection: rgba(0, 212, 200, 0.25);
-
-  /* ---- Motion (parent easing, 150–400ms) ---- */
+  /* ---- Motion (150–400ms parent easing) ---- */
   --zf-ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --zf-dur-fast: 150ms;
-  --zf-dur: 250ms;
-  --zf-dur-slow: 400ms;
+  --zf-dur-fast: 120ms;
+  --zf-dur: 220ms;
+  --zf-dur-slow: 380ms;
 
-  /* ---- Layout ---- */
+  /* ---- Layout containers ---- */
   --zf-container: 1200px;
-  --zf-nav-h: 78px;
+  --zf-container-wide: 1360px;
+  --zf-nav-h: 74px;
+
+  /* ---- Semantic status colors ---- */
+  --zf-ok: #22c55e;
+  --zf-warn: #f59e0b;
+  --zf-err: #ef4444;
+  --zf-info: #3b82f6;
+
+  /* ---- Engineering status indicators ---- */
+  --zf-status-available: #22c55e;
+  --zf-status-development: #38bdf8;
+  --zf-status-beta: #818cf8;
+  --zf-status-preview: #f59e0b;
+  --zf-status-planned: #94a3b8;
+  --zf-status-limit: #f97316;
+
+  /* ---- Compatibility Aliases for Legacy and New Components ---- */
+  --zf-text-1: var(--zf-text-primary);
+  --zf-text-2: var(--zf-text-secondary);
+  --zf-text-3: var(--zf-text-muted);
+
+  --zf-mid: var(--zf-surface-panel);
+  --zf-surface-1: var(--zf-surface-panel);
+  --zf-surface-2: var(--zf-surface-panel-raised);
+  --zf-surface-3: var(--zf-surface-panel-raised);
+  --zf-surface-4: var(--zf-surface-panel-raised);
+  --zf-inset: var(--zf-surface-panel-sunken);
+
+  --zf-line: var(--zf-border-default);
+  --zf-line-strong: var(--zf-border-strong);
+  --zf-line-subtle: var(--zf-border-subtle);
+
+  --zf-teal: var(--zf-accent);
+  --zf-glow-teal: var(--zf-accent-glow);
+  --zf-glow-teal-sm: var(--zf-accent-glow);
+  --zf-glow: 0 0 0 1px var(--zf-accent), var(--zf-accent-glow);
+  --zf-glow-soft: var(--zf-accent-glow);
+
+  --zf-glass-bg: var(--zf-surface-glass);
+  --zf-glass-border: var(--zf-border-subtle);
+  --zf-glass-blur: blur(20px) saturate(180%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --zf-dur-fast: 0ms !important;
+    --zf-dur: 0ms !important;
+    --zf-dur-slow: 0ms !important;
+    --zf-ease: linear !important;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
 }
