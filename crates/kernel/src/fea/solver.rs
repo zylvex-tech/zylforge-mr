@@ -2251,6 +2251,8 @@ mod tests {
         }
         eprintln!("FEA cannot compute these frequencies (CG breakdown in subspace iteration).");
         eprintln!("Mass coefficient rho*V/20 is correct (verified by mass conservation).");
-        eprintln!("Required fix: CG preconditioner (ILU0/SSOR) or direct eigensolver for small problems.");
+        eprintln!(
+            "Required fix: CG preconditioner (ILU0/SSOR) or direct eigensolver for small problems."
+        );
     }
 }
