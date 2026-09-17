@@ -1386,6 +1386,23 @@ impl OcctShape {
         Ok(buf)
     }
 
+    /// Serialize this solid to an IGES byte buffer via OCCT's IGESControl_Writer.
+    pub fn to_iges_bytes(&self) -> KernelResult<Vec<u8>> {
+        let mut buf: Vec<u8> = Vec::new();
+        Solid::write_iges([&self.solid], &mut buf)
+            .map_err(|e| KernelError::Geometry(e.to_string()))?;
+        Ok(buf)
+    }
+
+    /// Load an IGES file and return the first solid shape.
+    pub fn load_iges(path: &Path) -> KernelResult<Self> {
+        let shapes = load_iges_multi(path)?;
+        Ok(shapes
+            .into_iter()
+            .next()
+            .expect("load_iges_multi guarantees at least one"))
+    }
+
     pub fn volume_mm3(&self) -> f64 {
         self.solid.volume().abs()
     }
@@ -1596,6 +1613,53 @@ pub fn load_step(path: &Path) -> KernelResult<OcctShape> {
         .into_iter()
         .next()
         .expect("load_step_multi guarantees at least one"))
+}
+
+/// Load a STEP payload from memory into a real OCCT shape.
+///
+/// Used by export paths that need to re-derive a B-Rep from bytes the parent
+/// already holds (e.g. IGES export, which needs the real topology rather than
+/// a triangulated mesh). Returns `Err` when the payload transfers zero solids.
+pub fn load_step_bytes(bytes: &[u8]) -> KernelResult<OcctShape> {
+    let shapes = load_step_bytes_multi(bytes)?;
+    Ok(shapes
+        .into_iter()
+        .next()
+        .expect("load_step_bytes_multi guarantees at least one"))
+}
+
+/// Load a STEP payload from memory, returning all solids.
+pub fn load_step_bytes_multi(bytes: &[u8]) -> KernelResult<Vec<OcctShape>> {
+    let mut cursor = std::io::Cursor::new(bytes);
+    let solids = Solid::read_step(&mut cursor).map_err(|e| KernelError::Geometry(e.to_string()))?;
+    if solids.is_empty() {
+        return Err(KernelError::Geometry(
+            "STEP payload contains no solids".into(),
+        ));
+    }
+    Ok(solids
+        .into_iter()
+        .map(|solid| OcctShape { solid })
+        .collect())
+}
+
+/// Load an IGES file and return all solid shapes.
+///
+/// Returns `Err(KernelError::Geometry)` when the file is missing, unreadable,
+/// or transfers zero solids.
+pub fn load_iges_multi(path: &Path) -> KernelResult<Vec<OcctShape>> {
+    if !path.exists() {
+        return Err(KernelError::Geometry(format!("File not found: {:?}", path)));
+    }
+    let mut file = std::fs::File::open(path).map_err(KernelError::Io)?;
+    let solids = Solid::read_iges(&mut file).map_err(|e| KernelError::Geometry(e.to_string()))?;
+    if solids.is_empty() {
+        return Err(KernelError::Geometry("IGES file contains no solids".into()));
+    }
+    Ok(solids
+        .into_iter()
+        .map(|solid| OcctShape { solid })
+        .collect())
 }
 
 /// Load a STEP file returning all solids (multi-body support).

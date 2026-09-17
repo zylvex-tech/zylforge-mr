@@ -557,6 +557,28 @@ fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
+// ---------------------------------------------------------------------------
+// IGES export/import (T2.1C)
+// ---------------------------------------------------------------------------
+
+/// Export a single OCCT shape to IGES bytes. The shape is converted through
+/// OCCT's IGESControl_Writer, which handles B-Rep → IGES entity mapping.
+/// IGES does not support face colors or metadata — geometry only.
+pub fn export_iges(
+    shape: &crate::geometry::occt_ffi::OcctShape,
+    _name: &str,
+) -> KernelResult<Vec<u8>> {
+    shape.to_iges_bytes()
+}
+
+/// Import an IGES file from disk and return the first solid shape.
+/// The IGES file is parsed by OCCT's IGESControl_Reader, which converts
+/// IGES entities back to B-Rep topology. Returns an error if the file
+/// contains no transferable solids.
+pub fn import_iges(path: &std::path::Path) -> KernelResult<crate::geometry::occt_ffi::OcctShape> {
+    crate::geometry::occt_ffi::OcctShape::load_iges(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
