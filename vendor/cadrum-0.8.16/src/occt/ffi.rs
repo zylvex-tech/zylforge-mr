@@ -42,6 +42,10 @@ mod ffi_bridge {
 		fn read_brep_stream(data: &[u8], out_consumed: &mut usize) -> UniquePtr<TopoDS_Shape>;
 		fn write_brep_stream(shape: &TopoDS_Shape, writer: &mut RustWriter) -> bool;
 
+		// IGES I/O — always available (not gated on CADRUM_COLOR).
+		fn read_iges_stream(reader: &mut RustReader) -> UniquePtr<TopoDS_Shape>;
+		fn write_iges_stream(shape: &TopoDS_Shape, writer: &mut RustWriter) -> bool;
+
 		// ==================== Shape Constructors ====================
 
 		fn make_half_space(ox: f64, oy: f64, oz: f64, nx: f64, ny: f64, nz: f64) -> UniquePtr<TopoDS_Shape>;

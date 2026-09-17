@@ -180,6 +180,28 @@ pub(super) fn write_brep<'a, W: Write>(solids: impl IntoIterator<Item = &'a Soli
 	Ok(())
 }
 
+/// Read solids from an IGES stream. IGES does not support face colors,
+/// so the colormap is always empty.
+pub(super) fn read_iges<R: Read>(reader: &mut R) -> Result<Vec<Solid>, Error> {
+	let mut rust_reader = RustReader::from_ref(reader);
+	let inner = ffi::read_iges_stream(&mut rust_reader);
+	if inner.is_null() {
+		return Err(Error::IgesReadFailed);
+	}
+	Ok(CompoundShape::from_raw(inner, Default::default(), Vec::new()).decompose())
+}
+
+/// Write solids to an IGES stream. IGES does not support face colors.
+pub(super) fn write_iges<'a, W: Write>(solids: impl IntoIterator<Item = &'a Solid>, writer: &mut W) -> Result<(), Error> {
+	let compound = CompoundShape::new(solids);
+	let mut rust_writer = RustWriter::from_ref(writer);
+	if ffi::write_iges_stream(compound.inner(), &mut rust_writer) {
+		Ok(())
+	} else {
+		Err(Error::IgesWriteFailed)
+	}
+}
+
 pub(super) fn mesh<'a>(solids: impl IntoIterator<Item = &'a Solid>, options: crate::traits::Tessellation) -> Result<crate::common::mesh::Mesh, Error> {
 	use crate::common::mesh::Mesh;
 	use glam::DVec3;

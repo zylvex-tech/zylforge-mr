@@ -10,6 +10,12 @@ pub enum Error {
 	/// STEP file write failed.
 	StepWriteFailed,
 
+	/// IGES file read failed (invalid format or corrupted data).
+	IgesReadFailed,
+
+	/// IGES file write failed.
+	IgesWriteFailed,
+
 	/// BRep file write failed.
 	BrepWriteFailed,
 
@@ -115,6 +121,8 @@ impl std::fmt::Display for Error {
 			Error::StepReadFailed => write!(f, "STEP read failed"),
 			Error::BrepReadFailed => write!(f, "BRep read failed"),
 			Error::StepWriteFailed => write!(f, "STEP write failed"),
+			Error::IgesReadFailed => write!(f, "IGES read failed"),
+			Error::IgesWriteFailed => write!(f, "IGES write failed"),
 			Error::BrepWriteFailed => write!(f, "BRep write failed"),
 			Error::TriangulationFailed => write!(f, "Triangulation failed"),
 			Error::BooleanOperationFailed => write!(f, "Boolean operation failed"),

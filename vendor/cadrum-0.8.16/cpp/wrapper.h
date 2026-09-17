@@ -87,6 +87,11 @@ std::unique_ptr<TopoDS_Shape> read_brep_stream(
     rust::Slice<const uint8_t> data, size_t& out_consumed);
 bool write_brep_stream(const TopoDS_Shape& shape, RustWriter& writer);
 
+// IGES I/O - always available (not gated on CADRUM_COLOR). IGESControl_Reader /
+// IGESControl_Writer come from TKDEIGES, which build.rs links unconditionally.
+std::unique_ptr<TopoDS_Shape> read_iges_stream(RustReader& reader);
+bool write_iges_stream(const TopoDS_Shape& shape, RustWriter& writer);
+
 // ==================== Shape Constructors ====================
 
 std::unique_ptr<TopoDS_Shape> make_half_space(

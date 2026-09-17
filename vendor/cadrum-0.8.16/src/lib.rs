@@ -256,6 +256,12 @@ impl Solid {
 	pub fn write_brep<'a, W: std::io::Write>(solids: impl IntoIterator<Item = &'a crate::Solid>, writer: &mut W) -> Result<(), Error> {
 		<Self as crate::traits::SolidStruct>::write_brep(solids, writer)
 	}
+	pub fn read_iges<R: std::io::Read>(reader: &mut R) -> Result<Vec<crate::Solid>, Error> {
+		<Self as crate::traits::SolidStruct>::read_iges(reader)
+	}
+	pub fn write_iges<'a, W: std::io::Write>(solids: impl IntoIterator<Item = &'a crate::Solid>, writer: &mut W) -> Result<(), Error> {
+		<Self as crate::traits::SolidStruct>::write_iges(solids, writer)
+	}
 	pub fn mesh<'a>(solids: impl IntoIterator<Item = &'a crate::Solid>, options: Tessellation) -> Result<Mesh, Error> {
 		<Self as crate::traits::SolidStruct>::mesh(solids, options)
 	}

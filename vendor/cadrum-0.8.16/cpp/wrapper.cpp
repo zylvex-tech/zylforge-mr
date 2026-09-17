@@ -104,13 +104,21 @@
 #include <STEPControl_Writer.hxx>
 #include <Message_ProgressRange.hxx>
 #endif
+#include <IGESControl_Reader.hxx>
+#include <IGESControl_Writer.hxx>
 #include <Message.hxx>
 
 // --- C++ standard library ---
 #include <istream>
 #include <ostream>
+#include <fstream>
+#include <filesystem>
+#include <chrono>
+#include <string>
+#include <system_error>
 #include <sstream>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <cstdint>
 #include <algorithm>
@@ -234,6 +242,89 @@ bool write_step_stream(const TopoDS_Shape& shape, RustWriter& writer) {
     return step_writer.WriteStream(os) == IFSelect_RetDone;
 }
 #endif // !CADRUM_COLOR
+
+// ==================== IGES I/O (always available) ====================
+
+std::unique_ptr<TopoDS_Shape> read_iges_stream(RustReader& reader) {
+    // IGES CANNOT be read from a stream in OCCT.
+    //
+    // IGESSelect_WorkLibrary implements ONLY the ReadFile(name, model, protocol)
+    // overload; it does NOT override ReadStream. Verify with:
+    //   dumpbin /symbols TKDEIGES.lib | findstr ReadStream   -> 0 matches
+    //   dumpbin /symbols TKDESTEP.lib | findstr ReadStream   -> symbol present
+    // (StepSelect_WorkLibrary DOES override it, which is why read_step_stream
+    // works and this one did not.)
+    //
+    // The inherited IFSelect_WorkLibrary::ReadStream is a stub that returns 1
+    // without reading anything; IFSelect_WorkSession::ReadStream maps any
+    // positive return to IFSelect_RetFail. So ReadStream could never succeed.
+    //
+    // IGES parsing is also intrinsically two-pass (build the Directory Entry
+    // table, then resolve the Parameter Data records), so it needs a seekable
+    // source. RustReadStreambuf is deliberately non-seekable (seekpos -> -1).
+    // Spooling to a temporary file is therefore the correct, and only, route.
+    //
+    // std::filesystem keeps this portable — no <windows.h> in the vendored fork.
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path tmp_dir = fs::temp_directory_path(ec);
+    if (ec) {
+        return nullptr;
+    }
+    const fs::path tmp_file_path =
+        tmp_dir / ("zylforge-iges-" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()) + ".igs");
+    const std::string tmp_file = tmp_file_path.string();
+
+    // Stream the Rust reader into the temp file, then close it before handing
+    // the path to OCCT (IGESControl_Reader opens the file itself).
+    bool spooled = false;
+    {
+        std::ofstream out(tmp_file, std::ios::binary | std::ios::trunc);
+        if (out) {
+            RustReadStreambuf sbuf(reader);
+            std::istream is(&sbuf);
+            out << is.rdbuf();
+            out.flush();
+            spooled = !out.bad();
+        }
+    }
+    if (!spooled) {
+        std::error_code rm_ec;
+        fs::remove(tmp_file_path, rm_ec);
+        return nullptr;
+    }
+
+    // Same leak-avoidance pattern as STEP: allocate on the heap and never free
+    // to avoid OCCT destructor crashes after a successful transfer.
+    auto* iges_reader = new IGESControl_Reader();
+    IFSelect_ReturnStatus status = iges_reader->ReadFile(tmp_file.c_str());
+    if (status != IFSelect_RetDone || iges_reader->NbRootsForTransfer() <= 0) {
+        std::error_code rm_ec;
+        fs::remove(tmp_file_path, rm_ec);
+        return nullptr;
+    }
+    iges_reader->TransferRoots(Message_ProgressRange());
+    {
+        std::error_code rm_ec;
+        fs::remove(tmp_file_path, rm_ec);
+    }
+
+    // iges_reader is intentionally leaked — same rationale as STEP reader.
+    return std::make_unique<TopoDS_Shape>(
+        try_sew_orphan_faces(iges_reader->OneShape(), nullptr));
+}
+
+bool write_iges_stream(const TopoDS_Shape& shape, RustWriter& writer) {
+    RustWriteStreambuf sbuf(writer);
+    std::ostream os(&sbuf);
+    IGESControl_Writer iges_writer;
+    if (!iges_writer.AddShape(shape)) {
+        return false;
+    }
+    iges_writer.ComputeModel();
+    return iges_writer.Write(os);
+}
 
 std::unique_ptr<TopoDS_Shape> read_brep_stream(
     rust::Slice<const uint8_t> data, size_t& out_consumed)

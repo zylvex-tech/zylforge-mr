@@ -736,6 +736,10 @@ pub trait SolidStruct: Sized + Clone + Transform {
 	fn write_brep<'a, W: std::io::Write>(solids: impl IntoIterator<Item = &'a Self>, writer: &mut W) -> Result<(), Error>
 	where
 		Self: 'a;
+	fn read_iges<R: std::io::Read>(reader: &mut R) -> Result<Vec<Self>, Error>;
+	fn write_iges<'a, W: std::io::Write>(solids: impl IntoIterator<Item = &'a Self>, writer: &mut W) -> Result<(), Error>
+	where
+		Self: 'a;
 	fn mesh<'a>(solids: impl IntoIterator<Item = &'a Self>, options: Tessellation) -> Result<Mesh, Error>
 	where
 		Self: 'a;

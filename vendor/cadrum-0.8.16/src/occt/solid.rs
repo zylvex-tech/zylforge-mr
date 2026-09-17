@@ -659,6 +659,17 @@ impl SolidStruct for Solid {
 		super::io::write_brep(solids, writer)
 	}
 
+	fn read_iges<R: std::io::Read>(reader: &mut R) -> Result<Vec<Self>, Error> {
+		super::io::read_iges(reader)
+	}
+
+	fn write_iges<'a, W: std::io::Write>(solids: impl IntoIterator<Item = &'a Self>, writer: &mut W) -> Result<(), Error>
+	where
+		Self: 'a,
+	{
+		super::io::write_iges(solids, writer)
+	}
+
 	fn mesh<'a>(solids: impl IntoIterator<Item = &'a Self>, options: crate::traits::Tessellation) -> Result<crate::common::mesh::Mesh, Error>
 	where
 		Self: 'a,
