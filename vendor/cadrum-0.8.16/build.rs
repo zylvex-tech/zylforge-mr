@@ -188,6 +188,57 @@ fn apply_compiler_flags(mut apply: impl FnMut(&str)) {
 	}
 }
 
+/// Materialise an include root that satisfies `#include "cadrum/..."` without a
+/// symlink, so header resolution cannot depend on Windows symlink privilege.
+///
+/// Returns a directory that contains a child directory named `cadrum` whose
+/// contents mirror the crate's hand-written headers (`cpp/`). Only headers are
+/// copied; the destination is entirely inside `OUT_DIR`.
+///
+/// Copying is strictly additive towards the source tree: every read is from
+/// `manifest_dir` and every write is under `out_dir`. No path derived here can
+/// resolve back into the source tree, so a failed write cannot delete a
+/// source-controlled file — which is precisely the failure mode in cxx's own
+/// `best_effort_copy_headers` fallback.
+fn materialize_include_root(manifest_dir: &Path, out_dir: &Path) -> PathBuf {
+	let root = out_dir.join("cadrum-include");
+	let dst_cpp = root.join("cadrum").join("cpp");
+	let src_cpp = manifest_dir.join("cpp");
+
+	let _ = std::fs::create_dir_all(&dst_cpp);
+
+	// Copy every header in `cpp/`, flat (the include string only addresses
+	// `cadrum/cpp/<name>`, and `cpp/` is not nested today). Copy to a temp name and
+	// rename into place so a concurrent/stale reader never sees a truncated header.
+	if let Ok(entries) = std::fs::read_dir(&src_cpp) {
+		for entry in entries.flatten() {
+			let src = entry.path();
+			if !src.is_file() {
+				continue;
+			}
+			let is_header = matches!(
+				src.extension().and_then(|e| e.to_str()),
+				Some("h") | Some("hh") | Some("hpp")
+			);
+			if !is_header {
+				continue;
+			}
+			let Some(name) = src.file_name() else { continue };
+			let dst = dst_cpp.join(name);
+			let tmp = dst_cpp.join(format!(".{}.tmp", name.to_string_lossy()));
+			if std::fs::copy(&src, &tmp).is_ok() {
+				let _ = std::fs::remove_file(&dst);
+				let _ = std::fs::rename(&tmp, &dst);
+			}
+		}
+	}
+
+	// Re-run the build script when a header changes, so the mirror stays current.
+	println!("cargo:rerun-if-changed={}", src_cpp.display());
+
+	root
+}
+
 fn link_occt_libraries(occt_include: &Path, occt_lib_dir: &Path, target: &str) {
 	println!("cargo:rustc-link-search=native={}", occt_lib_dir.display());
 	for lib in OCC_LIBS {
@@ -216,8 +267,49 @@ fn link_occt_libraries(occt_include: &Path, occt_lib_dir: &Path, target: &str) {
 		println!("cargo:rustc-link-arg=-static");
 	}
 
+	// Hand-written headers consumed as `#include "cadrum/..."` must resolve without
+	// depending on cxx's `<out>/cxxbridge/crate/<prefix>` symlink.
+	//
+	// `cxx-build` normally exposes the crate root by symlinking
+	// `<out>/cxxbridge/crate/cadrum` -> CARGO_MANIFEST_DIR. On Windows that symlink
+	// needs Developer Mode or elevation; when it fails, cxx (1.0.199, lib.rs:371-379)
+	// falls back to `best_effort_copy_headers`, which `remove_file`s each destination
+	// before copying. Those destinations resolve back *through* the symlink into the
+	// vendored source tree, so the fallback can delete real source files (notably
+	// `cpp/wrapper.h`) and then silently fails to copy them back.
+	//
+	// The include string `cadrum/cpp/wrapper.h` needs an include root that contains a
+	// directory literally named `cadrum` whose contents are the crate root. cxx builds
+	// that pairing with a symlink; we instead materialise it as a real directory under
+	// OUT_DIR, populated by copying from the source tree.
+	//
+	// Why this is safe (unlike cxx's fallback): the destination lives entirely inside
+	// OUT_DIR and we copy *into* it. We never `remove_file` a path that can resolve
+	// back into the source tree, so a failed or interrupted build cannot damage
+	// source-controlined files. `cpp/wrapper.h` stays the single source of truth.
+	//
+	// Note: this deliberately does NOT use `CFG.exported_header_dirs`; cxx rejects
+	// that unless the crate declares a `links` key (`ExportedDirsWithoutLinks`), and a
+	// `links` key would also constrain cargo's build-script ordering and the crate's
+	// linkage model. A plain `-I` on the `cc::Build` needs neither.
+	//
+	// See docs/audit/T2_1B_R2_DURABLE_CXX_BRIDGE_CLOSURE.md.
+	let manifest_dir = PathBuf::from(
+		env::var_os("CARGO_MANIFEST_DIR")
+			.expect("CARGO_MANIFEST_DIR is always set by cargo for build scripts"),
+	);
+	let out_dir = PathBuf::from(
+		env::var_os("OUT_DIR").expect("OUT_DIR is always set by cargo for build scripts"),
+	);
+	let header_root = materialize_include_root(&manifest_dir, &out_dir);
+
 	let mut build = cxx_build::bridge("src/occt/ffi.rs");
-	build.file("cpp/wrapper.cpp").include(occt_include).std("c++17").define("_USE_MATH_DEFINES", None);
+	build
+		.file("cpp/wrapper.cpp")
+		.include(occt_include)
+		.include(&header_root)
+		.std("c++17")
+		.define("_USE_MATH_DEFINES", None);
 
 	apply_compiler_flags(|s| {
 		build.flag(s);
