@@ -691,4 +691,64 @@ mod tests {
         // CRC-32 of "hello" is 0x3610a686.
         assert_eq!(crc32(b"hello"), 0x3610a686);
     }
+
+    /// The desktop "Export IGES" command's data path, minus the Tauri
+    /// plumbing: a document body's STEP payload is re-derived into a shape,
+    /// written to a real `.igs` file, and read back. This is the only place
+    /// `interop::export_iges` / `import_iges` are exercised, and it pins the
+    /// file a user actually gets - not just the in-memory bytes.
+    #[test]
+    fn a_document_body_exports_to_a_real_iges_file_and_round_trips() {
+        use crate::geometry::occt_ffi::{load_step_bytes, BooleanOp, OcctShape};
+
+        // A modelled part: a plate with a through hole.
+        let plate = OcctShape::make_box(60.0, 40.0, 8.0).expect("plate");
+        let hole = OcctShape::make_cylinder(5.0, 24.0)
+            .expect("hole")
+            .translate_by(30.0, 20.0, -8.0);
+        let part = plate
+            .boolean_with(BooleanOp::Subtract, &hole)
+            .expect("drill");
+        let expected_volume = part.volume_mm3();
+
+        // What a DocumentBody holds, and what the command re-derives from it.
+        let step_bytes = part.to_step_bytes().expect("STEP serialization");
+        let shape = load_step_bytes(&step_bytes).expect("re-derive from STEP");
+
+        let iges = export_iges(&shape, "part").expect("IGES export");
+        assert!(!iges.is_empty(), "IGES export produced zero bytes");
+
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "zylforge-interop-iges-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("part.igs");
+        std::fs::write(&path, &iges).unwrap();
+
+        // The bytes on disk must be a real IGES document, not just any bytes.
+        let text = String::from_utf8_lossy(&iges);
+        assert!(
+            text.contains("S      1"),
+            "an IGES file must carry a Start section"
+        );
+
+        let reimported = import_iges(&path).expect("IGES import");
+        let actual_volume = reimported.volume_mm3();
+        let rel_err = (actual_volume - expected_volume).abs() / expected_volume;
+        assert!(
+            rel_err < 0.001,
+            "IGES volume must survive within 0.1%: {actual_volume} vs {expected_volume}"
+        );
+        assert!(
+            reimported.is_watertight(),
+            "the re-imported solid must be watertight"
+        );
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
