@@ -144,12 +144,12 @@ zylforge-mr/
 # Build first: geometry tests spawn the zylforge-step-parser binary
 cargo build --workspace
 
-# Kernel tests. Measured 2026-09-17 on Windows: 620 pass, 2 fail
-# (622 total across lib + integration). The 2 failures are IGES round-trip
-# geometry fidelity, not infrastructure: both shapes now import (a box
-# round-trips at 0.0000% volume error), but a filleted boolean part drifts
-# 2.2555% against a 2% assertion. The assertion was NOT loosened to hide it.
-# See docs/audit/T2_1B_R2_DURABLE_CXX_BRIDGE_CLOSURE.md §9.
+# Kernel tests. Measured 2026-09-17 on Windows (final regression, committed
+# tree): 608 pass, 1 fail of 609 lib tests. The single failure is IGES
+# round-trip geometry fidelity, not infrastructure: both shapes now import
+# (a box round-trips at 0.0000% volume error), but a filleted boolean part
+# drifts 2.2555% against a 2% assertion. The assertion was NOT loosened to
+# hide it. See docs/audit/T2_1B_R2_DURABLE_CXX_BRIDGE_CLOSURE.md §9.
 cargo test -p zylforge-kernel --lib
 
 # Daemon tests (6: ops list, provenance hash, distance, serialization)
