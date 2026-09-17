@@ -3,17 +3,12 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State};
 use zylforge_kernel::{
-    ai::AiRuntime,
     approval::ApprovalAuthority,
     constraint::EvaluationSet,
-    decision::{
-        DecisionAction, DecisionAuthority, DecisionLog, DecisionProjectContext, DecisionSnapshot,
-    },
-    geometry::{GeometryEngine, ShapeHandle},
-    init as kernel_init,
+    decision::{DecisionAction, DecisionLog, DecisionProjectContext, DecisionSnapshot},
+    geometry::ShapeHandle,
     institution::SystemRole,
     plan::ApprovedOperation,
 };
@@ -28,41 +23,6 @@ pub use commands::util::serialize_shape_data_with_volume;
 pub use commands::util::unix_time_ms;
 pub use commands::util::{prepare_export_target, resolve_export_path};
 use commands::*;
-
-/// The Phase 7 session project context: which project the desktop session is
-/// currently bound to. Set when a project document is saved or opened. The
-/// authoritative source-geometry fingerprint is computed natively from the
-/// loaded shape's source file at decision-record time — never supplied by the
-/// renderer.
-#[derive(Debug, Clone)]
-struct SessionProjectContext {
-    project_id: String,
-}
-
-struct AppState {
-    geometry: Mutex<GeometryEngine>,
-    ai: Arc<Mutex<AiRuntime>>,
-    loaded_shape: Mutex<Option<ShapeHandle>>,
-    /// Phase 2A stateful document: persists created/transformed bodies across
-    /// chat turns so "translate the active body" operates on what was built
-    /// earlier, not a fresh empty scene.
-    geometry_document: Mutex<zylforge_kernel::plan::GeometryDocument>,
-    approval_authority: ApprovalAuthority,
-    /// Phase 5: the native engineering-decision authority context (current
-    /// human role). The role is NEVER taken from a decision payload — only from
-    /// this context, established through the authority lifecycle command.
-    decision_authority: Mutex<DecisionAuthority>,
-    /// Phase 7: the session project context (project id of the last saved /
-    /// opened project). None when no project document is active this session.
-    session_project: Mutex<Option<SessionProjectContext>>,
-    /// The student model of record: the persisted feature list each authored feature
-    /// appends to. Kept in the native layer so the renderer cannot rewrite
-    /// provenance — it can only request that a feature be authored, and the kernel
-    /// decides what origin gets stamped.
-    session_model: Mutex<zylforge_kernel::model::Model>,
-    /// Two-stack undo/redo for geometry state navigation (Gate 5).
-    undo_stack: Mutex<zylforge_kernel::plan::undo::UndoRedoStack>,
-}
 
 #[tauri::command]
 fn get_kernel_status() -> String {
@@ -1803,32 +1763,11 @@ fn interop_export_iges_file(state: State<'_, AppState>, path: String) -> Result<
 }
 
 fn main() {
-    // Initialize kernel
-    if let Err(e) = kernel_init() {
-        eprintln!("Kernel init failed: {}", e);
-        std::process::exit(1);
-    }
+    startup::init_kernel_or_exit();
 
     tauri::Builder::default()
         .setup(|app| {
-            // Initialize shared state
-            let geometry = GeometryEngine::new().map_err(|e| e.to_string())?;
-            let ai = AiRuntime::new();
-
-            app.manage(AppState {
-                geometry: Mutex::new(geometry),
-                ai: Arc::new(Mutex::new(ai)),
-                loaded_shape: Mutex::new(None),
-                geometry_document: Mutex::new(zylforge_kernel::plan::GeometryDocument::default()),
-                approval_authority: ApprovalAuthority::generate(),
-                decision_authority: Mutex::new(DecisionAuthority::default()),
-                session_project: Mutex::new(None),
-                session_model: Mutex::new(zylforge_kernel::model::Model::new(
-                    zylforge_kernel::model::ModelId::from_string("session-model"),
-                )),
-                undo_stack: Mutex::new(zylforge_kernel::plan::undo::UndoRedoStack::default()),
-            });
-
+            app.manage(startup::build_app_state()?);
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())

@@ -21,6 +21,7 @@ pub use geometry::*;
 pub use institution::*;
 pub use measurement::*;
 pub use projects::*;
+pub use startup::*;
 pub use store::*;
 pub use window::*;
 

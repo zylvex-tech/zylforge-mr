@@ -1,2 +1,83 @@
-//! Application startup, AppState definition, and kernel initialization.
-//! TODO: Extract from main.rs
+//! Application startup, the shared [`AppState`], and kernel initialization.
+//!
+//! Extracted from `main.rs`, which had grown past 3,300 lines. The state every
+//! command depends on now lives in one place, leaving `main.rs` with the Tauri
+//! builder and the command definitions.
+
+use std::sync::{Arc, Mutex};
+use zylforge_kernel::{
+    ai::AiRuntime,
+    approval::ApprovalAuthority,
+    decision::DecisionAuthority,
+    geometry::{GeometryEngine, ShapeHandle},
+    init as kernel_init,
+};
+
+/// The Phase 7 session project context: which project the desktop session is
+/// currently bound to. Set when a project document is saved or opened. The
+/// authoritative source-geometry fingerprint is computed natively from the
+/// loaded shape's source file at decision-record time — never supplied by the
+/// renderer.
+#[derive(Debug, Clone)]
+pub struct SessionProjectContext {
+    pub project_id: String,
+}
+
+/// Everything the Tauri command surface shares.
+pub struct AppState {
+    pub geometry: Mutex<GeometryEngine>,
+    pub ai: Arc<Mutex<AiRuntime>>,
+    pub loaded_shape: Mutex<Option<ShapeHandle>>,
+    /// Phase 2A stateful document: persists created/transformed bodies across
+    /// chat turns so "translate the active body" operates on what was built
+    /// earlier, not a fresh empty scene.
+    pub geometry_document: Mutex<zylforge_kernel::plan::GeometryDocument>,
+    pub approval_authority: ApprovalAuthority,
+    /// Phase 5: the native engineering-decision authority context (current
+    /// human role). The role is NEVER taken from a decision payload — only from
+    /// this context, established through the authority lifecycle command.
+    pub decision_authority: Mutex<DecisionAuthority>,
+    /// Phase 7: the session project context (project id of the last saved /
+    /// opened project). None when no project document is active this session.
+    pub session_project: Mutex<Option<SessionProjectContext>>,
+    /// The student model of record: the persisted feature list each authored
+    /// feature appends to. Kept in the native layer so the renderer cannot
+    /// rewrite provenance — it can only request that a feature be authored, and
+    /// the kernel decides what origin gets stamped.
+    pub session_model: Mutex<zylforge_kernel::model::Model>,
+    /// Two-stack undo/redo for geometry state navigation (Gate 5).
+    pub undo_stack: Mutex<zylforge_kernel::plan::undo::UndoRedoStack>,
+}
+
+/// Initialize the kernel. Nothing in the app works without it, so a failure is
+/// fatal — this preserves the behaviour that previously lived inline in `main`.
+pub fn init_kernel_or_exit() {
+    if let Err(e) = kernel_init() {
+        eprintln!("Kernel init failed: {e}");
+        std::process::exit(1);
+    }
+}
+
+/// Build the shared application state.
+///
+/// Fallible on purpose: the geometry engine can fail to start, and the Tauri
+/// setup hook turns that into a startup error rather than a half-initialized
+/// app that fails later in a confusing way.
+pub fn build_app_state() -> Result<AppState, String> {
+    let geometry = GeometryEngine::new().map_err(|e| e.to_string())?;
+    let ai = AiRuntime::new();
+
+    Ok(AppState {
+        geometry: Mutex::new(geometry),
+        ai: Arc::new(Mutex::new(ai)),
+        loaded_shape: Mutex::new(None),
+        geometry_document: Mutex::new(zylforge_kernel::plan::GeometryDocument::default()),
+        approval_authority: ApprovalAuthority::generate(),
+        decision_authority: Mutex::new(DecisionAuthority::default()),
+        session_project: Mutex::new(None),
+        session_model: Mutex::new(zylforge_kernel::model::Model::new(
+            zylforge_kernel::model::ModelId::from_string("session-model"),
+        )),
+        undo_stack: Mutex::new(zylforge_kernel::plan::undo::UndoRedoStack::default()),
+    })
+}
