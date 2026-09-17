@@ -100,6 +100,9 @@ inside a green API change.
 - Run on the **committed tree** (`target-r2b`, `CARGO_INCREMENTAL=0`):
   kernel lib = **608 passed, 1 failed** (the IGES modelled-part fidelity
   test). README corrected to this measured number. No other regression.
+- **Superseded (see §13b):** after the IGES writer was fixed, the same
+  suite reports **609 passed, 0 failed** (serial, `--test-threads=1`).
+  The 608/1 figure stands as the pre-fix baseline.
 
 ## 11. Push (Gate 10)
 - `git push origin main` → `15c212a..f7dc414` (fast-forward). **No `--force`,
@@ -114,7 +117,46 @@ inside a green API change.
 - `a_box_round_trips_through_iges` — PASS (0.0000% volume error)
 - `iges_export_is_byte_reproducible_across_runs` — PASS
 - `malformed_iges_is_rejected_without_crashing` — PASS
-- `a_modelled_part_round_trips_through_iges` — **FAIL** (2.2555% vs 2%)
+- `a_modelled_part_round_trips_through_iges` — **PASS** (0.0000% volume
+  error; was FAIL at 2.2555% — root cause and fix in §13b)
+
+## 13b. IGES modelled-part fidelity — ROOT CAUSE FOUND AND FIXED
+
+The 2.2555% drift was **not** inherent IGES lossiness (the earlier
+assumption) and **not** an over-tight assertion. It was a writer-mode
+defect.
+
+- `vendor/cadrum-0.8.16/cpp/wrapper.cpp` built the writer as
+  `IGESControl_Writer iges_writer;`. Per OCCT 8.0.0's
+  `IGESControl_Writer.hxx`, that default constructor selects **FACE mode**
+  (`theModecr = 0`): the solid is written as a bag of loose faces with no
+  B-Rep topology.
+- On re-import the loose faces must be re-sewn (`try_sew_orphan_faces`),
+  and the reconstruction drifted — the re-imported hole came back at
+  exactly 1/3 of its true volume: 18990.560 mm³ vs the true
+  18571.681 mm³.
+- **Fix (one line):** write in **BRep mode** — `IGESControl_Writer("MM", 1)`.
+  The file then carries a real `MANIFOLD_SOLID_BREP`, the reader sees a
+  solid, and `try_sew_orphan_faces` takes its documented zero-overhead
+  pass-through.
+
+Measured after the fix (same test, same geometry):
+
+```
+Original volume:  18571.681 mm3
+Reimported volume:18571.681 mm3
+Relative error:   0.0000%
+```
+
+The test's tolerance was also **tightened** from 2% to 0.1% and its
+comments corrected: the old 2% bound rested on the false premise that
+"IGES is lossier than STEP". With BRep mode the round trip is exact, so
+the tight bound now guards against a regression to FACE mode (which
+measures ~2.26%).
+
+Also fixed the same session: IGES export is now reachable from the desktop
+UI (an "Export IGES" button beside "Export STEP"), closing the last gap
+that made the format unusable in practice.
 
 ## 14. CI status — CORRECTED (was overstated as "red by construction")
 - The repo **already has** a working Windows pipeline: `build-windows.yml`
@@ -142,8 +184,9 @@ inside a green API change.
   `cc`/`link` resolve to the latter — ABI hazard, unpinned.
 - **rustc 1.97.1 ICE** in `encode_metadata` recompiling `cadrum` with
   incremental. Workaround applied in CI: `CARGO_INCREMENTAL=0`.
-- IGES desktop command is registered/compiles but **not yet called by any
-  frontend control** — export UI exposes STEP only.
+- IGES desktop command is registered/compiles **and is now called by the
+  "Export IGES" button** in the workbench UI (was: not called by any
+  frontend control).
 
 ## 17. Forbidden-words compliance
 - This report does **not** claim `production-ready`, `complete`, `fully
@@ -157,31 +200,43 @@ inside a green API change.
 
 ### GREEN (verified this session)
 - CXX/cadrum bridge header resolution — symlink-free, non-destructive.
-- cadrum IGES read/write (box round-trip 0.0000%).
+- cadrum IGES read/write — **box AND modelled part round-trip at 0.0000%**
+  after the BRep-mode writer fix (§13b).
+- Kernel lib regression: **609 passed, 0 failed** (serial, `--test-threads=1`).
 - Kernel IGES API (`to_iges_bytes`, `load_iges`, `load_step_bytes`, interop).
-- Desktop IGES IPC command — compiles, registered in the handler list.
+- Desktop IGES export — file-based command registered AND wired to an
+  "Export IGES" button in the workbench UI.
 - `cargo fmt` / `clippy` / `check --workspace` / desktop `check` — PASS.
-- Frontend 569 tests, `tsc`, `vite build` — PASS.
+- Frontend **574** tests, `tsc` — PASS.
 - iOS nested-repo duplication — resolved, no data loss.
 - Repository converged and pushed, fast-forward, no force.
 
 ### NOT GREEN (open, named, not hidden)
-- IGES modelled-part fidelity: 2.2555% drift vs 2% assertion (1 kernel test
-  fails). Real geometry question, left open.
+- ~~IGES modelled-part fidelity~~ — **RESOLVED** (§13b): the root cause was
+  the writer's default FACE mode; BRep mode round-trips at 0.0000%.
+- ~~IGES export not reachable from the UI~~ — **RESOLVED**: wired to an
+  "Export IGES" button.
+- Parallel OCCT tests are **not safe**: `cargo test -p zylforge-kernel
+  --lib` with the default thread pool hit a `STATUS_ACCESS_VIOLATION`
+  (0xC0000005) mid-run. Serial (`--test-threads=1`) is reliable and is how
+  the 609/0 above was obtained. Treat the parallel crash as a pre-existing
+  hazard (needs a global OCCT I/O lock), not a test failure.
+- No IGES file has yet been written from a *running* GUI — the button is
+  verified by typecheck, tests, and a compiling command, not a real click.
 - CI red job **fixed this session** (see item 14): `ci.yml` is now
   frontend-only on Linux; the Windows pipeline builds installers.
 - Cold-clone OCCT reproducibility: mitigated by cadrum's prebuilt download in
   CI, but a from-source build is not wired in.
 - Dual MSVC toolchain unpinned; rustc 1.97.1 ICE requires `CARGO_INCREMENTAL=0`
   (now set in CI).
-- IGES export is not yet reachable from the UI.
 - macOS / Xcode / iOS build: **NOT YET VERIFIED** (no Apple hardware in this
   environment). iOS repo is clean and pushed, but a build was not run here.
 
 ### NOT PRODUCTION-READY
 No part of Zylforge is production-ready today: release provenance exists for
-STEP, but OCCT build reproducibility, CI, cross-platform builds, and the IGES
-fidelity gap are all open.
+STEP, and IGES export now round-trips exactly and is reachable from the UI,
+but OCCT build reproducibility, CI, cross-platform builds, and the
+parallel-OCCT stability hazard are still open.
 
 ---
 
@@ -205,10 +260,11 @@ You have AWS and Cloudflare. To get a running, distributable product:
    certificates. The `zylforge-verify` binary stays offline (Raspberry Pi /
    air-gapped shop floor) — that is your differentiator, keep it out of the
    network path.
-5. **Expose IGES in the UI.** Wire `interop_export_iges` into the desktop
-   export panel next to STEP (small, safe change). Then close or formally
-   downgrade the T2.1C modelled-part assertion after deciding the acceptable
-   fidelity band for IGES (it is inherently lossier than STEP).
+5. ~~**Expose IGES in the UI.**~~ **DONE.** The "Export IGES" button is
+   wired beside STEP, and the T2.1C fidelity question is closed at the root:
+   the writer now uses BRep mode and round-trips at 0.0000%, so the
+   assertion was *tightened* (2% → 0.1%) rather than loosened. Remaining:
+   observe one real export from the running GUI.
 6. **Close the macOS/iOS gap explicitly.** The iOS repo is pushed but unbuilt
    here. Either run its Codemagic `ios-build-test` workflow or state iOS as
    NOT VERIFIED in the README until a mac build is observed.

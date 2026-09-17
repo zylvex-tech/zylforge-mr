@@ -2667,8 +2667,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// A modelled part (boolean + fillet) must round-trip through IGES.
-    /// IGES conversion is lossier than STEP, so the tolerance is looser.
+    /// A modelled part (boolean subtract) must round-trip through IGES.
+    /// With the writer in BRep mode the solid's boundary representation
+    /// transfers exactly, so this round trip is held to a tight bound.
     #[test]
     fn a_modelled_part_round_trips_through_iges() {
         let plate = OcctShape::make_box(60.0, 40.0, 8.0).expect("plate");
@@ -2697,10 +2698,13 @@ mod tests {
         eprintln!("Reimported volume:{actual_volume:.3} mm3");
         eprintln!("Relative error:   {:.4}%", rel_err * 100.0);
 
-        // IGES transfers trimmed surfaces; small volume drift is expected.
+        // BRep mode carries the solid topology, so the volume is preserved
+        // exactly. A regression to the default FACE mode (loose faces that
+        // must be re-sewn) measured ~2.26% drift here, so this tight bound
+        // is what catches that regression.
         assert!(
-            rel_err < 0.02,
-            "modelled-part volume must survive IGES within 2%: {actual_volume} vs {expected_volume}",
+            rel_err < 0.001,
+            "modelled-part volume must survive IGES within 0.1%: {actual_volume} vs {expected_volume}",
         );
         let _ = std::fs::remove_dir_all(dir);
     }

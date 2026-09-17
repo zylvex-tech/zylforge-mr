@@ -318,7 +318,15 @@ std::unique_ptr<TopoDS_Shape> read_iges_stream(RustReader& reader) {
 bool write_iges_stream(const TopoDS_Shape& shape, RustWriter& writer) {
     RustWriteStreambuf sbuf(writer);
     std::ostream os(&sbuf);
-    IGESControl_Writer iges_writer;
+    // BRep mode (theModecr = 1) writes the solid's full boundary
+    // representation (MANIFOLD_SOLID_BREP), not a bag of loose faces.
+    // The default constructor selects FACE mode (theModecr = 0, per
+    // IGESControl_Writer.hxx), which drops the solid topology: the faces
+    // must then be re-sewn on import and the reconstruction drifts
+    // (measured: a drilled plate lost 2.26% of its volume). In BRep mode
+    // the reader sees a real solid and try_sew_orphan_faces takes its
+    // zero-overhead pass-through, so the geometry round-trips exactly.
+    IGESControl_Writer iges_writer("MM", 1);
     if (!iges_writer.AddShape(shape)) {
         return false;
     }
