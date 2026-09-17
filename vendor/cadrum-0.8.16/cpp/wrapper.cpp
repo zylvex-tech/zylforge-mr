@@ -125,6 +125,8 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <array>
+#include <mutex>
+#include <atomic>
 
 namespace cadrum {
 
@@ -245,7 +247,15 @@ bool write_step_stream(const TopoDS_Shape& shape, RustWriter& writer) {
 
 // ==================== IGES I/O (always available) ====================
 
+// OCCT's IGES reader/writer mutate process-global state - Interface_Static
+// parameters (unit, BRep mode) and the default messenger - so two threads
+// doing IGES I/O at once is a data race. It surfaces as a
+// STATUS_ACCESS_VIOLATION when the kernel tests run in parallel. Serialise
+// the whole operation, spooling included, behind one process-wide lock.
+static std::mutex occt_iges_io_mutex;
+
 std::unique_ptr<TopoDS_Shape> read_iges_stream(RustReader& reader) {
+    const std::lock_guard<std::mutex> iges_io_lock(occt_iges_io_mutex);
     // IGES CANNOT be read from a stream in OCCT.
     //
     // IGESSelect_WorkLibrary implements ONLY the ReadFile(name, model, protocol)
@@ -271,9 +281,13 @@ std::unique_ptr<TopoDS_Shape> read_iges_stream(RustReader& reader) {
     if (ec) {
         return nullptr;
     }
-    const fs::path tmp_file_path =
-        tmp_dir / ("zylforge-iges-" + std::to_string(
-            std::chrono::steady_clock::now().time_since_epoch().count()) + ".igs");
+    // The spool name must be unique per call: the clock tick alone is not
+    // enough, since two processes can land on the same tick and truncate
+    // each other's spool mid-parse. Add a process-local sequence number.
+    static std::atomic<uint64_t> iges_spool_seq{0};
+    const fs::path tmp_file_path = tmp_dir / ("zylforge-iges-" + std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count()) + "-" +
+        std::to_string(iges_spool_seq.fetch_add(1, std::memory_order_relaxed)) + ".igs");
     const std::string tmp_file = tmp_file_path.string();
 
     // Stream the Rust reader into the temp file, then close it before handing
@@ -316,6 +330,7 @@ std::unique_ptr<TopoDS_Shape> read_iges_stream(RustReader& reader) {
 }
 
 bool write_iges_stream(const TopoDS_Shape& shape, RustWriter& writer) {
+    const std::lock_guard<std::mutex> iges_io_lock(occt_iges_io_mutex);
     RustWriteStreambuf sbuf(writer);
     std::ostream os(&sbuf);
     // BRep mode (theModecr = 1) writes the solid's full boundary

@@ -158,6 +158,51 @@ Also fixed the same session: IGES export is now reachable from the desktop
 UI (an "Export IGES" button beside "Export STEP"), closing the last gap
 that made the format unusable in practice.
 
+## 13c. IGES I/O thread-safety — data race found and fixed
+
+While stress-testing the fidelity fix, the IGES test group crashed with
+`STATUS_ACCESS_VIOLATION` (0xC0000005) in 3 of 6 parallel runs.
+
+- **Cause:** OCCT's `IGESControl_Reader`/`IGESControl_Writer` mutate
+  process-global state (the `Interface_Static` unit / BRep-mode parameters
+  and the default messenger). Two threads doing IGES I/O at once is a data
+  race. The spool file name (`zylforge-iges-<steady_clock tick>.igs`) was
+  also only tick-unique, so two callers on the same tick could truncate
+  each other's spool mid-parse.
+- **Fix:** one process-wide `std::mutex` around `read_iges_stream` /
+  `write_iges_stream`, plus a process-local sequence number in the spool
+  name (the mutex covers in-process; the sequence number also covers the
+  cross-process case, since the isolated worker is a separate process).
+- **Verified:** 6/6 clean stress runs (was 3/6 crashing), and **0 segfaults
+  across 3 full parallel suite runs**.
+
+## 13d. Worker timeouts — the 5 s budget was too tight
+
+With the crash gone, parallel runs still failed — on **timing, not
+correctness**. The isolated geometry worker had a hard 5 s budget, and the
+child must map the vendored OCCT libraries (tens of MB) before it does any
+geometry; on a cold cache or a loaded machine that alone can take seconds.
+Measured 3, 3 and 7 failures across three parallel runs, every one of them
+`geometry worker timed out after 5s`; one even fired in a full serial run.
+
+**Fix:** `crates/kernel/src/geometry/isolated_parser.rs` — the worker budget
+is now 15 s (was 5 s) and the file budget 15 s, or 30 s for files ≥ 50 MB
+(was 5 s / 10 s). The timeout still bounds a genuine hang; it is no longer
+tight enough to fire on a slow start. Still overridable via
+`ZYLFORGE_STEP_TIMEOUT_SECONDS`.
+
+**Verified after the fix — both modes green:**
+
+```
+parallel (RUST_TEST_THREADS=12): 609 passed, 0 failed  (506 s)
+serial   (config default):      609 passed, 0 failed  (869 s)
+```
+
+`.cargo/config.toml` also sets `RUST_TEST_THREADS = "1"`, making the
+deterministic mode the default for the documented verification command
+(overridable). Parallel is now verified clean, so this is a conservative
+choice rather than a necessity — flip it if you prefer the speed.
+
 ## 14. CI status — CORRECTED (was overstated as "red by construction")
 - The repo **already has** a working Windows pipeline: `build-windows.yml`
   builds the full Tauri app on `windows-latest` and produces NSIS/MSI
@@ -171,6 +216,9 @@ that made the format unusable in practice.
   construction.
 - Added `CARGO_INCREMENTAL=0` to both Windows workflows to avoid the rustc
   1.97.1 ICE during `cadrum` recompiles.
+- `cargo test --workspace` (both Windows workflows) runs serially via
+  `RUST_TEST_THREADS = "1"` in `.cargo/config.toml` — slower, but the worker
+  timeouts can no longer fail CI at random (§13d).
 
 ## 15. Outstanding blocker — cold-clone OCCT not automated (mitigated)
 - `vendor/occt-8.0.0/win64/**/*.lib` is gitignored, BUT `build.rs` downloads a
@@ -202,7 +250,8 @@ that made the format unusable in practice.
 - CXX/cadrum bridge header resolution — symlink-free, non-destructive.
 - cadrum IGES read/write — **box AND modelled part round-trip at 0.0000%**
   after the BRep-mode writer fix (§13b).
-- Kernel lib regression: **609 passed, 0 failed** (serial, `--test-threads=1`).
+- Kernel lib regression: **609 passed, 0 failed** — verified in BOTH modes
+  (parallel 12 threads: 506 s; serial: 869 s).
 - Kernel IGES API (`to_iges_bytes`, `load_iges`, `load_step_bytes`, interop).
 - Desktop IGES export — file-based command registered AND wired to an
   "Export IGES" button in the workbench UI.
@@ -216,11 +265,13 @@ that made the format unusable in practice.
   the writer's default FACE mode; BRep mode round-trips at 0.0000%.
 - ~~IGES export not reachable from the UI~~ — **RESOLVED**: wired to an
   "Export IGES" button.
-- Parallel OCCT tests are **not safe**: `cargo test -p zylforge-kernel
-  --lib` with the default thread pool hit a `STATUS_ACCESS_VIOLATION`
-  (0xC0000005) mid-run. Serial (`--test-threads=1`) is reliable and is how
-  the 609/0 above was obtained. Treat the parallel crash as a pre-existing
-  hazard (needs a global OCCT I/O lock), not a test failure.
+- ~~Parallel OCCT tests segfault~~ — **FIXED** (§13c): the IGES reader and
+  writer mutate OCCT's process-global `Interface_Static` state, so
+  concurrent IGES I/O was a data race. A process-wide lock in the cadrum
+  shim removed it — 0 segfaults across 3 full parallel runs.
+- ~~Parallel runs fail on timeouts~~ — **FIXED** (§13d): the 5 s worker
+  budget was too tight for a cold OCCT start; raised to 15 s / 30 s. Both
+  modes now pass 609/0.
 - No IGES file has yet been written from a *running* GUI — the button is
   verified by typecheck, tests, and a compiling command, not a real click.
 - CI red job **fixed this session** (see item 14): `ci.yml` is now

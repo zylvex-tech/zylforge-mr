@@ -5,3 +5,17 @@
 # directory, so builds work offline without re-downloading the 732 MB tarball.
 [env]
 OCCT_ROOT = { value = "vendor/occt-8.0.0", relative = true }
+
+# Run the Rust test suites one test at a time.
+#
+# The kernel's isolated-geometry tests spawn a `zylforge-step-parser` child per
+# operation and give it a hard 5 s budget. Running ~600 of them concurrently on
+# a loaded machine starves that budget, and they fail with a spurious
+# "geometry worker timed out after 5s" (measured: 3-7 failures per parallel run,
+# 0 when serial). OCCT I/O also mutates process-global state, which used to
+# crash a parallel run outright with STATUS_ACCESS_VIOLATION until the IGES I/O
+# lock was added to the cadrum shim.
+#
+# Override it when you want speed and accept the flakiness, e.g.
+# `RUST_TEST_THREADS=8 cargo test -p zylforge-kernel --lib`.
+RUST_TEST_THREADS = "1"

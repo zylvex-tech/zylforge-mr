@@ -374,8 +374,8 @@ fn run_parser(
 /// Guarantees:
 /// - The child may crash (segfault, OOM) — this function returns an `Err`, never
 ///   propagates the crash.
-/// - The child may hang — it is killed after a timeout (10 s for files ≥ 50 MB,
-///   5 s otherwise, overridable via `ZYLFORGE_STEP_TIMEOUT_SECONDS`).
+/// - The child may hang — it is killed after a timeout (30 s for files ≥ 50 MB,
+///   15 s otherwise, overridable via `ZYLFORGE_STEP_TIMEOUT_SECONDS`).
 /// - The child may produce garbage output — mapped to a structured error.
 pub fn parse_step_isolated(path: &Path) -> KernelResult<ShapeData> {
     parse_step_isolated_inner(None, path)
@@ -682,18 +682,26 @@ fn export_transform_step_isolated_inner(
     Ok(bytes)
 }
 
-/// Timeout for a file: 10 s for files ≥ 50 MB, 5 s otherwise. Overridable via
+/// Timeout for a file: 30 s for files ≥ 50 MB, 15 s otherwise. Overridable via
 /// `ZYLFORGE_STEP_TIMEOUT_SECONDS`.
+///
+/// The budget has to cover a *cold* worker start: the child maps the vendored
+/// OCCT libraries (tens of MB) before it does any geometry, and on a cold
+/// cache or a loaded machine that alone can take seconds. The original 5 s
+/// budget fired spuriously - under parallel test load, and once even in a
+/// full serial run. The timeout still bounds a genuine hang; it is just no
+/// longer tight enough to fire on a slow start.
 fn parse_timeout(path: &Path) -> Duration {
     let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-    let default_secs = if size >= 50 * 1024 * 1024 { 10 } else { 5 };
+    let default_secs = if size >= 50 * 1024 * 1024 { 30 } else { 15 };
     timeout_override_or(default_secs)
 }
 
 /// Fixed worker timeout (primitive create/export have no input file to size
-/// against). Overridable via `ZYLFORGE_STEP_TIMEOUT_SECONDS`.
+/// against). Same cold-start rationale as `parse_timeout`. Overridable via
+/// `ZYLFORGE_STEP_TIMEOUT_SECONDS`.
 fn worker_timeout() -> Duration {
-    timeout_override_or(5)
+    timeout_override_or(15)
 }
 
 fn timeout_override_or(default_secs: u64) -> Duration {
