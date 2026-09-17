@@ -192,14 +192,21 @@ fn apply_compiler_flags(mut apply: impl FnMut(&str)) {
 /// symlink, so header resolution cannot depend on Windows symlink privilege.
 ///
 /// Returns a directory that contains a child directory named `cadrum` whose
-/// contents mirror the crate's hand-written headers (`cpp/`). Only headers are
-/// copied; the destination is entirely inside `OUT_DIR`.
+/// contents mirror (a) the crate's hand-written headers from `cpp/`, and
+/// (b) the cxx-generated bridge header for `src/occt/ffi.rs`.
+///
+/// Both are required, because with `include_prefix` set to the empty string for
+/// safety (see the `make_crate_dir` comment in `link_occt_libraries`), cxx
+/// generates `<out>/cxxbridge/include/src/occt/ffi.rs.h` — *without* the `cadrum/`
+/// component — while `cpp/wrapper.cpp` still says
+/// `#include "cadrum/src/occt/ffi.rs.h"`. Mirroring the generated header under
+/// `cadrum/` restores that include without needing a non-empty prefix.
 ///
 /// Copying is strictly additive towards the source tree: every read is from
-/// `manifest_dir` and every write is under `out_dir`. No path derived here can
-/// resolve back into the source tree, so a failed write cannot delete a
-/// source-controlled file — which is precisely the failure mode in cxx's own
-/// `best_effort_copy_headers` fallback.
+/// `manifest_dir` (or, for the generated header, `out_dir`) and every write is
+/// under `out_dir`. No path derived here can resolve back into the source tree,
+/// so a failed write cannot delete a source-controlled file — which is precisely
+/// the failure mode in cxx's own `best_effort_copy_headers` fallback.
 fn materialize_include_root(manifest_dir: &Path, out_dir: &Path) -> PathBuf {
 	let root = out_dir.join("cadrum-include");
 	let dst_cpp = root.join("cadrum").join("cpp");
@@ -237,6 +244,45 @@ fn materialize_include_root(manifest_dir: &Path, out_dir: &Path) -> PathBuf {
 	println!("cargo:rerun-if-changed={}", src_cpp.display());
 
 	root
+}
+
+/// Copy the cxx-generated bridge header for `rust_rel` (e.g. `src/occt/ffi.rs`)
+/// into `header_root` at `cadrum/<rust_rel>.h`.
+///
+/// This exists because the crate runs with `include_prefix = ""` (see
+/// `link_occt_libraries`), which drops the `cadrum/` component from cxx's own
+/// include tree. `cpp/wrapper.cpp` still includes `cadrum/src/occt/ffi.rs.h`, so the
+/// prefix is reintroduced here instead — inside OUT_DIR, additively.
+///
+/// With an empty prefix cxx writes the header to
+/// `<out>/cxxbridge/include/<rust_rel>.h`. Missing it is not fatal on its own
+/// (`wrapper.cpp` would fail to compile with a clear C1083), but it is expected to
+/// be present, so its absence is reported as a warning for diagnosis.
+fn mirror_generated_bridge_header(out_dir: &Path, header_root: &Path, rust_rel: &str) {
+	// cxx writes `<out>/cxxbridge/include/<rust_rel>.h`; we want
+	// `<header_root>/cadrum/<rust_rel>.h`.
+	let src = out_dir.join("cxxbridge").join("include").join(format!("{}.h", rust_rel));
+	let dst = header_root.join("cadrum").join(format!("{}.h", rust_rel));
+
+	if !src.exists() {
+		eprintln!(
+			"cargo:warning=cxx bridge header not found at {} (expected after cxx_build::bridge); \
+			 `#include \"cadrum/{}.h\"` will not resolve through the OUT_DIR mirror",
+			src.display(),
+			rust_rel
+		);
+		return;
+	}
+	let Some(dst_dir) = dst.parent() else { return };
+	let _ = std::fs::create_dir_all(dst_dir);
+	let tmp = dst_dir.join(format!(
+		".{}.tmp",
+		dst.file_name().map(|s| s.to_string_lossy()).unwrap_or_default()
+	));
+	if std::fs::copy(&src, &tmp).is_ok() {
+		let _ = std::fs::remove_file(&dst);
+		let _ = std::fs::rename(&tmp, &dst);
+	}
 }
 
 fn link_occt_libraries(occt_include: &Path, occt_lib_dir: &Path, target: &str) {
@@ -303,6 +349,38 @@ fn link_occt_libraries(occt_include: &Path, occt_lib_dir: &Path, target: &str) {
 	);
 	let header_root = materialize_include_root(&manifest_dir, &out_dir);
 
+	// ---------------------------------------------------------------------
+	// REAL root cause of the recurring `cpp/wrapper.h` deletion.
+	//
+	// `cxx-build` normally exposes the crate root to C++ by creating
+	// `<out>/cxxbridge/crate/<include_prefix>` -> CARGO_MANIFEST_DIR, and puts that
+	// crate dir on the `-I` line. On Windows that path is hazardous on *re-builds*:
+	// cxx-build 1.0.199 `make_crate_dir` (lib.rs:364-381) calls
+	// `out::relative_symlink_dir(manifest_dir, link)`, whose
+	// `prepare_parent_directory_for_symlink` (out.rs:70-78) runs
+	// `best_effort_remove(link)` whenever the link already exists, and
+	// `best_effort_remove` (out.rs:121-141) dispatches on `fs::metadata(path)` —
+	// which *follows* the symlink — so a link pointing at a directory takes the
+	// `fs::remove_dir_all(path)` branch. Any such walk that materialises inside the
+	// crate root can damage the vendored tree (notably `cpp/wrapper.h`).
+	//
+	// Setting `include_prefix` to the empty string keeps cxx out of that code path
+	// entirely: `make_crate_dir` returns `manifest_dir` immediately, with no symlink
+	// and no removal.
+	//
+	// The empty prefix also moves the generated bridge header from
+	// `<out>/cxxbridge/include/cadrum/src/occt/ffi.rs.h` to
+	// `<out>/cxxbridge/include/src/occt/ffi.rs.h`, which would break
+	// `cpp/wrapper.cpp`'s `#include "cadrum/src/occt/ffi.rs.h"`. That include is
+	// restored below by mirroring the generated header into `header_root` under a
+	// literal `cadrum/` component, so `header_root` alone satisfies *both*
+	// `cadrum/cpp/wrapper.h` and `cadrum/src/occt/ffi.rs.h` with no reliance on
+	// cxx's crate dir at all.
+	//
+	// Net effect: header resolution is fully self-contained under OUT_DIR, needs no
+	// Developer Mode and no elevation, and does not depend on cxx internals.
+	cxx_build::CFG.include_prefix = "";
+
 	let mut build = cxx_build::bridge("src/occt/ffi.rs");
 	build
 		.file("cpp/wrapper.cpp")
@@ -317,6 +395,15 @@ fn link_occt_libraries(occt_include: &Path, occt_lib_dir: &Path, target: &str) {
 
 	#[cfg(feature = "color")]
 	build.define("CADRUM_COLOR", None);
+
+	// Mirror the just-generated bridge header into `header_root` under a literal
+	// `cadrum/` component, so `#include "cadrum/src/occt/ffi.rs.h"` in
+	// `cpp/wrapper.cpp` resolves through `header_root` alone.
+	//
+	// Safe to do here: `cxx_build::bridge()` calls `generate_bridge` for each source
+	// while constructing `Build` (cxx-build lib.rs:222-224), so the header already
+	// exists on disk before `build.compile()` compiles anything.
+	mirror_generated_bridge_header(&out_dir, &header_root, "src/occt/ffi.rs");
 
 	// Name the FFI archive after `release_name(target, true)` so the produced
 	// `lib<release_name>.a` is uniquely identifiable in the target dir (the makefile
