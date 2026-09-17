@@ -2,6 +2,10 @@
 
 Subordinate to [BRAND.md](BRAND.md). Repository presence does not establish production approval. No artwork or binaries are changed by this register.
 
+## Owner-approved logo v1
+
+The owner approved the R1 logo in the subsequent conversation and requested final exports. [Approved logo v1](logo/approved-v1/README.md) records that design approval and contains the preserved vector geometry, color and single-color variants. Use this package for new logo artwork instead of reconstructing lettering from concept boards. Earlier proposal files and runtime assets remain unchanged. Physical color matching and manufacturing proofs remain subject to sampling; design approval establishes neither trademark registration nor runtime token validation.
+
 | Existing asset | Observed role | Approval/provenance status |
 |---|---|---|
 | [Brand mark](logo/zylforge-mark.svg) | Brand-directory SVG | Existing; production-master status NOT YET VERIFIED |
