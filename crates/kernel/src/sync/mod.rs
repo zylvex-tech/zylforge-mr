@@ -206,6 +206,21 @@ impl SyncEngine {
         Ok(())
     }
 
+    /// Remove a metadata field from the CRDT entirely.
+    ///
+    /// This is the only correct way to clear an optional field: writing
+    /// `Value::Null` stores the literal string `"null"` (see `update_field`),
+    /// and skipping the write leaves a previous value in place. Removing an
+    /// absent key is a no-op.
+    pub fn remove_field(&mut self, key: &str) -> KernelResult<()> {
+        if self.get_field(key)?.is_some() {
+            self.doc
+                .delete(ROOT, key)
+                .map_err(|e| KernelError::SyncConflict(format!("Field removal failed: {}", e)))?;
+        }
+        Ok(())
+    }
+
     /// Read a metadata field back, converting Automerge scalars to JSON.
     pub fn get_field(&self, key: &str) -> KernelResult<Option<Value>> {
         let found = self

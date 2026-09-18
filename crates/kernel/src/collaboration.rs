@@ -38,9 +38,12 @@
 //! fingerprint ([`crate::model::model_fingerprint`]) is referenced as
 //! kernel-derived evidence, not duplicated.
 
-use crate::eim::{Constraint, ConstraintType};
+use crate::eim::Constraint;
 use crate::model::{ModelId, ProjectId};
+use crate::sync::SyncEngine;
+use crate::KernelError;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use thiserror::Error;
 
@@ -497,9 +500,356 @@ impl CollaborationDocument {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Sync adapter (C2)
+// ---------------------------------------------------------------------------
+
+/// Prefix for all collaborative fields stored in the SyncEngine CRDT.
+/// Prevents collision with non-collaborative keys and makes whitelisted
+/// fields auditable at a glance.
+const FIELD_PREFIX: &str = "collab.";
+
+const FIELD_SCHEMA_VERSION: &str = "collab.schema_version";
+const FIELD_PROJECT_ID: &str = "collab.project_id";
+const FIELD_REVISION_ID: &str = "collab.revision_id";
+const FIELD_PARENT_REVISION: &str = "collab.parent_revision";
+const FIELD_CREATED_AT: &str = "collab.created_at";
+const FIELD_PROJECT_NAME: &str = "collab.project_name";
+const FIELD_MODEL_ID: &str = "collab.model_id";
+const FIELD_PARAMETERS: &str = "collab.parameters";
+const FIELD_FEATURES: &str = "collab.features";
+const FIELD_CONSTRAINTS: &str = "collab.constraints";
+
+/// The complete whitelist of fields the adapter reads/writes in the SyncEngine.
+///
+/// Any key not in this set is ignored on read and never written. This is the
+/// mechanism that prevents a remote peer from injecting kernel-derived evidence
+/// or governed state through the CRDT.
+const WHITELISTED_FIELDS: &[&str] = &[
+    FIELD_SCHEMA_VERSION,
+    FIELD_PROJECT_ID,
+    FIELD_REVISION_ID,
+    FIELD_PARENT_REVISION,
+    FIELD_CREATED_AT,
+    FIELD_PROJECT_NAME,
+    FIELD_MODEL_ID,
+    FIELD_PARAMETERS,
+    FIELD_FEATURES,
+    FIELD_CONSTRAINTS,
+];
+
+/// The sync adapter between [`CollaborationDocument`] and [`SyncEngine`].
+///
+/// This adapter is the **only** correct way to move collaboration data through
+/// the CRDT. It:
+///
+/// - **Whitelists collaborative fields** — only definition fields are synced.
+///   `update_field` is never exposed directly to the renderer.
+/// - **Excludes local-only fields** (filesystem paths, viewport, selection) —
+///   they are never placed in the CRDT.
+/// - **Excludes kernel-derived evidence** (`model_fingerprint`) — the kernel
+///   recomputes this on import; a remote peer's copy is never authoritative.
+/// - **Excludes governed state** (lifecycle status, release certificate ID) —
+///   governed authority cannot be advanced by CRDT last-writer-wins. The local
+///   governed state is preserved across sync; the remote's is ignored.
+/// - **Validates imports** against governed escalation and project identity
+///   mismatch via [`CollaborationDocument::validate_import`].
+pub struct CollaborationSyncAdapter {
+    engine: SyncEngine,
+}
+
+impl Default for CollaborationSyncAdapter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CollaborationSyncAdapter {
+    /// Create a new adapter with a fresh SyncEngine.
+    pub fn new() -> Self {
+        Self {
+            engine: SyncEngine::new(),
+        }
+    }
+
+    /// Create an adapter wrapping an existing SyncEngine (for testing or
+    /// recovery from a loaded CRDT state).
+    pub fn from_engine(engine: SyncEngine) -> Self {
+        Self { engine }
+    }
+
+    /// Write the collaborative fields of a document into the sync engine.
+    ///
+    /// **Only collaborative fields are written.** Kernel evidence
+    /// (`kernel_evidence`) and governed state (`governed`) are deliberately
+    /// excluded — they are never placed in the CRDT. This is the authority
+    /// boundary: a remote peer receiving this patch cannot see, modify, or
+    /// escalate governed state or kernel-derived evidence.
+    pub fn write_collaborative(&mut self, doc: &CollaborationDocument) -> CollaborationResult<()> {
+        self.engine
+            .update_field(FIELD_SCHEMA_VERSION, json!(doc.schema_version))
+            .map_err(sync_err)?;
+        self.engine
+            .update_field(FIELD_PROJECT_ID, json!(doc.project_id.0))
+            .map_err(sync_err)?;
+        self.engine
+            .update_field(FIELD_REVISION_ID, json!(doc.revision_id))
+            .map_err(sync_err)?;
+        match doc.parent_revision.as_deref() {
+            Some(parent) => self
+                .engine
+                .update_field(FIELD_PARENT_REVISION, json!(parent))
+                .map_err(sync_err)?,
+            // None must REMOVE the key: update_field cannot express absence
+            // (Null is stored as the string "null"), and skipping the write
+            // would let a stale parent revision survive a Some -> None
+            // transition and propagate to remote peers.
+            None => self
+                .engine
+                .remove_field(FIELD_PARENT_REVISION)
+                .map_err(sync_err)?,
+        }
+        self.engine
+            .update_field(FIELD_CREATED_AT, json!(doc.created_at))
+            .map_err(sync_err)?;
+        self.engine
+            .update_field(FIELD_PROJECT_NAME, json!(doc.definition.project_name))
+            .map_err(sync_err)?;
+        self.engine
+            .update_field(FIELD_MODEL_ID, json!(doc.definition.model_id.0))
+            .map_err(sync_err)?;
+
+        // Complex types: serialize to JSON string so Automerge stores them as
+        // scalar strings. The `update_field` method stringifies non-scalar
+        // Values, so we pre-serialize to control the encoding exactly.
+        let params_json = serde_json::to_string(&doc.definition.parameters)
+            .map_err(|e| CollaborationError::Serialization(e.to_string()))?;
+        self.engine
+            .update_field(FIELD_PARAMETERS, Value::String(params_json))
+            .map_err(sync_err)?;
+
+        let features_json = serde_json::to_string(&doc.definition.features)
+            .map_err(|e| CollaborationError::Serialization(e.to_string()))?;
+        self.engine
+            .update_field(FIELD_FEATURES, Value::String(features_json))
+            .map_err(sync_err)?;
+
+        let constraints_json = serde_json::to_string(&doc.definition.constraints)
+            .map_err(|e| CollaborationError::Serialization(e.to_string()))?;
+        self.engine
+            .update_field(FIELD_CONSTRAINTS, Value::String(constraints_json))
+            .map_err(sync_err)?;
+
+        Ok(())
+    }
+
+    /// Read the collaborative fields from the sync engine into a partial
+    /// [`CollaborationDocument`].
+    ///
+    /// **Kernel evidence and governed state are NOT read from the CRDT.**
+    /// They default to `None` and `Draft` respectively — the caller must
+    /// supply them from local kernel computation and governed authority.
+    pub fn read_collaborative(&self) -> CollaborationResult<CollaborationDocument> {
+        let schema_version = self.get_u32(FIELD_SCHEMA_VERSION)?;
+
+        // Fail early on unknown schema — a partially understood document is
+        // not a collaboration document.
+        if schema_version != COLLABORATION_DOCUMENT_VERSION {
+            return Err(CollaborationError::Schema(format!(
+                "sync document has schema version {schema_version}, expected \
+                 {COLLABORATION_DOCUMENT_VERSION}"
+            )));
+        }
+
+        let project_id = self.get_string(FIELD_PROJECT_ID)?;
+        let revision_id = self.get_string(FIELD_REVISION_ID)?;
+        let parent_revision = self.get_optional_string(FIELD_PARENT_REVISION)?;
+        let created_at = self.get_u64(FIELD_CREATED_AT).unwrap_or(0);
+        let project_name = self.get_string(FIELD_PROJECT_NAME)?;
+        let model_id = self.get_string(FIELD_MODEL_ID)?;
+        let parameters = self.get_json_vec(FIELD_PARAMETERS)?;
+        let features = self.get_json_vec(FIELD_FEATURES)?;
+        let constraints = self.get_json_vec(FIELD_CONSTRAINTS)?;
+
+        Ok(CollaborationDocument {
+            schema_version,
+            project_id: ProjectId::from_string(project_id),
+            revision_id,
+            parent_revision,
+            created_at,
+            definition: CollaborativeDefinition {
+                project_name,
+                model_id: ModelId::from_string(model_id),
+                parameters,
+                features,
+                constraints,
+            },
+            // NOT read from CRDT — caller supplies from kernel/governed authority.
+            kernel_evidence: None,
+            governed: GovernedState::default(),
+        })
+    }
+
+    /// Generate a sync patch for remote peers.
+    ///
+    /// The patch contains only whitelisted collaborative fields. Kernel
+    /// evidence and governed state are absent.
+    pub fn generate_patch(&mut self) -> CollaborationResult<Vec<u8>> {
+        self.engine.generate_patch().map_err(sync_err)
+    }
+
+    /// Apply a remote patch, read the merged collaborative state, and
+    /// validate the import.
+    ///
+    /// The `local` document provides the **local** kernel evidence and
+    /// governed state — these are **never** overwritten by the CRDT merge.
+    /// The merged collaborative definition is combined with the local
+    /// evidence/governed state to produce the final document.
+    ///
+    /// Validation performed:
+    /// 1. The remote project_id matches the local project_id.
+    /// 2. The remote governed status does not exceed the local governed status.
+    ///    (Since governed state is not in the CRDT, the merged document's
+    ///    governed status is `Draft` by default — this check catches any
+    ///    attempt to inject governed fields through the CRDT.)
+    /// 3. The merged document passes structural validation.
+    pub fn apply_remote_patch(
+        &mut self,
+        patch: &[u8],
+        local: &CollaborationDocument,
+    ) -> CollaborationResult<CollaborationDocument> {
+        // Apply the CRDT patch — may fail if the bytes are malformed.
+        self.engine.apply_patch(patch).map_err(sync_err)?;
+
+        // Read the merged collaborative fields.
+        let merged = self.read_collaborative()?;
+
+        // Validate import: same project, no governed escalation.
+        // The merged document has governed: Draft (default), so unless the
+        // local is also Draft, this check proves governed state was not
+        // escalated by the CRDT merge.
+        CollaborationDocument::validate_import(&merged, local)?;
+
+        // Combine merged collaborative fields with LOCAL kernel evidence and
+        // governed state — these are NEVER taken from the CRDT.
+        let mut result = merged;
+        result.kernel_evidence = local.kernel_evidence.clone();
+        result.governed = local.governed.clone();
+
+        // Re-validate the combined document structurally.
+        result.validate()?;
+
+        Ok(result)
+    }
+
+    // ---- Private typed-reading helpers ----
+
+    /// Defense-in-depth: refuse to read any `collab.*` key that is not in
+    /// [`WHITELISTED_FIELDS`]. All current keys are whitelisted, so this is
+    /// invisible today, but a future collab.* field added without updating
+    /// the whitelist fails closed instead of silently round-tripping
+    /// unreviewed state through the CRDT.
+    fn whitelist_guard(key: &str) -> CollaborationResult<()> {
+        if key.starts_with(FIELD_PREFIX) && !WHITELISTED_FIELDS.contains(&key) {
+            return Err(CollaborationError::Authority(format!(
+                "collaboration field '{key}' uses the '{FIELD_PREFIX}' namespace but is not \
+                 whitelisted; refusing to read it"
+            )));
+        }
+        Ok(())
+    }
+
+    fn get_string(&self, key: &str) -> CollaborationResult<String> {
+        Self::whitelist_guard(key)?;
+        match self.engine.get_field(key).map_err(sync_err)? {
+            Some(Value::String(s)) => Ok(s),
+            Some(other) => Err(CollaborationError::Serialization(format!(
+                "field '{key}' expected string, got {other}"
+            ))),
+            None => Err(CollaborationError::Schema(format!(
+                "field '{key}' is missing from sync document"
+            ))),
+        }
+    }
+
+    fn get_optional_string(&self, key: &str) -> CollaborationResult<Option<String>> {
+        Self::whitelist_guard(key)?;
+        match self.engine.get_field(key).map_err(sync_err)? {
+            Some(Value::String(s)) => Ok(Some(s)),
+            Some(Value::Null) | None => Ok(None),
+            Some(other) => Err(CollaborationError::Serialization(format!(
+                "field '{key}' expected optional string, got {other}"
+            ))),
+        }
+    }
+
+    fn get_u32(&self, key: &str) -> CollaborationResult<u32> {
+        Self::whitelist_guard(key)?;
+        match self.engine.get_field(key).map_err(sync_err)? {
+            Some(Value::Number(n)) => n.as_u64().map(|v| v as u32).ok_or_else(|| {
+                CollaborationError::Serialization(format!("field '{key}' expected u32, got {n}"))
+            }),
+            Some(other) => Err(CollaborationError::Serialization(format!(
+                "field '{key}' expected number, got {other}"
+            ))),
+            None => Err(CollaborationError::Schema(format!(
+                "field '{key}' is missing from sync document"
+            ))),
+        }
+    }
+
+    fn get_u64(&self, key: &str) -> CollaborationResult<u64> {
+        Self::whitelist_guard(key)?;
+        Ok(self
+            .engine
+            .get_field(key)
+            .ok()
+            .flatten()
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0))
+    }
+
+    fn get_json_vec<T: serde::de::DeserializeOwned>(
+        &self,
+        key: &str,
+    ) -> CollaborationResult<Vec<T>> {
+        Self::whitelist_guard(key)?;
+        match self.engine.get_field(key).map_err(sync_err)? {
+            Some(Value::String(s)) => serde_json::from_str(&s).map_err(|e| {
+                CollaborationError::Serialization(format!(
+                    "field '{key}' failed to deserialize: {e}"
+                ))
+            }),
+            Some(other) => serde_json::from_value(other).map_err(|e| {
+                CollaborationError::Serialization(format!(
+                    "field '{key}' failed to deserialize: {e}"
+                ))
+            }),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Read a raw field value from the CRDT (for testing/debugging only).
+    #[cfg(test)]
+    fn raw_field(&self, key: &str) -> Option<Value> {
+        self.engine.get_field(key).ok().flatten()
+    }
+}
+
+/// Convert a [`KernelError`] from SyncEngine into a [`CollaborationError`].
+fn sync_err(e: KernelError) -> CollaborationError {
+    match e {
+        KernelError::SyncConflict(msg) => {
+            CollaborationError::Schema(format!("sync engine conflict: {msg}"))
+        }
+        other => CollaborationError::Schema(format!("unexpected kernel error: {other}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::eim::ConstraintType;
 
     fn valid_document() -> CollaborationDocument {
         let mut doc = CollaborationDocument::new(ProjectId::from_string("proj-001"), "rev-001");
@@ -837,5 +1187,360 @@ mod tests {
         assert!(doc.kernel_evidence.is_none());
         assert_eq!(doc.governed.status, EngineeringStatus::Draft);
         assert!(doc.governed.release_certificate_id.is_none());
+    }
+
+    // =====================================================================
+    // C2 — Sync adapter tests
+    //
+    // These tests prove the authority boundaries at the CRDT transport
+    // layer: collaborative state merges, local-only fields are excluded,
+    // kernel-derived evidence is excluded/recomputed, governed state
+    // cannot be escalated by remote patch, malformed patches fail safely,
+    // and unknown schema fails safely.
+    // =====================================================================
+
+    // ---- Required test: collaborative state merges ----
+
+    #[test]
+    fn sync_adapter_round_trips_collaborative_state() {
+        let doc = valid_document();
+        let mut adapter_a = CollaborationSyncAdapter::new();
+        adapter_a.write_collaborative(&doc).unwrap();
+
+        let patch = adapter_a.generate_patch().unwrap();
+        assert!(!patch.is_empty(), "patch must not be empty after write");
+
+        let local = valid_document(); // local governed/evidence context
+        let mut adapter_b = CollaborationSyncAdapter::new();
+        let merged = adapter_b
+            .apply_remote_patch(&patch, &local)
+            .expect("applying a valid patch must succeed");
+
+        // Collaborative fields match the original document.
+        assert_eq!(merged.schema_version, doc.schema_version);
+        assert_eq!(merged.project_id, doc.project_id);
+        assert_eq!(merged.revision_id, doc.revision_id);
+        assert_eq!(merged.created_at, doc.created_at);
+        assert_eq!(merged.definition.project_name, doc.definition.project_name);
+        assert_eq!(merged.definition.model_id, doc.definition.model_id);
+        assert_eq!(merged.definition.parameters, doc.definition.parameters);
+        assert_eq!(merged.definition.features, doc.definition.features);
+        assert_eq!(merged.definition.constraints, doc.definition.constraints);
+    }
+
+    // ---- Required test: local-only fields are excluded ----
+
+    #[test]
+    fn sync_adapter_excludes_local_only_fields() {
+        let doc = valid_document();
+        let mut adapter = CollaborationSyncAdapter::new();
+        adapter.write_collaborative(&doc).unwrap();
+
+        // No non-whitelisted field should be present in the CRDT.
+        // The whitelist contains only "collab.*" keys; any other key
+        // (e.g., a local-only path or viewport) must return None.
+        assert!(adapter.raw_field("filesystem_path").is_none());
+        assert!(adapter.raw_field("viewport").is_none());
+        assert!(adapter.raw_field("selection").is_none());
+        assert!(adapter.raw_field("session_id").is_none());
+
+        // Conversely, every whitelisted field must be present, except the
+        // optional parent_revision when the document has None: the whitelist
+        // is the set of fields the adapter MAY write, not a required set, and
+        // an absent document parent is represented by an absent key (see
+        // write_collaborative). The presence side of that contract is proven
+        // by sync_adapter_parent_revision_none_to_some below.
+        for field in WHITELISTED_FIELDS {
+            if *field == FIELD_PARENT_REVISION && doc.parent_revision.is_none() {
+                assert!(
+                    adapter.raw_field(field).is_none(),
+                    "optional field '{field}' must be absent when the document parent is None"
+                );
+                continue;
+            }
+            assert!(
+                adapter.raw_field(field).is_some(),
+                "whitelisted field '{field}' must be in the CRDT after write"
+            );
+        }
+    }
+
+    // ---- Required test: kernel-derived evidence is excluded/recomputed ----
+
+    #[test]
+    fn sync_adapter_excludes_kernel_evidence_from_crdt() {
+        let doc = valid_document();
+        // doc has kernel_evidence set — but write_collaborative must NOT
+        // place it in the CRDT.
+        assert!(doc.kernel_evidence.is_some());
+
+        let mut adapter = CollaborationSyncAdapter::new();
+        adapter.write_collaborative(&doc).unwrap();
+
+        // No kernel-derived field key exists in the CRDT.
+        assert!(adapter.raw_field("collab.kernel_evidence").is_none());
+        assert!(adapter.raw_field("collab.model_fingerprint").is_none());
+        assert!(adapter.raw_field("collab.source_fingerprint").is_none());
+
+        // read_collaborative returns kernel_evidence = None — the caller
+        // must supply it from local kernel computation.
+        let read = adapter.read_collaborative().unwrap();
+        assert!(read.kernel_evidence.is_none());
+    }
+
+    #[test]
+    fn sync_adapter_preserves_local_kernel_evidence_on_merge() {
+        let doc = valid_document();
+        let mut adapter_a = CollaborationSyncAdapter::new();
+        adapter_a.write_collaborative(&doc).unwrap();
+        let patch = adapter_a.generate_patch().unwrap();
+
+        // Local has its own kernel evidence.
+        let mut local = valid_document();
+        local.kernel_evidence = Some(KernelEvidenceReference {
+            model_fingerprint: "LOCAL-FINGERPRINT".into(),
+            recomputed_on_load: true,
+        });
+
+        let mut adapter_b = CollaborationSyncAdapter::new();
+        let merged = adapter_b.apply_remote_patch(&patch, &local).unwrap();
+
+        // The merged document carries the LOCAL kernel evidence, not the
+        // remote's (which was never in the CRDT to begin with).
+        assert!(merged.kernel_evidence.is_some());
+        assert_eq!(
+            merged.kernel_evidence.as_ref().unwrap().model_fingerprint,
+            "LOCAL-FINGERPRINT"
+        );
+    }
+
+    // ---- Required test: governed state cannot be escalated by remote patch ----
+
+    #[test]
+    fn sync_adapter_governed_state_not_in_crdt() {
+        let mut doc = valid_document();
+        doc.governed.status = EngineeringStatus::Approved;
+        doc.governed.release_certificate_id = Some("cert-001".into());
+
+        let mut adapter = CollaborationSyncAdapter::new();
+        adapter.write_collaborative(&doc).unwrap();
+
+        // Governed fields must NOT be in the CRDT after write.
+        assert!(adapter.raw_field("collab.governed").is_none());
+        assert!(adapter.raw_field("collab.governed.status").is_none());
+        assert!(adapter.raw_field("collab.release_certificate_id").is_none());
+    }
+
+    #[test]
+    fn sync_adapter_preserves_local_governed_state_on_merge() {
+        let doc = valid_document(); // remote's collaborative definition
+        let mut adapter_a = CollaborationSyncAdapter::new();
+        adapter_a.write_collaborative(&doc).unwrap();
+        let patch = adapter_a.generate_patch().unwrap();
+
+        // Local has governed status = Reviewed.
+        let mut local = valid_document();
+        local.governed.status = EngineeringStatus::Reviewed;
+
+        let mut adapter_b = CollaborationSyncAdapter::new();
+        let merged = adapter_b.apply_remote_patch(&patch, &local).unwrap();
+
+        // The merged document's governed state matches the LOCAL, not the
+        // CRDT (which never had governed state to begin with).
+        assert_eq!(merged.governed.status, EngineeringStatus::Reviewed);
+        assert_eq!(merged.governed, local.governed);
+    }
+
+    #[test]
+    fn sync_adapter_governed_not_escalated_from_draft() {
+        // Even if the source document had Approved status, the CRDT never
+        // carries it, so the merge result stays at the local Draft.
+        let mut doc = valid_document();
+        doc.governed.status = EngineeringStatus::Approved;
+        doc.governed.release_certificate_id = Some("cert-001".into());
+
+        let mut adapter_a = CollaborationSyncAdapter::new();
+        adapter_a.write_collaborative(&doc).unwrap();
+        let patch = adapter_a.generate_patch().unwrap();
+
+        // Local is Draft.
+        let local = valid_document(); // governed.status = Draft
+
+        let mut adapter_b = CollaborationSyncAdapter::new();
+        let merged = adapter_b.apply_remote_patch(&patch, &local).unwrap();
+
+        // Governed status is Draft (from local), NOT Approved (from remote).
+        assert_eq!(merged.governed.status, EngineeringStatus::Draft);
+    }
+
+    // ---- Required test: malformed patches fail safely ----
+
+    #[test]
+    fn sync_adapter_rejects_malformed_patch() {
+        let local = valid_document();
+        let mut adapter = CollaborationSyncAdapter::new();
+
+        let garbage = [0xFF, 0xFE, 0xFD, 0x00, 0x01, 0x02];
+        let result = adapter.apply_remote_patch(&garbage, &local);
+        assert!(
+            result.is_err(),
+            "malformed patch bytes must not crash or silently succeed"
+        );
+        let err = result.unwrap_err();
+        // Should be a Schema or Serialization error, not a panic.
+        assert!(matches!(
+            err,
+            CollaborationError::Schema(_) | CollaborationError::Serialization(_)
+        ));
+    }
+
+    #[test]
+    fn sync_adapter_rejects_empty_patch() {
+        let local = valid_document();
+        let mut adapter = CollaborationSyncAdapter::new();
+        let result = adapter.apply_remote_patch(&[], &local);
+        // An empty patch is not a valid Automerge document.
+        assert!(result.is_err());
+    }
+
+    // ---- Required test: unknown schema fails safely ----
+
+    #[test]
+    fn sync_adapter_rejects_unknown_schema_on_read() {
+        // Construct a SyncEngine directly and write a wrong schema version.
+        let mut engine = SyncEngine::new();
+        engine
+            .update_field(FIELD_SCHEMA_VERSION, json!(99u32))
+            .unwrap();
+        engine
+            .update_field(FIELD_PROJECT_ID, json!("proj-001"))
+            .unwrap();
+        engine
+            .update_field(FIELD_REVISION_ID, json!("rev-001"))
+            .unwrap();
+
+        let adapter = CollaborationSyncAdapter::from_engine(engine);
+        let result = adapter.read_collaborative();
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert!(
+            matches!(err, CollaborationError::Schema(msg) if msg.contains("schema version") && msg.contains("99"))
+        );
+    }
+
+    // ---- Cross-project patch rejection at the adapter level ----
+
+    #[test]
+    fn sync_adapter_rejects_cross_project_patch() {
+        let mut doc_a = valid_document();
+        doc_a.project_id = ProjectId::from_string("proj-A");
+
+        let mut adapter_a = CollaborationSyncAdapter::new();
+        adapter_a.write_collaborative(&doc_a).unwrap();
+        let patch = adapter_a.generate_patch().unwrap();
+
+        // Local belongs to a different project.
+        let mut local_b = valid_document();
+        local_b.project_id = ProjectId::from_string("proj-B");
+
+        let mut adapter_b = CollaborationSyncAdapter::new();
+        let result = adapter_b.apply_remote_patch(&patch, &local_b);
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert!(matches!(err, CollaborationError::Authority(msg)
+                if msg.contains("does not match local project_id")));
+    }
+
+    // ---- Patch from an empty adapter is valid but produces an empty document ----
+
+    #[test]
+    fn sync_adapter_empty_patch_is_safe() {
+        let mut adapter = CollaborationSyncAdapter::new();
+        // Generate a patch from an empty engine — should not panic.
+        let patch = adapter.generate_patch().unwrap();
+        assert!(!patch.is_empty(), "save() always produces bytes");
+
+        // Reading from an empty engine should fail (missing required fields),
+        // not panic.
+        let result = adapter.read_collaborative();
+        assert!(result.is_err(), "reading from empty CRDT must fail safely");
+    }
+
+    // ---- Required tests: parent_revision transitions (stale-state proof) ----
+
+    #[test]
+    fn sync_adapter_parent_revision_none_to_some() {
+        let mut doc = valid_document(); // parent_revision: None
+        let mut adapter = CollaborationSyncAdapter::new();
+        adapter.write_collaborative(&doc).unwrap();
+        assert!(adapter.raw_field(FIELD_PARENT_REVISION).is_none());
+
+        doc.parent_revision = Some("rev-000".into());
+        adapter.write_collaborative(&doc).unwrap();
+
+        assert_eq!(
+            adapter.raw_field(FIELD_PARENT_REVISION),
+            Some(Value::String("rev-000".into()))
+        );
+        let read = adapter.read_collaborative().unwrap();
+        assert_eq!(read.parent_revision.as_deref(), Some("rev-000"));
+    }
+
+    #[test]
+    fn sync_adapter_parent_revision_some_to_none_clears_stale_value() {
+        // A document that drops its parent revision must REMOVE the CRDT key:
+        // merely skipping the write would leave the previous value in place,
+        // and a stale parent revision would survive the transition and
+        // propagate to remote peers.
+        let mut doc = valid_document();
+        doc.parent_revision = Some("rev-000".into());
+        let mut adapter = CollaborationSyncAdapter::new();
+        adapter.write_collaborative(&doc).unwrap();
+        assert!(adapter.raw_field(FIELD_PARENT_REVISION).is_some());
+
+        doc.parent_revision = None;
+        adapter.write_collaborative(&doc).unwrap();
+
+        assert!(
+            adapter.raw_field(FIELD_PARENT_REVISION).is_none(),
+            "stale parent revision must not survive a Some -> None transition"
+        );
+        let read = adapter.read_collaborative().unwrap();
+        assert!(read.parent_revision.is_none());
+
+        // The cleared state must also survive a patch round-trip: a remote
+        // peer applying this patch must converge to None as well.
+        let patch = adapter.generate_patch().unwrap();
+        let local = valid_document(); // same project, parent None
+        let mut remote = CollaborationSyncAdapter::new();
+        let merged = remote.apply_remote_patch(&patch, &local).unwrap();
+        assert!(
+            merged.parent_revision.is_none(),
+            "remote peer must not see a stale parent revision after Some -> None"
+        );
+    }
+
+    #[test]
+    fn sync_adapter_parent_revision_some_a_to_some_b() {
+        let mut doc = valid_document();
+        doc.parent_revision = Some("rev-000".into());
+        let mut adapter = CollaborationSyncAdapter::new();
+        adapter.write_collaborative(&doc).unwrap();
+
+        doc.parent_revision = Some("rev-001".into());
+        adapter.write_collaborative(&doc).unwrap();
+
+        assert_eq!(
+            adapter.raw_field(FIELD_PARENT_REVISION),
+            Some(Value::String("rev-001".into()))
+        );
+        let read = adapter.read_collaborative().unwrap();
+        assert_eq!(read.parent_revision.as_deref(), Some("rev-001"));
+
+        let patch = adapter.generate_patch().unwrap();
+        let local = valid_document();
+        let mut remote = CollaborationSyncAdapter::new();
+        let merged = remote.apply_remote_patch(&patch, &local).unwrap();
+        assert_eq!(merged.parent_revision.as_deref(), Some("rev-001"));
     }
 }
