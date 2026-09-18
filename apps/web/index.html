@@ -2,54 +2,41 @@
 <html lang="en" data-theme="zylforge">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#09090b" />
-
-    <title>ZylForge — Engineering OS by Zylvex Technologies</title>
-    <meta
-      name="description"
-      content="Build software. Engineer the physical world. ZylForge connects engineering design, software development, manufacturing intelligence and technical learning—supported by evidence at every stage."
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="/media/brand/zylforge-mark-compact.svg"
     />
-
-    <!-- Canonical Open Graph / Social Media Preview -->
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content="ZylForge — Engineering OS by Zylvex Technologies" />
-    <meta
-      property="og:description"
-      content="Build software. Engineer the physical world. Engineering Intelligence. Proven by Evidence. Engineered in Nigeria. Built for the world."
-    />
-    <meta property="og:url" content="https://www.zylforge.com/" />
-    <meta property="og:site_name" content="ZylForge" />
-    <meta property="og:image" content="https://www.zylforge.com/media/brand/og-image.png" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="ZylForge — Engineering OS by Zylvex Technologies" />
-    <meta
-      name="twitter:description"
-      content="Build software. Engineer the physical world. Engineering Intelligence. Proven by Evidence."
-    />
-
-    <!-- Pre-render theme application script to prevent FOUC / color flashes -->
+    <!--seo-->
     <script>
       (function () {
+        var ids = [
+          "zylforge",
+          "forge",
+          "precision",
+          "blueprint",
+          "alloy",
+          "field",
+          "midnight",
+          "ocean",
+        ];
+        var t;
         try {
-          var validThemes = ['zylforge', 'forge', 'precision', 'blueprint', 'alloy', 'field', 'midnight', 'ocean'];
-          var t = localStorage.getItem('zf-theme');
-          if (t === 'core') t = 'forge';
-          if (t === 'light') t = 'precision';
-          if (t === 'arctic') t = 'blueprint';
-          if (!t || validThemes.indexOf(t) === -1) {
-            t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'precision' : 'zylforge';
-          }
-          document.documentElement.dataset.theme = t;
-          document.documentElement.style.colorScheme = (t === 'precision') ? 'light' : 'dark';
+          t = localStorage.getItem("zf-theme");
         } catch (e) {}
+        if (ids.indexOf(t) < 0)
+          t = matchMedia("(prefers-color-scheme: light)").matches
+            ? "precision"
+            : "zylforge";
+        document.documentElement.dataset.theme = t;
+        document.documentElement.style.colorScheme =
+          t === "precision" ? "light" : "dark";
       })();
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><!--app-html--></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

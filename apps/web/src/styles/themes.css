@@ -1,310 +1,90 @@
-/* =====================================================================
-   ZylForge — Eight-Theme System
-   WCAG 2.2 AA compliant tokens for all 8 canonical/provisional choices.
-   Applies to html[data-theme="..."]
-   ===================================================================== */
-
-/* ── 1. ZylForge Brand Default (Aurora Teal + Zinc-950) ── */
+/* Provisional website mapping. Source palettes in audit; lighter interaction colors are documented contrast adaptations, not canonical brand validation. */
 :root,
 html[data-theme="zylforge"] {
   color-scheme: dark;
-  --zf-theme-name: "ZylForge Default";
-  --zf-bg: #09090b;
-  --zf-surface-app: #09090b;
-  --zf-surface-panel: #111113;
-  --zf-surface-panel-raised: #18181b;
-  --zf-surface-panel-sunken: #050507;
-  --zf-surface-overlay: rgba(17, 17, 19, 0.88);
-  --zf-surface-input: #18181b;
-  --zf-surface-glass: rgba(17, 17, 19, 0.85);
-
-  --zf-border-subtle: #27272a;
-  --zf-border-default: #3f3f46;
-  --zf-border-strong: #52525b;
-  --zf-border-focus: #00d4c8;
-
-  --zf-text-primary: #fafafa;
-  --zf-text-secondary: #a1a1aa;
-  --zf-text-muted: #71717a;
-  --zf-text-disabled: #52525b;
-  --zf-text-inverse: #09090b;
-
-  --zf-accent: #00d4c8;
-  --zf-accent-strong: #00b3a8;
-  --zf-accent-hover: #22d3ee;
-  --zf-accent-active: #008f86;
-  --zf-accent-muted: rgba(0, 212, 200, 0.12);
-  --zf-accent-contrast: #09090b;
-  --zf-accent-glow: 0 0 32px rgba(0, 212, 200, 0.22);
-  --zf-brand-blue: #0066ff;
-
-  --zf-grid-line: rgba(255, 255, 255, 0.04);
-  --zf-focus-ring: 0 0 0 3px rgba(0, 212, 200, 0.35);
-  --zf-selection: rgba(0, 212, 200, 0.25);
+  --canvas: #09090b;
+  --panel: #18181b;
+  --ink: #fafafa;
+  --muted: #a1a1aa;
+  --action: #00d4c8;
+  --on-action: #09090b;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
 }
-
-/* ── 2. Forge (Desktop Canonical: Graphite & Copper) ── */
 html[data-theme="forge"] {
   color-scheme: dark;
-  --zf-theme-name: "Forge";
-  --zf-bg: #1a1a1c;
-  --zf-surface-app: #1e1e20;
-  --zf-surface-panel: #2a2a2d;
-  --zf-surface-panel-raised: #363639;
-  --zf-surface-panel-sunken: #161618;
-  --zf-surface-overlay: rgba(42, 42, 45, 0.88);
-  --zf-surface-input: #222225;
-  --zf-surface-glass: rgba(30, 30, 32, 0.88);
-
-  --zf-border-subtle: #333336;
-  --zf-border-default: #484848;
-  --zf-border-strong: #6b6b6b;
-  --zf-border-focus: #d97706;
-
-  --zf-text-primary: #f0ece6;
-  --zf-text-secondary: #b8b2a8;
-  --zf-text-muted: #8a8478;
-  --zf-text-disabled: #5c5850;
-  --zf-text-inverse: #1e1e20;
-
-  --zf-accent: #d97706;
-  --zf-accent-strong: #b45309;
-  --zf-accent-hover: #ea9a24;
-  --zf-accent-active: #92400e;
-  --zf-accent-muted: rgba(217, 119, 6, 0.15);
-  --zf-accent-contrast: #1e1e20;
-  --zf-accent-glow: 0 0 32px rgba(217, 119, 6, 0.25);
-  --zf-brand-blue: #d97706;
-
-  --zf-grid-line: rgba(217, 119, 6, 0.05);
-  --zf-focus-ring: 0 0 0 3px rgba(217, 119, 6, 0.35);
-  --zf-selection: rgba(217, 119, 6, 0.28);
+  --canvas: #1e1e20;
+  --panel: #2a2a2d;
+  --ink: #f0ece6;
+  --muted: #b8b2a8;
+  --action: #d97706;
+  --on-action: #1e1e20;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
 }
-
-/* ── 3. Precision Light (Desktop Canonical: Daylight Engineering) ── */
 html[data-theme="precision"] {
   color-scheme: light;
-  --zf-theme-name: "Precision Light";
-  --zf-bg: #f0f4f8;
-  --zf-surface-app: #f5f7fa;
-  --zf-surface-panel: #ffffff;
-  --zf-surface-panel-raised: #f8fafc;
-  --zf-surface-panel-sunken: #e2e8f0;
-  --zf-surface-overlay: rgba(255, 255, 255, 0.94);
-  --zf-surface-input: #ffffff;
-  --zf-surface-glass: rgba(255, 255, 255, 0.92);
-
-  --zf-border-subtle: #e2e8f0;
-  --zf-border-default: #cbd5e1;
-  --zf-border-strong: #94a3b8;
-  --zf-border-focus: #2563eb;
-
-  --zf-text-primary: #0f172a;
-  --zf-text-secondary: #334155;
-  --zf-text-muted: #64748b;
-  --zf-text-disabled: #94a3b8;
-  --zf-text-inverse: #ffffff;
-
-  --zf-accent: #2563eb;
-  --zf-accent-strong: #1d4ed8;
-  --zf-accent-hover: #3b82f6;
-  --zf-accent-active: #1e40af;
-  --zf-accent-muted: rgba(37, 99, 235, 0.1);
-  --zf-accent-contrast: #ffffff;
-  --zf-accent-glow: 0 0 24px rgba(37, 99, 235, 0.18);
-  --zf-brand-blue: #2563eb;
-
-  --zf-grid-line: rgba(37, 99, 235, 0.07);
-  --zf-focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.35);
-  --zf-selection: rgba(37, 99, 235, 0.2);
+  --canvas: #f5f7fa;
+  --panel: #ffffff;
+  --ink: #1a1a2e;
+  --muted: #4a5568;
+  --action: #2563eb;
+  --on-action: #ffffff;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
 }
-
-/* ── 4. Blueprint (Desktop Canonical: Technical Blue) ── */
 html[data-theme="blueprint"] {
   color-scheme: dark;
-  --zf-theme-name: "Blueprint";
-  --zf-bg: #081528;
-  --zf-surface-app: #0c1e38;
-  --zf-surface-panel: #122a4a;
-  --zf-surface-panel-raised: #1a3a5c;
-  --zf-surface-panel-sunken: #061020;
-  --zf-surface-overlay: rgba(18, 42, 74, 0.9);
-  --zf-surface-input: #0f2440;
-  --zf-surface-glass: rgba(15, 35, 65, 0.9);
-
-  --zf-border-subtle: #1a3a5c;
-  --zf-border-default: #2a5080;
-  --zf-border-strong: #4a78a8;
-  --zf-border-focus: #60a5fa;
-
-  --zf-text-primary: #e8f0fe;
-  --zf-text-secondary: #a8c4e0;
-  --zf-text-muted: #6b8db5;
-  --zf-text-disabled: #4a6a8a;
-  --zf-text-inverse: #0c1e38;
-
-  --zf-accent: #60a5fa;
-  --zf-accent-strong: #3b82f6;
-  --zf-accent-hover: #93c5fd;
-  --zf-accent-active: #2563eb;
-  --zf-accent-muted: rgba(96, 165, 250, 0.15);
-  --zf-accent-contrast: #081528;
-  --zf-accent-glow: 0 0 32px rgba(96, 165, 250, 0.25);
-  --zf-brand-blue: #60a5fa;
-
-  --zf-grid-line: rgba(96, 165, 250, 0.09);
-  --zf-focus-ring: 0 0 0 3px rgba(96, 165, 250, 0.35);
-  --zf-selection: rgba(96, 165, 250, 0.28);
+  --canvas: #0c1e38;
+  --panel: #122a4a;
+  --ink: #e8f0fe;
+  --muted: #a8c4e0;
+  --action: #60a5fa;
+  --on-action: #0c1e38;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
 }
-
-/* ── 5. Alloy (Desktop Canonical: Workstation Slate & Aluminium) ── */
 html[data-theme="alloy"] {
   color-scheme: dark;
-  --zf-theme-name: "Alloy";
-  --zf-bg: #26292e;
-  --zf-surface-app: #2e3238;
-  --zf-surface-panel: #383d44;
-  --zf-surface-panel-raised: #444a52;
-  --zf-surface-panel-sunken: #22252a;
-  --zf-surface-overlay: rgba(56, 61, 68, 0.9);
-  --zf-surface-input: #323840;
-  --zf-surface-glass: rgba(38, 42, 48, 0.88);
-
-  --zf-border-subtle: #3e444c;
-  --zf-border-default: #525c68;
-  --zf-border-strong: #7a8898;
-  --zf-border-focus: #94a3b8;
-
-  --zf-text-primary: #f1f5f9;
-  --zf-text-secondary: #cbd5e1;
-  --zf-text-muted: #94a3b8;
-  --zf-text-disabled: #64748b;
-  --zf-text-inverse: #1e293b;
-
-  --zf-accent: #94a3b8;
-  --zf-accent-strong: #64748b;
-  --zf-accent-hover: #cbd5e1;
-  --zf-accent-active: #475569;
-  --zf-accent-muted: rgba(148, 163, 184, 0.15);
-  --zf-accent-contrast: #0f172a;
-  --zf-accent-glow: 0 0 30px rgba(148, 163, 184, 0.2);
-  --zf-brand-blue: #94a3b8;
-
-  --zf-grid-line: rgba(148, 163, 184, 0.06);
-  --zf-focus-ring: 0 0 0 3px rgba(148, 163, 184, 0.35);
-  --zf-selection: rgba(148, 163, 184, 0.25);
+  --canvas: #2e3238;
+  --panel: #383d44;
+  --ink: #e8eaed;
+  --muted: #b0b8c4;
+  --action: #94a3b8;
+  --on-action: #1e293b;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
 }
-
-/* ── 6. Field (Desktop Canonical: Workshop Safety Amber) ── */
 html[data-theme="field"] {
   color-scheme: dark;
-  --zf-theme-name: "Field";
-  --zf-bg: #242018;
-  --zf-surface-app: #2d2820;
-  --zf-surface-panel: #3a352c;
-  --zf-surface-panel-raised: #48423a;
-  --zf-surface-panel-sunken: #1e1a14;
-  --zf-surface-overlay: rgba(58, 53, 44, 0.9);
-  --zf-surface-input: #322e26;
-  --zf-surface-glass: rgba(45, 40, 35, 0.9);
-
-  --zf-border-subtle: #48423a;
-  --zf-border-default: #605848;
-  --zf-border-strong: #8a7e68;
-  --zf-border-focus: #f59e0b;
-
-  --zf-text-primary: #fef3c7;
-  --zf-text-secondary: #fde68a;
-  --zf-text-muted: #d97706;
-  --zf-text-disabled: #78350f;
-  --zf-text-inverse: #242018;
-
-  --zf-accent: #f59e0b;
-  --zf-accent-strong: #d97706;
-  --zf-accent-hover: #fbbf24;
-  --zf-accent-active: #b45309;
-  --zf-accent-muted: rgba(245, 158, 11, 0.15);
-  --zf-accent-contrast: #242018;
-  --zf-accent-glow: 0 0 32px rgba(245, 158, 11, 0.25);
-  --zf-brand-blue: #f59e0b;
-
-  --zf-grid-line: rgba(245, 158, 11, 0.06);
-  --zf-focus-ring: 0 0 0 3px rgba(245, 158, 11, 0.35);
-  --zf-selection: rgba(245, 158, 11, 0.25);
+  --canvas: #2d2820;
+  --panel: #3a352c;
+  --ink: #f5f0e8;
+  --muted: #c8c0b0;
+  --action: #f59e0b;
+  --on-action: #2d2820;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
 }
-
-/* ── 7. Midnight (Mobile Canonical: Space Indigo) ── */
 html[data-theme="midnight"] {
   color-scheme: dark;
-  --zf-theme-name: "Midnight";
-  --zf-bg: #090d16;
-  --zf-surface-app: #0f172a;
-  --zf-surface-panel: #1e293b;
-  --zf-surface-panel-raised: #334155;
-  --zf-surface-panel-sunken: #060910;
-  --zf-surface-overlay: rgba(30, 41, 59, 0.9);
-  --zf-surface-input: #1a2336;
-  --zf-surface-glass: rgba(26, 35, 54, 0.88);
-
-  --zf-border-subtle: #1e293b;
-  --zf-border-default: #334155;
-  --zf-border-strong: #475569;
-  --zf-border-focus: #818cf8;
-
-  --zf-text-primary: #f8fafc;
-  --zf-text-secondary: #cbd5e1;
-  --zf-text-muted: #94a3b8;
-  --zf-text-disabled: #64748b;
-  --zf-text-inverse: #0f172a;
-
-  --zf-accent: #818cf8;
-  --zf-accent-strong: #6366f1;
-  --zf-accent-hover: #a5b4fc;
-  --zf-accent-active: #4f46e5;
-  --zf-accent-muted: rgba(129, 140, 248, 0.15);
-  --zf-accent-contrast: #090d16;
-  --zf-accent-glow: 0 0 32px rgba(129, 140, 248, 0.25);
-  --zf-brand-blue: #818cf8;
-
-  --zf-grid-line: rgba(129, 140, 248, 0.06);
-  --zf-focus-ring: 0 0 0 3px rgba(129, 140, 248, 0.35);
-  --zf-selection: rgba(129, 140, 248, 0.25);
+  --canvas: #0f0f23;
+  --panel: #1a1a2e;
+  --ink: #e2e8f0;
+  --muted: #cbd5e1;
+  --action: #a5b4fc;
+  --on-action: #0f0f23;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
 }
-
-/* ── 8. Ocean (Mobile Canonical: Maritime Navy & Cyan) ── */
 html[data-theme="ocean"] {
   color-scheme: dark;
-  --zf-theme-name: "Ocean";
-  --zf-bg: #060a12;
-  --zf-surface-app: #0c1222;
-  --zf-surface-panel: #162032;
-  --zf-surface-panel-raised: #22314a;
-  --zf-surface-panel-sunken: #04060c;
-  --zf-surface-overlay: rgba(22, 32, 50, 0.9);
-  --zf-surface-input: #111a2c;
-  --zf-surface-glass: rgba(18, 28, 45, 0.88);
-
-  --zf-border-subtle: #1e293b;
-  --zf-border-default: #2d3d56;
-  --zf-border-strong: #41577a;
-  --zf-border-focus: #38bdf8;
-
-  --zf-text-primary: #f0f9ff;
-  --zf-text-secondary: #bae6fd;
-  --zf-text-muted: #7dd3fc;
-  --zf-text-disabled: #0369a1;
-  --zf-text-inverse: #0c1222;
-
-  --zf-accent: #38bdf8;
-  --zf-accent-strong: #0284c7;
-  --zf-accent-hover: #7dd3fc;
-  --zf-accent-active: #0369a1;
-  --zf-accent-muted: rgba(56, 189, 248, 0.15);
-  --zf-accent-contrast: #060a12;
-  --zf-accent-glow: 0 0 32px rgba(56, 189, 248, 0.25);
-  --zf-brand-blue: #38bdf8;
-
-  --zf-grid-line: rgba(56, 189, 248, 0.07);
-  --zf-focus-ring: 0 0 0 3px rgba(56, 189, 248, 0.35);
-  --zf-selection: rgba(56, 189, 248, 0.25);
+  --canvas: #0c1222;
+  --panel: #162032;
+  --ink: #e2e8f0;
+  --muted: #cbd5e1;
+  --action: #67e8f9;
+  --on-action: #0c1222;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
 }
