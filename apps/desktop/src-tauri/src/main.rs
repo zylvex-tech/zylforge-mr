@@ -97,7 +97,7 @@ fn load_step_multi_file(state: State<'_, AppState>, path: String) -> Result<Stri
     }
 
     // Also set loaded_shape to the first body for backward compat.
-    if shapes.first().is_some() {
+    if !shapes.is_empty() {
         let mut loaded_shape = state.loaded_shape.lock().map_err(|e| e.to_string())?;
         *loaded_shape = Some(shapes.into_iter().next().unwrap());
     }

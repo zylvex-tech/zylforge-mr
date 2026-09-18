@@ -73,12 +73,12 @@ pub fn export_stl_binary(mesh: &MeshData, name: &str) -> KernelResult<Vec<u8>> {
 
         // Normal (3 × f32).
         for &c in &normal {
-            buf.extend_from_slice(&(c as f32).to_le_bytes());
+            buf.extend_from_slice(&c.to_le_bytes());
         }
         // Vertices (3 × 3 × f32).
         for v in [v0, v1, v2] {
             for &c in &v {
-                buf.extend_from_slice(&(c as f32).to_le_bytes());
+                buf.extend_from_slice(&c.to_le_bytes());
             }
         }
         // Attribute byte count (u16, always 0).
@@ -287,9 +287,7 @@ pub fn export_glb(mesh: &MeshData, name: &str) -> KernelResult<Vec<u8>> {
     glb.extend_from_slice(&(json_padded as u32).to_le_bytes());
     glb.extend_from_slice(&0x4E4F534Au32.to_le_bytes()); // "JSON"
     glb.extend_from_slice(json_bytes);
-    for _ in 0..(json_padded - json_bytes.len()) {
-        glb.push(b' ');
-    }
+    glb.resize(glb.len() + (json_padded - json_bytes.len()), b' ');
 
     // BIN chunk.
     glb.extend_from_slice(&(buffer.len() as u32).to_le_bytes());

@@ -80,7 +80,7 @@ fn default_quantity() -> u32 {
 pub fn estimate_cost(material: &Material, params: &CostParams) -> CostEstimate {
     // Material cost: volume × density × cost_per_kg × waste_factor × quantity.
     let volume_m3 = params.volume_mm3 * 1e-9;
-    let mass_kg = volume_m3 * material.density_kg_m3 * params.waste_factor as f64;
+    let mass_kg = volume_m3 * material.density_kg_m3 * params.waste_factor;
     let material_cost = mass_kg * material.cost_per_kg_usd * params.quantity as f64;
 
     // Machining cost: time × rate × quantity.
