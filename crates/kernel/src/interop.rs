@@ -307,7 +307,7 @@ pub fn export_glb(mesh: &MeshData, name: &str) -> KernelResult<Vec<u8>> {
 ///
 /// DXF is the standard exchange format for 2D/3D CAD. This implementation
 /// writes each triangle as a 3DFACE entity in the ENTITIES section.
-pub fn export_dxf(mesh: &MeshData, name: &str) -> KernelResult<String> {
+pub fn export_dxf(mesh: &MeshData, _name: &str) -> KernelResult<String> {
     if mesh.indices.is_empty() {
         return Err(KernelError::Geometry(
             "DXF export requires at least one triangle".into(),

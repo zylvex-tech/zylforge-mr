@@ -23,7 +23,6 @@
 //! - Sigmund, "A 99 line topology optimization code written in Matlab" (2001)
 
 use crate::error::{KernelError, KernelResult};
-use crate::fea::solver::solve as fea_solve;
 use crate::fea::{
     ElementStress, FeaMesh, FeaNode, FeaResults, FeaSetup, FeaTetra4, NodeDisplacement,
 };
@@ -194,8 +193,6 @@ pub fn optimize(config: &TopologyOptConfig) -> KernelResult<TopologyOptResult> {
     }
 
     let n_elem = mesh.elements.len();
-    let n_nodes = mesh.nodes.len();
-    let n_dof = n_nodes * 3;
 
     // Fixed element set for quick lookup
     let fixed_set: std::collections::HashSet<u32> = config.fixed_elements.iter().copied().collect();
@@ -619,7 +616,7 @@ pub fn optimize(config: &TopologyOptConfig) -> KernelResult<TopologyOptResult> {
 
     // Build optimized mesh (renumber nodes)
     let optimized_mesh = if !keep_indices.is_empty() {
-        build_optimized_mesh(mesh, &keep_indices, &rho, density_threshold)?
+        build_optimized_mesh(mesh, &keep_indices)?
     } else {
         FeaMesh {
             nodes: vec![],
@@ -829,12 +826,7 @@ fn compute_penalized_stresses(
 }
 
 /// Build optimized mesh containing only kept elements.
-fn build_optimized_mesh(
-    original: &FeaMesh,
-    keep_indices: &[usize],
-    rho: &[f64],
-    threshold: f64,
-) -> KernelResult<FeaMesh> {
+fn build_optimized_mesh(original: &FeaMesh, keep_indices: &[usize]) -> KernelResult<FeaMesh> {
     // Collect used node IDs
     let mut used_nodes: std::collections::HashSet<u32> = std::collections::HashSet::new();
     for &idx in keep_indices {
