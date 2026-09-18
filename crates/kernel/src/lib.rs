@@ -5,6 +5,7 @@ pub mod ai;
 pub mod approval;
 pub mod assembly;
 pub mod cam;
+pub mod collaboration;
 pub mod constraint;
 pub mod decision;
 pub mod digital_twin;
