@@ -67,3 +67,14 @@ The Android 2026-09-10 report is a historical lead: newer source includes extern
 ## Promotion gate
 
 For any positive availability/capability promotion, record an actual source revision, reproducible test command/output, artifact path and capture date, installed/runtime platform, release/distribution evidence, limitations, accountable reviewer and allowed pages. For human services add operational intake evidence, approved sample/scope, turnaround terms and delivery ownership. A slogan, document template, passing web build or decorative screenshot cannot satisfy this gate.
+
+## Website-only continuation evidence — 2026-09-18
+
+The original review rows retain their 2026-09-17 product evidence baseline. The local website work does not upgrade desktop/mobile/solver/service claims to VERIFIED_DEVELOPMENT or AVAILABLE_SERVICE.
+
+- CLM-026: Eight website themes now pass local browser switching/persistence checks and tested text/button token pairs meet 4.5:1. Canonical cross-platform eight-theme parity is still UNVERIFIED. The mapping remains provisional; these checks do not establish full WCAG conformity.
+- CLM-027: The candidate has no configured server endpoint. It prepares a local text draft and optionally opens the user's mail client. Fake-response unit tests exercise the future same-origin JSON/PASS adapter, including failed HTTP, malformed data and network failure. No messages were sent; live acceptance, spam controls, retention and delivery remain UNVERIFIED.
+- CLM-028: Website concept diagrams and pending-capture frames are explicitly labelled. Genuine desktop/mobile product captures remain missing. The four SVG logos are PROVISIONAL_LOCAL_RELEASE_CANDIDATE only; production approval NOT GRANTED and trademark clearance NOT VERIFIED.
+- Public product wording is implemented in `apps/web/src/content/products.ts` and `information.ts`; the homepage uses the same restricted scope in `apps/web/src/site/Home.tsx`. No verified-capability counts, certifications, prices, store downloads, solver readouts or testimonials were added.
+
+Evidence: [browser results](evidence/website-browser-checks.json), [media ledger](evidence/media-manifest.json), [implementation report](ZYLFORGE_WEB_V1_IMPLEMENTATION_REPORT.md). Evidence timestamps distinguish website behavior from product validation.

@@ -147,3 +147,7 @@ Audit corrections may be committed as documentation only. Production-code implem
 ## Continuation build at 5cae625
 
 The inherited code was rebuilt after the owner accepted the interim commits. `npm run build` and `npm run typecheck` both exited 0. Vite 5.4.21 transformed 63 modules in a reported 6.08-second Vite stage. HTML: 2.62 kB / gzip 1.04; CSS: 74.91 kB / gzip 24.03; JS: 177.04 kB / gzip 56.55. Full returned build/typecheck output is preserved in [baseline build evidence](evidence/BASELINE_BUILD_2026-09-17.txt). Build output is local and ignored, not deployed. Vite can copy files from public regardless of their provenance; imported media in a build is not approved publication evidence.
+
+## Provisional continuation — 2026-09-18
+
+The 2026-09-17 decision above records the original audit stop. It was superseded only by Haroon Ahmed Amin's explicit local release-candidate exception, recorded in [ASSET_REGISTER.md](../brand/ASSET_REGISTER.md), commit `2b41ff1`. No production logo approval or canonical brand change followed. The website implementation proceeded locally with unchanged sources, font-dependent fallback handling and no publication authority. See the [implementation report](ZYLFORGE_WEB_V1_IMPLEMENTATION_REPORT.md) for the actual verification results and remaining release blockers.

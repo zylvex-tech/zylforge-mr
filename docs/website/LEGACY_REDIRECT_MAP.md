@@ -47,3 +47,7 @@ The public [contact page](https://www.zylforge.com/contact.html) loads [app.js](
 The physical server document root and PHP implementation have not been inspected. Server validation, rate limits/spam controls, recipient routing, storage, retention and delivery remain **Not yet verified**. No messages were sent. A new nested route must not accidentally resolve the relative endpoint under /contact/. Preserve input on all failure states; render response text safely; only show acceptance when confirmed by the reviewed server contract. Do not confuse acceptance with verified delivery.
 
 The public email addresses specified by the owner are intended routing destinations; mailbox operation has not been tested. No credentials or infrastructure access are required for the present audit.
+
+## Local implementation disposition — 2026-09-18
+
+All proposed new destination routes now have static HTML, but no legacy redirect rules are activated. The `/blog.html` inventory is still pending. Legal targets remain review drafts. The legacy PHP backend, its abuse controls and mail delivery have not been verified, so `/contact.html` must not be replaced automatically. The local enquiry UI prepares drafts and has no configured network endpoint. Native server 404 and redirect behavior on cPanel remain a separate deployment gate. The local Vite preview supplies HTTP 404 for unknown routes only for review.
