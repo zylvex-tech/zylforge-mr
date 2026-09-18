@@ -1847,6 +1847,7 @@ fn main() {
             fea_run_thermal,
             fea_run_modal,
             topopt_run,
+            materials_all,
             manufacturing_estimate_cost,
             manufacturing_fabrication_plan,
             assembly_detect_interference,
