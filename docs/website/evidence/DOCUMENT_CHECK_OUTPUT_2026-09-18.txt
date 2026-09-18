@@ -1,0 +1,3 @@
+npm notice run zylforge-web@1.0.0 check:docs
+npm notice run node scripts/verify-docs.mjs
+PASS: 6 documents, 47 local links, four asset records and 28 claim rows checked.

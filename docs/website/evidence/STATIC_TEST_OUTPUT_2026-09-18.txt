@@ -1,0 +1,13 @@
+npm notice run zylforge-web@1.0.0 test:static
+npm notice run node --test scripts/verify-static.mjs
+✔ all release routes contain substantial HTML and unique metadata (28.5636ms)
+✔ packaged media is reviewed and CSS font references resolve (14.4779ms)
+✔ all internal links and asset references resolve to output (63.749ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 239.1635

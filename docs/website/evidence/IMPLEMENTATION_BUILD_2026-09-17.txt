@@ -1,0 +1,6 @@
+npm notice run zylforge-web@1.0.0 build
+npm notice run tsc -b && vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr && node scripts/prerender.mjs
+vite.config.ts(3,42): error TS2307: Cannot find module 'node:fs' or its corresponding type declarations.
+vite.config.ts(4,25): error TS2307: Cannot find module 'node:path' or its corresponding type declarations.
+vite.config.ts(7,170): error TS2339: Property 'url' does not exist on type 'IncomingMessage'.
+vite.config.ts(11,126): error TS2339: Property 'url' does not exist on type 'IncomingMessage'.
