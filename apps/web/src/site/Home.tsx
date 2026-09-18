@@ -1,3 +1,5 @@
+import { VideoFeature } from "./VideoFeature";
+
 function Flow() {
   return (
     <figure className="workbench">
@@ -141,6 +143,22 @@ export function Home() {
           </p>
         </div>
         <Flow />
+        <div className="hero-wide">
+          <VideoFeature
+            src="/media/video/zylvex-brand-film-web-720p.mp4"
+            poster="/media/video/zylvex-brand-film-poster.webp"
+            title="The Zylvex brand film"
+            description="
+            Four minutes of abstract engineering and precision-manufacturing
+            visuals from our parent company.
+          "
+            caption="
+            Editorial brand media. Not product evidence — it depicts no
+            ZylForge interface, result, client or delivery.
+          "
+            credit="Zylvex Technologies Limited · silent web derivative · labelled Editorial"
+          />
+        </div>
       </section>
       <section className="section">
         <div className="section-heading">

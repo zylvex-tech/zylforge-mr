@@ -11,6 +11,9 @@ dist
 dist-ssr
 *.local
 
+# Video masters stay out of the repository; only reviewed web derivatives are committed
+public/media/video/source
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
