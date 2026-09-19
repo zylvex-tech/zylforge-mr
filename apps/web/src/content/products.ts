@@ -2,6 +2,7 @@ import { section as s, type PageContent } from "./types";
 export const productPages: PageContent[] = [
   {
     path: "/products/zylforge-engineering/",
+    status: "UNVERIFIED",
     title: "Engineering, from requirement to review.",
     eyebrow: "ZylForge Engineering · In development",
     description:
@@ -34,6 +35,7 @@ export const productPages: PageContent[] = [
   },
   {
     path: "/products/zylcode/",
+    status: "PLANNED",
     title: "Understand. Build. Verify.",
     eyebrow: "ZylCode · Planned workflow",
     description:
@@ -59,7 +61,30 @@ export const productPages: PageContent[] = [
     form: "access",
   },
   {
+    path: "/products/platform/",
+    status: "PLANNED",
+    title: "One platform direction, stated honestly.",
+    eyebrow: "Platform & MCP · Planned",
+    description:
+      "A planned direction for connecting ZylForge surfaces to development and engineering tooling. No integration capability is offered or implied on this page.",
+    sections: [
+      s(
+        "What this page is",
+        "This page reserves the Platform & MCP direction inside the product map. It intentionally makes no capability claim: no integration, protocol support, or tool connectivity is available to the public from this website build.",
+      ),
+      s(
+        "Why a reserved page",
+        "The Engineering OS direction includes connecting surfaces such as Engineering, ZylCode and Learn. Before any of that is described as a capability, it needs a reviewed claim-matrix row and release evidence, following the same rule as every other product page.",
+      ),
+      s(
+        "Relationship to other products",
+        "Platform & MCP must not borrow capability claims from ZylForge Engineering, ZylCode or Learn. Each product page carries its own status and evidence boundaries.",
+      ),
+    ],
+  },
+  {
     path: "/products/zylforge-learn/",
+    status: "PREVIEW",
     title: "Learn the concepts. Know the boundaries.",
     eyebrow: "ZylForge Learn",
     description:
@@ -86,6 +111,7 @@ export const productPages: PageContent[] = [
   },
   {
     path: "/learn/android/",
+    status: "PREVIEW",
     title: "Engineering concepts, in your hands.",
     eyebrow: "Android · Educational preview",
     description:
@@ -112,6 +138,7 @@ export const productPages: PageContent[] = [
   },
   {
     path: "/learn/ios/",
+    status: "PLANNED",
     title: "A native learning experience, in development.",
     eyebrow: "iOS · In development",
     description:
@@ -138,6 +165,7 @@ export const productPages: PageContent[] = [
   },
   {
     path: "/services/",
+    status: "UNVERIFIED",
     title: "A clearer brief. A more useful job pack.",
     eyebrow: "Human-delivered services",
     description:

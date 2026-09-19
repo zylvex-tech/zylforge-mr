@@ -120,16 +120,39 @@ const out = "../../docs/website/evidence";
       });
   }
   await page.getByLabel("Website theme").selectOption("zylforge");
-  await page.locator("summary").focus();
+  await page.locator(".mega > summary").focus();
   await page.keyboard.press("Enter");
-  assert.equal(await page.locator("details").getAttribute("open"), "");
+  assert.equal(await page.locator(".mega").getAttribute("open"), "");
   await page.keyboard.press("Escape");
-  assert.equal(await page.locator("details").getAttribute("open"), null);
+  assert.equal(await page.locator(".mega").getAttribute("open"), null);
   assert.equal(
-    await page.locator("summary").evaluate((e) => e === document.activeElement),
+    await page
+      .locator(".mega > summary")
+      .evaluate((e) => e === document.activeElement),
     true,
   );
-  result.checks.push("Keyboard menu opens; Escape closes and returns focus");
+  await page.locator(".mega > summary").click();
+  await page.mouse.click(6, 400);
+  assert.equal(await page.locator(".mega").getAttribute("open"), null);
+  result.checks.push(
+    "Products mega-menu: keyboard opens; Escape closes and refocuses; click outside closes",
+  );
+  await page.setViewportSize({ width: 768, height: 1000 });
+  await page.locator(".navigation > summary").focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator(".navigation").getAttribute("open"), "");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".navigation").getAttribute("open"), null);
+  assert.equal(
+    await page
+      .locator(".navigation > summary")
+      .evaluate((e) => e === document.activeElement),
+    true,
+  );
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  result.checks.push(
+    "Compact menu (768px): keyboard opens; Escape closes and refocuses",
+  );
   await page.goto("http://127.0.0.1:4174/request-quote/");
   await page.getByRole("button", { name: "Prepare draft" }).click();
   assert.equal(await page.locator(".draft").count(), 0);
@@ -178,12 +201,18 @@ const out = "../../docs/website/evidence";
       "Start with the requirement",
     ),
   );
-  await plain.locator("summary").click();
+  await plain.locator(".mega > summary").click();
   assert.ok(
     await plain.getByRole("navigation", { name: "Primary" }).isVisible(),
   );
+  assert.ok(
+    (await plain.locator(".mega > summary").innerText()).includes("Products"),
+  );
+  await plain.setViewportSize({ width: 768, height: 1000 });
+  await plain.locator(".navigation > summary").click();
+  assert.ok(await plain.locator(".navigation nav").isVisible());
   result.checks.push(
-    "Substantive content and native navigation without JavaScript",
+    "Substantive content and native navigation without JavaScript (mega-menu and compact menu)",
   );
   await plain.goto("http://127.0.0.1:4174/contact/");
   assert.ok(

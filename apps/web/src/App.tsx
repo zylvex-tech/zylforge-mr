@@ -1,5 +1,6 @@
 import { pageFor } from "./content/pages";
 import { Header, Footer } from "./site/Layout";
+import { StatusBadge } from "./site/StatusBadge";
 import { Home } from "./site/Home";
 import { Intake } from "./site/Intake";
 import { PageMedia } from "./site/Media";
@@ -32,6 +33,7 @@ export default function App({ path = "/" }: { path?: string }) {
               </a>
               <p className="eyebrow">{page.eyebrow}</p>
               <h1>{page.title}</h1>
+              {page.status && <StatusBadge status={page.status} />}
               <p className="lead">{page.description}</p>
               {page.action && (
                 <a className="button" href={page.action}>

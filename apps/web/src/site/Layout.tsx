@@ -2,12 +2,30 @@ import { useEffect, useRef, useState } from "react";
 import { THEME_IDS, THEME_REGISTRY } from "../theme/themeRegistry";
 import darkLogo from "../../public/media/brand/zylforge-logo-full-dark.svg?raw";
 import lightLogo from "../../public/media/brand/zylforge-logo-full-light.svg?raw";
-const nav = [
-  ["Engineering", "/products/zylforge-engineering/"],
-  ["ZylCode", "/products/zylcode/"],
-  ["Learn", "/products/zylforge-learn/"],
-  ["Services", "/services/"],
-  ["Evidence", "/evidence/"],
+
+const productLinks: [string, string, string][] = [
+  [
+    "/products/zylforge-engineering/",
+    "ZylForge Engineering",
+    "In development · UNVERIFIED",
+  ],
+  ["/products/zylcode/", "ZylCode", "Planned · PLANNED"],
+  ["/products/zylforge-learn/", "ZylForge Learn", "Preview · PREVIEW"],
+  ["/products/platform/", "Platform & MCP", "Planned · PLANNED"],
+];
+const resourceLinks: [string, string][] = [
+  ["/learn/android/", "Android learning"],
+  ["/learn/ios/", "iOS learning"],
+  ["/releases/", "Releases"],
+  ["/roadmap/", "Roadmap"],
+];
+const primaryLinks: [string, string][] = [
+  ["/solutions/", "Solutions"],
+  ["/services/", "Services"],
+  ["/products/zylforge-learn/", "Learn"],
+  ["/developers/", "Developers"],
+  ["/gallery/", "Gallery"],
+  ["/company/", "Company"],
 ];
 function Identity() {
   const [ready, setReady] = useState(false);
@@ -100,34 +118,106 @@ function ThemeSelect() {
     </label>
   );
 }
+function closeMenu(menu: React.RefObject<HTMLDetailsElement | null>) {
+  if (menu.current?.open) menu.current.open = false;
+}
 export function Header() {
-  const menu = useRef<HTMLDetailsElement>(null);
+  const mega = useRef<HTMLDetailsElement>(null);
+  const mobile = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const onPointer = (e: PointerEvent) => {
+      if (mega.current?.open && !mega.current.contains(e.target as Node)) {
+        mega.current.open = false;
+      }
+      if (mobile.current?.open && !mobile.current.contains(e.target as Node)) {
+        mobile.current.open = false;
+      }
+    };
+    document.addEventListener("click", onPointer);
+    return () => document.removeEventListener("click", onPointer);
+  }, []);
+  const menuKeydown =
+    (menu: React.RefObject<HTMLDetailsElement | null>) =>
+    (e: React.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closeMenu(menu);
+        menu.current?.querySelector("summary")?.focus();
+      }
+    };
   return (
     <header className="site-header">
       <div className="header-inner">
         <Identity />
+        <nav className="primary-nav" aria-label="Primary">
+          <details className="mega" ref={mega} onKeyDown={menuKeydown(mega)}>
+            <summary>Products</summary>
+            <div className="mega-panel">
+              <div>
+                <p className="mega-heading">Products</p>
+                {productLinks.map(([path, label, status]) => (
+                  <a key={path} href={path} onClick={() => closeMenu(mega)}>
+                    {label}
+                    <small>{status}</small>
+                  </a>
+                ))}
+              </div>
+              <div>
+                <p className="mega-heading">Resources</p>
+                {resourceLinks.map(([path, label]) => (
+                  <a key={path} href={path} onClick={() => closeMenu(mega)}>
+                    {label}
+                  </a>
+                ))}
+              </div>
+            </div>
+          </details>
+          {primaryLinks.map(([path, label]) => (
+            <a key={path} href={path}>
+              {label}
+            </a>
+          ))}
+        </nav>
         <details
           className="navigation"
-          ref={menu}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && menu.current) {
-              menu.current.open = false;
-              menu.current.querySelector("summary")?.focus();
-            }
-          }}
+          ref={mobile}
+          onKeyDown={menuKeydown(mobile)}
         >
           <summary>
-            Explore <span aria-hidden="true">+</span>
+            Menu <span aria-hidden="true">+</span>
           </summary>
-          <nav aria-label="Primary">
-            {nav.map(([label, path]) => (
+          <nav aria-label="Primary, compact">
+            {productLinks.map(([path, label, status]) => (
+              <a key={path} href={path}>
+                {label} <small>{status}</small>
+              </a>
+            ))}
+            {resourceLinks.map(([path, label]) => (
               <a key={path} href={path}>
                 {label}
               </a>
             ))}
-            <a href="/request-quote/">Request a quote ↗</a>
+            {primaryLinks.map(([path, label]) => (
+              <a key={path} href={path}>
+                {label}
+              </a>
+            ))}
+            <a href="/evidence/">Evidence</a>
+            <a href="/trust/">Trust</a>
+            <a href="/limitations/">Limitations</a>
+            <a href="/faq/">FAQ</a>
           </nav>
         </details>
+        <div className="nav-actions">
+          <a
+            className="button secondary"
+            href="/services/fabrication-job-pack/"
+          >
+            Request a Job Pack
+          </a>
+          <a className="button" href="/contact/">
+            Get ZylForge
+          </a>
+        </div>
         <ThemeSelect />
       </div>
     </header>
@@ -153,26 +243,49 @@ export function Footer() {
             engineered reality.
           </h2>
           <p>ZylForge — Engineering OS by Zylvex Technologies.</p>
-          <p>Engineered in Nigeria. Built for the world.</p>
+          <p>
+            Origin: engineered in Nigeria, built for the world. Zylvex
+            Technologies Limited — a verified registered address is published
+            only after owner approval.
+          </p>
         </div>
-        <nav aria-label="Footer">
-          {[
-            ["Company", "/company/"],
-            ["Solutions", "/solutions/"],
-            ["Developers", "/developers/"],
-            ["Releases", "/releases/"],
-            ["Roadmap", "/roadmap/"],
-            ["Trust", "/trust/"],
-            ["Limitations", "/limitations/"],
-            ["Contact", "/contact/"],
-            ["Privacy", "/legal/privacy/"],
-            ["Terms", "/legal/terms/"],
-            ["EULA", "/legal/eula/"],
-          ].map(([n, p]) => (
-            <a href={p} key={p}>
-              {n}
-            </a>
-          ))}
+        <nav className="footer-columns" aria-label="Footer">
+          <div>
+            <h3>Products</h3>
+            {productLinks.map(([path, label]) => (
+              <a href={path} key={path}>
+                {label}
+              </a>
+            ))}
+          </div>
+          <div>
+            <h3>Services</h3>
+            <a href="/services/">Services</a>
+            <a href="/services/fabrication-job-pack/">Fabrication Job Pack</a>
+            <a href="/services/bom-cut-list/">BOM & cut list</a>
+            <a href="/request-quote/">Request scope & quote</a>
+          </div>
+          <div>
+            <h3>Company</h3>
+            <a href="/company/">Company</a>
+            <a href="/company/zylvex-technologies/">Zylvex Technologies</a>
+            <a href="/contact/">Contact</a>
+            <a href="/evidence/">Evidence</a>
+            <a href="/trust/">Trust</a>
+            <a href="/limitations/">Limitations</a>
+          </div>
+          <div>
+            <h3>Explore</h3>
+            <a href="/solutions/">Solutions</a>
+            <a href="/developers/">Developers</a>
+            <a href="/gallery/">Gallery</a>
+            <a href="/faq/">FAQ</a>
+            <a href="/releases/">Releases</a>
+            <a href="/roadmap/">Roadmap</a>
+            <a href="/legal/privacy/">Privacy</a>
+            <a href="/legal/terms/">Terms</a>
+            <a href="/legal/eula/">EULA</a>
+          </div>
         </nav>
       </div>
       <div className="footer-bottom">

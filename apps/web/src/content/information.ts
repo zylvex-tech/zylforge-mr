@@ -309,6 +309,50 @@ export const informationPages: PageContent[] = [
     action: "/contact/",
   },
   {
+    path: "/gallery/",
+    title: "Media, classified before it is shown.",
+    eyebrow: "Gallery",
+    description:
+      "A first-class gallery is being prepared. Every image will carry its classification and provenance before it appears here.",
+    sections: [
+      s(
+        "What the gallery will show",
+        "Real product captures, engineering outputs and clearly-labelled concept illustrations, each with the classification recorded in the media ledger: REAL_PRODUCT, ENGINEERING_OUTPUT, CONCEPT_ILLUSTRATION or EDITORIAL_MEDIA. Nothing will be captioned as a product capture unless it is one.",
+      ),
+      s(
+        "Why some images wait",
+        "Most artwork available today is concept illustration. It can support editorial storytelling, but it must never stand in for evidence of the product. Genuine desktop and mobile captures are being produced under a governed capture process before gallery publication.",
+      ),
+    ],
+    action: "/evidence/",
+  },
+  {
+    path: "/faq/",
+    title: "Straight answers, kept current.",
+    eyebrow: "FAQ",
+    description:
+      "Frequently asked questions about availability, evidence and boundaries. Answers restate the public claim position; they do not upgrade it.",
+    sections: [
+      s(
+        "Can I download ZylForge today?",
+        "No public download is offered by this website. Release availability follows verified release evidence published on the releases page. No release date is promised.",
+      ),
+      s(
+        "What is actually running?",
+        "ZylForge Engineering is in development (UNVERIFIED as a product). ZylCode and the iOS learning direction are PLANNED. The Android learning experience is an educational PREVIEW. Human-delivered services are UNVERIFIED pending scope review.",
+      ),
+      s(
+        "Are the images on this site real product screenshots?",
+        "Only where the caption says so and the media ledger classifies them as REAL_PRODUCT. Other images are concept illustrations or editorial media and are labelled accordingly.",
+      ),
+      s(
+        "Do you publish prices or service terms?",
+        "No prices appear on this site. Scope, deliverables and acceptance criteria belong in an agreed quotation prepared through the enquiry forms.",
+      ),
+    ],
+    action: "/contact/",
+  },
+  {
     path: "/404/",
     title: "This page is not on the drawing.",
     eyebrow: "404 · Page not found",

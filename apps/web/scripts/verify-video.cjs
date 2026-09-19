@@ -53,8 +53,7 @@ const out = "../../docs/website/evidence";
     .catch(() => false);
   await page
     .waitForFunction(
-      () =>
-        document.querySelector(".video-feature img")?.naturalWidth > 0,
+      () => document.querySelector(".video-feature img")?.naturalWidth > 0,
       undefined,
       { timeout: 10_000 },
     )
@@ -69,8 +68,7 @@ const out = "../../docs/website/evidence";
   result.checks.push("Poster renders server-side; no modal until activation");
 
   // Open the modal; the trigger is a real link (no-JS fallback path).
-  assert
-    .match(await trigger.getAttribute("href"), /^\/media\/video\/.*\.mp4$/);
+  assert.match(await trigger.getAttribute("href"), /^\/media\/video\/.*\.mp4$/);
   await trigger.click();
   const dialog = page.locator('[role="dialog"][aria-modal="true"]');
   await dialog.waitFor();
@@ -113,9 +111,9 @@ const out = "../../docs/website/evidence";
 
   // Reduced motion: hover transform disabled by media query.
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const transform = await page.locator(".video-frame img").evaluate(
-    (img) => getComputedStyle(img).transitionDuration,
-  );
+  const transform = await page
+    .locator(".video-frame img")
+    .evaluate((img) => getComputedStyle(img).transitionDuration);
   assert.equal(transform, "0s", "transitions disabled under reduced motion");
   result.checks.push("Reduced motion disables poster transitions");
 
@@ -139,8 +137,7 @@ const out = "../../docs/website/evidence";
   await plain.goto("http://127.0.0.1:4174/");
   const link = plain.locator("a.video-play");
   assert.equal(await link.count(), 1);
-  assert
-    .match(await link.getAttribute("href"), /^\/media\/video\/.*\.mp4$/);
+  assert.match(await link.getAttribute("href"), /^\/media\/video\/.*\.mp4$/);
   assert.equal(await plain.locator(".video-modal").count(), 0);
   result.checks.push(
     "Without JavaScript the play control remains a working link to the video file",
@@ -149,9 +146,9 @@ const out = "../../docs/website/evidence";
 
   // Visual evidence of the shipped slot (viewport around the figure).
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.locator(".video-feature").evaluate((el) =>
-    el.scrollIntoView({ block: "center" }),
-  );
+  await page
+    .locator(".video-feature")
+    .evaluate((el) => el.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(300);
   await page
     .locator(".video-feature")

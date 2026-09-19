@@ -3,6 +3,8 @@ export interface PageSection {
   body: string;
   items?: string[];
 }
+/* Claim-matrix status vocabulary. New values require a matrix row first. */
+export type ProductStatus = "UNVERIFIED" | "PLANNED" | "PREVIEW";
 export interface PageContent {
   path: string;
   title: string;
@@ -11,6 +13,7 @@ export interface PageContent {
   sections: PageSection[];
   action?: string;
   form?: "quote" | "contact" | "access";
+  status?: ProductStatus;
 }
 export const section = (
   heading: string,
