@@ -2,13 +2,32 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { onCommand } from "../domain/commandBus";
 
-/** Summary returned by the `undo_redo_summary` IPC command. */
+/** Summary returned by the `undo_redo_summary` IPC command (kernel plan::undo). */
 export interface UndoRedoSummary {
   undo_depth: number;
   redo_depth: number;
   max_depth: number;
-  undo_descriptions: string[];
-  redo_descriptions: string[];
+  last_undo_description?: string | null;
+  last_redo_description?: string | null;
+}
+
+/** Normalized shape used by the UI. Derived from the kernel's last-* fields. */
+interface UndoRedoUiState {
+  undo_depth: number;
+  redo_depth: number;
+  max_depth: number;
+  last_undo_description: string | null;
+  last_redo_description: string | null;
+}
+
+function normalizeSummary(raw: Partial<UndoRedoSummary> | undefined): UndoRedoUiState {
+  return {
+    undo_depth: raw?.undo_depth ?? 0,
+    redo_depth: raw?.redo_depth ?? 0,
+    max_depth: raw?.max_depth ?? 50,
+    last_undo_description: raw?.last_undo_description ?? null,
+    last_redo_description: raw?.last_redo_description ?? null,
+  };
 }
 
 /**
@@ -19,18 +38,15 @@ export interface UndoRedoSummary {
  * when the stack is empty.
  */
 export function useUndoRedo() {
-  const [summary, setSummary] = useState<UndoRedoSummary>({
-    undo_depth: 0,
-    redo_depth: 0,
-    max_depth: 50,
-    undo_descriptions: [],
-    redo_descriptions: [],
-  });
+  const [summary, setSummary] = useState<UndoRedoUiState>(normalizeSummary(undefined));
 
   const refresh = useCallback(async () => {
     try {
       const raw = await invoke<UndoRedoSummary>("undo_redo_summary");
-      setSummary(raw);
+      // Normalize: the IPC payload is the contract boundary — never trust its
+      // shape blindly. A malformed summary previously crashed the whole shell
+      // here (undefined[0] during render, no error boundary).
+      setSummary(normalizeSummary(raw));
     } catch {
       // Non-fatal: kernel may not be ready yet
     }
@@ -70,8 +86,8 @@ export function useUndoRedo() {
     canRedo: summary.redo_depth > 0,
     undoDepth: summary.undo_depth,
     redoDepth: summary.redo_depth,
-    undoDescription: summary.undo_descriptions[0] ?? null,
-    redoDescription: summary.redo_descriptions[0] ?? null,
+    undoDescription: summary.last_undo_description,
+    redoDescription: summary.last_redo_description,
     refresh,
   };
 }
