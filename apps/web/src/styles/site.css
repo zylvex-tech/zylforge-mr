@@ -1307,3 +1307,24 @@ select {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* Capability status badges — AVAILABLE / BETA / ROADMAP / CONCEPT */
+.availability .status-badge {
+  margin: 0;
+}
+.status-available span {
+  color: #22c55e;
+}
+.status-beta span {
+  color: #3b82f6;
+}
+.status-roadmap span {
+  color: #f59e0b;
+}
+.status-concept span {
+  color: var(--muted);
+}
+.card .status-badge {
+  margin-top: 12px;
+  margin-bottom: 0;
+}
