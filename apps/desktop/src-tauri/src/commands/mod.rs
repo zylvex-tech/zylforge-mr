@@ -8,6 +8,7 @@ pub mod projects;
 pub mod sketch;
 pub mod startup;
 pub mod store;
+pub mod sync;
 pub mod util;
 pub mod window;
 

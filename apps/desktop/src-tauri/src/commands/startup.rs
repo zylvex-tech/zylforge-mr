@@ -11,6 +11,7 @@ use zylforge_kernel::{
     decision::DecisionAuthority,
     geometry::{GeometryEngine, ShapeHandle},
     init as kernel_init,
+    sync::SyncEngine,
 };
 
 /// The Phase 7 session project context: which project the desktop session is
@@ -47,6 +48,8 @@ pub struct AppState {
     pub session_model: Mutex<zylforge_kernel::model::Model>,
     /// Two-stack undo/redo for geometry state navigation (Gate 5).
     pub undo_stack: Mutex<zylforge_kernel::plan::undo::UndoRedoStack>,
+    /// CRDT-based sync engine for collaboration (Automerge-backed).
+    pub sync_engine: Mutex<SyncEngine>,
 }
 
 /// Initialize the kernel. Nothing in the app works without it, so a failure is
@@ -79,5 +82,6 @@ pub fn build_app_state() -> Result<AppState, String> {
             zylforge_kernel::model::ModelId::from_string("session-model"),
         )),
         undo_stack: Mutex::new(zylforge_kernel::plan::undo::UndoRedoStack::default()),
+        sync_engine: Mutex::new(SyncEngine::new()),
     })
 }

@@ -1865,7 +1865,11 @@ fn main() {
             sketch_solve,
             interop_export,
             interop_export_iges,
-            interop_export_iges_file
+            interop_export_iges_file,
+            sync::get_project_data_for_sync,
+            sync::sync_local_file_push,
+            sync::sync_local_file_pull,
+            sync::apply_sync_data
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1922,6 +1926,7 @@ mod tests {
                 zylforge_kernel::model::ModelId::from_string("test-session-model"),
             )),
             undo_stack: Mutex::new(zylforge_kernel::plan::undo::UndoRedoStack::default()),
+            sync_engine: Mutex::new(zylforge_kernel::sync::SyncEngine::new()),
         }
     }
 
