@@ -5,6 +5,7 @@
     "/",
     "/products/zylforge-engineering/",
     "/products/zylcode/",
+    "/products/platform/",
     "/products/zylforge-learn/",
     "/learn/android/",
     "/learn/ios/",
@@ -25,6 +26,8 @@
     "/legal/privacy/",
     "/legal/terms/",
     "/legal/eula/",
+    "/gallery/",
+    "/faq/",
     "/404/"
   ],
   "widths": [
@@ -48,9 +51,10 @@
     "ocean"
   ],
   "checks": [
-    "Keyboard menu opens; Escape closes and returns focus",
+    "Products mega-menu: keyboard opens; Escape closes and refocuses; click outside closes",
+    "Compact menu (768px): keyboard opens; Escape closes and refocuses",
     "Required-field validation; draft preparation; currency; stale-draft invalidation",
-    "Substantive content and native navigation without JavaScript",
+    "Substantive content and native navigation without JavaScript (mega-menu and compact menu)",
     "No-JS form stays disabled to prevent native GET submission",
     "Original-font failure preserves plain text identity",
     "Reduced motion disables smooth scroll",
@@ -61,7 +65,7 @@
     "No console/page errors, external requests or POST submissions",
     "Four SVGs and 18 present JPEG hashes unchanged"
   ],
-  "responsiveCases": 192,
+  "responsiveCases": 216,
   "contrast": [
     {
       "theme": "zylforge",
