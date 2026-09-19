@@ -6,7 +6,6 @@ type WordmarkProps = {
   withMark?: boolean
 }
 
-/** The ZylForge Z-glyph mark, recolored to the cyan-on-graphite brand. */
 export function Mark({ size = 28, className }: { size?: number; className?: string }) {
   const id = 'zf-mark'
   return (
@@ -43,7 +42,6 @@ export function Mark({ size = 28, className }: { size?: number; className?: stri
   )
 }
 
-/** Wordmark: "ZYLFORGE" with a teal period — one family with the parent site. */
 export function Wordmark({ className, style, withMark = true }: WordmarkProps) {
   return (
     <span

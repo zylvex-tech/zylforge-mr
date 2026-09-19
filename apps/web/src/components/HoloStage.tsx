@@ -4,7 +4,6 @@ import styles from './HoloStage.module.css'
 const CX = 300
 const CY = 300
 
-/** Build a crisp spur-gear outline as an SVG path (deterministic, offline). */
 function gearPath(teeth: number, rTip: number, rRoot: number): string {
   const step = (Math.PI * 2) / teeth
   const at = (r: number, a: number) =>
@@ -29,9 +28,8 @@ function boltCircle(count: number, radius: number, r = 7) {
 }
 
 /**
- * The hero "holo-stage": a slowly rotating holographic gear assembly rendered
- * entirely with inline SVG + CSS. Decorative (aria-hidden). Subtle pointer
- * parallax, disabled under prefers-reduced-motion.
+ * Hero holographic gear assembly — decorative SVG with pointer parallax.
+ * Subtle animation, disabled under prefers-reduced-motion.
  */
 export default function HoloStage() {
   const parallaxRef = useRef<SVGGElement>(null)
@@ -115,7 +113,6 @@ export default function HoloStage() {
         </defs>
 
         <g ref={parallaxRef} className={styles.parallax}>
-          {/* faint outer rings */}
           <g className={styles.ring} opacity="0.5">
             <circle cx={CX} cy={CY} r="288" fill="none" stroke="#3f3f46" strokeWidth="1" />
             <circle
@@ -129,7 +126,6 @@ export default function HoloStage() {
             />
           </g>
 
-          {/* measurement ticks */}
           <g>
             {ticks.map((t, i) => (
               <line
@@ -144,7 +140,6 @@ export default function HoloStage() {
             ))}
           </g>
 
-          {/* main gear */}
           <g className={styles.spin} filter="url(#zf-glow)">
             <path
               d={mainGear}
@@ -167,7 +162,6 @@ export default function HoloStage() {
             ))}
           </g>
 
-          {/* counter-rotating inner gear */}
           <g className={styles.spinRev} filter="url(#zf-glow)">
             <path
               d={innerGear}
@@ -178,7 +172,6 @@ export default function HoloStage() {
             />
           </g>
 
-          {/* hub */}
           <g className={styles.hub}>
             <circle cx={CX} cy={CY} r="46" fill="rgba(9,9,11,0.85)" stroke="url(#zf-gear)" strokeWidth="2" />
             <circle cx={CX} cy={CY} r="16" fill="url(#zf-core)" />
@@ -189,7 +182,6 @@ export default function HoloStage() {
             />
           </g>
 
-          {/* scanning arc */}
           <circle
             className={styles.scan}
             cx={CX}

@@ -1,0 +1,11 @@
+{
+  "date": "2026-09-18",
+  "browser": "153.0.4234.32",
+  "paths": [
+    "/",
+    "/products/zylcode/index.html",
+    "/request-quote/"
+  ],
+  "errors": [],
+  "scope": "Local Vite development mode, direct index.html URL, identity loaded"
+}

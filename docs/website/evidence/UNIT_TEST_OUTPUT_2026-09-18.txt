@@ -1,0 +1,14 @@
+npm notice run zylforge-web@1.0.0 test:unit
+npm notice run node --test scripts/verify-enquiry.ts
+✔ acceptance requires successful HTTP and exact PASS contract (48.4735ms)
+✔ malformed server response is a server failure (0.7621ms)
+✔ network rejection preserves fields and is never acceptance (1.4144ms)
+✔ external endpoint is rejected without fetching (0.9395ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 325.3082

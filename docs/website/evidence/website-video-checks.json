@@ -1,0 +1,21 @@
+{
+  "date": "2026-09-18",
+  "browser": "153.0.4234.32",
+  "checks": [
+    "Video derivative and poster resolve with HTTP 200",
+    "Poster renders server-side; no modal until activation",
+    "Modal opens with labelled dialog, controls and close",
+    "Escape closes the modal and returns focus",
+    "Close button restores background scroll",
+    "Video feature has no horizontal overflow 320–1440",
+    "Reduced motion disables poster transitions",
+    "Focus order starts from the skip link as documented",
+    "No console errors or failed asset requests",
+    "Without JavaScript the play control remains a working link to the video file",
+    "Video feature evidence screenshot captured"
+  ],
+  "video": {
+    "playbackInHeadless": "Not yet verified.",
+    "notes": "Playback verified only as far as controls/source availability. Human review in a real browser pending."
+  }
+}

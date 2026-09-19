@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ZylForge compact mark">
+  <defs>
+    <linearGradient id="zf-mark-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#18181b"/>
+      <stop offset="100%" stop-color="#09090b"/>
+    </linearGradient>
+    <linearGradient id="zf-mark-z" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fafafa"/>
+      <stop offset="100%" stop-color="#d4d4d8"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="14" fill="url(#zf-mark-bg)"/>
+  <rect x="1" y="1" width="62" height="62" rx="13" fill="none" stroke="#3f3f46" stroke-width="1.5"/>
+  <path fill="url(#zf-mark-z)" d="M14 14h36v8.5L28.5 41.5H50V50H14v-8.5L35.5 22.5H14z"/>
+  <path fill="none" stroke="#00d4c8" stroke-linecap="round" stroke-width="3.5" d="M21 18.5h22M23 45.5h22" opacity="0.95"/>
+</svg>

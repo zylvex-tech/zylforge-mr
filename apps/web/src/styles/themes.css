@@ -1,0 +1,90 @@
+/* Provisional website mapping. Source palettes in audit; lighter interaction colors are documented contrast adaptations, not canonical brand validation. */
+:root,
+html[data-theme="zylforge"] {
+  color-scheme: dark;
+  --canvas: #09090b;
+  --panel: #18181b;
+  --ink: #fafafa;
+  --muted: #a1a1aa;
+  --action: #00d4c8;
+  --on-action: #09090b;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
+}
+html[data-theme="forge"] {
+  color-scheme: dark;
+  --canvas: #1e1e20;
+  --panel: #2a2a2d;
+  --ink: #f0ece6;
+  --muted: #b8b2a8;
+  --action: #d97706;
+  --on-action: #1e1e20;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
+}
+html[data-theme="precision"] {
+  color-scheme: light;
+  --canvas: #f5f7fa;
+  --panel: #ffffff;
+  --ink: #1a1a2e;
+  --muted: #4a5568;
+  --action: #2563eb;
+  --on-action: #ffffff;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
+}
+html[data-theme="blueprint"] {
+  color-scheme: dark;
+  --canvas: #0c1e38;
+  --panel: #122a4a;
+  --ink: #e8f0fe;
+  --muted: #a8c4e0;
+  --action: #60a5fa;
+  --on-action: #0c1e38;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
+}
+html[data-theme="alloy"] {
+  color-scheme: dark;
+  --canvas: #2e3238;
+  --panel: #383d44;
+  --ink: #e8eaed;
+  --muted: #b0b8c4;
+  --action: #94a3b8;
+  --on-action: #1e293b;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
+}
+html[data-theme="field"] {
+  color-scheme: dark;
+  --canvas: #2d2820;
+  --panel: #3a352c;
+  --ink: #f5f0e8;
+  --muted: #c8c0b0;
+  --action: #f59e0b;
+  --on-action: #2d2820;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
+}
+html[data-theme="midnight"] {
+  color-scheme: dark;
+  --canvas: #0f0f23;
+  --panel: #1a1a2e;
+  --ink: #e2e8f0;
+  --muted: #cbd5e1;
+  --action: #a5b4fc;
+  --on-action: #0f0f23;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
+}
+html[data-theme="ocean"] {
+  color-scheme: dark;
+  --canvas: #0c1222;
+  --panel: #162032;
+  --ink: #e2e8f0;
+  --muted: #cbd5e1;
+  --action: #67e8f9;
+  --on-action: #0c1222;
+  --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
+  --focus: var(--ink);
+}

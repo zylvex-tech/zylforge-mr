@@ -1,42 +1,42 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="zylforge">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#06090f" />
-
-    <title>ZylForge — From idea to manufacture. One sovereign engineering OS.</title>
-    <meta
-      name="description"
-      content="ZylForge is an AI-native, air-gapped Engineering Operating System: parametric CAD, FEA, and CAM/G-code on a real OCCT 8.0.0 geometry kernel. Local-first, human-approved, cryptographically sealed. A Zylvex Technologies product."
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="/media/brand/zylforge-mark-compact.svg"
     />
-
-    <!-- Social preview -->
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content="ZylForge — one sovereign engineering OS" />
-    <meta
-      property="og:description"
-      content="Air-gapped AI-native CAD / FEA / CAM. AI proposes, the engineer approves, the kernel proves. Built by Zylvex Technologies."
-    />
-    <meta property="og:site_name" content="ZylForge" />
-
-    <!--
-      Fonts ship locally via @fontsource packages (imported in src/main.tsx), so
-      the site is fully offline-safe with no CDN dependency.
-
-      Documented online fallback (only if @fontsource is ever removed):
-      <link rel="preconnect" href="https://fonts.googleapis.com" />
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-      <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
-        rel="stylesheet"
-      />
-    -->
+    <!--seo-->
+    <script>
+      (function () {
+        var ids = [
+          "zylforge",
+          "forge",
+          "precision",
+          "blueprint",
+          "alloy",
+          "field",
+          "midnight",
+          "ocean",
+        ];
+        var t;
+        try {
+          t = localStorage.getItem("zf-theme");
+        } catch (e) {}
+        if (ids.indexOf(t) < 0)
+          t = matchMedia("(prefers-color-scheme: light)").matches
+            ? "precision"
+            : "zylforge";
+        document.documentElement.dataset.theme = t;
+        document.documentElement.style.colorScheme =
+          t === "precision" ? "light" : "dark";
+      })();
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><!--app-html--></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

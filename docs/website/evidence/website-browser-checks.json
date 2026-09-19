@@ -1,0 +1,119 @@
+{
+  "date": "2026-09-18",
+  "browser": "153.0.4234.32",
+  "routes": [
+    "/",
+    "/products/zylforge-engineering/",
+    "/products/zylcode/",
+    "/products/platform/",
+    "/products/zylforge-learn/",
+    "/learn/android/",
+    "/learn/ios/",
+    "/services/",
+    "/services/fabrication-job-pack/",
+    "/services/bom-cut-list/",
+    "/solutions/",
+    "/developers/",
+    "/releases/",
+    "/roadmap/",
+    "/evidence/",
+    "/trust/",
+    "/limitations/",
+    "/company/",
+    "/company/zylvex-technologies/",
+    "/contact/",
+    "/request-quote/",
+    "/legal/privacy/",
+    "/legal/terms/",
+    "/legal/eula/",
+    "/gallery/",
+    "/faq/",
+    "/404/"
+  ],
+  "widths": [
+    320,
+    360,
+    390,
+    430,
+    768,
+    1024,
+    1440,
+    1920
+  ],
+  "themes": [
+    "zylforge",
+    "forge",
+    "precision",
+    "blueprint",
+    "alloy",
+    "field",
+    "midnight",
+    "ocean"
+  ],
+  "checks": [
+    "Products mega-menu: keyboard opens; Escape closes and refocuses; click outside closes",
+    "Compact menu (768px): keyboard opens; Escape closes and refocuses",
+    "Required-field validation; draft preparation; currency; stale-draft invalidation",
+    "Substantive content and native navigation without JavaScript (mega-menu and compact menu)",
+    "No-JS form stays disabled to prevent native GET submission",
+    "Original-font failure preserves plain text identity",
+    "Reduced motion disables smooth scroll",
+    "200% CSS zoom reflow on quote page; native browser zoom and screen-reader review not yet verified",
+    "Storage blocked: system-light fallback and manual selection remain functional",
+    "Explicit theme overrides subsequent system-color change",
+    "Unknown route has useful page and HTTP 404 in local preview",
+    "No console/page errors, external requests or POST submissions",
+    "Four SVGs and 18 present JPEG hashes unchanged"
+  ],
+  "responsiveCases": 216,
+  "contrast": [
+    {
+      "theme": "zylforge",
+      "body": 19.061142529601344,
+      "muted": 6.912758604004126,
+      "button": 10.659572187686297
+    },
+    {
+      "theme": "forge",
+      "body": 14.143518593823895,
+      "muted": 6.794875655121598,
+      "button": 5.224171206792721
+    },
+    {
+      "theme": "precision",
+      "body": 15.893692668780188,
+      "muted": 7.525629425880513,
+      "button": 5.168555560022562
+    },
+    {
+      "theme": "blueprint",
+      "body": 14.5626744703286,
+      "muted": 7.993816420879934,
+      "button": 6.563519200538104
+    },
+    {
+      "theme": "alloy",
+      "body": 10.69225107614848,
+      "muted": 5.4709069461816515,
+      "button": 5.70533616718228
+    },
+    {
+      "theme": "field",
+      "body": 12.89164170868913,
+      "muted": 6.735737840480092,
+      "button": 6.809473086172423
+    },
+    {
+      "theme": "midnight",
+      "body": 15.306389654941919,
+      "muted": 11.488821257799025,
+      "button": 9.465289522506016
+    },
+    {
+      "theme": "ocean",
+      "body": 15.13849716542677,
+      "muted": 10.991996269102694,
+      "button": 12.874669161095147
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+npm notice run zylforge-web@1.0.0 format:check
+npm notice run prettier --check src index.html vite.config.ts scripts
+Checking formatting...
+All matched files use Prettier code style!
