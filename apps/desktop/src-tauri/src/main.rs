@@ -1552,6 +1552,18 @@ fn cam_feeds_speeds_lookup(
     serde_json::to_string(&params).map_err(|e| e.to_string())
 }
 
+/// Extract the ordered 3D boundary of a selected face for CAM profile generation.
+///
+/// Input: `shape_json` (ShapeData JSON) + `face_id` (the selected face's TShape id).
+/// Output: JSON array of `[x, y, z]` boundary points in traversal order.
+#[tauri::command]
+fn cam_extract_face_boundary(shape_json: String, face_id: u64) -> Result<String, String> {
+    let shape: zylforge_kernel::geometry::isolated_parser::ShapeData =
+        serde_json::from_str(&shape_json).map_err(|e| format!("Invalid shape data: {e}"))?;
+    let boundary = zylforge_kernel::geometry::extract_face_boundary_3d(&shape, face_id)?;
+    serde_json::to_string(&boundary).map_err(|e| e.to_string())
+}
+
 /// Generate toolpath and G-code for a CAM setup.
 #[tauri::command]
 fn cam_generate_toolpath(setup_json: String) -> Result<String, String> {
@@ -1605,6 +1617,16 @@ fn cam_generate_toolpath(setup_json: String) -> Result<String, String> {
                 op.safe_height_mm,
                 *peck_depth_mm,
                 *dwell_s,
+                op.feed_rate_mm_min,
+                op.spindle_speed_rpm,
+            ),
+            zylforge_kernel::cam::toolpath::ToolpathStrategy::ProfileFromGeometry {
+                face_boundary_3d,
+            } => zylforge_kernel::cam::toolpath::generate_profile_from_geometry(
+                face_boundary_3d,
+                op.target_depth_mm,
+                op.step_down_mm,
+                op.safe_height_mm,
                 op.feed_rate_mm_min,
                 op.spindle_speed_rpm,
             ),
@@ -1913,6 +1935,7 @@ fn main() {
             assembly_detect_interference,
             assembly_generate_exploded_view,
             cam_feeds_speeds_lookup,
+            cam_extract_face_boundary,
             cam_generate_toolpath,
             engdoc_generate_bom,
             engdoc_generate_cut_list,

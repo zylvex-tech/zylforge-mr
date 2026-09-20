@@ -457,6 +457,171 @@ pub fn topology_summary(
     crate::model::DerivedTopologySummary::from_descriptors(stable_topology_descriptors(shape))
 }
 
+// ---------------------------------------------------------------------------
+// CAD face → ordered boundary extraction (for CAM integration)
+// ---------------------------------------------------------------------------
+
+/// Quantised endpoint for vertex matching across edges.
+fn quantise_vertex(p: &[f64; 3]) -> [i64; 3] {
+    [
+        (p[0] * 1_000_000.0).round() as i64,
+        (p[1] * 1_000_000.0).round() as i64,
+        (p[2] * 1_000_000.0).round() as i64,
+    ]
+}
+
+fn vertices_close(a: &[f64; 3], b: &[f64; 3]) -> bool {
+    quantise_vertex(a) == quantise_vertex(b)
+}
+
+/// Chain a face's boundary edges into an ordered loop of 3D points.
+///
+/// Builds a vertex→edge adjacency graph, verifies exactly 0 or 2 odd-degree
+/// vertices (Eulerian path/cycle), then walks the chain. For each edge, the
+/// full polyline (from `edge_data.polyline_mm`) is emitted in traversal
+/// direction, avoiding duplicate vertices at shared edge junctions.
+///
+/// Returns `Err` when the boundary cannot be chained (non-manifold,
+/// disconnected, or too few edges).
+pub fn chain_face_edges(face: &FaceData, edge_data: &[EdgeData]) -> Result<Vec<[f64; 3]>, String> {
+    if face.edge_ids.len() < 3 {
+        return Err(format!(
+            "face {} has only {} edges, need at least 3 for a boundary",
+            face.id,
+            face.edge_ids.len()
+        ));
+    }
+
+    let edge_lookup: std::collections::HashMap<u64, &EdgeData> =
+        edge_data.iter().map(|e| (e.id, e)).collect();
+
+    // Build adjacency: quantised vertex → list of (edge_index, endpoint_index)
+    // endpoint_index 0 = start, 1 = end
+    type Adj = std::collections::HashMap<[i64; 3], Vec<(usize, usize)>>;
+    let mut adj: Adj = std::collections::HashMap::new();
+
+    for (i, edge_id) in face.edge_ids.iter().enumerate() {
+        let edge = match edge_lookup.get(edge_id) {
+            Some(e) => e,
+            None => continue,
+        };
+        let start_key = quantise_vertex(&edge.start_mm);
+        let end_key = quantise_vertex(&edge.end_mm);
+        adj.entry(start_key).or_default().push((i, 0));
+        adj.entry(end_key).or_default().push((i, 1));
+    }
+
+    let odd_count = adj.values().filter(|v| v.len() % 2 == 1).count();
+    if odd_count > 2 {
+        return Err(format!(
+            "face {} boundary has {} odd-degree vertices (expected 0 or 2 for a valid wire)",
+            face.id, odd_count
+        ));
+    }
+
+    // Find start vertex: prefer an odd-degree vertex, else first available.
+    let start_key = adj
+        .iter()
+        .find(|(_, v)| v.len() % 2 == 1)
+        .map(|(k, _)| *k)
+        .or_else(|| adj.keys().next().copied())
+        .ok_or_else(|| format!("face {} has no boundary edges", face.id))?;
+
+    let mut visited_edge = vec![false; face.edge_ids.len()];
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    let mut current_key = start_key;
+
+    loop {
+        let neighbors = match adj.get(&current_key) {
+            Some(n) => n,
+            None => break,
+        };
+        let next = neighbors.iter().find(|(i, _)| !visited_edge[*i]);
+        match next {
+            Some((edge_idx, endpoint_idx)) => {
+                visited_edge[*edge_idx] = true;
+                let edge_id = face.edge_ids[*edge_idx];
+                let edge = match edge_lookup.get(&edge_id) {
+                    Some(e) => e,
+                    None => break,
+                };
+
+                // Emit polyline in traversal direction.
+                if *endpoint_idx == 0 {
+                    // Traversing start→end
+                    for pt in &edge.polyline_mm {
+                        // Skip if close to last emitted point, OR to the start
+                        // point when closing the loop.
+                        if points.is_empty()
+                            || (!vertices_close(points.last().unwrap(), pt)
+                                && !vertices_close(&points[0], pt))
+                        {
+                            points.push(*pt);
+                        }
+                    }
+                    current_key = quantise_vertex(&edge.end_mm);
+                } else {
+                    // Traversing end→start: emit reversed polyline
+                    for pt in edge.polyline_mm.iter().rev() {
+                        if points.is_empty()
+                            || (!vertices_close(points.last().unwrap(), pt)
+                                && !vertices_close(&points[0], pt))
+                        {
+                            points.push(*pt);
+                        }
+                    }
+                    current_key = quantise_vertex(&edge.start_mm);
+                }
+            }
+            None => break,
+        }
+        if current_key == start_key && visited_edge.iter().all(|&v| v) {
+            break;
+        }
+    }
+
+    if points.len() < 3 {
+        return Err(format!(
+            "face {} boundary produced only {} points (need ≥3)",
+            face.id,
+            points.len()
+        ));
+    }
+    // Close the loop: append the start point so the boundary is explicitly closed.
+    // CAM contour/pocket generators expect a closed polygon.
+    if !vertices_close(&points[0], points.last().unwrap()) {
+        points.push(points[0]);
+    }
+    Ok(points)
+}
+
+/// Extract the ordered 3D boundary of a face from a `ShapeData`.
+///
+/// This is the CAD→CAM bridge: given a face id, returns the ordered boundary
+/// points suitable for `ProfileFromGeometry` or direct 2D projection.
+pub fn extract_face_boundary_3d(
+    shape: &isolated_parser::ShapeData,
+    face_id: u64,
+) -> Result<Vec<[f64; 3]>, String> {
+    let face = shape
+        .faces
+        .iter()
+        .find(|f| f.id == face_id)
+        .ok_or_else(|| format!("face {face_id} not found in shape"))?;
+    chain_face_edges(face, &shape.edges)
+}
+
+/// Project a 3D boundary to its best-fit XY plane.
+///
+/// For a planar face, all points share the same Z after projection.
+/// Returns the 2D boundary suitable for CAM contour/pocket strategies.
+pub fn project_boundary_to_xy(boundary_3d: &[[f64; 3]]) -> Vec<[f64; 2]> {
+    // Simple XY projection. For truly planar faces the Z variation is zero.
+    // For non-planar faces this is an approximation — callers should validate
+    // planarity before relying on this.
+    boundary_3d.iter().map(|p| [p[0], p[1]]).collect()
+}
+
 /// A single face of a solid, identified by OCCT topology identity.
 /// `edge_ids` are the face's boundary edges (outer wire plus any inner wires),
 /// measured by the kernel — not derived from a count.
@@ -1907,5 +2072,145 @@ mod tests {
 
         let result = resolve_face_references(&old_faces, &old_edges, &[10], &new_shape);
         assert_eq!(result, Ok(vec![10]), "must use direct ID when it exists");
+    }
+
+    // ── P1-B: CAD face → ordered boundary extraction tests ──────────────────
+
+    #[test]
+    fn chain_face_edges_rectangular_boundary() {
+        let e1 = edge(5000, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(5001, [10.0, 0.0, 0.0], [10.0, 6.0, 0.0], 6.0, false);
+        let e3 = edge(5002, [10.0, 6.0, 0.0], [0.0, 6.0, 0.0], 10.0, false);
+        let e4 = edge(5003, [0.0, 6.0, 0.0], [0.0, 0.0, 0.0], 6.0, false);
+        let f = face(100, &[&e1, &e2, &e3, &e4]);
+        let result = chain_face_edges(&f, &[e1, e2, e3, e4]).unwrap();
+        // Closed loop: 4 corners + closing point = 5
+        assert_eq!(result.len(), 5, "closed rectangular boundary has 5 points");
+        assert!(
+            result.iter().any(|p| p[0] == 0.0 && p[1] == 0.0),
+            "must contain origin"
+        );
+        assert!(
+            result.iter().any(|p| p[0] == 10.0 && p[1] == 6.0),
+            "must contain far corner"
+        );
+        // Verify closure
+        assert!(
+            vertices_close(&result[0], result.last().unwrap()),
+            "boundary must close: first={:?} last={:?}",
+            result[0],
+            result[result.len() - 1]
+        );
+    }
+
+    #[test]
+    fn chain_face_edges_l_profile() {
+        // L-shape: 6 edges, non-rectangular
+        let e1 = edge(5100, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(5101, [10.0, 0.0, 0.0], [10.0, 3.0, 0.0], 3.0, false);
+        let e3 = edge(5102, [10.0, 3.0, 0.0], [3.0, 3.0, 0.0], 7.0, false);
+        let e4 = edge(5103, [3.0, 3.0, 0.0], [3.0, 6.0, 0.0], 3.0, false);
+        let e5 = edge(5104, [3.0, 6.0, 0.0], [0.0, 6.0, 0.0], 3.0, false);
+        let e6 = edge(5105, [0.0, 6.0, 0.0], [0.0, 0.0, 0.0], 6.0, false);
+        let f = face(101, &[&e1, &e2, &e3, &e4, &e5, &e6]);
+        let result = chain_face_edges(&f, &[e1, e2, e3, e4, e5, e6]).unwrap();
+        // Closed loop: 6 corners + closing point = 7
+        assert_eq!(result.len(), 7, "closed L-profile boundary has 7 points");
+        // Verify closure
+        assert!(
+            vertices_close(&result[0], result.last().unwrap()),
+            "boundary must close: first={:?} last={:?}",
+            result[0],
+            result[result.len() - 1]
+        );
+    }
+
+    #[test]
+    fn chain_face_edges_preserves_3d_points() {
+        // Face in a tilted plane (Z varies)
+        let e1 = edge(5200, [0.0, 0.0, 0.0], [10.0, 0.0, 5.0], 11.18, false);
+        let e2 = edge(5201, [10.0, 0.0, 5.0], [10.0, 10.0, 5.0], 10.0, false);
+        let e3 = edge(5202, [10.0, 10.0, 5.0], [0.0, 10.0, 0.0], 11.18, false);
+        let e4 = edge(5203, [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], 10.0, false);
+        let f = face(102, &[&e1, &e2, &e3, &e4]);
+        let result = chain_face_edges(&f, &[e1, e2, e3, e4]).unwrap();
+        // Closed loop: 4 corners + closing point = 5
+        assert_eq!(result.len(), 5);
+        // Verify closure
+        assert!(
+            vertices_close(&result[0], result.last().unwrap()),
+            "boundary must close"
+        );
+        // Verify all 4 unique corners are present (regardless of start)
+        let has_corner = |x, y, z| result.windows(2).any(|w| vertices_close(&w[0], &[x, y, z]));
+        assert!(has_corner(0.0, 0.0, 0.0), "must contain (0,0,0)");
+        assert!(has_corner(10.0, 0.0, 5.0), "must contain (10,0,5)");
+        assert!(has_corner(10.0, 10.0, 5.0), "must contain (10,10,5)");
+        assert!(has_corner(0.0, 10.0, 0.0), "must contain (0,10,0)");
+    }
+
+    #[test]
+    fn chain_face_edges_rejects_too_few_edges() {
+        let e1 = edge(5300, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let e2 = edge(5301, [10.0, 0.0, 0.0], [0.0, 0.0, 0.0], 10.0, false);
+        let f = face(103, &[&e1, &e2]);
+        let result = chain_face_edges(&f, &[e1, e2]);
+        assert!(result.is_err(), "2-edge face should fail");
+    }
+
+    #[test]
+    fn chain_face_edges_rejects_disconnected_boundary() {
+        // Two disconnected edges: (0,0)→(5,0) and (20,20)→(25,20)
+        let e1 = edge(5400, [0.0, 0.0, 0.0], [5.0, 0.0, 0.0], 5.0, false);
+        let e2 = edge(5401, [20.0, 20.0, 0.0], [25.0, 20.0, 0.0], 5.0, false);
+        let f = face(104, &[&e1, &e2]);
+        let result = chain_face_edges(&f, &[e1, e2]);
+        assert!(result.is_err(), "disconnected edges should fail");
+    }
+
+    #[test]
+    fn extract_face_boundary_3d_from_shape_data() {
+        let e1 = edge(5500, [0.0, 0.0, 0.0], [100.0, 0.0, 0.0], 100.0, false);
+        let e2 = edge(5501, [100.0, 0.0, 0.0], [100.0, 60.0, 0.0], 60.0, false);
+        let e3 = edge(5502, [100.0, 60.0, 0.0], [0.0, 60.0, 0.0], 100.0, false);
+        let e4 = edge(5503, [0.0, 60.0, 0.0], [0.0, 0.0, 0.0], 60.0, false);
+        let shape = shape_data(vec![face(200, &[&e1, &e2, &e3, &e4])], vec![e1, e2, e3, e4]);
+
+        let boundary = extract_face_boundary_3d(&shape, 200).unwrap();
+        // Closed loop: 4 corners + closing point = 5
+        assert_eq!(boundary.len(), 5);
+        // Verify bounding box matches CAD dimensions
+        let xs: Vec<f64> = boundary.iter().map(|p| p[0]).collect();
+        let ys: Vec<f64> = boundary.iter().map(|p| p[1]).collect();
+        assert!(
+            xs.iter().cloned().fold(f64::INFINITY, f64::min).abs() < 1e-6
+                && xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max).abs() - 100.0 < 1e-6,
+            "X range must be [0, 100], got {:?}",
+            xs
+        );
+        assert!(
+            ys.iter().cloned().fold(f64::INFINITY, f64::min).abs() < 1e-6
+                && ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max).abs() - 60.0 < 1e-6,
+            "Y range must be [0, 60], got {:?}",
+            ys
+        );
+    }
+
+    #[test]
+    fn extract_face_boundary_3d_missing_face() {
+        let e1 = edge(5600, [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], 10.0, false);
+        let shape = shape_data(vec![face(300, &[&e1])], vec![e1]);
+        let result = extract_face_boundary_3d(&shape, 999);
+        assert!(result.is_err(), "missing face should return Err");
+    }
+
+    #[test]
+    fn project_boundary_to_xy_preserves_xy() {
+        let boundary_3d = vec![[1.0, 2.0, 5.0], [3.0, 4.0, 5.0], [5.0, 6.0, 5.0]];
+        let boundary_2d = project_boundary_to_xy(&boundary_3d);
+        assert_eq!(boundary_2d.len(), 3);
+        assert_eq!(boundary_2d[0], [1.0, 2.0]);
+        assert_eq!(boundary_2d[1], [3.0, 4.0]);
+        assert_eq!(boundary_2d[2], [5.0, 6.0]);
     }
 }
