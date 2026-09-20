@@ -37,10 +37,7 @@ pub fn sync_local_file_pull(path: String) -> Result<Option<Vec<u8>>, String> {
 /// Merges the remote Automerge document into the local document — this is
 /// conflict-free by design (CRDT).
 #[tauri::command]
-pub fn apply_sync_data(
-    state: State<'_, AppState>,
-    data: Vec<u8>,
-) -> Result<(), String> {
+pub fn apply_sync_data(state: State<'_, AppState>, data: Vec<u8>) -> Result<(), String> {
     let mut engine = state.sync_engine.lock().map_err(|e| e.to_string())?;
     engine.apply_patch(&data).map_err(|e| e.to_string())
 }

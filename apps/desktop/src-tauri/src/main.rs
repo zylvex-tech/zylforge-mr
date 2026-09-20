@@ -1206,7 +1206,10 @@ fn fea_mesh_generate(
         }
         "cylinder" => {
             if dimensions.len() < 2 {
-                return Err("Cylinder geometry requires at least 2 dimensions [radius, height] in mm".into());
+                return Err(
+                    "Cylinder geometry requires at least 2 dimensions [radius, height] in mm"
+                        .into(),
+                );
             }
             let radius = dimensions[0] / 1000.0; // mm → meters
             let height = dimensions[1] / 1000.0;
