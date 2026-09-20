@@ -1163,7 +1163,10 @@ fn fea_supported_check(geometry_type: String) -> Result<String, String> {
     serde_json::to_string(&result).map_err(|e| e.to_string())
 }
 
-/// Generate a tetrahedral mesh for a box geometry.
+/// Generate a tetrahedral mesh for supported geometry types.
+///
+/// Supports: `box` (3 dimensions), `cylinder` (3 dimensions: radius, height, _),
+/// `prism` (3+ dimensions: base polygon vertices + height).
 #[tauri::command]
 fn fea_mesh_generate(
     geometry_type: String,
@@ -1177,30 +1180,84 @@ fn fea_mesh_generate(
         ));
     }
 
-    if geometry_type != "box" {
-        return Err("Only box geometry is supported for FEA meshing in v1".into());
-    }
-
-    if dimensions.len() != 3 {
-        return Err("Box geometry requires 3 dimensions [dx, dy, dz] in mm".into());
-    }
-
-    let dx = dimensions[0] / 1000.0; // mm → meters
-    let dy = dimensions[1] / 1000.0;
-    let dz = dimensions[2] / 1000.0;
-
-    let mesh = match divisions {
-        Some(divs) if divs.len() == 3 => zylforge_kernel::fea::mesher::mesh_box(
-            dx,
-            dy,
-            dz,
-            divs[0] as usize,
-            divs[1] as usize,
-            divs[2] as usize,
-        ),
+    let mesh = match geometry_type.as_str() {
+        "box" => {
+            if dimensions.len() != 3 {
+                return Err("Box geometry requires 3 dimensions [dx, dy, dz] in mm".into());
+            }
+            let dx = dimensions[0] / 1000.0; // mm → meters
+            let dy = dimensions[1] / 1000.0;
+            let dz = dimensions[2] / 1000.0;
+            match divisions {
+                Some(divs) if divs.len() == 3 => zylforge_kernel::fea::mesher::mesh_box(
+                    dx,
+                    dy,
+                    dz,
+                    divs[0] as usize,
+                    divs[1] as usize,
+                    divs[2] as usize,
+                ),
+                _ => {
+                    let (nx, ny, nz) =
+                        zylforge_kernel::fea::mesher::estimate_divisions(dx, dy, dz, 5.0);
+                    zylforge_kernel::fea::mesher::mesh_box(dx, dy, dz, nx, ny, nz)
+                }
+            }
+        }
+        "cylinder" => {
+            if dimensions.len() < 2 {
+                return Err("Cylinder geometry requires at least 2 dimensions [radius, height] in mm".into());
+            }
+            let radius = dimensions[0] / 1000.0; // mm → meters
+            let height = dimensions[1] / 1000.0;
+            let (nr, ntheta, nz) = match divisions {
+                Some(divs) if divs.len() == 3 => (
+                    divs[0] as usize,
+                    divs[1].max(3) as usize, // ntheta must be >= 3
+                    divs[2] as usize,
+                ),
+                _ => {
+                    // Auto-estimate: ~5mm target edge length
+                    let nr = (radius * 1000.0 / 5.0).ceil().max(1.0) as usize;
+                    let ntheta = (2.0 * std::f64::consts::PI * radius * 1000.0 / 5.0)
+                        .ceil()
+                        .max(3.0) as usize;
+                    let nz = (height * 1000.0 / 5.0).ceil().max(1.0) as usize;
+                    (nr, ntheta, nz)
+                }
+            };
+            zylforge_kernel::fea::mesher::mesh_cylinder(radius, height, nr, ntheta, nz)
+        }
+        "prism" => {
+            // Triangular prism: 3 dimensions [dx, dy, dz] in mm
+            // Cross-section is a right triangle with legs dx and dy, extruded to height dz.
+            if dimensions.len() != 3 {
+                return Err("Prism geometry requires 3 dimensions [dx, dy, dz] in mm".into());
+            }
+            let dx = dimensions[0] / 1000.0; // mm → meters
+            let dy = dimensions[1] / 1000.0;
+            let dz = dimensions[2] / 1000.0;
+            match divisions {
+                Some(divs) if divs.len() == 3 => zylforge_kernel::fea::mesher::mesh_prism(
+                    dx,
+                    dy,
+                    dz,
+                    divs[0] as usize,
+                    divs[1] as usize,
+                    divs[2] as usize,
+                ),
+                _ => {
+                    let (nx, ny, nz) =
+                        zylforge_kernel::fea::mesher::estimate_divisions(dx, dy, dz, 5.0);
+                    zylforge_kernel::fea::mesher::mesh_prism(dx, dy, dz, nx, ny, nz)
+                }
+            }
+        }
         _ => {
-            let (nx, ny, nz) = zylforge_kernel::fea::mesher::estimate_divisions(dx, dy, dz, 5.0);
-            zylforge_kernel::fea::mesher::mesh_box(dx, dy, dz, nx, ny, nz)
+            return Err(format!(
+                "FEA meshing not yet implemented for geometry type: {}",
+                geometry_type
+            ));
         }
     }
     .map_err(|e| e.to_string())?;
