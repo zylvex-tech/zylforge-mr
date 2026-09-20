@@ -19,11 +19,65 @@ impl ComponentId {
     }
 }
 
-/// A face reference within a component (face TShape id).
+/// A face reference within a component.
+///
+/// `face_id` is the transient OCCT `TShape` pointer — it changes on every
+/// process because of address-space layout randomisation and MUST NOT be used
+/// as a persistent identity. It is stored only for same-session convenience.
+///
+/// `face_key` (optional) is the **stable geometric key** derived from the
+/// face's boundary edges (quantised endpoints + quantised length). This key
+/// is identical across processes and survives save/reload/reconstruction.
+/// When both are present, `face_key` is the authoritative identity; `face_id`
+/// is a transient runtime alias that may be stale after a topology change.
+///
+/// # Resolution protocol
+///
+/// 1. If `face_key` is `Some`, resolve by matching geometric key in the
+///    current topology.
+/// 2. If `face_key` is `None`, fall back to `face_id` (same-session only).
+/// 3. If both fail, return [`FaceRefResolution::Missing`] or
+///    [`FaceRefResolution::Ambiguous`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FaceRef {
     pub component: ComponentId,
+    /// Transient TShape pointer — unstable across processes. Same-session only.
     pub face_id: u64,
+    /// Stable geometric key (sorted quantised edge keys). Authoritative
+    /// persistent identity. `None` on legacy data written before this field.
+    #[serde(default)]
+    pub face_key: Option<String>,
+}
+
+/// Result of resolving a `FaceRef` against current topology.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FaceRefResolution {
+    /// Exactly one face matched.
+    Resolved { face_id: u64 },
+    /// No face matched the reference.
+    Missing { reason: String },
+    /// Multiple faces matched equally well.
+    Ambiguous { reason: String },
+}
+
+impl FaceRef {
+    /// Create a face reference with both transient id and stable key.
+    pub fn new(component: ComponentId, face_id: u64, face_key: Option<String>) -> Self {
+        Self {
+            component,
+            face_id,
+            face_key,
+        }
+    }
+
+    /// Create a face reference with only a transient id (same-session).
+    pub fn transient(component: ComponentId, face_id: u64) -> Self {
+        Self {
+            component,
+            face_id,
+            face_key: None,
+        }
+    }
 }
 
 /// A rigid body instance placed in the assembly.
@@ -121,6 +175,77 @@ impl AssemblyModel {
 
     pub fn get_component_mut(&mut self, id: &ComponentId) -> Option<&mut ComponentInstance> {
         self.components.iter_mut().find(|c| c.id == *id)
+    }
+
+    /// Resolve a `FaceRef` against the geometry data for a specific component.
+    ///
+    /// `component_faces` maps each `ComponentId` to its face data. The resolver
+    /// tries:
+    /// 1. Stable geometric key match (survives save/reload/topology change).
+    /// 2. Transient TShape id match (same-session convenience).
+    /// 3. Returns `Missing` or `Ambiguous` on failure.
+    pub fn resolve_face_ref(
+        &self,
+        face_ref: &FaceRef,
+        component_faces: &HashMap<ComponentId, Vec<crate::geometry::FaceData>>,
+    ) -> FaceRefResolution {
+        let faces = match component_faces.get(&face_ref.component) {
+            Some(f) => f,
+            None => {
+                return FaceRefResolution::Missing {
+                    reason: format!("component '{}' has no geometry data", face_ref.component.0),
+                };
+            }
+        };
+
+        // Strategy 1: Stable geometric key match (authoritative).
+        if let Some(ref key) = face_ref.face_key {
+            let matches: Vec<u64> = faces
+                .iter()
+                .filter(|f| {
+                    // Compute the geometric key for this face and compare.
+                    // The key is the sorted concatenation of edge geometric keys.
+                    let mut edge_keys: Vec<String> = f.edge_keys.clone();
+                    edge_keys.sort();
+                    let computed =
+                        format!("face:n={}:edges={}", f.edge_ids.len(), edge_keys.join(","));
+                    computed == *key
+                })
+                .map(|f| f.id)
+                .collect();
+
+            return match matches.len() {
+                1 => FaceRefResolution::Resolved {
+                    face_id: matches[0],
+                },
+                0 => FaceRefResolution::Missing {
+                    reason: format!(
+                        "geometric key '{}' not found in component '{}'",
+                        key, face_ref.component.0
+                    ),
+                },
+                _ => FaceRefResolution::Ambiguous {
+                    reason: format!(
+                        "geometric key '{}' matched {} faces in component '{}'",
+                        key,
+                        matches.len(),
+                        face_ref.component.0
+                    ),
+                },
+            };
+        }
+
+        // Strategy 2: Transient TShape id (same-session only).
+        if let Some(face) = faces.iter().find(|f| f.id == face_ref.face_id) {
+            return FaceRefResolution::Resolved { face_id: face.id };
+        }
+
+        FaceRefResolution::Missing {
+            reason: format!(
+                "face id {} not found in component '{}' (no geometric key available)",
+                face_ref.face_id, face_ref.component.0
+            ),
+        }
     }
 
     /// Solve the assembly constraints using iterative Gauss-Seidel relaxation.
@@ -383,14 +508,8 @@ mod tests {
         asm.add_component(comp_b);
 
         asm.add_constraint(MateConstraint::Coincident {
-            face_a: FaceRef {
-                component: ComponentId::new("a"),
-                face_id: 1,
-            },
-            face_b: FaceRef {
-                component: ComponentId::new("b"),
-                face_id: 2,
-            },
+            face_a: FaceRef::transient(ComponentId::new("a"), 1),
+            face_b: FaceRef::transient(ComponentId::new("b"), 2),
         });
 
         let result = asm.solve(100, 0.01);
@@ -422,14 +541,8 @@ mod tests {
         asm.add_component(comp_b);
 
         asm.add_constraint(MateConstraint::Distance {
-            face_a: FaceRef {
-                component: ComponentId::new("a"),
-                face_id: 1,
-            },
-            face_b: FaceRef {
-                component: ComponentId::new("b"),
-                face_id: 2,
-            },
+            face_a: FaceRef::transient(ComponentId::new("a"), 1),
+            face_b: FaceRef::transient(ComponentId::new("b"), 2),
             distance_mm: 50.0,
         });
 
@@ -476,14 +589,8 @@ mod tests {
         asm.add_component(comp_a);
         asm.add_component(comp_b);
         asm.add_constraint(MateConstraint::Perpendicular {
-            face_a: FaceRef {
-                component: ComponentId::new("a"),
-                face_id: 1,
-            },
-            face_b: FaceRef {
-                component: ComponentId::new("b"),
-                face_id: 2,
-            },
+            face_a: FaceRef::transient(ComponentId::new("a"), 1),
+            face_b: FaceRef::transient(ComponentId::new("b"), 2),
         });
         // Perpendicular is orientation-only; positional solver should still converge.
         let result = asm.solve(100, 0.01);
@@ -529,5 +636,220 @@ mod tests {
         assert_eq!(exploded.len(), 2, "Should have 2 exploded positions");
         // Part A is fixed, so exploded position should be offset from its center.
         // Part B should be offset further along its direction from center.
+    }
+
+    // ── P1-A regression: FaceRef persistence and resolution ───────────────
+
+    #[test]
+    fn p1a_faceref_serialization_roundtrip_preserves_face_key() {
+        // Verify that serializing and deserializing a FaceRef with a face_key
+        // preserves the stable geometric key.
+        let face = FaceRef::new(
+            ComponentId::new("part-1"),
+            0xDEAD_BEEF, // transient TShape pointer — will change across processes
+            Some("face:n=4:edges=abc|def|ghi|jkl".to_string()),
+        );
+
+        let json = serde_json::to_string(&face).expect("FaceRef must serialize");
+        let deserialized: FaceRef = serde_json::from_str(&json).expect("FaceRef must deserialize");
+
+        assert_eq!(deserialized.component, ComponentId::new("part-1"));
+        assert_eq!(deserialized.face_id, 0xDEAD_BEEF);
+        assert_eq!(
+            deserialized.face_key,
+            Some("face:n=4:edges=abc|def|ghi|jkl".to_string())
+        );
+    }
+
+    #[test]
+    fn p1a_faceref_deserialization_missing_face_key_defaults_to_none() {
+        // Legacy FaceRef (written before face_key existed) must deserialize
+        // with face_key = None. ComponentId(pub String) serializes as a plain string.
+        let legacy_json = r#"{"component":"part-1","face_id":42}"#;
+        let face: FaceRef =
+            serde_json::from_str(legacy_json).expect("legacy FaceRef must deserialize");
+
+        assert_eq!(face.face_id, 42);
+        assert_eq!(face.face_key, None);
+    }
+
+    #[test]
+    fn p1a_faceref_transient_constructor_has_no_face_key() {
+        let face = FaceRef::transient(ComponentId::new("c"), 99);
+        assert_eq!(face.face_id, 99);
+        assert_eq!(face.face_key, None);
+    }
+
+    #[test]
+    fn p1a_resolve_face_ref_by_geometric_key_matches_unique_face() {
+        use std::collections::HashMap;
+
+        let mut asm = AssemblyModel::new();
+        asm.add_component(ComponentInstance::new("p", "Part", "feat"));
+
+        // Build a face with a known geometric key.
+        let face_data = crate::geometry::FaceData {
+            id: 5000, // Transient — would differ across processes
+            edge_ids: vec![100, 101, 102, 103],
+            edge_keys: vec![
+                "0.000,0.000,0.000|10.000,0.000,0.000|10.0".to_string(),
+                "10.000,0.000,0.000|10.000,10.000,0.000|10.0".to_string(),
+                "0.000,10.000,0.000|10.000,10.000,0.000|10.0".to_string(),
+                "0.000,0.000,0.000|0.000,10.000,0.000|10.0".to_string(),
+            ],
+        };
+
+        let mut key = face_data.edge_keys.clone();
+        key.sort();
+        let geometric_key = format!(
+            "face:n={}:edges={}",
+            face_data.edge_ids.len(),
+            key.join(",")
+        );
+
+        let mut component_faces: HashMap<ComponentId, Vec<crate::geometry::FaceData>> =
+            HashMap::new();
+        component_faces.insert(ComponentId::new("p"), vec![face_data]);
+
+        // FaceRef with the correct geometric key but a WRONG transient id.
+        let face_ref = FaceRef::new(
+            ComponentId::new("p"),
+            0x9999, // Wrong transient id — would fail without geometric key
+            Some(geometric_key),
+        );
+
+        let result = asm.resolve_face_ref(&face_ref, &component_faces);
+        assert_eq!(
+            result,
+            FaceRefResolution::Resolved { face_id: 5000 },
+            "geometric key must resolve to the correct face even with wrong transient id"
+        );
+    }
+
+    #[test]
+    fn p1a_resolve_face_ref_missing_when_key_not_found() {
+        use std::collections::HashMap;
+
+        let mut asm = AssemblyModel::new();
+        asm.add_component(ComponentInstance::new("p", "Part", "feat"));
+
+        let face_data = crate::geometry::FaceData {
+            id: 6000,
+            edge_ids: vec![200, 201],
+            edge_keys: vec![
+                "0.000,0.000,0.000|10.000,0.000,0.000|10.0".to_string(),
+                "0.000,0.000,0.000|0.000,10.000,0.000|10.0".to_string(),
+            ],
+        };
+
+        let mut component_faces: HashMap<ComponentId, Vec<crate::geometry::FaceData>> =
+            HashMap::new();
+        component_faces.insert(ComponentId::new("p"), vec![face_data]);
+
+        let face_ref = FaceRef::new(
+            ComponentId::new("p"),
+            0xBAD,
+            Some("face:n=4:edges=nonexistent_key".to_string()),
+        );
+
+        let result = asm.resolve_face_ref(&face_ref, &component_faces);
+        match result {
+            FaceRefResolution::Missing { reason } => {
+                assert!(
+                    reason.contains("not found"),
+                    "reason must explain: {reason}"
+                );
+            }
+            other => panic!("expected Missing, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn p1a_resolve_face_ref_ambiguous_when_multiple_faces_match_key() {
+        use std::collections::HashMap;
+
+        let mut asm = AssemblyModel::new();
+        asm.add_component(ComponentInstance::new("p", "Part", "feat"));
+
+        // Two faces with IDENTICAL geometric keys (symmetric geometry).
+        // The resolver computes: format!("face:n={}:edges={}", len, sorted_keys.join(","))
+        let shared_key = "face:n=4:edges=a,b,c,d".to_string();
+        let face_a = crate::geometry::FaceData {
+            id: 7001,
+            edge_ids: vec![300, 301, 302, 303],
+            edge_keys: vec!["a".into(), "b".into(), "c".into(), "d".into()],
+        };
+        let face_b = crate::geometry::FaceData {
+            id: 7002,
+            edge_ids: vec![304, 305, 306, 307],
+            edge_keys: vec!["a".into(), "b".into(), "c".into(), "d".into()],
+        };
+
+        let mut component_faces: HashMap<ComponentId, Vec<crate::geometry::FaceData>> =
+            HashMap::new();
+        component_faces.insert(ComponentId::new("p"), vec![face_a, face_b]);
+
+        let face_ref = FaceRef::new(ComponentId::new("p"), 0x7001, Some(shared_key));
+
+        let result = asm.resolve_face_ref(&face_ref, &component_faces);
+        match result {
+            FaceRefResolution::Ambiguous { reason } => {
+                assert!(
+                    reason.contains("2 faces"),
+                    "reason must mention count: {reason}"
+                );
+            }
+            other => panic!("expected Ambiguous, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn p1a_resolve_face_ref_transient_fallback_when_no_key() {
+        use std::collections::HashMap;
+
+        let mut asm = AssemblyModel::new();
+        asm.add_component(ComponentInstance::new("p", "Part", "feat"));
+
+        let face_data = crate::geometry::FaceData {
+            id: 8000,
+            edge_ids: vec![],
+            edge_keys: vec![],
+        };
+
+        let mut component_faces: HashMap<ComponentId, Vec<crate::geometry::FaceData>> =
+            HashMap::new();
+        component_faces.insert(ComponentId::new("p"), vec![face_data]);
+
+        // Legacy FaceRef with no geometric key — falls back to transient id.
+        let face_ref = FaceRef::transient(ComponentId::new("p"), 8000);
+
+        let result = asm.resolve_face_ref(&face_ref, &component_faces);
+        assert_eq!(
+            result,
+            FaceRefResolution::Resolved { face_id: 8000 },
+            "transient fallback must work when face_key is None"
+        );
+    }
+
+    #[test]
+    fn p1a_resolve_face_ref_missing_component_returns_missing() {
+        use std::collections::HashMap;
+
+        let asm = AssemblyModel::new();
+        let component_faces: HashMap<ComponentId, Vec<crate::geometry::FaceData>> = HashMap::new();
+
+        let face_ref = FaceRef::new(
+            ComponentId::new("nonexistent"),
+            1,
+            Some("face:n=1:edges=x".to_string()),
+        );
+
+        let result = asm.resolve_face_ref(&face_ref, &component_faces);
+        match result {
+            FaceRefResolution::Missing { reason } => {
+                assert!(reason.contains("no geometry data"), "reason: {reason}");
+            }
+            other => panic!("expected Missing, got {other:?}"),
+        }
     }
 }

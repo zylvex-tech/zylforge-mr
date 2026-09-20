@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 // ---------------------------------------------------------------------------
 
 export type ComponentId = { id: string };
-export type FaceRef = { component: ComponentId; face_id: number };
+export type FaceRef = { component: ComponentId; face_id: number; face_key?: string | null };
 
 export type ComponentInstance = {
   id: ComponentId;
