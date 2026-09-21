@@ -39,21 +39,21 @@ function baseName(path: string): string {
 }
 
 export function buildModelTree(shape: ShapeResult): ModelTree {
-  const faces: ModelTreeNode[] = shape.faces.map((face) => {
+  const faces: ModelTreeNode[] = shape.faces.map((face, index) => {
     const edgeCount = face.edge_ids.length;
     return {
       kind: "face",
       id: String(face.id),
-      label: `Face ${face.id}`,
-      detail: `${edgeCount} boundary edge${edgeCount === 1 ? "" : "s"}`,
+      label: `Face ${index + 1}`,
+      detail: `${edgeCount} edge${edgeCount === 1 ? "" : "s"} · id:${face.id}`,
     };
   });
 
-  const edges: ModelTreeNode[] = shape.edges.map((edge) => ({
+  const edges: ModelTreeNode[] = shape.edges.map((edge, index) => ({
     kind: "edge",
     id: String(edge.id),
-    label: `Edge ${edge.id}`,
-    detail: `${edge.length_mm.toFixed(2)} mm · ${edge.is_closed ? "closed" : "open"}`,
+    label: `Edge ${index + 1}`,
+    detail: `${edge.length_mm.toFixed(2)} mm · ${edge.is_closed ? "closed" : "open"} · id:${edge.id}`,
   }));
 
   return {

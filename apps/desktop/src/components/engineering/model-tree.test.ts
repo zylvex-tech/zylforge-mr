@@ -61,8 +61,8 @@ describe("buildModelTree", () => {
       }),
     );
     expect(tree.faces).toHaveLength(2);
-    expect(tree.faces[0]).toMatchObject({ kind: "face", id: "1", label: "Face 1", detail: "4 boundary edges" });
-    expect(tree.faces[1].detail).toBe("1 boundary edge");
+    expect(tree.faces[0]).toMatchObject({ kind: "face", id: "1", label: "Face 1", detail: "4 edges · id:1" });
+    expect(tree.faces[1].detail).toBe("1 edge · id:2");
   });
 
   it("labels edges with measured length and closed/open state", () => {
@@ -74,10 +74,10 @@ describe("buildModelTree", () => {
         ],
       }),
     );
-    expect(tree.edges[0]).toMatchObject({ kind: "edge", id: "10", label: "Edge 10", detail: "20.00 mm · open" });
+    expect(tree.edges[0]).toMatchObject({ kind: "edge", id: "10", label: "Edge 1", detail: "20.00 mm · open · id:10" });
     // 30.128 rounds to 2 decimals as 30.13 — proves display rounding without
     // relying on a float literal that is inexact at the rounding boundary.
-    expect(tree.edges[1].detail).toBe("30.13 mm · closed");
+    expect(tree.edges[1].detail).toBe("30.13 mm · closed · id:11");
   });
 
   it("preserves large OCCT u64 identifiers as exact strings (no float narrowing)", () => {
@@ -91,7 +91,7 @@ describe("buildModelTree", () => {
       }),
     );
     expect(tree.faces[0].id).toBe(huge);
-    expect(tree.faces[0].label).toBe(`Face ${huge}`);
+    expect(tree.faces[0].label).toBe("Face 1");
     expect(tree.edges[0].id).toBe(huge);
   });
 
