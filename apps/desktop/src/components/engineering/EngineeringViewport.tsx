@@ -1,11 +1,11 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { selectEntity, type SelectedEntity } from "./selection";
-import type { ShapeResult } from "./geometry-contract";
+import { computeFaceGeometricKey, type FaceData, type ShapeResult } from "./geometry-contract";
 import { buildModelTree } from "./model-tree";
 import { INITIAL_CAMERA, intersectRaySegment, intersectRayTriangle, project, rayFromScreen, type Camera } from "./viewport-math";
 import "./EngineeringViewport.css";
 
-export type ViewportSelection = { kind: "face" | "edge"; id: string } | null;
+export type ViewportSelection = { kind: "face" | "edge"; id: string; faceKey?: string } | null;
 export type ViewportState = { camera: Camera; selection: ViewportSelection };
 type Props = { shape: ShapeResult | null; initialState?: ViewportState; onStateChange?: (state: ViewportState) => void };
 type Hit = { kind: "face" | "edge"; id: string; depth: number };
@@ -87,13 +87,39 @@ export default forwardRef<ViewportHandle, Props>(function EngineeringViewport({ 
   useEffect(() => {
     const savedSelection = initialState?.selection;
     if (!shape || !savedSelection) return;
+    // Fast path: try the saved TShape ID directly.
     void selectEntity(savedSelection.kind, savedSelection.id)
-      .then(setSelected)
-      .catch(() => setError(`Saved ${savedSelection.kind} ${savedSelection.id} is not present in the reopened model.`));
-  }, [shape, initialState?.selection?.kind, initialState?.selection?.id]);
+      .then((entity) => {
+        if (entity.kind === "face") {
+          const faceKey = computeFaceGeometricKey(entity.entity) ?? undefined;
+          setSelected({ kind: "face", entity: entity.entity, id: entity.id, faceKey });
+        } else {
+          setSelected(entity);
+        }
+      })
+      .catch(() => {
+        // Fallback: if a geometric key was persisted, search the current
+        // topology for a face with a matching key. This handles the case where
+        // OCCT assigned different TShape pointers on reload.
+        if (savedSelection.kind === "face" && savedSelection.faceKey && shape) {
+          const match = shape.faces.find((f) => computeFaceGeometricKey(f) === savedSelection.faceKey);
+          if (match) {
+            void selectEntity("face", String(match.id))
+              .then((entity) => {
+                if (entity.kind === "face") {
+                  setSelected({ kind: "face", entity: entity.entity, id: entity.id, faceKey: savedSelection.faceKey });
+                }
+              })
+              .catch(() => setError(`Saved face is not present in the reopened model.`));
+            return;
+          }
+        }
+        setError(`Saved ${savedSelection.kind} ${savedSelection.id} is not present in the reopened model.`);
+      });
+  }, [shape, initialState?.selection?.kind, initialState?.selection?.id, initialState?.selection?.faceKey]);
 
   useEffect(() => {
-    onStateChange?.({ camera: { ...cameraRef.current, target: [...cameraRef.current.target] }, selection: selected ? { kind: selected.kind, id: selected.id } : null });
+    onStateChange?.({ camera: { ...cameraRef.current, target: [...cameraRef.current.target] }, selection: selected ? { kind: selected.kind, id: selected.id, faceKey: selected.faceKey } : null });
   }, [selected, onStateChange]);
 
   useEffect(() => {
@@ -193,7 +219,7 @@ export default forwardRef<ViewportHandle, Props>(function EngineeringViewport({ 
     if (preset === "top") cameraRef.current = { ...cameraRef.current, yaw: 0, pitch: Math.PI / 2 - 0.02, distance: 3.2 };
     if (preset === "right") cameraRef.current = { ...cameraRef.current, yaw: Math.PI / 2, pitch: 0, distance: 3.2 };
     redrawRef.current?.();
-    onStateChange?.({ camera: { ...cameraRef.current, target: [...cameraRef.current.target] }, selection: selected ? { kind: selected.kind, id: selected.id } : null });
+    onStateChange?.({ camera: { ...cameraRef.current, target: [...cameraRef.current.target] }, selection: selected ? { kind: selected.kind, id: selected.id, faceKey: selected.faceKey } : null });
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
@@ -216,14 +242,14 @@ export default forwardRef<ViewportHandle, Props>(function EngineeringViewport({ 
       cameraRef.current.target = [cameraRef.current.target[0] - dx / 500, cameraRef.current.target[1] + dy / 500, cameraRef.current.target[2]];
     }
     redrawRef.current?.();
-    onStateChange?.({ camera: { ...cameraRef.current, target: [...cameraRef.current.target] }, selection: selected ? { kind: selected.kind, id: selected.id } : null });
+    onStateChange?.({ camera: { ...cameraRef.current, target: [...cameraRef.current.target] }, selection: selected ? { kind: selected.kind, id: selected.id, faceKey: selected.faceKey } : null });
   }
 
   function onWheel(event: React.WheelEvent<HTMLCanvasElement>) {
     event.preventDefault();
     cameraRef.current.distance = Math.max(1.1, Math.min(12, cameraRef.current.distance * (event.deltaY > 0 ? 1.08 : 0.92)));
     redrawRef.current?.();
-    onStateChange?.({ camera: { ...cameraRef.current, target: [...cameraRef.current.target] }, selection: selected ? { kind: selected.kind, id: selected.id } : null });
+    onStateChange?.({ camera: { ...cameraRef.current, target: [...cameraRef.current.target] }, selection: selected ? { kind: selected.kind, id: selected.id, faceKey: selected.faceKey } : null });
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLCanvasElement>) {
@@ -237,13 +263,21 @@ export default forwardRef<ViewportHandle, Props>(function EngineeringViewport({ 
     else return;
     event.preventDefault();
     redrawRef.current?.();
-    onStateChange?.({ camera: { ...cameraRef.current, target: [...cameraRef.current.target] }, selection: selected ? { kind: selected.kind, id: selected.id } : null });
+    onStateChange?.({ camera: { ...cameraRef.current, target: [...cameraRef.current.target] }, selection: selected ? { kind: selected.kind, id: selected.id, faceKey: selected.faceKey } : null });
   }
 
   async function applySelection(kind: "face" | "edge", id: string) {
     try {
       setError(null);
-      setSelected(await selectEntity(kind, id));
+      const entity = await selectEntity(kind, id);
+      // Compute the stable geometric key for faces — used for persistent
+      // selection across save/reload/reconstruction.
+      if (kind === "face") {
+        const faceKey = computeFaceGeometricKey(entity.entity as FaceData) ?? undefined;
+        setSelected({ kind: "face", entity: entity.entity as FaceData, id: entity.id, faceKey });
+      } else {
+        setSelected(entity);
+      }
     } catch (selectionError) {
       setError(String(selectionError));
     }

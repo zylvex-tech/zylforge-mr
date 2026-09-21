@@ -10,7 +10,13 @@ export type MeshData = {
   bounds_mm: [number, number, number, number, number, number];
 };
 
-export type FaceData = { id: string | number; edge_ids: (string | number)[] };
+export type FaceData = {
+  id: string | number;
+  edge_ids: (string | number)[];
+  /** Pre-computed geometric edge keys from OCCT — sorted, quantised, stable
+   *  across processes. Used as the authoritative persistent face identity. */
+  edge_keys?: string[];
+};
 
 export type EdgeData = {
   id: string | number;
@@ -114,6 +120,20 @@ export function parseShapeResult(raw: string): ShapeResult {
 
 export function entityId(value: string | number): string {
   return String(value);
+}
+
+/**
+ * Compute the stable geometric key for a face from its pre-computed edge keys.
+ *
+ * This mirrors the Rust `face_geometric_key` logic: sort the edge keys
+ * alphabetically and join them. The result is identical across processes and
+ * survives save/reload/reconstruction.
+ *
+ * Returns `null` when edge_keys are not available (legacy data).
+ */
+export function computeFaceGeometricKey(face: FaceData): string | null {
+  if (!face.edge_keys || face.edge_keys.length === 0) return null;
+  return `face:n=${face.edge_ids.length}:edges=${[...face.edge_keys].sort().join(",")}`;
 }
 
 export function meshContractError(mesh: MeshData): string | null {

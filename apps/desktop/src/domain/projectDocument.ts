@@ -179,7 +179,7 @@ export function parseProjectViewportState(input: ProjectViewportInput): Viewport
   return {
     camera: { yaw: values[0] as number, pitch: values[1] as number, distance: values[2] as number, target: target as [number, number, number] },
     selection: selection && (selection.kind === "face" || selection.kind === "edge") && typeof selection.id === "string"
-      ? { kind: selection.kind, id: selection.id }
+      ? { kind: selection.kind, id: selection.id, faceKey: typeof selection.faceKey === "string" ? selection.faceKey : undefined }
       : null,
   };
 }

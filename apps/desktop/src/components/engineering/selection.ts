@@ -2,8 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type { EdgeData, FaceData } from "./geometry-contract";
 
 export type SelectedEntity =
-  | { kind: "face"; entity: FaceData; id: string }
-  | { kind: "edge"; entity: EdgeData; id: string };
+  | { kind: "face"; entity: FaceData; id: string; faceKey?: string }
+  | { kind: "edge"; entity: EdgeData; id: string; faceKey?: undefined };
 
 export async function selectEntity(kind: SelectedEntity["kind"], id: string): Promise<SelectedEntity> {
   if (!/^\d+$/.test(id)) throw new Error(`invalid ${kind} entity id`);
