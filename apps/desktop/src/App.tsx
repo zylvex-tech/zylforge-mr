@@ -69,6 +69,11 @@ import ModuleLibrary from "./components/education/ModuleLibrary";
 import ModulePlayer from "./components/education/ModulePlayer";
 import { EDUCATION_SCREENS } from "./screens/education/educationScreens";
 
+// ZylForge Learn — first-class learning experience
+import LearnHome from "./screens/learn/LearnHome";
+import LearnPathView from "./screens/learn/LearnPathView";
+import LearnLessonView from "./screens/learn/LearnLessonView";
+
 // Every education + institution screen is generated from the canonical registry
 // so SCREEN ID → ROUTE → COMPONENT can never drift apart.
 const educationRoutes = EDUCATION_SCREENS.filter((s) => s.group !== "institution");
@@ -231,6 +236,12 @@ function App() {
                       <Route path="education/engineering" element={<EducationScreen />} />
                       <Route path="education/student" element={<EducationScreen />} />
                       <Route path="education/lecturer" element={<EducationScreen />} />
+
+                      {/* ZylForge Learn — the interactive engineering education platform */}
+                      <Route path="learn" element={<LearnHome />} />
+                      <Route path="learn/path/:pathSlug" element={<LearnPathView />} />
+                      <Route path="learn/lesson/:lessonId" element={<LearnLessonView />} />
+
                       {educationRoutes
                         .filter((s) => s.route !== "/app/education")
                         .map((s) => {
