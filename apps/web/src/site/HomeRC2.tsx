@@ -268,10 +268,19 @@ export function HomeRC2() {
           </p>
           <a href="/aeri/">Explore AERI →</a>
         </div>
-        <p className="rc2-note">
-          The ZylForge connection is through learning tools and engineering
-          education. AERI is a Zylvex initiative, not a fifth ZylForge product.
-        </p>
+        <figure className="rc2-aeri-concept">
+          <img
+            src="/media/editorial/aeri-workbench-concept.png"
+            alt="Concept scene of an unoccupied engineering learning workbench with tools and a small assembly"
+            width="1672"
+            height="941"
+            loading="lazy"
+          />
+          <figcaption>
+            Generated concept scene, not a real programme event. AERI is a
+            Zylvex initiative connected to ZylForge through learning.
+          </figcaption>
+        </figure>
       </section>
       <section className="section" aria-labelledby="audiences">
         <p className="eyebrow">12 / Your context</p>

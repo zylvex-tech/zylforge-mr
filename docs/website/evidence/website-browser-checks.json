@@ -141,6 +141,8 @@
     "/docs/support/report-a-bug/",
     "/docs/glossary/",
     "/learn/foundations/units-and-estimation/",
+    "/learn/foundations/coordinates-and-clearance/",
+    "/learn/foundations/mass-and-weight/",
     "/assistant/",
     "/404/"
   ],
@@ -179,7 +181,7 @@
     "No console/page errors, external requests or POST submissions",
     "Four SVGs and 18 present JPEG hashes unchanged"
   ],
-  "responsiveCases": 1128,
+  "responsiveCases": 1144,
   "contrast": [
     {
       "theme": "zylforge",

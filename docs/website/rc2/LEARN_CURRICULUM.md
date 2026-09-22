@@ -1,6 +1,6 @@
 # ZylForge Learn curriculum direction
 
-The Learn section is an original ZylForge education experience. Its public hub is `/learn/`. The first complete web lesson is `/learn/foundations/units-and-estimation/`. Everything below is a curriculum outline, not a claim that lessons, courses, assessments, certificates or mobile distribution are available.
+The Learn section is an original ZylForge education experience. Its public hub is `/learn/`; `/learn/paths/` maps the tracks. Three complete foundations lessons are available locally: `/learn/foundations/units-and-estimation/`, `/learn/foundations/coordinates-and-clearance/` and `/learn/foundations/mass-and-weight/`. The remaining topics are an outline, not a claim that courses, assessments, certificates or mobile distribution are available.
 
 ## Learning structure
 
@@ -23,7 +23,7 @@ The navigation hierarchy is Learn home → track → topic → lesson → exerci
 
 ## Build sequence
 
-1. Make the hub navigable and publish one complete foundations lesson. **Implemented locally.**
+1. Make the hub and paths page navigable and publish three complete foundations lessons. **Implemented locally.**
 2. Publish a foundations sequence with units, measurement, geometry and material assumptions, each reviewed independently.
 3. Add design and manufacturing tracks with worked examples and practice checks, sourced from reviewed engineering references and actual product behavior where relevant.
 4. Build course progress, accounts, instructor tools, assessments or certificates only after product, privacy and operational design are approved and runtime evidence exists.

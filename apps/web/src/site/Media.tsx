@@ -56,6 +56,22 @@ function PendingCapture({
   );
 }
 export function PageMedia({ path }: { path: string }) {
+  if (path === "/aeri/")
+    return (
+      <figure className="page-concept">
+        <img
+          src="/media/editorial/aeri-workbench-concept.png"
+          alt="Concept scene of an unoccupied engineering learning workbench with tools and a small assembly"
+          width="1672"
+          height="941"
+          loading="lazy"
+        />
+        <figcaption>
+          Generated concept illustration, not a photograph of an AERI event,
+          participant or outcome.
+        </figcaption>
+      </figure>
+    );
   if (
     path === "/products/zylforge-engineering/" ||
     path === "/products/zylforge-engineering/cad/"

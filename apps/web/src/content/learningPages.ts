@@ -10,4 +10,22 @@ export const learningPages: PageContent[] = [
     sections: [],
     action: "/learn/paths/",
   },
+  {
+    path: "/learn/foundations/coordinates-and-clearance/",
+    title: "Read coordinates and check edge distance.",
+    eyebrow: "Learn · Foundations · Worked example",
+    description:
+      "Locate a hole on a rectangular plate, calculate the material between its edge and each plate edge, and test a second position.",
+    sections: [],
+    action: "/learn/paths/",
+  },
+  {
+    path: "/learn/foundations/mass-and-weight/",
+    title: "Mass and weight are different quantities.",
+    eyebrow: "Learn · Foundations · Worked example",
+    description:
+      "Convert a stated mass into an approximate gravitational force, keep kilograms and newtons distinct, and check how the answer scales.",
+    sections: [],
+    action: "/learn/paths/",
+  },
 ];

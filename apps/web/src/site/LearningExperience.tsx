@@ -6,7 +6,7 @@ const learningAreas = [
       "Units, geometry, materials and how to check a result before trusting it.",
     href: "/learn/foundations/units-and-estimation/",
     label: "Start a worked example",
-    state: "One lesson available",
+    state: "Three worked lessons available",
   },
   {
     number: "02",
@@ -15,7 +15,7 @@ const learningAreas = [
       "A proposed sequence from first principles to design and manufacturing context.",
     href: "/learn/paths/",
     label: "Explore the path outline",
-    state: "Outline · more lessons coming online",
+    state: "Three lessons · more coming online",
   },
   {
     number: "03",
@@ -51,6 +51,19 @@ export function LearnHub() {
           educational illustration is never an approved manufacturing result.
         </p>
       </section>
+      <figure className="learn-visual">
+        <img
+          src="/media/editorial/learn-measurement-concept.png"
+          alt="Conceptual engineering study with metal samples, a ruler, a caliper and graph paper"
+          width="1672"
+          height="941"
+          loading="lazy"
+        />
+        <figcaption>
+          Generated editorial illustration. These are not ZylForge product
+          outputs or approved manufacturing measurements.
+        </figcaption>
+      </figure>
       <section aria-labelledby="learn-areas-title">
         <div className="learn-section-heading">
           <p className="eyebrow">Explore by purpose</p>
@@ -88,6 +101,31 @@ export function LearnHub() {
           <span>100 × 50 × 20</span>
           <strong>100,000 mm³</strong>
           <small>Start with the geometry. Question the assumptions.</small>
+        </div>
+      </section>
+      <section className="learn-feature" aria-labelledby="learn-second-title">
+        <div>
+          <p className="eyebrow">Next foundations lesson</p>
+          <h2 id="learn-second-title">Where is the hole?</h2>
+          <p>
+            Use an origin and coordinates to place a feature on a plate, then
+            calculate its distance from each edge. The example shows why
+            coordinates alone do not approve a design.
+          </p>
+          <a
+            className="button"
+            href="/learn/foundations/coordinates-and-clearance/"
+          >
+            Read the second lesson ↗
+          </a>
+        </div>
+        <div
+          className="learn-equation"
+          aria-label="Plate width one hundred twenty millimetres, hole centre thirty millimetres from the left, radius five millimetres; remaining left edge distance twenty-five millimetres"
+        >
+          <span>30 − 5</span>
+          <strong>25 mm</strong>
+          <small>A coordinate has meaning only with a reference.</small>
         </div>
       </section>
       <section
@@ -182,7 +220,9 @@ export function UnitsLesson() {
       </section>
       <nav className="lesson-next" aria-label="Continue learning">
         <a href="/learn/">← Learn home</a>
-        <a href="/learn/paths/">Explore the learning path →</a>
+        <a href="/learn/foundations/coordinates-and-clearance/">
+          Next lesson →
+        </a>
       </nav>
     </article>
   );

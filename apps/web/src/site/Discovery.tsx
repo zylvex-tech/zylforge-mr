@@ -63,6 +63,24 @@ const gallery = [
       "Generated editorial artwork. It does not show a ZylForge model or validated output.",
   },
   {
+    title: "Learn measurement concept",
+    category: "Learn",
+    kind: "Concept illustration",
+    src: "/media/editorial/learn-measurement-concept.png",
+    alt: "Conceptual engineering study with metal samples, a ruler, a caliper and graph paper",
+    caption:
+      "Generated editorial artwork for the Learn section; it does not show a ZylForge product output or approved measurement.",
+  },
+  {
+    title: "AERI workbench concept",
+    category: "AERI",
+    kind: "Concept illustration",
+    src: "/media/editorial/aeri-workbench-concept.png",
+    alt: "Concept scene of an unoccupied engineering learning workbench with tools and a small assembly",
+    caption:
+      "Generated concept scene. It does not document a real AERI event, participant or outcome.",
+  },
+  {
     title: "Zylvex brand film",
     category: "Videos",
     kind: "Editorial film",
@@ -74,6 +92,7 @@ const gallery = [
 const categories = [
   "All",
   "Engineering",
+  "Learn",
   "ZylCode",
   "Android",
   "iOS",

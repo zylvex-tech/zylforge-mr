@@ -756,25 +756,26 @@ export const rc2Pages: PageContent[] = [
   },
   {
     path: "/learn/paths/",
-    title: "Learning paths are coming online.",
+    title: "Build a habit of checking.",
     eyebrow: "Learn · Local review",
     description:
-      "Paths: The foundations, design, digital geometry, analysis and manufacturing tracks are outlined; only the units and estimation lesson is complete on the web today.",
+      "Paths: Explore eight original learning tracks. Foundations has three complete worked web lessons; the other tracks are coming online.",
     status: "PREVIEW",
     action: "/learn/foundations/units-and-estimation/",
     sections: [
       {
         heading: "What this route is for",
-        body: "Paths: The foundations, design, digital geometry, analysis and manufacturing tracks are outlined; only the units and estimation lesson is complete on the web today.",
+        body: "Paths: Explore eight original learning tracks. Foundations has three complete worked web lessons; the other tracks are coming online.",
         items: [
-          "Start the units and estimation lesson",
-          "Review the curriculum outline",
+          "Read the units and estimation lesson",
+          "Work through coordinates and edge distance",
+          "Compare mass and weight",
           "Return as reviewed lessons are published",
         ],
       },
       {
         heading: "Current publication",
-        body: "A path becomes available when its lessons include worked examples, reasoning, checks and reviewed sources. A topic name is not a finished learning module.",
+        body: "A path grows when its lessons include worked examples, reasoning, checks and reviewed sources. A topic name is not a finished learning module.",
       },
       {
         heading: "What happens next",

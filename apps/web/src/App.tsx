@@ -12,6 +12,18 @@ import {
 } from "./site/Discovery";
 import { AssistantShell } from "./site/AssistantShell";
 import { LearnHub, UnitsLesson } from "./site/LearningExperience";
+import {
+  CoordinatesLesson,
+  LearningPaths,
+  MassWeightLesson,
+} from "./site/LearningPaths";
+const customLearningRoutes = new Set([
+  "/learn/",
+  "/learn/paths/",
+  "/learn/foundations/units-and-estimation/",
+  "/learn/foundations/coordinates-and-clearance/",
+  "/learn/foundations/mass-and-weight/",
+]);
 const linkNames: Record<string, string> = {
   "/": "Return home",
   "/contact/": "Prepare an enquiry",
@@ -21,6 +33,7 @@ const linkNames: Record<string, string> = {
   "/releases/": "Check release status",
   "/learn/android/": "Explore Android",
   "/learn/foundations/units-and-estimation/": "Start the first lesson",
+  "/learn/paths/": "Browse learning paths",
   "/company/zylvex-technologies/": "Meet Zylvex Technologies",
 };
 export default function App({ path = "/" }: { path?: string }) {
@@ -52,8 +65,15 @@ export default function App({ path = "/" }: { path?: string }) {
             </div>
             <PageMedia path={page.path} />
             {path === "/learn/" && <LearnHub />}
+            {path === "/learn/paths/" && <LearningPaths />}
             {path === "/learn/foundations/units-and-estimation/" && (
               <UnitsLesson />
+            )}
+            {path === "/learn/foundations/coordinates-and-clearance/" && (
+              <CoordinatesLesson />
+            )}
+            {path === "/learn/foundations/mass-and-weight/" && (
+              <MassWeightLesson />
             )}
             {path === "/search/" ? (
               <SearchPage />
@@ -66,27 +86,26 @@ export default function App({ path = "/" }: { path?: string }) {
             ) : path === "/assistant/" ? (
               <AssistantShell />
             ) : null}
-            {path !== "/learn/" &&
-              path !== "/learn/foundations/units-and-estimation/" && (
-                <div className="editorial">
-                  {page.sections.map((s, i) => (
-                    <section key={s.heading}>
-                      <span className="index">0{i + 1} /</span>
-                      <div>
-                        <h2>{s.heading}</h2>
-                        <p>{s.body}</p>
-                        {s.items && (
-                          <ul>
-                            {s.items.map((x) => (
-                              <li key={x}>{x}</li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    </section>
-                  ))}
-                </div>
-              )}
+            {!customLearningRoutes.has(path) && (
+              <div className="editorial">
+                {page.sections.map((s, i) => (
+                  <section key={s.heading}>
+                    <span className="index">0{i + 1} /</span>
+                    <div>
+                      <h2>{s.heading}</h2>
+                      <p>{s.body}</p>
+                      {s.items && (
+                        <ul>
+                          {s.items.map((x) => (
+                            <li key={x}>{x}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
             {page.form && <Intake kind={page.form} />}
           </>
         )}
