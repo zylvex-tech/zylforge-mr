@@ -22,9 +22,9 @@ const resourceLinks: [string, string][] = [
 const primaryLinks: [string, string][] = [
   ["/solutions/", "Solutions"],
   ["/services/", "Services"],
-  ["/products/zylforge-learn/", "Learn"],
+  ["/learn/", "Learn"],
   ["/developers/", "Developers"],
-  ["/gallery/", "Gallery"],
+  ["/resources/", "Resources"],
   ["/company/", "Company"],
 ];
 function Identity() {
@@ -214,8 +214,18 @@ export function Header() {
           >
             Request a Job Pack
           </a>
-          <a className="button" href="/contact/">
+          <a className="button" href="/releases/">
             Get ZylForge
+          </a>
+          <a
+            className="nav-search"
+            href="/search/"
+            aria-label="Search the site"
+          >
+            Search
+          </a>
+          <a className="nav-search" href="/assistant/">
+            AI Assistant
           </a>
         </div>
         <ThemeSelect />
@@ -279,6 +289,9 @@ export function Footer() {
             <a href="/solutions/">Solutions</a>
             <a href="/developers/">Developers</a>
             <a href="/gallery/">Gallery</a>
+            <a href="/search/">Search</a>
+            <a href="/docs/">Documentation</a>
+            <a href="/aeri/">AERI</a>
             <a href="/faq/">FAQ</a>
             <a href="/releases/">Releases</a>
             <a href="/roadmap/">Roadmap</a>

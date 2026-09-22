@@ -1,5 +1,22 @@
 [
   {
+    "version": "RC2 local review",
+    "captureDate": "2026-09-21",
+    "platform": "Website / browser",
+    "approvalOwner": "Internal editorial review pending",
+    "visibility": "PRIVATE_LOCAL_REVIEW",
+    "id": "rc2-engineering-concept",
+    "title": "Engineering bracket concept",
+    "product": "Engineering",
+    "type": "CONCEPT_ILLUSTRATION",
+    "evidenceStatus": "CONCEPT",
+    "source": "apps/web/public/media/editorial/engineering-concept.png",
+    "claimSupported": "Conceptual engineering workflow only",
+    "knownLimitation": "Generated image; no real ZylForge product capture, validated model or manufacturing outcome.",
+    "alt": "Concept illustration of a machined bracket and a cyan wireframe echo",
+    "mediaSrc": "/media/editorial/engineering-concept.png"
+  },
+  {
     "version": "web-v1-local-2026-09-18",
     "captureDate": "2026-09-17",
     "platform": "Website / browser",

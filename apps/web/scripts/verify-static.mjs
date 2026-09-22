@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-const paths = [
+const releasePaths = [
   "/",
   "/products/zylforge-engineering/",
   "/products/zylcode/",
@@ -28,6 +28,17 @@ const paths = [
   "/legal/eula/",
   "/404/",
 ];
+const paths = [
+  ...new Set([
+    ...releasePaths,
+    ...[
+      ...readFileSync("dist/sitemap.xml", "utf8").matchAll(
+        /<loc>https:\/\/www\.zylforge\.com(.*?)<\/loc>/g,
+      ),
+    ].map((m) => m[1]),
+    "/404/",
+  ]),
+];
 test("all release routes contain substantial HTML and unique metadata", () => {
   const titles = new Set();
   const descriptions = new Set();
@@ -48,7 +59,10 @@ test("all release routes contain substantial HTML and unique metadata", () => {
     const description = h.match(
       /<meta name="description" content="([^"]*)"/,
     )[1];
-    assert.ok(!descriptions.has(description));
+    assert.ok(
+      !descriptions.has(description),
+      `Duplicate description at ${p}: ${description}`,
+    );
     descriptions.add(description);
     JSON.parse(
       h.match(/<script type="application\/ld\+json">(.*?)<\/script>/)[1],

@@ -1,9 +1,16 @@
 import { pageFor } from "./content/pages";
 import { Header, Footer } from "./site/Layout";
 import { StatusBadge } from "./site/StatusBadge";
-import { Home } from "./site/Home";
+import { HomeRC2 } from "./site/HomeRC2";
 import { Intake } from "./site/Intake";
 import { PageMedia } from "./site/Media";
+import {
+  SearchPage,
+  GalleryPage,
+  FaqPage,
+  ComparisonPage,
+} from "./site/Discovery";
+import { AssistantShell } from "./site/AssistantShell";
 const linkNames: Record<string, string> = {
   "/": "Return home",
   "/contact/": "Prepare an enquiry",
@@ -24,7 +31,7 @@ export default function App({ path = "/" }: { path?: string }) {
       <Header />
       <main id="main" tabIndex={-1}>
         {path === "/" ? (
-          <Home />
+          <HomeRC2 />
         ) : (
           <>
             <div className="page-hero">
@@ -42,6 +49,17 @@ export default function App({ path = "/" }: { path?: string }) {
               )}
             </div>
             <PageMedia path={page.path} />
+            {path === "/search/" ? (
+              <SearchPage />
+            ) : path === "/gallery/" ? (
+              <GalleryPage />
+            ) : path === "/faq/" ? (
+              <FaqPage />
+            ) : path === "/products/compare/" ? (
+              <ComparisonPage />
+            ) : path === "/assistant/" ? (
+              <AssistantShell />
+            ) : null}
             <div className="editorial">
               {page.sections.map((s, i) => (
                 <section key={s.heading}>

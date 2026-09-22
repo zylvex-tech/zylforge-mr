@@ -56,6 +56,25 @@ function PendingCapture({
   );
 }
 export function PageMedia({ path }: { path: string }) {
+  if (
+    path === "/products/zylforge-engineering/" ||
+    path === "/products/zylforge-engineering/cad/"
+  )
+    return (
+      <figure className="page-concept">
+        <img
+          src="/media/editorial/engineering-concept.png"
+          alt="Concept illustration of a machined bracket with a cyan wireframe echo"
+          width="1672"
+          height="940"
+          loading="lazy"
+        />
+        <figcaption>
+          Concept illustration · Generated editorial artwork, not a software
+          capture or validated engineering result.
+        </figcaption>
+      </figure>
+    );
   if (path === "/trust/") return <BoundaryDiagram />;
   if (path === "/learn/android/" || path === "/learn/ios/")
     return (

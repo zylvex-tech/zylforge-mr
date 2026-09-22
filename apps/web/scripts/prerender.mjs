@@ -75,6 +75,11 @@ for (const page of pages) {
 mkdirSync("dist/media/brand", { recursive: true });
 mkdirSync("dist/media/social", { recursive: true });
 mkdirSync("dist/media/video", { recursive: true });
+mkdirSync("dist/media/editorial", { recursive: true });
+copyFileSync(
+  "public/media/editorial/engineering-concept.png",
+  "dist/media/editorial/engineering-concept.png",
+);
 copyFileSync(
   "public/media/video/zylvex-brand-film-web-720p.mp4",
   "dist/media/video/zylvex-brand-film-web-720p.mp4",

@@ -41,6 +41,23 @@ const common = {
   visibility: "PRIVATE_LOCAL_REVIEW" as const,
 };
 export const mediaManifest: MediaEntry[] = [
+  {
+    ...common,
+    id: "rc2-engineering-concept",
+    title: "Engineering bracket concept",
+    product: "Engineering",
+    type: "CONCEPT_ILLUSTRATION",
+    evidenceStatus: "CONCEPT",
+    source: "apps/web/public/media/editorial/engineering-concept.png",
+    version: "RC2 local review",
+    captureDate: "2026-09-21",
+    claimSupported: "Conceptual engineering workflow only",
+    knownLimitation:
+      "Generated image; no real ZylForge product capture, validated model or manufacturing outcome.",
+    alt: "Concept illustration of a machined bracket and a cyan wireframe echo",
+    approvalOwner: "Internal editorial review pending",
+    mediaSrc: "/media/editorial/engineering-concept.png",
+  },
   ...["full-dark", "full-light", "monochrome", "compact"].map(
     (variant): MediaEntry => ({
       ...common,
