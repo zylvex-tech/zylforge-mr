@@ -11,6 +11,7 @@ import {
   ComparisonPage,
 } from "./site/Discovery";
 import { AssistantShell } from "./site/AssistantShell";
+import { LearnHub, UnitsLesson } from "./site/LearningExperience";
 const linkNames: Record<string, string> = {
   "/": "Return home",
   "/contact/": "Prepare an enquiry",
@@ -19,6 +20,7 @@ const linkNames: Record<string, string> = {
   "/limitations/": "Read the limitations",
   "/releases/": "Check release status",
   "/learn/android/": "Explore Android",
+  "/learn/foundations/units-and-estimation/": "Start the first lesson",
   "/company/zylvex-technologies/": "Meet Zylvex Technologies",
 };
 export default function App({ path = "/" }: { path?: string }) {
@@ -49,6 +51,10 @@ export default function App({ path = "/" }: { path?: string }) {
               )}
             </div>
             <PageMedia path={page.path} />
+            {path === "/learn/" && <LearnHub />}
+            {path === "/learn/foundations/units-and-estimation/" && (
+              <UnitsLesson />
+            )}
             {path === "/search/" ? (
               <SearchPage />
             ) : path === "/gallery/" ? (
@@ -60,24 +66,27 @@ export default function App({ path = "/" }: { path?: string }) {
             ) : path === "/assistant/" ? (
               <AssistantShell />
             ) : null}
-            <div className="editorial">
-              {page.sections.map((s, i) => (
-                <section key={s.heading}>
-                  <span className="index">0{i + 1} /</span>
-                  <div>
-                    <h2>{s.heading}</h2>
-                    <p>{s.body}</p>
-                    {s.items && (
-                      <ul>
-                        {s.items.map((x) => (
-                          <li key={x}>{x}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </section>
-              ))}
-            </div>
+            {path !== "/learn/" &&
+              path !== "/learn/foundations/units-and-estimation/" && (
+                <div className="editorial">
+                  {page.sections.map((s, i) => (
+                    <section key={s.heading}>
+                      <span className="index">0{i + 1} /</span>
+                      <div>
+                        <h2>{s.heading}</h2>
+                        <p>{s.body}</p>
+                        {s.items && (
+                          <ul>
+                            {s.items.map((x) => (
+                              <li key={x}>{x}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              )}
             {page.form && <Intake kind={page.form} />}
           </>
         )}

@@ -140,6 +140,7 @@
     "/docs/support/troubleshooting/",
     "/docs/support/report-a-bug/",
     "/docs/glossary/",
+    "/learn/foundations/units-and-estimation/",
     "/assistant/",
     "/404/"
   ],
@@ -178,7 +179,7 @@
     "No console/page errors, external requests or POST submissions",
     "Four SVGs and 18 present JPEG hashes unchanged"
   ],
-  "responsiveCases": 1120,
+  "responsiveCases": 1128,
   "contrast": [
     {
       "theme": "zylforge",

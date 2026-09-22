@@ -32,20 +32,20 @@ export const rc2Pages: PageContent[] = [
   },
   {
     path: "/learn/",
-    title: "Learn engineering concepts, with clear boundaries.",
+    title: "Learn engineering from first principles.",
     eyebrow: "Learn · Local review",
     description:
-      "Engineering starts with understanding: Start with educational concepts and platform-specific previews. Learning models do not approve a part for manufacture.",
+      "Engineering starts with understanding: Build understanding through original worked examples, practice and clear checks. Educational models do not approve a part for manufacture.",
     status: "PREVIEW",
-    action: "/learn/android/",
+    action: "/learn/foundations/units-and-estimation/",
     sections: [
       {
         heading: "What this route is for",
-        body: "Engineering starts with understanding: Start with educational concepts and platform-specific previews. Learning models do not approve a part for manufacture.",
+        body: "Engineering starts with understanding: Build understanding through original worked examples, practice and clear checks. Educational models do not approve a part for manufacture.",
         items: [
-          "Explore Android",
-          "Check iOS development status",
-          "Find learning paths and courses",
+          "Start with a complete worked example",
+          "Explore learning paths and course status",
+          "Check Android and iOS status",
           "Ask about education access",
         ],
       },
@@ -756,26 +756,25 @@ export const rc2Pages: PageContent[] = [
   },
   {
     path: "/learn/paths/",
-    title: "Paths for technical learning.",
+    title: "Learning paths are coming online.",
     eyebrow: "Learn · Local review",
     description:
-      "Paths: Learning-path directory The purpose is to make engineering ideas inspectable through lessons and examples.",
+      "Paths: The foundations, design, digital geometry, analysis and manufacturing tracks are outlined; only the units and estimation lesson is complete on the web today.",
     status: "PREVIEW",
-    action: "/contact/",
+    action: "/learn/foundations/units-and-estimation/",
     sections: [
       {
         heading: "What this route is for",
-        body: "Paths: Learning-path directory The purpose is to make engineering ideas inspectable through lessons and examples.",
+        body: "Paths: The foundations, design, digital geometry, analysis and manufacturing tracks are outlined; only the units and estimation lesson is complete on the web today.",
         items: [
-          "Explore paths content",
-          "Try a guided example when available",
-          "Review limits and platform status",
-          "Request education access",
+          "Start the units and estimation lesson",
+          "Review the curriculum outline",
+          "Return as reviewed lessons are published",
         ],
       },
       {
-        heading: "Educational boundary",
-        body: "Lesson availability and mobile distribution need device, content and release evidence. Educational geometry is not a fabrication model.",
+        heading: "Current publication",
+        body: "A path becomes available when its lessons include worked examples, reasoning, checks and reviewed sources. A topic name is not a finished learning module.",
       },
       {
         heading: "What happens next",
@@ -785,26 +784,25 @@ export const rc2Pages: PageContent[] = [
   },
   {
     path: "/learn/courses/",
-    title: "Courses for technical learning.",
+    title: "Courses are coming online.",
     eyebrow: "Learn · Local review",
     description:
-      "Courses: Course directory The purpose is to make engineering ideas inspectable through lessons and examples.",
+      "Courses: No complete course, progress record, assessment or certificate is offered in this local website preview.",
     status: "PREVIEW",
-    action: "/contact/",
+    action: "/learn/foundations/units-and-estimation/",
     sections: [
       {
         heading: "What this route is for",
-        body: "Courses: Course directory The purpose is to make engineering ideas inspectable through lessons and examples.",
+        body: "Courses: No complete course, progress record, assessment or certificate is offered in this local website preview.",
         items: [
-          "Explore courses content",
-          "Try a guided example when available",
-          "Review limits and platform status",
-          "Request education access",
+          "Use the first foundations lesson",
+          "Explore the Learn hub",
+          "Check future course status",
         ],
       },
       {
-        heading: "Educational boundary",
-        body: "Lesson availability and mobile distribution need device, content and release evidence. Educational geometry is not a fabrication model.",
+        heading: "Current publication",
+        body: "A course needs a coherent lesson sequence, checked examples, exercises and review before it can be described as available.",
       },
       {
         heading: "What happens next",
@@ -814,26 +812,25 @@ export const rc2Pages: PageContent[] = [
   },
   {
     path: "/learn/tools/",
-    title: "Tools for technical learning.",
+    title: "Learning tools need a verified context.",
     eyebrow: "Learn · Local review",
     description:
-      "Tools: Educational calculators, materials and engineering tools The purpose is to make engineering ideas inspectable through lessons and examples.",
+      "Tools: Educational web lessons are available independently of app installation; Android and iOS have separate development and distribution boundaries.",
     status: "PREVIEW",
-    action: "/contact/",
+    action: "/learn/foundations/units-and-estimation/",
     sections: [
       {
         heading: "What this route is for",
-        body: "Tools: Educational calculators, materials and engineering tools The purpose is to make engineering ideas inspectable through lessons and examples.",
+        body: "Tools: Educational web lessons are available independently of app installation; Android and iOS have separate development and distribution boundaries.",
         items: [
-          "Explore tools content",
-          "Try a guided example when available",
-          "Review limits and platform status",
-          "Request education access",
+          "Work through a web lesson",
+          "Read Android status",
+          "Read iOS status",
         ],
       },
       {
-        heading: "Educational boundary",
-        body: "Lesson availability and mobile distribution need device, content and release evidence. Educational geometry is not a fabrication model.",
+        heading: "Current publication",
+        body: "No complete interactive web tool library is offered yet. Illustrations and mobile preview geometry are not engineering validation.",
       },
       {
         heading: "What happens next",
@@ -843,26 +840,25 @@ export const rc2Pages: PageContent[] = [
   },
   {
     path: "/learn/ai-tutor/",
-    title: "Ai tutor for technical learning.",
+    title: "The AI Tutor guide is coming online.",
     eyebrow: "Learn · Local review",
     description:
-      "Ai tutor: Tutor scope, privacy, limitations and demo status The purpose is to make engineering ideas inspectable through lessons and examples.",
+      "Ai tutor: No verified public tutor session or source-grounded answer service is offered from this website.",
     status: "PREVIEW",
-    action: "/contact/",
+    action: "/learn/foundations/units-and-estimation/",
     sections: [
       {
         heading: "What this route is for",
-        body: "Ai tutor: Tutor scope, privacy, limitations and demo status The purpose is to make engineering ideas inspectable through lessons and examples.",
+        body: "Ai tutor: No verified public tutor session or source-grounded answer service is offered from this website.",
         items: [
-          "Explore ai tutor content",
-          "Try a guided example when available",
-          "Review limits and platform status",
-          "Request education access",
+          "Use the independent web lesson",
+          "Read product status",
+          "Ask an education question",
         ],
       },
       {
-        heading: "Educational boundary",
-        body: "Lesson availability and mobile distribution need device, content and release evidence. Educational geometry is not a fabrication model.",
+        heading: "Current publication",
+        body: "A useful tutor guide requires reviewed provider behavior, privacy boundaries, failure handling, citations and worked learning examples.",
       },
       {
         heading: "What happens next",
@@ -872,26 +868,25 @@ export const rc2Pages: PageContent[] = [
   },
   {
     path: "/learn/institutions/",
-    title: "Institutions for technical learning.",
+    title: "Institution learning is under review.",
     eyebrow: "Learn · Local review",
     description:
-      "Institutions: Institution programme and pilot enquiries The purpose is to make engineering ideas inspectable through lessons and examples.",
+      "Institutions: AERI and ZylForge Learn provide a direction for education discussions; enrolment, administration and partnership delivery are not offered here.",
     status: "PREVIEW",
     action: "/contact/",
     sections: [
       {
         heading: "What this route is for",
-        body: "Institutions: Institution programme and pilot enquiries The purpose is to make engineering ideas inspectable through lessons and examples.",
+        body: "Institutions: AERI and ZylForge Learn provide a direction for education discussions; enrolment, administration and partnership delivery are not offered here.",
         items: [
-          "Explore institutions content",
-          "Try a guided example when available",
-          "Review limits and platform status",
-          "Request education access",
+          "Explore AERI",
+          "Review the first lesson",
+          "Describe an institution need",
         ],
       },
       {
-        heading: "Educational boundary",
-        body: "Lesson availability and mobile distribution need device, content and release evidence. Educational geometry is not a fabrication model.",
+        heading: "Current publication",
+        body: "An institution pilot needs an agreed audience, accessibility and safeguarding plan, content review, support owner and measurable acceptance conditions.",
       },
       {
         heading: "What happens next",
@@ -901,26 +896,25 @@ export const rc2Pages: PageContent[] = [
   },
   {
     path: "/learn/educators/",
-    title: "Educators for technical learning.",
+    title: "Educator resources are coming online.",
     eyebrow: "Learn · Local review",
     description:
-      "Educators: Teaching use cases and resources The purpose is to make engineering ideas inspectable through lessons and examples.",
+      "Educators: The first public lesson demonstrates the reasoning and checking pattern. A reviewed teaching pack, classroom dashboard and accreditation route are not available.",
     status: "PREVIEW",
-    action: "/contact/",
+    action: "/learn/foundations/units-and-estimation/",
     sections: [
       {
         heading: "What this route is for",
-        body: "Educators: Teaching use cases and resources The purpose is to make engineering ideas inspectable through lessons and examples.",
+        body: "Educators: The first public lesson demonstrates the reasoning and checking pattern. A reviewed teaching pack, classroom dashboard and accreditation route are not available.",
         items: [
-          "Explore educators content",
-          "Try a guided example when available",
-          "Review limits and platform status",
-          "Request education access",
+          "Review the first lesson",
+          "Explore the curriculum direction",
+          "Share an educator need",
         ],
       },
       {
-        heading: "Educational boundary",
-        body: "Lesson availability and mobile distribution need device, content and release evidence. Educational geometry is not a fabrication model.",
+        heading: "Current publication",
+        body: "Teaching resources need objectives, worked answers, accessibility checks, versioned references and feedback from actual educators before publication.",
       },
       {
         heading: "What happens next",

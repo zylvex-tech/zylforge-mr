@@ -3,6 +3,7 @@ import { productPages } from "./products";
 import { informationPages } from "./information";
 import { rc2Pages } from "./rc2Pages";
 import { documentationPages } from "./documentationPages";
+import { learningPages } from "./learningPages";
 export const pages: PageContent[] = [
   {
     path: "/",
@@ -16,6 +17,7 @@ export const pages: PageContent[] = [
   ...informationPages,
   ...rc2Pages,
   ...documentationPages,
+  ...learningPages,
   {
     path: "/assistant/",
     title: "Find a source, then make a decision.",

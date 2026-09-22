@@ -1,0 +1,189 @@
+const learningAreas = [
+  {
+    number: "01",
+    title: "Foundations",
+    detail:
+      "Units, geometry, materials and how to check a result before trusting it.",
+    href: "/learn/foundations/units-and-estimation/",
+    label: "Start a worked example",
+    state: "One lesson available",
+  },
+  {
+    number: "02",
+    title: "Learning paths",
+    detail:
+      "A proposed sequence from first principles to design and manufacturing context.",
+    href: "/learn/paths/",
+    label: "Explore the path outline",
+    state: "Outline · more lessons coming online",
+  },
+  {
+    number: "03",
+    title: "Practice and courses",
+    detail:
+      "Exercises will pair assumptions, worked reasoning and a way to check the answer.",
+    href: "/learn/courses/",
+    label: "View course status",
+    state: "Coming online",
+  },
+  {
+    number: "04",
+    title: "Tools and platforms",
+    detail:
+      "Understand the educational Android preview and the separate iOS development path.",
+    href: "/learn/tools/",
+    label: "Explore learning tools",
+    state: "Platform status shown separately",
+  },
+];
+
+export function LearnHub() {
+  return (
+    <div className="learn-hub">
+      <section className="learn-intro" aria-labelledby="learn-intro-title">
+        <div>
+          <p className="eyebrow">An original ZylForge learning system</p>
+          <h2 id="learn-intro-title">Understand it. Work it. Check it.</h2>
+        </div>
+        <p>
+          Learn begins with a concept, a worked example and the reason behind
+          each step. The full library will grow by topic and platform. An
+          educational illustration is never an approved manufacturing result.
+        </p>
+      </section>
+      <section aria-labelledby="learn-areas-title">
+        <div className="learn-section-heading">
+          <p className="eyebrow">Explore by purpose</p>
+          <h2 id="learn-areas-title">Four ways into learning.</h2>
+        </div>
+        <div className="learn-area-grid">
+          {learningAreas.map((area) => (
+            <article className="learn-area" key={area.number}>
+              <span className="learn-number">{area.number} / LEARN</span>
+              <h3>{area.title}</h3>
+              <p>{area.detail}</p>
+              <small>{area.state}</small>
+              <a href={area.href}>{area.label} →</a>
+            </article>
+          ))}
+        </div>
+      </section>
+      <section className="learn-feature" aria-labelledby="learn-feature-title">
+        <div>
+          <p className="eyebrow">First complete lesson</p>
+          <h2 id="learn-feature-title">How heavy is the starting stock?</h2>
+          <p>
+            A 100 × 50 × 20 mm steel block gives a clear first estimate. Convert
+            volume to cubic metres, multiply by an assumed density, then name
+            everything the estimate leaves out.
+          </p>
+          <a className="button" href="/learn/foundations/units-and-estimation/">
+            Work through the example ↗
+          </a>
+        </div>
+        <div
+          className="learn-equation"
+          aria-label="One hundred times fifty times twenty millimetres cubed equals one hundred thousand cubic millimetres"
+        >
+          <span>100 × 50 × 20</span>
+          <strong>100,000 mm³</strong>
+          <small>Start with the geometry. Question the assumptions.</small>
+        </div>
+      </section>
+      <section
+        className="learn-platforms"
+        aria-labelledby="learn-platforms-title"
+      >
+        <div>
+          <p className="eyebrow">Learning on devices</p>
+          <h2 id="learn-platforms-title">Different platforms. Clear status.</h2>
+        </div>
+        <div>
+          <p>
+            Android has educational preview source; a public install is not
+            verified here. iOS is a native development direction without an
+            offered distribution link. The web lessons stand on their own.
+          </p>
+          <a href="/learn/android/">Android preview →</a>
+          <a href="/learn/ios/">iOS development status →</a>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function UnitsLesson() {
+  return (
+    <article className="learn-lesson" aria-labelledby="lesson-goal">
+      <div className="lesson-notice">
+        <strong>Learning example</strong>
+        <p>
+          This is arithmetic for an ideal rectangular block, not an output from
+          ZylForge software or a bill of material. Verify actual stock,
+          material, tolerances and process with a responsible engineer.
+        </p>
+      </div>
+      <section aria-labelledby="lesson-goal">
+        <p className="eyebrow">01 / Set up the question</p>
+        <h2 id="lesson-goal">Estimate before you specify.</h2>
+        <p>
+          Suppose a rectangular steel blank is 100 mm long, 50 mm wide and 20 mm
+          thick. What would its mass be if it were solid throughout? Assume a
+          density of 7,850 kg/m³ for this example. A real alloy or supplied
+          stock can differ, so record the grade and supplier value when a
+          decision depends on mass.
+        </p>
+      </section>
+      <section aria-labelledby="lesson-volume">
+        <p className="eyebrow">02 / Keep the units visible</p>
+        <h2 id="lesson-volume">Find the volume.</h2>
+        <div className="lesson-calculation">
+          100 mm × 50 mm × 20 mm = 100,000 mm³
+        </div>
+        <p>
+          Multiplying three lengths produces cubic millimetres. Density is in
+          kilograms per cubic metre, so convert before multiplying. Since one
+          metre is 1,000 millimetres, one cubic metre is 1,000³, or one billion
+          cubic millimetres.
+        </p>
+        <div className="lesson-calculation">
+          100,000 mm³ ÷ 1,000,000,000 = 0.0001 m³
+        </div>
+      </section>
+      <section aria-labelledby="lesson-mass">
+        <p className="eyebrow">03 / Apply the assumption</p>
+        <h2 id="lesson-mass">Multiply volume by density.</h2>
+        <div className="lesson-calculation">
+          0.0001 m³ × 7,850 kg/m³ = 0.785 kg
+        </div>
+        <p>
+          The cubic metres cancel, leaving kilograms. The ideal solid blank is
+          about 0.785 kg, or 785 g. This is a useful order-of-magnitude check
+          before detailed design, handling or shipping estimates.
+        </p>
+      </section>
+      <section aria-labelledby="lesson-check">
+        <p className="eyebrow">04 / Test the result</p>
+        <h2 id="lesson-check">What would change it?</h2>
+        <ul>
+          <li>
+            A bore, pocket or cutout removes material from the finished part.
+          </li>
+          <li>Machining allowance can make the purchased blank larger.</li>
+          <li>Material grade, density and stock dimensions may differ.</li>
+          <li>Packaging and fixtures add mass to a shipment.</li>
+        </ul>
+        <p>
+          Quick check: if thickness doubles to 40 mm while the other values stay
+          fixed, both volume and mass double. The volume becomes 0.0002 m³, so
+          the ideal mass is 1.57 kg. This proportional check helps catch a unit
+          or decimal-place error.
+        </p>
+      </section>
+      <nav className="lesson-next" aria-label="Continue learning">
+        <a href="/learn/">← Learn home</a>
+        <a href="/learn/paths/">Explore the learning path →</a>
+      </nav>
+    </article>
+  );
+}

@@ -156,6 +156,7 @@ export function HomeRC2() {
             fabrication-grade model or a desktop-kernel result.
           </p>
           <div className="actions">
+            <a href="/learn/">Explore Learn →</a>
             <a href="/learn/android/">Android preview →</a>
             <a href="/learn/ios/">iOS status →</a>
           </div>
