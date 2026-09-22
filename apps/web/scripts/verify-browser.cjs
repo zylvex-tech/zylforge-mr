@@ -237,7 +237,7 @@ const out = "../../docs/website/evidence";
   await plain.goto("http://127.0.0.1:4174/products/zylforge-engineering/");
   assert.ok(
     (await plain.locator("main").innerText()).includes(
-      "Start with the requirement",
+      "What must be true before the model can be trusted?",
     ),
   );
   await plain.locator(".mega > summary").click();

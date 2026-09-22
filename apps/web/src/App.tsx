@@ -18,7 +18,9 @@ import {
   MassWeightLesson,
 } from "./site/LearningPaths";
 import { ServicesHub } from "./site/ServicesHub";
+import { EngineeringHub } from "./site/EngineeringHub";
 const customEditorialRoutes = new Set([
+  "/products/zylforge-engineering/",
   "/services/",
   "/learn/",
   "/learn/paths/",
@@ -66,6 +68,7 @@ export default function App({ path = "/" }: { path?: string }) {
               )}
             </div>
             <PageMedia path={page.path} />
+            {path === "/products/zylforge-engineering/" && <EngineeringHub />}
             {path === "/services/" && <ServicesHub />}
             {path === "/learn/" && <LearnHub />}
             {path === "/learn/paths/" && <LearningPaths />}
