@@ -565,8 +565,11 @@ footer {
   border-top: 1px solid var(--line);
   padding-block: 60px 90px;
   display: grid;
-  grid-template-columns: 1fr 1.3fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
   gap: 70px;
+}
+.intake > form {
+  min-width: 0;
 }
 .intake > div p:not(.eyebrow) {
   margin-top: 24px;
@@ -574,12 +577,13 @@ footer {
 }
 form {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
 }
 form label {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   font-size: 12px;
   gap: 9px;
   color: var(--ink);
@@ -593,6 +597,7 @@ textarea {
   border-radius: 2px;
   padding: 12px;
   min-height: 46px;
+  min-width: 0;
 }
 textarea {
   resize: vertical;
@@ -611,6 +616,36 @@ textarea {
   margin: 3px 4px 0 0;
   flex-shrink: 0;
   accent-color: var(--action);
+}
+.jobpack-deliverables {
+  border: 1px solid var(--muted);
+  padding: 20px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px 20px;
+  min-width: 0;
+}
+.jobpack-deliverables legend {
+  padding: 0 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.jobpack-deliverables label {
+  flex-direction: row;
+  align-items: flex-start;
+  line-height: 1.5;
+}
+.jobpack-deliverables input {
+  width: 18px;
+  min-height: 18px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--action);
+}
+@media (max-width: 650px) {
+  .jobpack-deliverables {
+    grid-template-columns: 1fr;
+  }
 }
 .form-status {
   font-size: 13px;
@@ -1102,7 +1137,7 @@ select {
 }
 .form-fields {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
   grid-column: 1/-1;
   padding: 0;

@@ -184,13 +184,52 @@ const out = "../../docs/website/evidence";
   result.checks.push(
     "Required-field validation; draft preparation; currency; stale-draft invalidation",
   );
+  await page.goto("http://127.0.0.1:4174/request-job-pack/");
+  await page.getByLabel("Name *", { exact: true }).fill("Internal review");
+  await page
+    .getByLabel("Email *", { exact: true })
+    .fill("review@example.invalid");
+  await page.getByLabel("Unit system").selectOption("Inches");
+  await page.getByLabel("Material or grade").fill("Grade to be confirmed");
+  await page.getByLabel("Quantity").fill("12 trial parts");
+  await page.getByRole("checkbox", { name: "Bill of materials" }).check();
+  await page.getByRole("checkbox", { name: "Cut list" }).check();
+  await page
+    .getByLabel("Brief *", { exact: true })
+    .fill(
+      "Internal local test: prepare a bracket documentation scope from supplied dimensions.",
+    );
+  await page
+    .getByRole("checkbox", { name: /I understand this prepares a local draft/ })
+    .check();
+  await page.getByRole("button", { name: "Prepare draft" }).click();
+  const jobPackDraft = await page
+    .getByLabel("Prepared draft", { exact: true })
+    .inputValue();
+  for (const expected of [
+    "Units: Inches",
+    "Material: Grade to be confirmed",
+    "Quantity: 12 trial parts",
+    "Requested document: Bill of materials",
+    "Requested document: Cut list",
+  ])
+    assert.ok(jobPackDraft.includes(expected), expected);
+  await page.screenshot({
+    path: `${out}/website-job-pack-draft.png`,
+    fullPage: true,
+  });
+  await page.getByLabel("Unit system").selectOption("Millimetres");
+  assert.equal(await page.locator(".draft").count(), 0);
+  result.checks.push(
+    "Job Pack draft includes units, material, quantity and selected documents; edited input invalidates it",
+  );
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     assert.ok(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth + 1,
       ),
-      "quote overflow " + width,
+      "job pack overflow " + width,
     );
   }
   const nojs = await browser.newContext({ javaScriptEnabled: false });
@@ -247,12 +286,12 @@ const out = "../../docs/website/evidence";
     "200 percent CSS zoom overflow",
   );
   await page.screenshot({
-    path: `${out}/website-quote-css-zoom-200.png`,
+    path: `${out}/website-job-pack-css-zoom-200.png`,
     fullPage: true,
   });
   await page.evaluate(() => (document.body.style.zoom = ""));
   result.checks.push(
-    "200% CSS zoom reflow on quote page; native browser zoom and screen-reader review not yet verified",
+    "200% CSS zoom reflow on Job Pack page; native browser zoom and screen-reader review not yet verified",
   );
   const storage = await browser.newContext({ colorScheme: "light" });
   await storage.addInitScript(() => {

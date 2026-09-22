@@ -109,7 +109,11 @@ export default function App({ path = "/" }: { path?: string }) {
                 ))}
               </div>
             )}
-            {page.form && <Intake kind={page.form} />}
+            {page.form && (
+              <Intake
+                kind={path === "/request-job-pack/" ? "jobpack" : page.form}
+              />
+            )}
           </>
         )}
       </main>

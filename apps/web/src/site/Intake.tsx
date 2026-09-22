@@ -4,7 +4,7 @@ export function Intake({
   kind,
   endpoint = null,
 }: {
-  kind: "quote" | "contact" | "access";
+  kind: "quote" | "jobpack" | "contact" | "access";
   endpoint?: string | null;
 }) {
   const [draft, setDraft] = useState("");
@@ -31,6 +31,14 @@ export function Intake({
       return;
     }
     if (endpoint) {
+      const message = [...data.entries()]
+        .filter(
+          ([key, value]) =>
+            !["Name", "Email", "Organisation"].includes(key) &&
+            String(value).trim(),
+        )
+        .map(([key, value]) => `${key}: ${String(value).trim()}`)
+        .join("\n\n");
       setDelivery("submitting");
       setStatus("Submitting your request…");
       try {
@@ -39,11 +47,7 @@ export function Intake({
           email: String(data.get("Email") || "").trim(),
           company: String(data.get("Organisation") || "").trim(),
           inquiry_type: String(data.get("Enquiry") || ""),
-          message:
-            String(data.get("Brief") || "").trim() +
-            (data.get("Currency")
-              ? "\nPreferred currency: " + data.get("Currency")
-              : ""),
+          message,
         });
         setDelivery(result.state);
         setStatus(result.message);
@@ -142,7 +146,7 @@ export function Intake({
             <select
               name="Enquiry"
               defaultValue={
-                kind === "quote"
+                kind === "quote" || kind === "jobpack"
                   ? "Fabrication job pack"
                   : kind === "access"
                     ? "Controlled product access"
@@ -161,7 +165,7 @@ export function Intake({
               ))}
             </select>
           </label>
-          {kind === "quote" && (
+          {(kind === "quote" || kind === "jobpack") && (
             <label>
               Preferred quotation currency
               <select name="Currency">
@@ -171,6 +175,90 @@ export function Intake({
                 <option>EUR</option>
               </select>
             </label>
+          )}
+          {kind === "jobpack" && (
+            <>
+              <label>
+                Drawing or dimension source
+                <select name="Source drawings" defaultValue="To be confirmed">
+                  <option>To be confirmed</option>
+                  <option>Dimensioned drawing available</option>
+                  <option>Sketch or measurements available</option>
+                  <option>Existing part or sample</option>
+                </select>
+              </label>
+              <label>
+                Unit system
+                <select name="Units" defaultValue="Millimetres">
+                  <option>Millimetres</option>
+                  <option>Inches</option>
+                  <option>Not yet decided</option>
+                </select>
+              </label>
+              <label>
+                Material or grade
+                <input
+                  name="Material"
+                  maxLength={160}
+                  placeholder="Known grade, or write to be confirmed"
+                />
+              </label>
+              <label>
+                Quantity
+                <input
+                  name="Quantity"
+                  maxLength={80}
+                  placeholder="Estimated count, or write to be confirmed"
+                />
+              </label>
+              <label>
+                Target date, if known
+                <input name="Target date" type="date" />
+              </label>
+              <fieldset className="wide jobpack-deliverables">
+                <legend>Documents to discuss</legend>
+                <label>
+                  <input
+                    type="checkbox"
+                    name="Requested document"
+                    value="Requirements and assumptions"
+                  />{" "}
+                  Requirements and assumptions
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    name="Requested document"
+                    value="Bill of materials"
+                  />{" "}
+                  Bill of materials
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    name="Requested document"
+                    value="Cut list"
+                  />{" "}
+                  Cut list
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    name="Requested document"
+                    value="Fabrication sequence"
+                  />{" "}
+                  Fabrication sequence
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    name="Requested document"
+                    value="Inspection notes"
+                  />{" "}
+                  Inspection notes
+                </label>
+              </fieldset>
+            </>
           )}
           <label className="wide">
             Brief *
@@ -229,13 +317,15 @@ export function Intake({
                   className="text-link"
                   href={
                     "mailto:" +
-                    (kind === "quote"
-                      ? "services@zylforge.com"
+                    (kind === "quote" || kind === "jobpack"
+                      ? "quotes@zylforge.com"
                       : "hello@zylforge.com") +
                     "?subject=" +
                     encodeURIComponent(
                       "ZylForge " +
-                        (kind === "quote" ? "scope request" : "enquiry"),
+                        (kind === "quote" || kind === "jobpack"
+                          ? "scope request"
+                          : "enquiry"),
                     ) +
                     "&body=" +
                     encodeURIComponent(draft)
