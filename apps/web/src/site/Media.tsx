@@ -56,6 +56,22 @@ function PendingCapture({
   );
 }
 export function PageMedia({ path }: { path: string }) {
+  if (path === "/services/fabrication-job-pack/")
+    return (
+      <figure className="page-concept">
+        <img
+          src="/media/editorial/services-planning-concept.png"
+          alt="Conceptual fabrication planning scene with metal stock, a blank drawing, a bracket and measuring tools"
+          width="1672"
+          height="941"
+          loading="lazy"
+        />
+        <figcaption>
+          Generated editorial concept. This is not a customer job pack, approved
+          drawing or service delivery record.
+        </figcaption>
+      </figure>
+    );
   if (path === "/aeri/")
     return (
       <figure className="page-concept">

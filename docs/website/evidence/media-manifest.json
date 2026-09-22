@@ -51,6 +51,23 @@
     "mediaSrc": "/media/editorial/aeri-workbench-concept.png"
   },
   {
+    "version": "RC2 local review",
+    "captureDate": "2026-09-22",
+    "platform": "Website / browser",
+    "approvalOwner": "Internal editorial review pending",
+    "visibility": "PRIVATE_LOCAL_REVIEW",
+    "id": "rc2-services-planning-concept",
+    "title": "Services planning concept",
+    "product": "Services",
+    "type": "CONCEPT_ILLUSTRATION",
+    "evidenceStatus": "CONCEPT",
+    "source": "apps/web/public/media/editorial/services-planning-concept.png",
+    "claimSupported": "Editorial fabrication planning context only",
+    "knownLimitation": "Generated scene; no actual customer pack, approved drawing or delivered service is represented.",
+    "alt": "Conceptual fabrication planning scene with metal stock, a blank drawing, a bracket and measuring tools",
+    "mediaSrc": "/media/editorial/services-planning-concept.png"
+  },
+  {
     "version": "web-v1-local-2026-09-18",
     "captureDate": "2026-09-17",
     "platform": "Website / browser",

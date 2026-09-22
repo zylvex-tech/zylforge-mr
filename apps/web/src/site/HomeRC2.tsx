@@ -185,12 +185,26 @@ export function HomeRC2() {
             Prepare a Job Pack brief ↗
           </a>
         </div>
-        <ol className="rc2-process">
-          <li>Enquiry and source review</li>
-          <li>Agreed scope and quotation</li>
-          <li>Document preparation</li>
-          <li>Client review and delivery</li>
-        </ol>
+        <div>
+          <figure className="rc2-services-concept">
+            <img
+              src="/media/editorial/services-planning-concept.png"
+              alt="Conceptual fabrication planning scene with metal stock, a blank drawing, a bracket and measuring tools"
+              width="1672"
+              height="941"
+              loading="lazy"
+            />
+            <figcaption>
+              Generated editorial concept, not an approved customer document.
+            </figcaption>
+          </figure>
+          <ol className="rc2-process">
+            <li>Enquiry and source review</li>
+            <li>Agreed scope and quotation</li>
+            <li>Document preparation</li>
+            <li>Client review and delivery</li>
+          </ol>
+        </div>
       </section>
       <section className="section" aria-labelledby="journey">
         <p className="eyebrow">07 / Inspectable work</p>

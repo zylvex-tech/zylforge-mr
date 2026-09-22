@@ -81,6 +81,15 @@ const gallery = [
       "Generated concept scene. It does not document a real AERI event, participant or outcome.",
   },
   {
+    title: "Services planning concept",
+    category: "Services",
+    kind: "Concept illustration",
+    src: "/media/editorial/services-planning-concept.png",
+    alt: "Conceptual fabrication planning scene with metal stock, a blank drawing, a bracket and measuring tools",
+    caption:
+      "Generated editorial scene, not an actual client job pack, approved drawing or service delivery record.",
+  },
+  {
     title: "Zylvex brand film",
     category: "Videos",
     kind: "Editorial film",

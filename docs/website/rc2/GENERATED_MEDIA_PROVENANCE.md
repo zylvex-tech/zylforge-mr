@@ -31,4 +31,14 @@
 - Classification: **CONCEPT_ILLUSTRATION**. It does not depict an actual AERI workshop, participant, partner or outcome.
 - Placement: homepage AERI section, AERI page and classified gallery. Alt text describes the unoccupied workbench.
 
+## Services planning concept illustration
+
+- Site asset: `apps/web/public/media/editorial/services-planning-concept.png`
+- Source output: `C:/Users/MBARIESERVICESLTD/.codex/generated_images/01a0c402-8d8b-7f30-8ca8-c802a2f6abbe/exec-5132878f-cf40-4bea-9f75-0fa7ccca721e.png`
+- Generator: Codex image generation tool, 22 September 2026
+- Submitted prompt: “Create a high-end 16:9 conceptual editorial photograph for ZylForge Services, focused on fabrication planning rather than a finished customer deliverable. On a clean industrial table, show a neutral unmarked technical drawing sheet with only abstract non-legible linework, a small set of metal stock pieces without readable text, a caliper, measuring tape, pencil, and a simple bent bracket sample. Practical, precise, warm studio light with graphite and restrained cyan tones. Leave useful negative space for website layout. No people, no company logos, no legible writing, no dimensions, no approval stamps, no certificates, no software UI, no customer information, no implication that this is a real ZylForge job pack. Clearly conceptual editorial scene.”
+- Size: 1672 × 941 pixels; SHA-256 `6465A9F9B6E15C6722AC9F93EB14A1F52EBFB5FD241AF8D9F3E897CD6A0D108D`
+- Classification: **CONCEPT_ILLUSTRATION**. It does not depict a customer deliverable, approved drawing or actual fabrication job.
+- Placement: homepage Services section, Services hub, Fabrication Job Pack page and classified gallery.
+
 The remaining editorial artwork is listed in `ZYLFORGE_RC2_MEDIA_SHOT_LIST.md`. Product UI and workflow proof must come from actual reviewed application captures, not synthetic images.

@@ -17,7 +17,9 @@ import {
   LearningPaths,
   MassWeightLesson,
 } from "./site/LearningPaths";
-const customLearningRoutes = new Set([
+import { ServicesHub } from "./site/ServicesHub";
+const customEditorialRoutes = new Set([
+  "/services/",
   "/learn/",
   "/learn/paths/",
   "/learn/foundations/units-and-estimation/",
@@ -64,6 +66,7 @@ export default function App({ path = "/" }: { path?: string }) {
               )}
             </div>
             <PageMedia path={page.path} />
+            {path === "/services/" && <ServicesHub />}
             {path === "/learn/" && <LearnHub />}
             {path === "/learn/paths/" && <LearningPaths />}
             {path === "/learn/foundations/units-and-estimation/" && (
@@ -86,7 +89,7 @@ export default function App({ path = "/" }: { path?: string }) {
             ) : path === "/assistant/" ? (
               <AssistantShell />
             ) : null}
-            {!customLearningRoutes.has(path) && (
+            {!customEditorialRoutes.has(path) && (
               <div className="editorial">
                 {page.sections.map((s, i) => (
                   <section key={s.heading}>

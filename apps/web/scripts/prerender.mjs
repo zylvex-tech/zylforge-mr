@@ -89,6 +89,10 @@ copyFileSync(
   "dist/media/editorial/aeri-workbench-concept.png",
 );
 copyFileSync(
+  "public/media/editorial/services-planning-concept.png",
+  "dist/media/editorial/services-planning-concept.png",
+);
+copyFileSync(
   "public/media/video/zylvex-brand-film-web-720p.mp4",
   "dist/media/video/zylvex-brand-film-web-720p.mp4",
 );

@@ -92,6 +92,23 @@ export const mediaManifest: MediaEntry[] = [
     approvalOwner: "Internal editorial review pending",
     mediaSrc: "/media/editorial/aeri-workbench-concept.png",
   },
+  {
+    ...common,
+    id: "rc2-services-planning-concept",
+    title: "Services planning concept",
+    product: "Services",
+    type: "CONCEPT_ILLUSTRATION",
+    evidenceStatus: "CONCEPT",
+    source: "apps/web/public/media/editorial/services-planning-concept.png",
+    version: "RC2 local review",
+    captureDate: "2026-09-22",
+    claimSupported: "Editorial fabrication planning context only",
+    knownLimitation:
+      "Generated scene; no actual customer pack, approved drawing or delivered service is represented.",
+    alt: "Conceptual fabrication planning scene with metal stock, a blank drawing, a bracket and measuring tools",
+    approvalOwner: "Internal editorial review pending",
+    mediaSrc: "/media/editorial/services-planning-concept.png",
+  },
   ...["full-dark", "full-light", "monochrome", "compact"].map(
     (variant): MediaEntry => ({
       ...common,
