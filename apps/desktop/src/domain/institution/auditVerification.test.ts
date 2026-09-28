@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  auditIntegrityState,
   auditVerificationLabel,
   parseAuditVerification,
   type AuditVerification,
@@ -83,5 +84,66 @@ describe("auditVerificationLabel", () => {
 
   it("only says Verified when every record is signed", () => {
     expect(auditVerificationLabel(base)).toBe("Verified — all 4 records cryptographically signed.");
+  });
+
+  it("an empty chain reads 'nothing to verify', never 'Verified' (D-02)", () => {
+    const label = auditVerificationLabel({
+      ...base,
+      total: 0,
+      authenticated: 0,
+      fullyAuthentic: true,
+    });
+    expect(label).toBe("No records yet — nothing to verify.");
+    expect(label).not.toMatch(/Verified/);
+  });
+});
+
+// D-02: the badge state must not round "consistent over nothing" (or "no key
+// to check with") up to a green VERIFIED claim.
+describe("auditIntegrityState (D-02)", () => {
+  const verified: AuditVerification = {
+    structuralIntegrity: true,
+    keyAvailable: true,
+    total: 4,
+    authenticated: 4,
+    unauthenticated: 0,
+    forged: 0,
+    fullyAuthentic: true,
+  };
+
+  it("is verified only when an intact chain holds signed records", () => {
+    expect(auditIntegrityState(verified)).toBe("verified");
+  });
+
+  it("is empty for a 0-record chain even when structure and signatures hold", () => {
+    expect(
+      auditIntegrityState({ ...verified, total: 0, authenticated: 0 }),
+    ).toBe("empty");
+  });
+
+  it("is unknown when no signing key exists (nothing cryptographically checked)", () => {
+    // The kernel reports no count at all when the key is absent.
+    expect(
+      auditIntegrityState({
+        structuralIntegrity: true,
+        keyAvailable: false,
+        total: null,
+        authenticated: null,
+        unauthenticated: null,
+        forged: null,
+        fullyAuthentic: null,
+      }),
+    ).toBe("unknown");
+  });
+
+  it("is unknown when the count is missing despite a key being present", () => {
+    expect(
+      auditIntegrityState({ ...verified, total: null, authenticated: null }),
+    ).toBe("unknown");
+  });
+
+  it("is broken for tampered structure or a failed signature", () => {
+    expect(auditIntegrityState({ ...verified, structuralIntegrity: false })).toBe("broken");
+    expect(auditIntegrityState({ ...verified, forged: 1 })).toBe("broken");
   });
 });

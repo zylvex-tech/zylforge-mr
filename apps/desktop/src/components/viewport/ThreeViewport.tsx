@@ -8,7 +8,7 @@
 // geometry: plan id, canonical hashes, approval-token signature, execution
 // time. Those values come from the kernel; the renderer cannot mint them.
 
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useThreeViewport, type ViewportPick } from "../../hooks/useThreeViewport";
 import { shortHash, useViewportStore } from "../../store/useViewportStore";
 import { entityId } from "../engineering/geometry-contract";
@@ -31,6 +31,10 @@ export default function ThreeViewport({ className }: { className?: string }) {
   const sectionDistance = useViewportStore((s) => s.sectionDistance);
 
   const onPick = useCallback((pick: ViewportPick) => setSelection(pick), [setSelection]);
+
+  // No mounted viewport means no selection: clear the shared slot on unmount
+  // so other screens (e.g. the AI context sidebar) never read a stale pick.
+  useEffect(() => () => setSelection(null), [setSelection]);
 
   const viewport = useThreeViewport({
     mesh: confirmed?.mesh ?? null,

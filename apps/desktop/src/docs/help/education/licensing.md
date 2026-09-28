@@ -77,9 +77,3 @@ Contact ZylForge sales to purchase additional seats:
 - [Admin Getting Started](/help/education/admin-start)
 - [User Management](/help/education/user-management)
 - [Institution Setup](/help/education/institution-setup)
-
-## Media Placeholders
-
-- `licensing-dashboard.png` — Licensing dashboard
-- `licensing-allocate.png` — Seat allocation
-- `licensing-compliance.png` — Compliance report

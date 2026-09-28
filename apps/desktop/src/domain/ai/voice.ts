@@ -499,3 +499,15 @@ export function voiceAvailability(
     reason: "Configure a ready OpenAI-compatible provider to enable voice transcription.",
   };
 }
+
+/**
+ * True when a transcription failure means the provider has no audio
+ * transcription endpoint AT ALL (HTTP 404 on `/audio/transcriptions` — the
+ * endpoint path does not exist), as opposed to an auth, rate-limit, or
+ * transient failure. Callers use this to downgrade a scary red error into an
+ * honest, calm availability verdict and stop re-attempting a known-missing
+ * endpoint.
+ */
+export function isTranscriptionUnavailable(message: string | null | undefined): boolean {
+  return (message ?? "").startsWith("AI_TRANSCRIPTION_UNAVAILABLE");
+}

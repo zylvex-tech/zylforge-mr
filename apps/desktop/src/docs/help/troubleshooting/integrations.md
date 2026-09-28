@@ -29,10 +29,12 @@ This guide covers integration issues and their solutions.
 
 **Solutions**:
 
-1. Check that ZylForge is running.
-2. Check the MCP server port (default: 3000).
-3. Check firewall settings.
-4. Try stdio transport instead of HTTP.
+1. The MCP server is a **stdio subprocess** — there is no port. Start it from
+   `mcp/zylforge-mcp/` with `npm install && npm run build`, then launch
+   `node dist/index.js` (or let your MCP client spawn it).
+2. Check `mcp/zylforge-mcp/README.md` for the expected config registration.
+3. If the server starts but tools error, the desktop app's backend may not be
+   running — Read/Propose tools bridge to the app.
 
 ## STEP Import Fails
 
@@ -57,45 +59,33 @@ This guide covers integration issues and their solutions.
 
 ## CLI Command Fails
 
-**Symptom**: `zylforge-verify` or other CLI commands fail.
+**Symptom**: `zylforge-verify` fails.
 
 **Solutions**:
 
-1. Check that ZylForge is installed and in your PATH.
-2. Check the command syntax.
-3. Check the document path.
-4. Run with `--verbose` for detailed output.
+1. All three flags are required: `--key <64-hex|file>`, `--certificate <path>`,
+   `--step <path>`. A missing flag is a usage error.
+2. Read the exit code: `10` untrusted signer · `11` signature invalid ·
+   `12` wrong STEP file · `13` unsupported version · `14` malformed ·
+   `2` usage error. There is no verbose/JSON mode — the code is the contract.
+3. `--key` accepts either 64 hex characters or a path to a file containing them.
+4. The certificate may be JSON or a scanned QR payload; the verifier tells them
+   apart from the content.
 
 ## CI/CD Integration Fails
 
-**Symptom**: Validation fails in CI/CD pipeline.
+**Symptom**: Verification fails in the CI/CD pipeline.
 
 **Solutions**:
 
-1. Check that ZylForge is installed in the CI environment.
-2. Check the document path (relative vs absolute).
-3. Check exit codes.
-4. Run locally to reproduce.
-
-## LMS Sync Fails
-
-**Symptom**: Cannot sync with LMS.
-
-**Solutions**:
-
-1. Check LMS API credentials.
-2. Check network connectivity.
-3. Check LMS API availability.
-4. Verify the LMS is supported.
+1. Build the verifier in the job: `cargo build --release -p zylforge-verify`
+   (no package download of ZylForge exists).
+2. Check the certificate/STEP paths (relative vs absolute).
+3. Gate on exit codes, not text output.
+4. Run the same command locally to reproduce.
 
 ## Related Articles
 
 - [Installation Troubleshooting](/help/troubleshooting/installation)
 - [Performance Troubleshooting](/help/troubleshooting/performance)
 - [AI Troubleshooting](/help/troubleshooting/ai)
-
-## Media Placeholders
-
-- `integration-plugin.png` — Plugin troubleshooting
-- `integration-mcp.png` — MCP connection issues
-- `integration-step.png` — STEP import/export issues

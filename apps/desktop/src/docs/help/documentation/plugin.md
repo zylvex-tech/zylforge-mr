@@ -91,9 +91,3 @@ Install plugins from local files.
 - [MCP Documentation](/help/documentation/mcp)
 - [Plugins Tutorial](/help/tutorials/plugins)
 - [API Reference](/help/api/zylforge-api)
-
-## Media Placeholders
-
-- `plugin-architecture.png` — Plugin architecture
-- `plugin-lifecycle.png` — Plugin lifecycle
-- `plugin-registry.png` — Plugin registry

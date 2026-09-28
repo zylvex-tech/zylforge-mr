@@ -46,5 +46,4 @@ The kernel rejects the invalid transition deterministically.
 - [Approval & release authority](/help/concepts/approval-release-authority)
 - [Decision states](/help/concepts/decision-states)
 
-MEDIA: NOT REQUIRED — text-only/reference content explaining the AI authority
 boundary.

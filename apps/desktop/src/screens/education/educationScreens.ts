@@ -44,14 +44,6 @@ export const EDUCATION_GROUPS: EducationGroup[] = [
   { key: "engineering-education", label: "Engineering Education", roleNote: "Interactive CAD, geometry, STEP, validation, simulation and manufacturing exercises" },
 ];
 
-// Compact capability generator: every capability is honestly "coming online" unless
-// the screen's data overrides it (live for the real OCCT workbench, future for XR).
-const caps = (labels: string[]): EduCapability[] =>
-  labels.map((label) => ({
-    label,
-    description: `${label} — part of the ZylForge education platform.`,
-  }));
-
 export const EDUCATION_SCREENS: EducationScreenDef[] = [
   // ── Education Home ─────────────────────────────────────────────────────
   {
@@ -99,7 +91,7 @@ export const EDUCATION_SCREENS: EducationScreenDef[] = [
       { label: "Completion tracking", description: "See which modules are completed vs. remaining, with percentage.", status: "live" },
       { label: "Badge display", description: "View all earned competency badges with descriptions.", status: "live" },
       { label: "Kernel task history", description: "Review which hands-on kernel tasks you've passed.", status: "live" },
-      { label: "Learning path progress", description: "See your position across all learning paths.", status: "coming-online" },
+      { label: "Learning path progress", description: "See your position across all learning paths — computed in real time from your persisted lesson completion.", status: "live" },
     ],
   },
 
@@ -127,11 +119,11 @@ export const EDUCATION_SCREENS: EducationScreenDef[] = [
     name: "Assignments",
     icon: "📝",
     intro:
-      "View and complete assignments from your institution. Assignments are linked to learning modules and kernel-backed tasks.",
-    status: "coming-online",
+      "View and complete assignments created on this device, submitting each one with a real kernel model attestation.",
+    status: "live",
     capabilities: [
-      { label: "Assignment list", description: "View assigned work with due dates and status.", status: "coming-online" },
-      { label: "Submission flow", description: "Submit completed assignments with model attestation.", status: "coming-online" },
+      { label: "Assignment list", description: "View assigned work with due dates and status — read from the local assignment store.", status: "live" },
+      { label: "Submission flow", description: "Submit completed assignments with model attestation signed by the institution key.", status: "live" },
       { label: "Feedback view", description: "See instructor feedback on submitted work.", status: "planned" },
     ],
   },
@@ -161,12 +153,12 @@ export const EDUCATION_SCREENS: EducationScreenDef[] = [
     intro:
       "Review a submitted model against the assignment's assist tier: per-feature authorship, AI share, and a cryptographic attestation verdict. Unverified submissions are labelled UNVERIFIED, never passed by default.",
     status: "live",
-    capabilities: caps([
-      "Assist tiers (full autonomy / guided / hint only / locked)",
-      "Per-feature origin breakdown",
-      "AI-share ratio with unattributed warning",
-      "HMAC attestation verdict",
-    ]),
+    capabilities: [
+      { label: "Assist tiers", description: "Full autonomy / guided / hint only / locked — evaluated per the tier stated on the submission.", status: "live" },
+      { label: "Per-feature origin breakdown", description: "Every feature attributed to human, AI-edited, AI-accepted, imported, or unrecorded.", status: "live" },
+      { label: "AI-share ratio", description: "AI share with an explicit unattributed warning when authorship evidence is missing.", status: "live" },
+      { label: "HMAC attestation verdict", description: "Verifies the signed attestation against the institution key; missing attestations are labelled UNVERIFIED, never passed.", status: "live" },
+    ],
   },
   {
     id: "EDU-008",
@@ -175,12 +167,12 @@ export const EDUCATION_SCREENS: EducationScreenDef[] = [
     name: "Course Management",
     icon: "📋",
     intro:
-      "Create and manage courses, assign learning modules to students, and track class progress.",
-    status: "coming-online",
+      "Create and manage courses, select learning modules, and track recorded completion on this device.",
+    status: "live",
     capabilities: [
-      { label: "Course creation", description: "Define courses with selected learning modules.", status: "coming-online" },
+      { label: "Course creation", description: "Define courses with selected learning modules — stored in the local-first education store.", status: "live" },
       { label: "Student enrollment", description: "Enroll students in courses.", status: "planned" },
-      { label: "Progress overview", description: "See class-wide completion and badge statistics.", status: "coming-online" },
+      { label: "Progress overview", description: "See per-course completion and badge statistics computed from recorded progress on this device.", status: "live" },
     ],
   },
   {
@@ -190,10 +182,10 @@ export const EDUCATION_SCREENS: EducationScreenDef[] = [
     name: "Lesson Creation",
     icon: "✏️",
     intro:
-      "Create custom lessons that combine learning modules, kernel-backed tasks, and verification exercises.",
-    status: "coming-online",
+      "Create custom lessons that combine learning modules and your own note steps into an ordered sequence.",
+    status: "live",
     capabilities: [
-      { label: "Lesson builder", description: "Combine modules and custom steps into lessons.", status: "coming-online" },
+      { label: "Lesson builder", description: "Combine modules and custom note steps into lessons — persisted on this device.", status: "live" },
       { label: "Custom exercises", description: "Define kernel-backed tasks with specific expectations.", status: "planned" },
       { label: "Assessment rubrics", description: "Define grading criteria for submissions.", status: "planned" },
     ],
@@ -210,7 +202,7 @@ export const EDUCATION_SCREENS: EducationScreenDef[] = [
       "Configure your institution: add lecturers, set RBAC policies, and connect to the education backend.",
     status: "live",
     capabilities: [
-      { label: "Lecturer management", description: "Add and manage lecturer accounts.", status: "coming-online" },
+      { label: "Lecturer management", description: "Add and manage lecturer accounts — a role-filtered roster stored on this device.", status: "live" },
       { label: "RBAC policies", description: "Define role-based access control for the institution.", status: "live" },
       { label: "Backend connection", description: "Connect to the hosted education platform.", status: "planned" },
     ],
@@ -225,8 +217,8 @@ export const EDUCATION_SCREENS: EducationScreenDef[] = [
       "Manage students, lecturers, and administrators within your institution.",
     status: "live",
     capabilities: [
-      { label: "User directory", description: "View and manage all institution users.", status: "live" },
-      { label: "Role assignment", description: "Assign student, lecturer, or admin roles.", status: "live" },
+      { label: "User directory", description: "View and manage all institution users — a local-first roster stored on this device.", status: "live" },
+      { label: "Role assignment", description: "Assign student, lecturer, or admin roles per user.", status: "live" },
       { label: "Bulk enrollment", description: "Enroll multiple students at once.", status: "planned" },
     ],
   },
@@ -237,10 +229,10 @@ export const EDUCATION_SCREENS: EducationScreenDef[] = [
     name: "Licensing",
     icon: "🔑",
     intro:
-      "Manage institutional licenses, seat counts, and subscription status.",
-    status: "coming-online",
+      "Review this device's license status. No license server exists in this product — seat and subscription management stay planned until one does.",
+    status: "not-connected",
     capabilities: [
-      { label: "License overview", description: "View current license status and seat count.", status: "coming-online" },
+      { label: "License overview", description: "View this device's current license status and local roster usage — no activation server is involved.", status: "live" },
       { label: "Seat management", description: "Allocate and deallocate seats.", status: "planned" },
       { label: "Usage reporting", description: "See usage statistics per seat.", status: "planned" },
     ],
@@ -308,7 +300,7 @@ export const EDUCATION_SCREENS: EducationScreenDef[] = [
       { label: "FEA concepts", description: "Mesh elements, boundary conditions, and convergence.", status: "live" },
       { label: "Stress calculations", description: "Hand-check F/A, von Mises, and safety factor.", status: "live" },
       { label: "Kernel FEA", description: "Run FEA on real geometry in the workbench.", status: "live" },
-      { label: "Validation reports", description: "Generate validation evidence from FEA results.", status: "coming-online" },
+      { label: "Validation reports", description: "Generate validation evidence (inputs, mesh, stresses, safety verdict) from a structural FEA run in this session.", status: "live" },
     ],
   },
 ];

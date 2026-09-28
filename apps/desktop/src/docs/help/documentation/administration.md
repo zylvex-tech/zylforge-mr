@@ -23,31 +23,34 @@ For institutions, ZylForge can be deployed centrally:
 
 ## Configuration
 
-### Global Configuration
+ZylForge has no config files on disk and no configuration command-line flags.
+Configuration lives in two places:
 
-ZylForge reads configuration from:
+1. **App settings** — renderer state persisted in the WebView's `localStorage`
+   (experience mode, capabilities, session, institutional context, …).
+2. **Project state** — the project file (`*.zylforge.json`), schema_version 2.
 
-1. `~/.zylforge/config.toml` (user-level).
-2. Project `zylforge.toml` (project-level).
-3. Command-line flags.
+### AI Provider Configuration
 
-### Configuration Options
+AI providers are configured in-app (AI settings), not in a config file:
 
-```toml
-[ai]
-provider = "openai"
-model = "gpt-4o"
-api_key = "sk-..."
-temperature = 0.7
-streaming = true
-
-[validation]
-default_constraints = ["watertight"]
-
-[education]
-ai_policy = "allowed"
-provenance_required = true
+```typescript
+type AIProviderConfiguration = {
+  id: string;
+  displayName: string;
+  type: "ollama" | "openai-compatible" | "anthropic-compatible";
+  endpoint: string;   // HTTP(S) URL
+  model: string;
+  credentialStatus: "not_required" | "not_configured" | "configured" | "unknown";
+  enabled: boolean;
+};
 ```
+
+Ollama uses no renderer-managed credentials; custom OpenAI-compatible and
+Anthropic-compatible endpoints take theirs from the in-app settings. Validation
+constraints are authored in-app as a constraint set (see
+[Validation](/help/user-guide/validation)) — there are no `default_constraints`
+or education policy keys in any config file.
 
 ## Monitoring
 
@@ -99,9 +102,3 @@ Common issues:
 - [Product Overview](/help/documentation/product)
 - [Admin Getting Started](/help/tutorials/admin-start)
 - [Troubleshooting](/help/user-guide/troubleshooting)
-
-## Media Placeholders
-
-- `admin-deployment.png` — Deployment diagram
-- `admin-configuration.png` — Configuration reference
-- `admin-monitoring.png` — Monitoring dashboard

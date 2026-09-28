@@ -17,6 +17,10 @@ import {
   type BoundaryCondition,
   type TopologyOptResult,
 } from "../../domain/fea";
+import {
+  summarizeBoundaryConditions,
+  useLastFeaRun,
+} from "../../domain/feaValidationReport";
 
 type Phase =
   | { step: "idle" }
@@ -52,6 +56,9 @@ export default function FeaPanel() {
   const [support, setSupport] = useState<FeaSupportCheck | null>(null);
   const generationRef = useRef(0);
   const meshRef = useRef<FeaMesh | null>(null);
+  // Session-scoped structural-run record for Education → EDU-016 reports.
+  const publishFeaRun = useLastFeaRun((s) => s.publish);
+  const clearFeaRun = useLastFeaRun((s) => s.clear);
 
   // Check kernel FEA support whenever the geometry type changes.
   const checkSupport = async () => {
@@ -103,6 +110,29 @@ export default function FeaPanel() {
         const results = await feaRunAnalysis(materialId, phase.mesh, bcs);
         if (gen !== generationRef.current) return;
         setPhase({ step: "solved", results });
+        // Publish structural evidence for Education → EDU-016 validation
+        // reports (session-scoped record; never persisted, never estimated).
+        publishFeaRun({
+          ran_at: new Date().toISOString(),
+          analysis: "structural",
+          geometry_type: geometryType,
+          dims_mm: { dx: dims.dx, dy: dims.dy, dz: dims.dz },
+          material_id: materialId,
+          material_label: MATERIALS.find((m) => m.id === materialId)?.label ?? materialId,
+          applied_force_n: forceX,
+          boundary_conditions: summarizeBoundaryConditions(bcs),
+          mesh: {
+            nodes: phase.mesh.nodes.length,
+            elements: phase.mesh.elements.length,
+          },
+          results: {
+            max_displacement_m: results.max_displacement_m,
+            max_von_mises_pa: results.max_von_mises_pa,
+            min_safety_factor: results.min_safety_factor,
+            converged: results.converged,
+            solver: results.solver,
+          },
+        });
       } else if (analysisType === "thermal") {
         const hotNodes = phase.mesh.nodes
           .filter((n) => Math.abs(n.x) < 1e-10)
@@ -126,6 +156,10 @@ export default function FeaPanel() {
         const thermal = await feaRunThermal(materialId, phase.mesh, bcs);
         if (gen !== generationRef.current) return;
         setPhase({ step: "thermal_solved", temperatures: thermal.temperatures, converged: thermal.converged, max_t: thermal.max_temperature_k, min_t: thermal.min_temperature_k });
+        // Non-structural run — the validation-report record now describes this
+        // session's LAST run, which is not structural evidence. Clear it rather
+        // than let the report show stale numbers.
+        clearFeaRun();
       } else if (analysisType === "modal") {
         // Modal analysis
         const bcs: BoundaryCondition[] = [
@@ -134,6 +168,7 @@ export default function FeaPanel() {
         const modal = await feaRunModal(materialId, phase.mesh, bcs, nModes);
         if (gen !== generationRef.current) return;
         setPhase({ step: "modal_solved", frequencies: modal.frequencies_hz });
+        clearFeaRun();
       } else {
         // Topology optimization — fixed face is the non-design (preserve) region.
         const bcs: BoundaryCondition[] = [
@@ -143,6 +178,7 @@ export default function FeaPanel() {
         const result = await topoptRun(materialId, phase.mesh, bcs, volumeFraction, 100);
         if (gen !== generationRef.current) return;
         setPhase({ step: "topopt_solved", result });
+        clearFeaRun();
       }
     } catch (e) {
       if (gen !== generationRef.current) return;

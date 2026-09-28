@@ -7,16 +7,12 @@
 import { useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useLearnProgress } from "../../domain/learn/learnProgressStore";
+import { computePathCompletion } from "../../domain/learn/pathProgress";
 import {
   ALL_MDF_COURSES,
   ALL_MDF_MODULES,
   ALL_MDF_PATHS,
 } from "../../domain/learn/content/mechanicalDesignFoundations";
-
-function progressPercent(completed: number, total: number): number {
-  if (total === 0) return 0;
-  return Math.round((completed / total) * 100);
-}
 
 function LearnHome() {
   const hydrated = useLearnProgress((s) => s.hydrated);
@@ -82,24 +78,12 @@ function LearnHome() {
         <h2>Learning Paths</h2>
         <div className="learn-paths-grid">
           {ALL_MDF_PATHS.map((path) => {
-            const pathLessons = path.courseIds.reduce<number>((sum, cid) => {
-              const course = ALL_MDF_COURSES.find((c) => c.id === cid);
-              if (!course) return sum;
-              return sum + course.moduleIds.reduce<number>((msum, mid) => {
-                const mod = ALL_MDF_MODULES.find((m) => m.id === mid);
-                return msum + (mod?.lessonIds.length ?? 0);
-              }, 0);
-            }, 0);
-            const pathCompleted = path.courseIds.reduce<number>((sum, cid) => {
-              const course = ALL_MDF_COURSES.find((c) => c.id === cid);
-              if (!course) return sum;
-              return sum + course.moduleIds.reduce<number>((msum, mid) => {
-                const mod = ALL_MDF_MODULES.find((m) => m.id === mid);
-                if (!mod) return msum;
-                return msum + mod.lessonIds.filter((lid) => completedLessons[lid]?.completed).length;
-              }, 0);
-            }, 0);
-            const pct = progressPercent(pathCompleted, pathLessons);
+            const { completed, total, percent } = computePathCompletion(
+              path,
+              ALL_MDF_COURSES,
+              ALL_MDF_MODULES,
+              { lessons: completedLessons },
+            );
             return (
               <Link key={path.id} to={`/app/learn/path/${path.slug}`} className="learn-path-card">
                 <span className="learn-path-icon">{path.icon}</span>
@@ -107,9 +91,11 @@ function LearnHome() {
                 <span className="learn-path-desc">{path.description}</span>
                 <div className="learn-path-progress">
                   <div className="learn-progress-bar">
-                    <div className="learn-progress-fill" style={{ width: `${pct}%` }} />
+                    <div className="learn-progress-fill" style={{ width: `${percent}%` }} />
                   </div>
-                  <span className="learn-progress-text">{pct}% complete</span>
+                  <span className="learn-progress-text">
+                    {percent}% complete · {completed}/{total} lessons
+                  </span>
                 </div>
               </Link>
             );

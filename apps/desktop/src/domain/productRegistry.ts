@@ -20,12 +20,13 @@ export type ProductCommand = {
 };
 
 // This is the executable command contract shared by the menus, the palette,
-// the primary navigation, and keyboard shortcuts. Every surface is LIVE and
-// every invokable command has an executable action: navigate, open the
-// palette, or dispatch a native command event. Nothing here is a dead trap.
+// the primary navigation, and keyboard shortcuts. Every command carries an
+// honest lifecycle status — LIVE, PARTIAL, or PLANNED, never an aspirational
+// one — and every enabled command has an executable action: navigate, open
+// the palette, or dispatch a native command event. Nothing here is a dead trap.
 export const PRODUCT_COMMANDS: readonly ProductCommand[] = [
   // ---- File ----
-  { id: "file.new-project", label: "New Project", placement: "File", status: "LIVE", shortcut: "Ctrl+N", action: { kind: "navigate", to: "/app/projects?zf_action=new" } },
+  { id: "file.new-project", label: "New Project", placement: "File", status: "LIVE", shortcut: "Ctrl+N", action: { kind: "navigate", to: "/app/engineering/workbench?zf_action=new" } },
   { id: "file.open-project", label: "Open Project", placement: "File", status: "LIVE", shortcut: "Ctrl+O", action: { kind: "navigate", to: "/app/engineering/workbench?zf_action=open-project" } },
   { id: "file.save", label: "Save", placement: "File", status: "LIVE", shortcut: "Ctrl+S", action: { kind: "navigate", to: "/app/engineering/workbench?zf_action=save-project" } },
   { id: "file.import-step", label: "Import", placement: "File", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/workbench?zf_action=import-step" } },
@@ -35,9 +36,12 @@ export const PRODUCT_COMMANDS: readonly ProductCommand[] = [
   // ---- Edit ----
   { id: "edit.undo", label: "Undo", placement: "Edit", status: "LIVE", shortcut: "Ctrl+Z", action: { kind: "command", event: { kind: "edit:undo" } } },
   { id: "edit.redo", label: "Redo", placement: "Edit", status: "LIVE", shortcut: "Ctrl+Y", action: { kind: "command", event: { kind: "edit:redo" } } },
-  { id: "edit.cut", label: "Cut", placement: "Edit", status: "LIVE", shortcut: "Ctrl+X", action: { kind: "command", event: { kind: "edit:cut" } } },
-  { id: "edit.copy", label: "Copy", placement: "Edit", status: "LIVE", shortcut: "Ctrl+C", action: { kind: "command", event: { kind: "edit:copy" } } },
-  { id: "edit.paste", label: "Paste", placement: "Edit", status: "LIVE", shortcut: "Ctrl+V", action: { kind: "command", event: { kind: "edit:paste" } } },
+  // Cut/copy/paste have no bus handler anywhere — the menu grays them through
+  // handlerCounts and the shell must not intercept their keys, so the platform
+  // clipboard keeps working. They stay PLANNED until a real handler exists.
+  { id: "edit.cut", label: "Cut", placement: "Edit", status: "PLANNED", shortcut: "Ctrl+X", action: { kind: "command", event: { kind: "edit:cut" } } },
+  { id: "edit.copy", label: "Copy", placement: "Edit", status: "PLANNED", shortcut: "Ctrl+C", action: { kind: "command", event: { kind: "edit:copy" } } },
+  { id: "edit.paste", label: "Paste", placement: "Edit", status: "PLANNED", shortcut: "Ctrl+V", action: { kind: "command", event: { kind: "edit:paste" } } },
 
   // ---- Selection ----
   { id: "selection.select-all", label: "Select All", placement: "Selection", status: "LIVE", shortcut: "Ctrl+A", action: { kind: "command", event: { kind: "selection:select-all" } } },
@@ -68,6 +72,18 @@ export const PRODUCT_COMMANDS: readonly ProductCommand[] = [
   { id: "go.modelling", label: "Go to Modelling Workspace", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/modelling" } },
   { id: "go.release", label: "Go to Release Certificates", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/release" } },
   { id: "go.submission-review", label: "Go to Submission Review", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/education/lecturer/submission-review" } },
+  // Education vertical: the /app/education landing renders the module library
+  // only, so these registered screens had no in-app link at all (verified by
+  // source sweep 2026-09-25). Go entries keep every screen reachable from the
+  // menu bar and the command palette.
+  { id: "go.my-progress", label: "Go to My Progress", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/education/progress" } },
+  { id: "go.module-library", label: "Go to Module Library", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/education/modules" } },
+  { id: "go.student-workspace", label: "Go to Student Workspace", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/education/student/workspace" } },
+  { id: "go.student-assignments", label: "Go to Student Assignments", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/education/student/assignments" } },
+  { id: "go.engineering-education", label: "Go to Engineering Education", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/education/engineering" } },
+  // FEA analysis had no in-app link at all (source sweep 2026-09-25): FeaScreen
+  // at /app/engineering/analysis is routed but nothing navigates to it.
+  { id: "go.fea-analysis", label: "Go to FEA Analysis", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/analysis" } },
   { id: "go.admin", label: "Go to Administration", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/admin" }, primaryNavigation: true },
 
   // ---- Run ----
@@ -115,7 +131,7 @@ export const PRODUCT_COMMANDS: readonly ProductCommand[] = [
 // in their rendered URL form so command targets can be checked without parsing
 // React component source in tests.
 export const PRODUCT_ROUTES: readonly ProductRoute[] = [
-  ...["/app/workspace", "/app/projects", "/app/engineering", "/app/engineering/workbench", "/app/engineering/materials", "/app/engineering/machines", "/app/engineering/standards", "/app/engineering/viewport", "/app/engineering/modelling", "/app/engineering/sketch", "/app/engineering/release", "/app/engineering/production", "/app/education/lecturer/submission-review", "/app/ai", "/app/education", "/app/institution", "/app/collaboration", "/app/xr", "/app/integrations", "/app/admin", "/app/settings"].map((path) => ({ path, status: "LIVE" as LifecycleStatus })),
+  ...["/app/workspace", "/app/projects", "/app/engineering", "/app/engineering/workbench", "/app/engineering/materials", "/app/engineering/machines", "/app/engineering/standards", "/app/engineering/viewport", "/app/engineering/modelling", "/app/engineering/sketch", "/app/engineering/release", "/app/engineering/production", "/app/education/lecturer/submission-review", "/app/education/progress", "/app/education/modules", "/app/education/student/workspace", "/app/education/student/assignments", "/app/education/engineering", "/app/engineering/analysis", "/app/ai", "/app/education", "/app/institution", "/app/collaboration", "/app/xr", "/app/integrations", "/app/admin", "/app/settings"].map((path) => ({ path, status: "LIVE" as LifecycleStatus })),
   ...["/help/tutorials", "/help/learning", "/help/user-guide", "/help/manuals", "/help/documentation", "/help/concepts", "/help/commands", "/help/api", "/help/ai-guide", "/help/troubleshooting", "/help/whats-new", "/help/release-notes", "/help/report", "/help/shortcuts", "/help/diagnostics", "/help/about"].map((path) => ({ path, status: "LIVE" as LifecycleStatus })),
   { path: "/auth/signin", status: "PARTIAL" },
 ];

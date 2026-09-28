@@ -39,8 +39,3 @@ properly shared (incidence-2), boundary (incidence-1, open), or non-manifold
 - [Geometry basics](/help/concepts/geometry-basics)
 - [Topology](/help/concepts/topology)
 - [Solids and surfaces](/help/concepts/solids-surfaces)
-
-MEDIA PLACEHOLDER — SCREENSHOT:
-A viewport with an edge selected and its measured length shown in the inspector.
-
-MEDIA: NOT REQUIRED for the edge/curve definitions — text/reference content.

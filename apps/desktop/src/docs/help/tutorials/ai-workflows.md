@@ -11,7 +11,8 @@ language descriptions into engineering operations. It uses a tool-calling archit
 where the AI proposes operations, you review and approve them, and the kernel
 executes them.
 
-The AI assistant has 10 engineering tools:
+The AI assistant has 26 engineering tools (full list:
+[AI Assistant](/help/user-guide/ai)). The base ten:
 
 | Tool                   | Description                                      |
 |------------------------|--------------------------------------------------|
@@ -386,12 +387,3 @@ To get the best results from the AI assistant:
 - [AI Context Management](/help/ai-guide/context)
 - [Automation Tutorial](/help/tutorials/automation)
 - [Engineering Workflow](/help/tutorials/workflow)
-
-## Media Placeholders
-
-- `ai-chat-panel.png` — AI chat panel interface
-- `ai-tool-call.png` — Tool call card with approve/reject buttons
-- `ai-multi-step.png` — Multi-step operation sequence
-- `ai-iteration.png` — Design iteration conversation
-- `ai-validation.png` — AI-assisted validation results
-- `ai-pipeline.png` — Tool calling pipeline diagram

@@ -28,24 +28,35 @@ Configure plugins in **Settings → Plugins → [Plugin Name]**.
 
 ## API Access
 
-ZylForge exposes IPC commands for programmatic access:
+Renderer code calls registered IPC commands through the app's wrapper:
 
 ```javascript
-const result = await invoke("model_create_feature", {
-  kind: "PrimitiveBox",
-  parameters: { width_mm: 100, height_mm: 50, depth_mm: 25 },
+import { invokeCommand } from "../domain/ai/runtime";
+
+// `interop_export` is registered with this real argument shape, but no UI
+// caller invokes it yet (backend-only; see ZylForge API's dead-IPC note).
+const result = await invokeCommand("interop_export", {
+  format: "stl",
+  name: "bracket",
 });
 ```
 
+The full command catalog is in [ZylForge API](/help/api/zylforge-api). External
+tools integrate over [MCP](/help/api/mcp-interfaces) or the local daemon's HTTP
+API — there is no published SDK.
+
 ## Command-Line Interface
 
-```bash
-# Validate
-zylforge-verify --document part.zfdoc --constraints constraints.toml
+The only CLI binary is `zylforge-verify` (offline release verification):
 
-# Export
-zylforge export --document part.zfdoc --format step --output part.stp
+```bash
+# Verify a released part ("may I machine this?")
+zylforge-verify --key release.pub --certificate cert.json --step part.stp
 ```
+
+Exit codes: `0` authentic · `10` untrusted key · `11` signature invalid ·
+`12` wrong STEP file · `13` unsupported version · `14` malformed input ·
+`2` usage error. Non-zero means **do not machine**.
 
 ## External Tool Connections
 
@@ -59,16 +70,10 @@ Export STL files for slicers.
 
 ### PLM Integration
 
-Upload to PLM systems via API.
+Not implemented — no PLM API exists yet. For now, exchange STEP files manually.
 
 ## Related Articles
 
 - [Plugins Tutorial](/help/tutorials/plugins)
 - [API Overview](/help/api/zylforge-api)
 - [Automation](/help/user-guide/automation)
-
-## Media Placeholders
-
-- `integrations-plugins.png` — Plugin list
-- `integrations-api.png` — API reference
-- `integrations-external.png` — External tool connections

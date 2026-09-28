@@ -51,8 +51,18 @@ pub enum SketchConstraint {
     Vertical(PointId),
     /// Two points coincide.
     Coincident(PointId, PointId),
-    /// Two edges are tangent at their shared endpoint.
+    /// Two edges are tangent. Geometry-aware: line↔line is smooth continuation
+    /// (parallel at the shared endpoint), line↔circle enforces the true
+    /// geometric tangent (distance from the circle centre to the infinite line
+    /// equals the radius), and circle↔circle enforces the EXTERNAL tangent
+    /// (distance between centres equals r1 + r2). Internal circle tangency has
+    /// its own variant, [`SketchConstraint::InternalTangent`], because one
+    /// variant cannot encode both contact modes unambiguously.
     Tangent(EdgeId, EdgeId),
+    /// Two circles are INTERNALLY tangent: distance between centres equals
+    /// |r1 − r2| (one circle inside the other, touching). Separate from
+    /// [`SketchConstraint::Tangent`] so the contact mode is typed, not guessed.
+    InternalTangent(EdgeId, EdgeId),
     /// Two edges are parallel.
     Parallel(EdgeId, EdgeId),
     /// Two edges are perpendicular.
@@ -110,6 +120,8 @@ impl SketchSolver {
                 converged: true,
                 iterations: 0,
                 max_residual: 0.0,
+                dof: 0,
+                status: SolverStatus::FullyConstrained,
             };
         }
 
@@ -210,10 +222,26 @@ impl SketchSolver {
 
             let max_residual = residuals.iter().map(|r| r.abs()).fold(0.0f64, f64::max);
             if max_residual < tolerance {
+                let (rank, free) = self.jacobian_rank(
+                    &x,
+                    &residuals,
+                    &fixed,
+                    &id_to_idx,
+                    &edge_map,
+                    &circle_map,
+                );
+                let dof = (free as i64 - rank as i64).max(0);
+                let status = if dof == 0 {
+                    SolverStatus::FullyConstrained
+                } else {
+                    SolverStatus::UnderConstrained { dof }
+                };
                 return SolveResult {
                     converged: true,
                     iterations: _iter + 1,
                     max_residual,
+                    dof,
+                    status,
                 };
             }
 
@@ -266,17 +294,51 @@ impl SketchSolver {
                 }
             }
 
-            // Solve (J^T J + λ diag(J^T J)) Δ = -J^T r
-            // Using simple per-coordinate update since dof is small.
-            let mut delta = vec![0.0f64; dof];
+            // Solve the FULL Levenberg–Marquardt system
+            //   (JᵀJ + λ·diag(JᵀJ)) Δ = −Jᵀr
+            // with Gaussian elimination. A per-coordinate (diagonal) update is
+            // NOT enough: when two variables drive the same residual — a
+            // circle's two radii under one tangent constraint, for instance —
+            // ignoring the cross-terms doubles every step, the accepted steps
+            // oscillate around the solution, and convergence decays to a crawl.
+            // A direction whose curvature sits at the finite-difference noise
+            // floor gets NO step: its "gradient" is numerical noise, and an
+            // undamped step there walks the solution arbitrarily far.
+            let diag_max = (0..dof)
+                .filter(|&j| !fixed[j])
+                .map(|j| jtj[j][j])
+                .fold(0.0f64, f64::max);
+            let mut a_mat = jtj;
+            let mut b = jtr;
+            // The system is A·Δ = −Jᵀr: negate the RHS before solving.
+            for v in b.iter_mut() {
+                *v = -*v;
+            }
             for j in 0..dof {
                 if fixed[j] {
+                    // Pin fixed DOFs to a zero step: identity row/col.
+                    for k in 0..dof {
+                        a_mat[j][k] = 0.0;
+                        a_mat[k][j] = 0.0;
+                    }
+                    a_mat[j][j] = 1.0;
+                    b[j] = 0.0;
                     continue;
                 }
-                let a_jj = jtj[j][j];
-                let damping = lambda * a_jj.max(1e-10);
-                delta[j] = -jtr[j] / (a_jj + damping);
+                let a_jj = a_mat[j][j];
+                if a_jj <= diag_max * 1e-12 {
+                    // Flat direction: no step (noise-floor guard).
+                    for k in 0..dof {
+                        a_mat[j][k] = 0.0;
+                        a_mat[k][j] = 0.0;
+                    }
+                    a_mat[j][j] = 1.0;
+                    b[j] = 0.0;
+                    continue;
+                }
+                a_mat[j][j] = a_jj + lambda * a_jj;
             }
+            let delta = solve_dense(&mut a_mat, &mut b);
 
             // Try the step.
             let x_new: Vec<f64> = x.iter().zip(delta.iter()).map(|(a, b)| a + b).collect();
@@ -321,13 +383,289 @@ impl SketchSolver {
             &circle_map,
         );
         let max_residual = residuals.iter().map(|r| r.abs()).fold(0.0f64, f64::max);
+        let converged = max_residual < tolerance;
+
+        let (rank, free) =
+            self.jacobian_rank(&x, &residuals, &fixed, &id_to_idx, &edge_map, &circle_map);
+        let status = if converged {
+            let dof = (free as i64 - rank as i64).max(0);
+            if dof == 0 {
+                SolverStatus::FullyConstrained
+            } else {
+                SolverStatus::UnderConstrained { dof }
+            }
+        } else if rank > free {
+            SolverStatus::OverConstrained
+        } else {
+            SolverStatus::Conflicting
+        };
 
         SolveResult {
-            converged: max_residual < tolerance,
+            converged,
             iterations: max_iterations,
             max_residual,
+            dof: (free as i64 - rank as i64).max(0),
+            status,
         }
     }
+
+    /// Rank of the constraint Jacobian at `x`, by Gaussian elimination with a
+    /// relative pivot tolerance, over the SAME finite-difference Jacobian the
+    /// Newton steps are built from. Returns `(rank, free_variables)` where
+    /// `free_variables` excludes the DOFs pinned by FixPoint constraints.
+    ///
+    /// This is the "fully constrained from solver evidence" half of the Wave-B
+    /// sketch gate: the number displayed comes from the rank of the actual
+    /// linearised system, so redundant constraints (two constraints imposing
+    /// the same equation) reduce the rank and keep the DOF honest instead of
+    /// pretending each constraint removes a degree of freedom.
+    fn jacobian_rank(
+        &self,
+        x: &[f64],
+        residuals: &[f64],
+        fixed: &[bool],
+        id_to_idx: &std::collections::HashMap<PointId, usize>,
+        edge_map: &std::collections::HashMap<EdgeId, (usize, usize)>,
+        circle_map: &std::collections::HashMap<EdgeId, usize>,
+    ) -> (usize, usize) {
+        let dof = 2 * self.points.len();
+        let free: usize = fixed.iter().filter(|f| !**f).count();
+        if self.constraints.is_empty() || free == 0 {
+            return (0, free);
+        }
+        let epsilon = 1e-7;
+        let mut jacobian = vec![vec![0.0f64; dof]; self.constraints.len()];
+        for j in 0..dof {
+            if fixed[j] {
+                continue;
+            }
+            let saved = x[j];
+            let mut x_perturbed = x.to_vec();
+            x_perturbed[j] = saved + epsilon;
+            let mut points_perturbed = self.points.clone();
+            for (i, p) in points_perturbed.iter_mut().enumerate() {
+                p.x = x_perturbed[2 * i];
+                p.y = x_perturbed[2 * i + 1];
+            }
+            for (i, constraint) in self.constraints.iter().enumerate() {
+                let r_perturbed = eval_constraint(
+                    constraint,
+                    &points_perturbed,
+                    &self.circles,
+                    id_to_idx,
+                    edge_map,
+                    circle_map,
+                );
+                jacobian[i][j] = (r_perturbed - residuals[i]) / epsilon;
+            }
+        }
+        // Drop fixed columns so pinned DOFs cannot inflate the rank.
+        let mut rows: Vec<Vec<f64>> = jacobian
+            .into_iter()
+            .map(|row| {
+                row.into_iter()
+                    .enumerate()
+                    .filter(|(j, _)| !fixed[*j])
+                    .map(|(_, v)| v)
+                    .collect()
+            })
+            .collect();
+        // Scale tolerance to the matrix so unit changes in constraint scaling
+        // cannot fake rank: a pivot counts while it exceeds the finite-
+        // difference noise floor (the same eps used to build J). Rows that are
+        // analytically dependent — e.g. a tangent and the distance constraint
+        // imposing the same centre distance — differ only by FD noise (~eps),
+        // so the tolerance must sit ABOVE that noise to count them once.
+        let scale = rows
+            .iter()
+            .flat_map(|r| r.iter().map(|v| v.abs()))
+            .fold(0.0f64, f64::max)
+            .max(1.0);
+        let tol = scale * 1e-7 * (rows.len().max(1) as f64).sqrt();
+        let cols = free;
+        let mut rank = 0usize;
+        for col in 0..cols {
+            let pivot = (rank..rows.len()).find(|&r| rows[r][col].abs() > tol);
+            let Some(pivot_row) = pivot else { continue };
+            rows.swap(rank, pivot_row);
+            let inv = 1.0 / rows[rank][col];
+            for r in (rank + 1)..rows.len() {
+                let factor = rows[r][col] * inv;
+                if factor != 0.0 {
+                    for c in col..cols {
+                        rows[r][c] -= factor * rows[rank][c];
+                    }
+                }
+            }
+            rank += 1;
+            if rank == rows.len() {
+                break;
+            }
+        }
+        (rank, free)
+    }
+}
+
+/// Radius and centre-point index of a circle edge, or `None` if the edge is a
+/// line or its points are dangling.
+fn circle_geometry(
+    eid: EdgeId,
+    circles: &[SketchCircle],
+    points: &[SketchPoint],
+    id_to_idx: &std::collections::HashMap<PointId, usize>,
+    circle_map: &std::collections::HashMap<EdgeId, usize>,
+) -> Option<(usize, f64)> {
+    let &ci = circle_map.get(&eid)?;
+    let circle = circles.get(ci)?;
+    let center_idx = *id_to_idx.get(&circle.center)?;
+    let rim_idx = *id_to_idx.get(&circle.rim_point)?;
+    let dx = points[rim_idx].x - points[center_idx].x;
+    let dy = points[rim_idx].y - points[center_idx].y;
+    Some((center_idx, (dx * dx + dy * dy).sqrt()))
+}
+
+/// Distance from point `p` to the infinite line through `a`→`b`, plus whether
+/// the line is degenerate (zero length). A degenerate line's limit is the
+/// point distance from `a` — the tangent degrades to point-on-circle instead
+/// of producing a NaN.
+fn point_line_distance(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> (f64, bool) {
+    let ex = bx - ax;
+    let ey = by - ay;
+    let len = (ex * ex + ey * ey).sqrt();
+    if len < 1e-12 {
+        let dx = px - ax;
+        let dy = py - ay;
+        ((dx * dx + dy * dy).sqrt(), true)
+    } else {
+        // |(b−a) × (p−a)| / |b−a|: distance to the INFINITE line, which is the
+        // tangent condition — contact may land anywhere along the line.
+        let cross = ex * (py - ay) - ey * (px - ax);
+        (cross.abs() / len, false)
+    }
+}
+
+/// The true tangent residual for two edges, by geometry:
+/// * line ↔ line — parallelism (smooth continuation at a shared endpoint)
+/// * line ↔ circle (either order) — distance from the circle centre to the
+///   infinite line equals the radius
+/// * circle ↔ circle — EXTERNAL tangent: distance between centres equals
+///   r1 + r2 (internal tangency is [`SketchConstraint::InternalTangent`])
+fn tangent_residual(
+    ea: EdgeId,
+    eb: EdgeId,
+    points: &[SketchPoint],
+    circles: &[SketchCircle],
+    id_to_idx: &std::collections::HashMap<PointId, usize>,
+    edge_map: &std::collections::HashMap<EdgeId, (usize, usize)>,
+    circle_map: &std::collections::HashMap<EdgeId, usize>,
+) -> f64 {
+    let ca = circle_geometry(ea, circles, points, id_to_idx, circle_map);
+    let cb = circle_geometry(eb, circles, points, id_to_idx, circle_map);
+    match (ca, cb) {
+        (Some((a_center, a_r)), Some((b_center, b_r))) => {
+            let dx = points[b_center].x - points[a_center].x;
+            let dy = points[b_center].y - points[a_center].y;
+            let d = (dx * dx + dy * dy).sqrt();
+            // EXTERNAL contact. Coincident centres with equal radii make the
+            // residual identically zero for the internal form only; the
+            // external form stays honest and unsatisfiable there.
+            d - (a_r + b_r)
+        }
+        (Some((center, r)), None) | (None, Some((center, r))) => {
+            // Exactly one is a circle: the other must be a line.
+            let line = edge_map.get(&if ca.is_some() { eb } else { ea });
+            let Some(&(sa, ea_idx)) = line else { return 0.0 };
+            let (distance, _degenerate) = point_line_distance(
+                points[center].x,
+                points[center].y,
+                points[sa].x,
+                points[sa].y,
+                points[ea_idx].x,
+                points[ea_idx].y,
+            );
+            distance - r
+        }
+        (None, None) => {
+            // line ↔ line: smooth continuation — parallel at the shared endpoint.
+            if let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) =
+                (edge_map.get(&ea), edge_map.get(&eb))
+            {
+                let ax = points[ea_idx].x - points[sa].x;
+                let ay = points[ea_idx].y - points[sa].y;
+                let bx = points[eb_idx].x - points[sb].x;
+                let by = points[eb_idx].y - points[sb].y;
+                ax * by - ay * bx
+            } else {
+                0.0
+            }
+        }
+    }
+}
+
+/// INTERNAL circle↔circle tangency: distance between centres equals |r1 − r2|.
+/// Line involvement is a category error for this variant; a dangling reference
+/// contributes nothing, matching the other constraint arms.
+fn internal_tangent_residual(
+    ea: EdgeId,
+    eb: EdgeId,
+    points: &[SketchPoint],
+    circles: &[SketchCircle],
+    id_to_idx: &std::collections::HashMap<PointId, usize>,
+    edge_map: &std::collections::HashMap<EdgeId, (usize, usize)>,
+    circle_map: &std::collections::HashMap<EdgeId, usize>,
+) -> f64 {
+    let _ = edge_map;
+    let (Some((a_center, a_r)), Some((b_center, b_r))) = (
+        circle_geometry(ea, circles, points, id_to_idx, circle_map),
+        circle_geometry(eb, circles, points, id_to_idx, circle_map),
+    ) else {
+        return 0.0;
+    };
+    let dx = points[b_center].x - points[a_center].x;
+    let dy = points[b_center].y - points[a_center].y;
+    let d = (dx * dx + dy * dy).sqrt();
+    d - (a_r - b_r).abs()
+}
+
+/// Solve a small dense linear system `A·Δ = b` in place by Gaussian
+/// elimination with partial pivoting. Sketch systems are tiny (2 variables per
+/// point), so O(n³) here is negligible next to the finite-difference Jacobian.
+/// A singular row leaves Δ=0 for that variable — the step simply ignores a
+/// direction the damped system cannot resolve this iteration.
+fn solve_dense(a: &mut [Vec<f64>], b: &mut [f64]) -> Vec<f64> {
+    let n = b.len();
+    let mut delta = vec![0.0f64; n];
+    for col in 0..n {
+        // Partial pivot: the largest |value| in this column at/below the diagonal.
+        let pivot = (col..n).fold(col, |best, r| if a[r][col].abs() > a[best][col].abs() { r } else { best });
+        if a[pivot][col].abs() < 1e-14 {
+            continue; // singular direction: leave delta[col] = 0
+        }
+        a.swap(col, pivot);
+        b.swap(col, pivot);
+        let inv = 1.0 / a[col][col];
+        for r in (col + 1)..n {
+            let factor = a[r][col] * inv;
+            if factor != 0.0 {
+                for c in col..n {
+                    a[r][c] -= factor * a[col][c];
+                }
+                b[r] -= factor * b[col];
+            }
+        }
+    }
+    // Back-substitution.
+    for row in (0..n).rev() {
+        if a[row][row].abs() < 1e-14 {
+            continue;
+        }
+        let mut acc = b[row];
+        for c in (row + 1)..n {
+            acc -= a[row][c] * delta[c];
+        }
+        delta[row] = acc / a[row][row];
+    }
+    delta
 }
 
 /// Evaluate a single constraint, returning the residual (should be 0 when satisfied).
@@ -436,17 +774,10 @@ fn eval_constraint(
             }
         }
         SketchConstraint::Tangent(ea, eb) => {
-            // Simplified: treat tangent as parallel at shared endpoint.
-            if let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) = (edge_map.get(ea), edge_map.get(eb))
-            {
-                let ax = points[ea_idx].x - points[sa].x;
-                let ay = points[ea_idx].y - points[sa].y;
-                let bx = points[eb_idx].x - points[sb].x;
-                let by = points[eb_idx].y - points[sb].y;
-                ax * by - ay * bx
-            } else {
-                0.0
-            }
+            tangent_residual(*ea, *eb, points, circles, id_to_idx, edge_map, circle_map)
+        }
+        SketchConstraint::InternalTangent(ea, eb) => {
+            internal_tangent_residual(*ea, *eb, points, circles, id_to_idx, edge_map, circle_map)
         }
         SketchConstraint::Angle(ea, eb, target_angle) => {
             // Angle between two edges via atan2 of cross and dot products.
@@ -509,6 +840,36 @@ pub struct SolveResult {
     pub converged: bool,
     pub iterations: usize,
     pub max_residual: f64,
+    /// Remaining degrees of freedom at the solution: free variables minus the
+    /// rank of the constraint Jacobian evaluated there. This is solver
+    /// EVIDENCE — a numeric rank over the same finite-difference Jacobian the
+    /// Newton steps use — not a count of constraint types.
+    pub dof: i64,
+    /// Solver-state classification derived from `converged`, `max_residual`
+    /// and the Jacobian rank. See [`SolverStatus`].
+    pub status: SolverStatus,
+}
+
+/// The solver's state at the end of a solve, derived from numeric evidence:
+/// whether the residual was driven to tolerance, and what the Jacobian rank
+/// says about how many independent equations the constraint set contributes
+/// relative to the free variables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SolverStatus {
+    /// Residual satisfied and the Jacobian has full column rank over the free
+    /// variables: nothing left to move.
+    FullyConstrained,
+    /// Residual satisfied but the Jacobian rank leaves DOF to move.
+    UnderConstrained { dof: i64 },
+    /// The Jacobian contributes MORE independent equations than there are free
+    /// variables — the system is over-determined. If it also failed to converge,
+    /// the constraints genuinely fight each other.
+    OverConstrained,
+    /// Not converged with at most full-rank equations: the constraints are
+    /// individually well-formed but cannot be satisfied simultaneously
+    /// (e.g. two distances that contradict each other).
+    Conflicting,
 }
 
 #[cfg(test)]
@@ -768,5 +1129,352 @@ mod tests {
             dy.abs() < 0.1,
             "Edge 1 should be horizontal (parallel to edge 0), dy={dy}"
         );
+    }
+
+    // ── Solver diagnostics: DOF from Jacobian rank, not constraint counting ──
+
+    fn pt(id: usize, x: f64, y: f64) -> SketchPoint {
+        SketchPoint {
+            id: PointId(id),
+            x,
+            y,
+        }
+    }
+
+    fn edge(id: usize, start: usize, end: usize) -> SketchEdge {
+        SketchEdge {
+            id: EdgeId(id),
+            start: PointId(start),
+            end: PointId(end),
+        }
+    }
+
+    /// A free point with no constraints has 2 DOF — solver evidence, because
+    /// with zero constraints the Jacobian is empty and the rank is zero.
+    #[test]
+    fn diagnostics_reports_dof_for_an_unconstrained_point() {
+        let mut solver = SketchSolver::new(vec![pt(0, 1.0, 2.0)], vec![], vec![]);
+        let result = solver.solve(10, 1e-6);
+        assert!(result.converged);
+        assert_eq!(result.dof, 2);
+        assert_eq!(result.status, SolverStatus::UnderConstrained { dof: 2 });
+    }
+
+    /// A point pinned by FixPoint and nothing else is fully constrained: the
+    /// pinned columns are excluded from the rank, and nothing can move.
+    #[test]
+    fn diagnostics_reports_fully_constrained_for_a_pinned_point() {
+        let solver = SketchSolver::new(
+            vec![pt(0, 1.0, 2.0)],
+            vec![],
+            vec![SketchConstraint::FixPoint(PointId(0), 3.0, 4.0)],
+        );
+        let mut solver = solver;
+        let result = solver.solve(50, 1e-6);
+        assert!(result.converged);
+        assert_eq!(result.status, SolverStatus::FullyConstrained);
+        assert_eq!(result.dof, 0);
+        assert_eq!(solver.points[0].x, 3.0);
+        assert_eq!(solver.points[0].y, 4.0);
+    }
+
+    /// REDUNDANCY honesty: two EdgeHorizontal constraints on the SAME edge are
+    /// one equation, not two. Constraint counting would report DOF 3 for this
+    /// 2-point edge (4 variables − 2 constraints); the Jacobian rank reports
+    /// the true remaining freedom of 3.
+    #[test]
+    fn diagnostics_counts_redundant_constraints_once() {
+        let mut solver = SketchSolver::new(
+            vec![pt(0, 0.0, 1.0), pt(1, 5.0, 1.0)],
+            vec![edge(0, 0, 1)],
+            vec![
+                SketchConstraint::EdgeHorizontal(EdgeId(0)),
+                SketchConstraint::EdgeHorizontal(EdgeId(0)),
+            ],
+        );
+        let result = solver.solve(200, 1e-6);
+        assert!(result.converged);
+        assert_eq!(
+            result.status,
+            SolverStatus::UnderConstrained { dof: 3 },
+            "a duplicated horizontal constraint removes ONE degree of freedom, not two"
+        );
+    }
+
+    /// Two Distance constraints on the same point pair with different targets
+    /// can never both be satisfied: the solver must report CONFLICTING, not a
+    /// converged state and not over-constrained (2 equations, 4 variables).
+    #[test]
+    fn diagnostics_reports_conflicting_for_impossible_distances() {
+        let mut solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 5.0, 0.0)],
+            vec![],
+            vec![
+                SketchConstraint::Distance(PointId(0), PointId(1), 10.0),
+                SketchConstraint::Distance(PointId(0), PointId(1), 3.0),
+            ],
+        );
+        let result = solver.solve(500, 1e-6);
+        assert!(!result.converged, "contradictory distances cannot converge");
+        assert_eq!(result.status, SolverStatus::Conflicting);
+    }
+
+    /// A fully constrained rectangle: 4 points pinned/reduced by H/V edges and
+    /// FixPoints report FullyConstrained with zero DOF — the same geometry as
+    /// test_constrain_rectangle, now asserting the STATUS comes from rank
+    /// evidence (7 constraints, but 4 of the 8 variables are pinned by
+    /// FixPoints and the H/V equations leave nothing free).
+    #[test]
+    fn diagnostics_reports_fully_constrained_for_the_pinned_rectangle() {
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 10.5, 0.3),
+            pt(2, 10.2, 5.7),
+            pt(3, -0.1, 5.2),
+        ];
+        let edges = vec![edge(0, 0, 1), edge(1, 1, 2), edge(2, 2, 3), edge(3, 3, 0)];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+            SketchConstraint::FixPoint(PointId(1), 10.0, 0.0),
+            SketchConstraint::FixPoint(PointId(3), 0.0, 5.0),
+            SketchConstraint::EdgeHorizontal(EdgeId(0)),
+            SketchConstraint::EdgeVertical(EdgeId(1)),
+            SketchConstraint::EdgeHorizontal(EdgeId(2)),
+            SketchConstraint::EdgeVertical(EdgeId(3)),
+        ];
+        let mut solver = SketchSolver::new(points, edges, constraints);
+        let result = solver.solve(500, 1e-6);
+        assert!(result.converged);
+        assert_eq!(result.dof, 0, "the pinned rectangle has nothing left to move");
+        assert_eq!(result.status, SolverStatus::FullyConstrained);
+    }
+
+    // ── True tangent semantics (Wave B reconciliation) ──────────────────────
+
+    /// A circle whose centre is `PointId(base)` and rim `PointId(base + 1)`.
+    /// The radius is simply the centre→rim distance — the rim point IS the
+    /// radius variable.
+    fn circle(
+        id: usize,
+        base: usize,
+        center: (f64, f64),
+        radius: f64,
+    ) -> (Vec<SketchPoint>, SketchCircle) {
+        (
+            vec![
+                pt(base, center.0, center.1),
+                pt(base + 1, center.0 + radius, center.1),
+            ],
+            SketchCircle {
+                id: EdgeId(id),
+                center: PointId(base),
+                rim_point: PointId(base + 1),
+            },
+        )
+    }
+
+    /// A circle centred 5 mm from a fixed vertical line must solve its FREE
+    /// radius to exactly 5: the true tangent condition is
+    /// distance(centre, infinite line) = r, not "parallel at an endpoint".
+    #[test]
+    fn line_circle_tangent_enforces_distance_to_line_equal_radius() {
+        let (circle_points, circle) = circle(0, 10, (5.0, 0.0), 3.0);
+        let points = vec![
+            pt(0, 0.0, -5.0),
+            pt(1, 0.0, 5.0),
+            circle_points[0].clone(),
+            circle_points[1].clone(),
+        ];
+        let edges = vec![edge(1, 0, 1)];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, -5.0),
+            SketchConstraint::FixPoint(PointId(1), 0.0, 5.0),
+            SketchConstraint::FixPoint(PointId(10), 5.0, 0.0),
+            SketchConstraint::Tangent(EdgeId(0), EdgeId(1)),
+        ];
+        let mut solver = SketchSolver::new(points, edges, constraints);
+        solver.add_circle(circle);
+        let result = solver.solve(500, 1e-9);
+        assert!(
+            result.converged,
+            "line-circle tangent must converge, residual={}",
+            result.max_residual
+        );
+        // The centre is 5 mm from the line x=0, so the radius must BE 5.
+        let radius = solver.points[3].x - solver.points[2].x;
+        assert!(
+            (radius - 5.0).abs() < 1e-6,
+            "tangent radius must equal the line distance 5, got {radius}"
+        );
+    }
+
+    /// Two fixed centres 15 mm apart with free radii must satisfy the EXTERNAL
+    /// tangent condition r1 + r2 = 15.
+    #[test]
+    fn circle_circle_tangent_is_external_distance_equals_radius_sum() {
+        let (cp1, c1) = circle(0, 10, (0.0, 0.0), 5.0);
+        let (cp2, c2) = circle(1, 12, (15.0, 0.0), 4.0);
+        let points = vec![cp1, cp2].into_iter().flatten().collect::<Vec<_>>();
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(10), 0.0, 0.0),
+            SketchConstraint::FixPoint(PointId(12), 15.0, 0.0),
+            SketchConstraint::Tangent(EdgeId(0), EdgeId(1)),
+        ];
+        let mut solver = SketchSolver::new(points, vec![], constraints);
+        solver.add_circle(c1);
+        solver.add_circle(c2);
+        let result = solver.solve(800, 1e-9);
+        assert!(
+            result.converged,
+            "external tangent must converge, residual={}",
+            result.max_residual
+        );
+        let r1 = solver.points[1].x - solver.points[0].x;
+        let r2 = solver.points[3].x - solver.points[2].x;
+        assert!(
+            (15.0 - (r1 + r2)).abs() < 1e-6,
+            "r1 + r2 must equal the centre distance 15, got {r1} + {r2}"
+        );
+    }
+
+    /// INTERNAL tangency is its own typed constraint: fixed centres 5 mm apart
+    /// must satisfy |r1 − r2| = 5 — impossible to encode as the external form.
+    #[test]
+    fn internal_tangent_enforces_radius_difference() {
+        let (cp1, c1) = circle(0, 10, (0.0, 0.0), 3.0);
+        let (cp2, c2) = circle(1, 12, (5.0, 0.0), 3.0);
+        let points = vec![cp1, cp2].into_iter().flatten().collect::<Vec<_>>();
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(10), 0.0, 0.0),
+            SketchConstraint::FixPoint(PointId(12), 5.0, 0.0),
+            SketchConstraint::InternalTangent(EdgeId(0), EdgeId(1)),
+        ];
+        let mut solver = SketchSolver::new(points, vec![], constraints);
+        solver.add_circle(c1);
+        solver.add_circle(c2);
+        let result = solver.solve(800, 1e-9);
+        assert!(
+            result.converged,
+            "internal tangent must converge, residual={}",
+            result.max_residual
+        );
+        let r1 = solver.points[1].x - solver.points[0].x;
+        let r2 = solver.points[3].x - solver.points[2].x;
+        assert!(
+            (5.0 - (r1 - r2).abs()).abs() < 1e-6,
+            "|r1 − r2| must equal the centre distance 5, got |{r1} − {r2}|"
+        );
+    }
+
+    /// A line whose distance to a FIXED-radius circle can never equal the
+    /// radius is CONFLICTING — reported, not silently "solved".
+    #[test]
+    fn impossible_line_circle_tangent_reports_conflicting() {
+        let (circle_points, circle) = circle(0, 10, (5.0, 0.0), 2.0);
+        let points = vec![
+            pt(0, 0.0, -5.0),
+            pt(1, 0.0, 5.0),
+            circle_points[0].clone(),
+            circle_points[1].clone(),
+        ];
+        let edges = vec![edge(1, 0, 1)];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, -5.0),
+            SketchConstraint::FixPoint(PointId(1), 0.0, 5.0),
+            SketchConstraint::FixPoint(PointId(10), 5.0, 0.0),
+            SketchConstraint::Radius(EdgeId(0), 2.0),
+            SketchConstraint::Tangent(EdgeId(0), EdgeId(1)),
+        ];
+        let mut solver = SketchSolver::new(points, edges, constraints);
+        solver.add_circle(circle);
+        let result = solver.solve(500, 1e-9);
+        assert!(
+            !result.converged,
+            "a 5 mm line distance with a 2 mm fixed radius cannot be tangent"
+        );
+        assert_eq!(result.status, SolverStatus::Conflicting);
+    }
+
+    /// Tangent + Distance imposing the SAME centre-distance equation count
+    /// once in the rank: 8 free variables (2 centres + 2 rims), 4 constraints
+    /// but Tangent and Distance are one independent equation, so rank 3 and
+    /// DOF 5 — where naive constraint counting would claim DOF 4.
+    #[test]
+    fn redundant_tangency_counts_once_in_dof() {
+        let (cp1, c1) = circle(0, 10, (0.0, 0.0), 3.0);
+        let (cp2, c2) = circle(1, 12, (6.0, 0.0), 4.0);
+        let points = vec![cp1, cp2].into_iter().flatten().collect::<Vec<_>>();
+        let constraints = vec![
+            SketchConstraint::Radius(EdgeId(0), 3.0),
+            SketchConstraint::Radius(EdgeId(1), 4.0),
+            // Both impose distance(c1, c2) = 7: one equation, twice.
+            SketchConstraint::Tangent(EdgeId(0), EdgeId(1)),
+            SketchConstraint::Distance(PointId(10), PointId(12), 7.0),
+        ];
+        let mut solver = SketchSolver::new(points, vec![], constraints);
+        solver.add_circle(c1);
+        solver.add_circle(c2);
+        let result = solver.solve(800, 1e-9);
+        assert!(result.converged);
+        assert_eq!(
+            result.status,
+            SolverStatus::UnderConstrained { dof: 5 },
+            "rank 3 over 8 free variables: DOF 5, not the naive 4"
+        );
+    }
+
+    /// A zero-length line is the degenerate limit: the tangent degrades to
+    /// point-on-circle and must converge (or fail) without ever producing NaN.
+    #[test]
+    fn zero_length_line_tangent_degrades_to_point_on_circle() {
+        let (circle_points, circle) = circle(0, 10, (5.0, 0.0), 3.0);
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 0.0, 0.0),
+            circle_points[0].clone(),
+            circle_points[1].clone(),
+        ];
+        let edges = vec![edge(1, 0, 1)];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+            SketchConstraint::FixPoint(PointId(1), 0.0, 0.0),
+            SketchConstraint::FixPoint(PointId(10), 5.0, 0.0),
+            SketchConstraint::Tangent(EdgeId(0), EdgeId(1)),
+        ];
+        let mut solver = SketchSolver::new(points, edges, constraints);
+        solver.add_circle(circle);
+        let result = solver.solve(500, 1e-9);
+        // Either outcome is honest; NaN is not.
+        assert!(
+            result.max_residual.is_finite(),
+            "degenerate line must not produce NaN residuals"
+        );
+        if result.converged {
+            let radius = solver.points[3].x - solver.points[2].x;
+            assert!(
+                (radius - 5.0).abs() < 1e-6,
+                "the degenerate limit is point-on-circle: radius 5, got {radius}"
+            );
+        }
+    }
+
+    /// Coincident centres with the internal form and equal radii: the residual
+    /// is identically zero — degenerate but numerically stable, never NaN.
+    #[test]
+    fn coincident_centers_internal_tangent_is_numerically_stable() {
+        let (cp1, c1) = circle(0, 10, (2.0, 3.0), 4.0);
+        let (cp2, c2) = circle(1, 12, (2.0, 3.0), 4.0);
+        let points = vec![cp1, cp2].into_iter().flatten().collect::<Vec<_>>();
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(10), 2.0, 3.0),
+            SketchConstraint::FixPoint(PointId(12), 2.0, 3.0),
+            SketchConstraint::InternalTangent(EdgeId(0), EdgeId(1)),
+        ];
+        let mut solver = SketchSolver::new(points, vec![], constraints);
+        solver.add_circle(c1);
+        solver.add_circle(c2);
+        let result = solver.solve(200, 1e-9);
+        assert!(result.max_residual.is_finite());
+        assert!(result.converged, "identically-zero residual converges at once");
     }
 }

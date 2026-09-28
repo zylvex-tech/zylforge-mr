@@ -28,6 +28,7 @@ describe("filterCommands", () => {
   it("advertises every live product surface as an executable palette command", () => {
     expect(filterCommands(PALETTE_COMMANDS, "education")).toEqual([
       { label: "Go to Education", to: "/app/education" },
+      { label: "Go to Engineering Education", to: "/app/education/engineering" },
     ]);
     expect(filterCommands(PALETTE_COMMANDS, "immersive")).toEqual([
       { label: "Go to Immersive", to: "/app/xr" },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildMeasurementRecords, buildProjectDocument, buildValidationRecords, defaultProjectPath, parsePersistedWorkbenchState, parseProjectViewportState, restoreMeasurement, restoreProjectRecords, restoreValidation } from "./projectDocument";
+import { buildMeasurementRecords, buildNativeProjectDocument, buildProjectDocument, buildValidationRecords, defaultProjectPath, parsePersistedSketch, parsePersistedWorkbenchState, parseProjectViewportState, restoreMeasurement, restoreProjectRecords, restoreValidation } from "./projectDocument";
+import type { SketchDocument } from "../components/engineering/SketchCanvas";
 
 describe("ZylForge project documents", () => {
   it("derives a dedicated project path beside the source model", () => {
@@ -237,5 +238,217 @@ describe("ZylForge project documents", () => {
       ],
     });
     expect(parsed.constraintSets).toEqual(constraintSets);
+  });
+});
+
+describe("sketch persistence (G1-05)", () => {
+  const rectangleSketch: SketchDocument = {
+    points: [
+      { id: "r1", x: 10, y: 20, fixed: false },
+      { id: "r2", x: 60, y: 20, fixed: false },
+      { id: "r3", x: 60, y: 50, fixed: false },
+      { id: "r4", x: 10, y: 50, fixed: false },
+    ],
+    segments: [
+      { id: "rb", type: "line", p1: "r1", p2: "r2" },
+      { id: "rr", type: "line", p1: "r2", p2: "r3" },
+      { id: "rt", type: "line", p1: "r3", p2: "r4" },
+      { id: "rl", type: "line", p1: "r4", p2: "r1" },
+    ],
+    constraints: [
+      { type: "horizontal", segmentId: "rb" }, { type: "vertical", segmentId: "rr" },
+      { type: "horizontal", segmentId: "rt" }, { type: "vertical", segmentId: "rl" },
+      { type: "distance", p1: "r1", p2: "r2", distanceMm: 50 },
+      { type: "distance", p1: "r2", p2: "r3", distanceMm: 30 },
+    ],
+    metadata: { created: "2026-09-26T00:00:00.000Z", modified: "2026-09-26T00:00:00.000Z", units: "mm", gridSize: 5 },
+  };
+
+  const fixtureSketch: SketchDocument = {
+    points: [
+      { id: "p1", x: 0, y: 0, fixed: true },
+      { id: "p2", x: 50, y: 0, fixed: false },
+      { id: "p3", x: 50, y: 30, fixed: false },
+    ],
+    segments: [
+      { id: "s1", type: "line", p1: "p1", p2: "p2" },
+      { id: "s2", type: "line", p1: "p2", p2: "p3" },
+      { id: "s3", type: "line", p1: "p3", p2: "p1" },
+    ],
+    constraints: [
+      { type: "horizontal", segmentId: "s1" },
+      { type: "distance", p1: "p1", p2: "p2", distanceMm: 50 },
+      { type: "fix_point", pointId: "p1", x: 0, y: 0 },
+      { type: "angle", seg1: "s1", seg2: "s2", angleDeg: 90 },
+    ],
+    metadata: {
+      created: "2026-09-23T10:00:00.000Z",
+      modified: "2026-09-23T11:00:00.000Z",
+      units: "mm",
+      gridSize: 5,
+    },
+  };
+
+  it("round-trips geometry and constraints through the native project document", () => {
+    const document = buildNativeProjectDocument({
+      nativeModelJson: JSON.stringify({ schema: 3, model_fingerprint: "f".repeat(64), features: [] }),
+      projectName: "Sketch Round Trip",
+      savedAt: "2026-09-24T00:00:00.000Z",
+      volumeMm3: 100,
+      areaMm2: 60,
+      faceCount: 6,
+      edgeCount: 12,
+      isWatertight: true,
+      sketch: fixtureSketch,
+    });
+    const parsed = JSON.parse(document) as Record<string, unknown>;
+    expect(parsed.sketch).toEqual(fixtureSketch);
+    expect(parsePersistedWorkbenchState(parsed).sketch).toEqual(fixtureSketch);
+  });
+
+  it("preserves a constrained corner rectangle through project serialization and defensive reopen parsing", () => {
+    const document = buildProjectDocument({
+      sourcePath: "C:/models/rectangle.step", sourceFile: "rectangle.step",
+      savedAt: "2026-09-26T00:00:00.000Z", volumeMm3: 1, areaMm2: 6,
+      faceCount: 6, edgeCount: 12, isWatertight: true, sketch: rectangleSketch,
+    });
+    const parsed = JSON.parse(document) as Record<string, unknown>;
+    expect(parsePersistedSketch(parsed.sketch)).toEqual(rectangleSketch);
+  });
+
+  it("rejects incomplete rectangle line or constraint references on reopen", () => {
+    const danglingLine = { ...rectangleSketch, segments: [
+      ...rectangleSketch.segments.slice(0, 3),
+      { id: "rl", type: "line", p1: "r4", p2: "missing" },
+    ] };
+    expect(parsePersistedSketch(danglingLine)).toBeUndefined();
+    const danglingConstraint = { ...rectangleSketch, constraints: [
+      ...rectangleSketch.constraints.slice(0, 5),
+      { type: "distance", p1: "r2", p2: "missing", distanceMm: 30 },
+    ] };
+    expect(parsePersistedSketch(danglingConstraint)).toBeUndefined();
+  });
+
+  it("round-trips through the STEP project document too — the save path never drops the sketch", () => {
+    const document = buildProjectDocument({
+      sourcePath: "C:/models/bracket.step",
+      sourceFile: "bracket.step",
+      savedAt: "2026-09-24T00:00:00.000Z",
+      volumeMm3: 1200,
+      areaMm2: 800,
+      faceCount: 6,
+      edgeCount: 12,
+      isWatertight: true,
+      sketch: fixtureSketch,
+    });
+    const parsed = JSON.parse(document) as Record<string, unknown>;
+    expect(parsed.sketch).toEqual(fixtureSketch);
+    expect(parsePersistedWorkbenchState(parsed).sketch).toEqual(fixtureSketch);
+  });
+
+  it("reports no sketch when the project carries none or carries junk", () => {
+    expect(parsePersistedWorkbenchState({ sketch: null }).sketch).toBeUndefined();
+    expect(parsePersistedWorkbenchState({}).sketch).toBeUndefined();
+    expect(parsePersistedSketch(undefined)).toBeUndefined();
+    expect(parsePersistedSketch(null)).toBeUndefined();
+    expect(parsePersistedSketch("sketch")).toBeUndefined();
+    expect(parsePersistedSketch({})).toBeUndefined();
+  });
+
+  it("never throws on missing metadata — regression for the parse-time precedence crash", () => {
+    const noMetadata = { ...fixtureSketch, metadata: undefined } as unknown;
+    expect(() => parsePersistedWorkbenchState({ sketch: noMetadata })).not.toThrow();
+    expect(parsePersistedWorkbenchState({ sketch: noMetadata }).sketch).toBeUndefined();
+    const nullMetadata = { ...fixtureSketch, metadata: null } as unknown;
+    expect(() => parsePersistedWorkbenchState({ sketch: nullMetadata })).not.toThrow();
+    expect(parsePersistedSketch(nullMetadata)).toBeUndefined();
+  });
+
+  it("rejects incomplete metadata the old operator-precedence bug let through", () => {
+    // units "mm" without gridSize, and units "inch" without the date stamps,
+    // both used to slip past because && binds tighter than ||.
+    const mmNoGrid = {
+      ...fixtureSketch,
+      metadata: { created: "x", modified: "y", units: "mm" },
+    } as unknown;
+    expect(parsePersistedSketch(mmNoGrid)).toBeUndefined();
+    const inchNoDates = {
+      ...fixtureSketch,
+      metadata: { units: "inch", gridSize: 5 },
+    } as unknown;
+    expect(parsePersistedSketch(inchNoDates)).toBeUndefined();
+    const wrongUnits = {
+      ...fixtureSketch,
+      metadata: { created: "x", modified: "y", units: "px", gridSize: 5 },
+    } as unknown;
+    expect(parsePersistedSketch(wrongUnits)).toBeUndefined();
+  });
+
+  it("rejects non-finite point coordinates that typeof-number checks accepted", () => {
+    const broken = {
+      ...fixtureSketch,
+      points: [{ id: "p1", x: Number.NaN, y: 0, fixed: false }],
+      segments: [],
+      constraints: [],
+    } as unknown;
+    expect(parsePersistedSketch(broken)).toBeUndefined();
+  });
+
+  it("rejects a segment whose typed fields are missing", () => {
+    const broken = { ...fixtureSketch, segments: [{ id: "s1", type: "line" }] } as unknown;
+    expect(parsePersistedSketch(broken)).toBeUndefined();
+  });
+
+  it("rejects a segment referencing a point that is not in the sketch", () => {
+    const broken = {
+      ...fixtureSketch,
+      segments: [{ id: "s1", type: "line", p1: "p1", p2: "ghost" }],
+    } as unknown;
+    expect(parsePersistedSketch(broken)).toBeUndefined();
+  });
+
+  it("rejects an unknown segment type instead of trusting the string", () => {
+    const broken = {
+      ...fixtureSketch,
+      segments: [{ id: "s1", type: "ellipse", p1: "p1", p2: "p2" }],
+    } as unknown;
+    expect(parsePersistedSketch(broken)).toBeUndefined();
+  });
+
+  it("rejects constraints with missing typed fields or unknown types", () => {
+    const missingDistance = {
+      ...fixtureSketch,
+      constraints: [{ type: "distance", p1: "p1", p2: "p2" }],
+    } as unknown;
+    expect(parsePersistedSketch(missingDistance)).toBeUndefined();
+    const unknownType = { ...fixtureSketch, constraints: [{ type: "collinear" }] } as unknown;
+    expect(parsePersistedSketch(unknownType)).toBeUndefined();
+    const danglingSegment = {
+      ...fixtureSketch,
+      constraints: [{ type: "horizontal", segmentId: "ghost" }],
+    } as unknown;
+    expect(parsePersistedSketch(danglingSegment)).toBeUndefined();
+  });
+
+  it("accepts circle and spline segments whose references exist", () => {
+    const doc = {
+      points: [
+        { id: "ctr", x: 5, y: 5, fixed: false },
+        { id: "c1", x: 15, y: 5, fixed: false },
+        { id: "c2", x: 5, y: 15, fixed: false },
+      ],
+      segments: [
+        { id: "circ", type: "circle", center: "ctr", radius: 10 },
+        { id: "spl", type: "spline", controlPoints: ["ctr", "c1", "c2"] },
+      ],
+      constraints: [{ type: "radius", segmentId: "circ", radiusMm: 10 }],
+      metadata: {
+        created: "2026-09-24T00:00:00.000Z",
+        modified: "2026-09-24T00:00:00.000Z",
+        units: "inch",
+        gridSize: 2.5,
+      },
+    };
+    expect(parsePersistedSketch(doc)).toEqual(doc);
   });
 });

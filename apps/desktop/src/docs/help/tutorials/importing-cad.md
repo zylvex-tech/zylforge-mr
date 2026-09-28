@@ -101,9 +101,9 @@ UI. The isolated parser contains these failures to a child process.
 │  └──────────┘    └──────────┘    └──────────┘              │
 │        │                                                      │
 │        ▼                                                      │
-│  ┌──────────────────────────────────────────────┐           │
-│  │ IPC: import_step({ path: "/path/to/file" }) │           │
-│  └──────────────────────────────────────────────┘           │
+│  ┌─────────────────────────────────────────────────┐           │
+│  │ IPC: load_step_file({ path: "/path/to/file" }) │           │
+│  └─────────────────────────────────────────────────┘           │
 │        │                                                      │
 └────────┼─────────────────────────────────────────────────────┘
          │
@@ -419,50 +419,64 @@ geometry's origin.
 
 ## API Reference
 
-### import_step
+### load_step_file
 
-Imports a STEP file as a new body in the active document.
+Imports a STEP file as the active body in the session. The path must exist and be
+a STEP file; the isolated parser enforces size and entity-count bounds with strict
+parsing — an invalid file returns an error string, never a partial shape.
 
 ```typescript
 // IPC command
-invokeCommand("import_step", {
+invokeCommand("load_step_file", {
   path: "/path/to/file.step"
 })
 
-// Response
-interface ImportResult {
-  success: boolean;
-  shape: ShapeResult;
-  warnings: string[];
-  errors: string[];
-  provenance: {
-    source_file: string;
-    file_fingerprint: string;
-    import_timestamp: string;
-    parser_version: string;
-    declared_units: string;
-  };
+// Response — serialized ShapeResult (components/engineering/geometry-contract.ts)
+interface ShapeResult {
+  source_file: string;
+  volume_mm3: number;
+  area_mm2: number;
+  center_mm: [number, number, number];
+  bounding_box_mm: [number, number, number, number, number, number];
+  is_valid: boolean;
+  is_watertight: boolean;
+  face_count: number;
+  edge_count: number;
+  faces: FaceData[];
+  edges: EdgeData[];
+  mesh: MeshData;
+  topology: TopologyEvidence;
 }
 ```
 
-### import_step_validation
+Siblings: `load_step_multi_file({ path })` — every solid in the file becomes a
+separate document body; `load_step_bytes` — import from raw bytes.
 
-Runs topology validation on an imported shape without creating a body.
+### Topology validation on import
+
+There is no separate validation-only IPC command. Validation evidence arrives with
+every import, inside `ShapeResult.topology`:
 
 ```typescript
-invokeCommand("import_step_validation", {
-  path: "/path/to/file.step"
-})
-
-// Response
-interface ValidationResult {
+interface TopologyEvidence {
+  edge_incidence_checked: boolean;
+  boundary_edge_count: number;
+  non_manifold_edge_count: number;
+  invalid_reference_count: number;
   closed_shell: boolean;
-  manifold: boolean;
-  boundary_edges: number;
-  non_manifold_edges: number;
-  self_intersections: number;
+  orientation_consistency: string;
 }
 ```
+
+- `is_valid` / `is_watertight` summarize the check; the `topology` object carries
+  the underlying counts (`components/engineering/geometry-contract.ts`).
+- Constraint- and gate-level validation runs afterwards via `constraint_evaluate`,
+  `gate_evaluate`, and `measure_constraints` (see
+  [Validation](/help/user-guide/validation)).
+- A persisted, comparable topology digest comes from the kernel function
+  `geometry::topology_summary` (see
+  [Kernel Interfaces](/help/api/kernel-interfaces)) — it is a kernel API, not an
+  IPC command.
 
 ## Related Articles
 
@@ -472,12 +486,3 @@ interface ValidationResult {
 - [Exporting](/help/tutorials/exporting) — Exporting STEP and STL files
 - [Inspecting Geometry](/help/tutorials/inspecting-geometry) — Post-import inspection workflow
 - [Troubleshooting Geometry](/help/troubleshooting/geometry) — Common geometry issues
-
-## Media Placeholders
-
-- `import-dialog.png` — The STEP import file dialog
-- `import-progress.png` — The parser progress indicator
-- `import-validation.png` — The topology validation results panel
-- `import-unit-warning.png` — The unit mismatch warning
-- `import-success.png` — Successfully imported geometry in the viewport
-- `import-non-manifold.png` — Non-manifold topology warning

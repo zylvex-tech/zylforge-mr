@@ -93,9 +93,3 @@ The command palette supports fuzzy search. Type partial matches:
 - [Menu Commands](/help/commands/menu)
 - [Toolbar Commands](/help/commands/toolbar)
 - [Keyboard Shortcuts](/help/commands/shortcuts)
-
-## Media Placeholders
-
-- `palette-open.png` — Command palette open
-- `palette-search.png` — Command palette search
-- `palette-execute.png` — Command palette execution

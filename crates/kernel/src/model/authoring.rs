@@ -20,6 +20,7 @@
 
 use crate::model::geometry_value::{BooleanKind, EdgeSetValue, ProfileValue};
 use crate::model::provenance::FeatureOrigin;
+use crate::model::workplane::{ROLE_OFFSET_MM, ROLE_PLANE_FEATURE, ROLE_SUPPORT_PLANE};
 use crate::model::{
     Feature, FeatureId, FeatureInput, FeatureKind, Model, ModelError, ModelResult, ParameterValue,
 };
@@ -77,6 +78,10 @@ pub enum AuthoredParameters {
     Extrude {
         profile: ProfileValue,
         vector_mm: [f64; 3],
+        /// CAD-013: the work plane this profile was drawn on. `profile` is
+        /// persisted in MODEL space (baked at plan time), and this reference is
+        /// what lets regeneration prove it still lies on the plane it declares.
+        plane_feature: Option<String>,
     },
     Cylinder {
         r_mm: f64,
@@ -95,6 +100,17 @@ pub enum AuthoredParameters {
     Boolean {
         kind: BooleanKind,
         tool_feature: String,
+    },
+    /// A bounded extrusion subtracted from an explicitly referenced target body.
+    /// Unlike a generic boolean, the cutting tool is derived from this feature's
+    /// persisted profile and vector at regeneration time.
+    CutExtrude {
+        target_feature: String,
+        profile: ProfileValue,
+        vector_mm: [f64; 3],
+        /// CAD-013: the work plane this profile was drawn on — see the `Extrude`
+        /// variant.
+        plane_feature: Option<String>,
     },
     Fillet {
         radius_mm: f64,
@@ -118,11 +134,21 @@ pub enum AuthoredParameters {
         axis_direction: [f64; 3],
         angle_rad: f64,
     },
+    RevolveCut {
+        target_feature: String,
+        profile: ProfileValue,
+        axis_origin: [f64; 3],
+        axis_direction: [f64; 3],
+        angle_rad: f64,
+    },
     Hole {
         position: [f64; 3],
         direction: [f64; 3],
         radius_mm: f64,
         depth_mm: f64,
+        /// Ignore `depth_mm` and derive the tool depth from the target body's
+        /// bounding box so the hole always exits the far side.
+        through_all: bool,
     },
     Shell {
         thickness_mm: f64,
@@ -145,10 +171,22 @@ pub enum AuthoredParameters {
     Mirror {
         plane_origin: [f64; 3],
         plane_normal: [f64; 3],
+        /// CAD-013: when set, the plane coordinates above were RESOLVED from
+        /// this work plane's persisted frame at plan time, and regeneration
+        /// re-checks them against it. `None` keeps an explicit plane.
+        plane_feature: Option<String>,
     },
     WorkPlane {
         origin: [f64; 3],
         normal: [f64; 3],
+        /// CAD-013: when set, the plane is a DERIVED offset of its support
+        /// (`origin = support.origin + support.normal * offset_mm`,
+        /// `normal = support.normal`), re-checked at every regeneration.
+        /// `None` is a free-form plane — what a pre-CAD-013 document holds.
+        offset_mm: Option<f64>,
+        /// CAD-013: the work plane the offset is measured from; `None` with
+        /// `offset_mm` set means the base XY plane.
+        support_plane: Option<String>,
     },
     WorkAxis {
         origin: [f64; 3],
@@ -197,11 +235,13 @@ impl AuthoredParameters {
             AuthoredParameters::Box { .. } => FeatureKind::PrimitiveBox,
             AuthoredParameters::Translate { .. } => FeatureKind::TranslateBody,
             AuthoredParameters::Boolean { .. } => FeatureKind::BooleanBody,
+            AuthoredParameters::CutExtrude { .. } => FeatureKind::CutExtrude,
             AuthoredParameters::Fillet { .. } => FeatureKind::FilletEdges,
             AuthoredParameters::Chamfer { .. } => FeatureKind::ChamferEdges,
             AuthoredParameters::Loft { .. } => FeatureKind::LoftSections,
             AuthoredParameters::Sweep { .. } => FeatureKind::SweepPath,
             AuthoredParameters::Revolve { .. } => FeatureKind::RevolvePath,
+            AuthoredParameters::RevolveCut { .. } => FeatureKind::RevolveCutPath,
             AuthoredParameters::Hole { .. } => FeatureKind::HoleBody,
             AuthoredParameters::Shell { .. } => FeatureKind::ShellBody,
             AuthoredParameters::RectPattern { .. } => FeatureKind::RectPattern,
@@ -225,12 +265,28 @@ impl AuthoredParameters {
     fn parameters(self) -> Vec<(String, ParameterValue)> {
         let lit = |v: f64| ParameterValue::literal(v);
         match self {
-            AuthoredParameters::Extrude { profile, vector_mm } => vec![
-                ("profile".into(), ParameterValue::profile(profile)),
-                ("dx_mm".into(), lit(vector_mm[0])),
-                ("dy_mm".into(), lit(vector_mm[1])),
-                ("dz_mm".into(), lit(vector_mm[2])),
-            ],
+            AuthoredParameters::Extrude {
+                profile,
+                vector_mm,
+                plane_feature,
+            } => {
+                let mut params = vec![
+                    ("profile".into(), ParameterValue::profile(profile)),
+                    ("dx_mm".into(), lit(vector_mm[0])),
+                    ("dy_mm".into(), lit(vector_mm[1])),
+                    ("dz_mm".into(), lit(vector_mm[2])),
+                ];
+                // CAD-013: the attachment is an OPTIONAL role — a feature that
+                // does not name a plane binds nothing, which is exactly what an
+                // older document contains.
+                if let Some(plane) = plane_feature {
+                    params.push((
+                        ROLE_PLANE_FEATURE.into(),
+                        ParameterValue::feature_ref(FeatureId::from_string(plane)),
+                    ));
+                }
+                params
+            }
             AuthoredParameters::Cylinder { r_mm, h_mm } => {
                 vec![("r_mm".into(), lit(r_mm)), ("h_mm".into(), lit(h_mm))]
             }
@@ -259,6 +315,30 @@ impl AuthoredParameters {
                     ParameterValue::feature_ref(FeatureId::from_string(tool_feature)),
                 ),
             ],
+            AuthoredParameters::CutExtrude {
+                target_feature,
+                profile,
+                vector_mm,
+                plane_feature,
+            } => {
+                let mut params = vec![
+                    (
+                        "target".into(),
+                        ParameterValue::feature_ref(FeatureId::from_string(target_feature)),
+                    ),
+                    ("profile".into(), ParameterValue::profile(profile)),
+                    ("dx_mm".into(), lit(vector_mm[0])),
+                    ("dy_mm".into(), lit(vector_mm[1])),
+                    ("dz_mm".into(), lit(vector_mm[2])),
+                ];
+                if let Some(plane) = plane_feature {
+                    params.push((
+                        ROLE_PLANE_FEATURE.into(),
+                        ParameterValue::feature_ref(FeatureId::from_string(plane)),
+                    ));
+                }
+                params
+            }
             AuthoredParameters::Fillet { radius_mm, edges } => vec![
                 ("radius_mm".into(), lit(radius_mm)),
                 ("edges".into(), ParameterValue::edge_set(edges)),
@@ -302,11 +382,35 @@ impl AuthoredParameters {
                 ("axis_dz".into(), lit(axis_direction[2])),
                 ("angle_rad".into(), lit(angle_rad)),
             ],
+            AuthoredParameters::RevolveCut {
+                target_feature,
+                profile,
+                axis_origin,
+                axis_direction,
+                angle_rad,
+            } => {
+                let params = vec![
+                    (
+                        "target".into(),
+                        ParameterValue::feature_ref(FeatureId::from_string(target_feature)),
+                    ),
+                    ("profile".into(), ParameterValue::profile(profile)),
+                    ("axis_ox".into(), lit(axis_origin[0])),
+                    ("axis_oy".into(), lit(axis_origin[1])),
+                    ("axis_oz".into(), lit(axis_origin[2])),
+                    ("axis_dx".into(), lit(axis_direction[0])),
+                    ("axis_dy".into(), lit(axis_direction[1])),
+                    ("axis_dz".into(), lit(axis_direction[2])),
+                    ("angle_rad".into(), lit(angle_rad)),
+                ];
+                params
+            }
             AuthoredParameters::Hole {
                 position,
                 direction,
                 radius_mm,
                 depth_mm,
+                through_all,
             } => vec![
                 ("pos_x".into(), lit(position[0])),
                 ("pos_y".into(), lit(position[1])),
@@ -316,6 +420,7 @@ impl AuthoredParameters {
                 ("dir_z".into(), lit(direction[2])),
                 ("radius_mm".into(), lit(radius_mm)),
                 ("depth_mm".into(), lit(depth_mm)),
+                ("through_all".into(), lit(if through_all { 1.0 } else { 0.0 })),
             ],
             AuthoredParameters::Shell {
                 thickness_mm,
@@ -369,22 +474,52 @@ impl AuthoredParameters {
             AuthoredParameters::Mirror {
                 plane_origin,
                 plane_normal,
-            } => vec![
-                ("origin_x".into(), lit(plane_origin[0])),
-                ("origin_y".into(), lit(plane_origin[1])),
-                ("origin_z".into(), lit(plane_origin[2])),
-                ("normal_x".into(), lit(plane_normal[0])),
-                ("normal_y".into(), lit(plane_normal[1])),
-                ("normal_z".into(), lit(plane_normal[2])),
-            ],
-            AuthoredParameters::WorkPlane { origin, normal } => vec![
-                ("origin_x".into(), lit(origin[0])),
-                ("origin_y".into(), lit(origin[1])),
-                ("origin_z".into(), lit(origin[2])),
-                ("normal_x".into(), lit(normal[0])),
-                ("normal_y".into(), lit(normal[1])),
-                ("normal_z".into(), lit(normal[2])),
-            ],
+                plane_feature,
+            } => {
+                let mut params = vec![
+                    ("origin_x".into(), lit(plane_origin[0])),
+                    ("origin_y".into(), lit(plane_origin[1])),
+                    ("origin_z".into(), lit(plane_origin[2])),
+                    ("normal_x".into(), lit(plane_normal[0])),
+                    ("normal_y".into(), lit(plane_normal[1])),
+                    ("normal_z".into(), lit(plane_normal[2])),
+                ];
+                if let Some(plane) = plane_feature {
+                    params.push((
+                        ROLE_PLANE_FEATURE.into(),
+                        ParameterValue::feature_ref(FeatureId::from_string(plane)),
+                    ));
+                }
+                params
+            }
+            AuthoredParameters::WorkPlane {
+                origin,
+                normal,
+                offset_mm,
+                support_plane,
+            } => {
+                let mut params = vec![
+                    ("origin_x".into(), lit(origin[0])),
+                    ("origin_y".into(), lit(origin[1])),
+                    ("origin_z".into(), lit(origin[2])),
+                    ("normal_x".into(), lit(normal[0])),
+                    ("normal_y".into(), lit(normal[1])),
+                    ("normal_z".into(), lit(normal[2])),
+                ];
+                // CAD-013: the offset derivation, when the plane has one. The
+                // origin/normal above stay the geometric truth; these two roles
+                // record WHERE they came from so regeneration can re-check them.
+                if let Some(offset) = offset_mm {
+                    params.push((ROLE_OFFSET_MM.into(), lit(offset)));
+                }
+                if let Some(support) = support_plane {
+                    params.push((
+                        ROLE_SUPPORT_PLANE.into(),
+                        ParameterValue::feature_ref(FeatureId::from_string(support)),
+                    ));
+                }
+                params
+            }
             AuthoredParameters::WorkAxis { origin, direction } => vec![
                 ("origin_x".into(), lit(origin[0])),
                 ("origin_y".into(), lit(origin[1])),
@@ -449,12 +584,16 @@ impl AuthoredParameters {
     /// guess presented as a fact.
     pub fn label(&self) -> String {
         match self {
-            AuthoredParameters::Extrude { profile, vector_mm } => {
+            AuthoredParameters::Extrude {
+                profile,
+                vector_mm,
+                plane_feature,
+            } => {
                 let distance = (vector_mm[0] * vector_mm[0]
                     + vector_mm[1] * vector_mm[1]
                     + vector_mm[2] * vector_mm[2])
                     .sqrt();
-                match profile {
+                let base = match profile {
                     ProfileValue::Polygon { points_mm } => {
                         format!(
                             "Extrude a {}-point profile {} mm",
@@ -477,6 +616,12 @@ impl AuthoredParameters {
                             distance
                         )
                     }
+                };
+                // The tree says where the profile was drawn when there is a
+                // plane to name — attachment is a fact, not decoration.
+                match plane_feature {
+                    Some(plane) => format!("{base} on work plane {plane}"),
+                    None => base,
                 }
             }
             AuthoredParameters::Cylinder { r_mm, h_mm } => {
@@ -500,6 +645,14 @@ impl AuthoredParameters {
                 };
                 format!("{verb} {tool_feature}")
             }
+            AuthoredParameters::CutExtrude {
+                target_feature,
+                vector_mm,
+                ..
+            } => format!(
+                "Cut-extrude {target_feature} by ({}, {}, {}) mm",
+                vector_mm[0], vector_mm[1], vector_mm[2]
+            ),
             AuthoredParameters::Fillet { radius_mm, .. } => {
                 format!("Fillet {radius_mm} mm")
             }
@@ -546,12 +699,25 @@ impl AuthoredParameters {
                 let degrees = angle_rad * 180.0 / std::f64::consts::PI;
                 format!("Revolve {desc} {degrees:.0}°")
             }
+            AuthoredParameters::RevolveCut {
+                target_feature,
+                angle_rad,
+                ..
+            } => {
+                let degrees = angle_rad * 180.0 / std::f64::consts::PI;
+                format!("Revolve-cut {target_feature} {degrees:.0}°")
+            }
             AuthoredParameters::Hole {
                 radius_mm,
                 depth_mm,
+                through_all,
                 ..
             } => {
-                format!("Hole r{radius_mm} × {depth_mm} mm")
+                if *through_all {
+                    format!("Hole r{radius_mm} through all")
+                } else {
+                    format!("Hole r{radius_mm} × {depth_mm} mm")
+                }
             }
             AuthoredParameters::Shell {
                 thickness_mm,
@@ -646,6 +812,67 @@ pub fn author_feature(
             )));
         }
     }
+    if let AuthoredParameters::CutExtrude { target_feature, .. } = &parameters {
+        if !model.features.iter().any(|f| &f.id.0 == target_feature) {
+            return Err(ModelError::ReferenceInvalidated(format!(
+                "cut-extrude target feature {target_feature} does not exist in this model yet; \
+                 author the target body before the cut"
+            )));
+        }
+    }
+    if let AuthoredParameters::RevolveCut { target_feature, .. } = &parameters {
+        if !model.features.iter().any(|f| &f.id.0 == target_feature) {
+            return Err(ModelError::ReferenceInvalidated(format!(
+                "revolve-cut target feature {target_feature} does not exist in this model yet; \
+                 author the target body before the revolve cut"
+            )));
+        }
+    }
+    // CAD-013: a mirror bound to a work plane must name one that exists AND the
+    // persisted plane coordinates must BE that plane's frame — otherwise the
+    // document would claim a derivation it cannot re-check.
+    if let AuthoredParameters::Mirror {
+        plane_origin,
+        plane_normal,
+        plane_feature: Some(plane),
+    } = &parameters
+    {
+        model.work_plane_feature(plane)?;
+        crate::model::workplane::verify_mirror_on_plane(model, *plane_origin, *plane_normal, plane)?;
+    }
+
+    // CAD-013: the work-plane facts only the model can check, refused HERE so a
+    // document can never be written in a state regeneration would later fail on —
+    // an offset that does not derive from its support, or a profile that does not
+    // sit on the plane it names.
+    match &parameters {
+        AuthoredParameters::WorkPlane {
+            origin,
+            normal,
+            offset_mm,
+            support_plane,
+        } => crate::model::workplane::validate_work_plane(
+            model,
+            *origin,
+            *normal,
+            *offset_mm,
+            support_plane.as_deref(),
+        )?,
+        AuthoredParameters::Extrude {
+            profile,
+            vector_mm,
+            plane_feature: Some(plane),
+        }
+        | AuthoredParameters::CutExtrude {
+            profile,
+            vector_mm,
+            plane_feature: Some(plane),
+            ..
+        } => crate::model::workplane::validate_profile_on_plane(
+            model, profile, vector_mm, plane,
+        )?,
+        _ => {}
+    }
 
     let next_index = model
         .features
@@ -670,6 +897,24 @@ pub fn author_feature(
             slot: "tool".into(),
         });
     }
+    if let AuthoredParameters::CutExtrude {
+        ref target_feature, ..
+    } = parameters
+    {
+        feature.inputs.push(FeatureInput {
+            source_feature: FeatureId::from_string(target_feature.clone()),
+            slot: "target".into(),
+        });
+    }
+    if let AuthoredParameters::RevolveCut {
+        ref target_feature, ..
+    } = parameters
+    {
+        feature.inputs.push(FeatureInput {
+            source_feature: FeatureId::from_string(target_feature.clone()),
+            slot: "target".into(),
+        });
+    }
 
     for (role, value) in parameters.parameters() {
         feature.parameters.insert(role, value);
@@ -688,12 +933,15 @@ pub fn author_feature(
 /// authored feature.
 pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredParameters> {
     match operation {
-        PlannedOperation::ExtrudeProfile { profile, vector_mm } => {
-            Some(AuthoredParameters::Extrude {
-                profile: profile.clone(),
-                vector_mm: *vector_mm,
-            })
-        }
+        PlannedOperation::ExtrudeProfile {
+            profile,
+            vector_mm,
+            plane_feature,
+        } => Some(AuthoredParameters::Extrude {
+            profile: profile.clone(),
+            vector_mm: *vector_mm,
+            plane_feature: plane_feature.clone(),
+        }),
         PlannedOperation::CreateCylinder { r_mm, h_mm } => Some(AuthoredParameters::Cylinder {
             r_mm: *r_mm,
             h_mm: *h_mm,
@@ -722,6 +970,17 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
                 tool_feature: tool_feature.clone(),
             })
         }
+        PlannedOperation::CutExtrude {
+            target_feature,
+            profile,
+            vector_mm,
+            plane_feature,
+        } => Some(AuthoredParameters::CutExtrude {
+            target_feature: target_feature.clone(),
+            profile: profile.clone(),
+            vector_mm: *vector_mm,
+            plane_feature: plane_feature.clone(),
+        }),
         PlannedOperation::FilletActive { radius_mm, edges } => Some(AuthoredParameters::Fillet {
             radius_mm: *radius_mm,
             edges: edges.clone(),
@@ -754,16 +1013,31 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
             axis_direction: *axis_direction,
             angle_rad: *angle_rad,
         }),
+        PlannedOperation::RevolveCut {
+            target_feature,
+            profile,
+            axis_origin,
+            axis_direction,
+            angle_rad,
+        } => Some(AuthoredParameters::RevolveCut {
+            target_feature: target_feature.clone(),
+            profile: profile.clone(),
+            axis_origin: *axis_origin,
+            axis_direction: *axis_direction,
+            angle_rad: *angle_rad,
+        }),
         PlannedOperation::HoleActive {
             position,
             direction,
             radius_mm,
             depth_mm,
+            through_all,
         } => Some(AuthoredParameters::Hole {
             position: *position,
             direction: *direction,
             radius_mm: *radius_mm,
             depth_mm: *depth_mm,
+            through_all: *through_all,
         }),
         PlannedOperation::ShellActive {
             thickness_mm,
@@ -801,16 +1075,23 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
         PlannedOperation::MirrorActive {
             plane_origin,
             plane_normal,
+            plane_feature,
         } => Some(AuthoredParameters::Mirror {
             plane_origin: *plane_origin,
             plane_normal: *plane_normal,
+            plane_feature: plane_feature.clone(),
         }),
-        PlannedOperation::CreateWorkPlane { origin, normal } => {
-            Some(AuthoredParameters::WorkPlane {
-                origin: *origin,
-                normal: *normal,
-            })
-        }
+        PlannedOperation::CreateWorkPlane {
+            origin,
+            normal,
+            offset_mm,
+            support_plane,
+        } => Some(AuthoredParameters::WorkPlane {
+            origin: *origin,
+            normal: *normal,
+            offset_mm: *offset_mm,
+            support_plane: support_plane.clone(),
+        }),
         PlannedOperation::CreateWorkAxis { origin, direction } => {
             Some(AuthoredParameters::WorkAxis {
                 origin: *origin,

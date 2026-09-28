@@ -12,10 +12,10 @@ validation and export tools into a single integrated environment. Unlike traditi
 CAD applications that separate modeling from analysis, ZylForge keeps everything in
 one place so you never lose context.
 
-The workspace is organized around a **project**. Each project contains one or more
-**documents**, and each document contains a **feature history** — an ordered list of
-operations that define the geometry. You can think of a project as a folder, a document
-as a part, and the feature history as the recipe that builds that part.
+The workspace is organized around a **project**. Each project is a single
+`.zylforge.json` file containing a **feature history** — an ordered list of
+operations that define the geometry. You can think of the project file as the
+part, and the feature history as the recipe that builds it.
 
 When you first launch ZylForge, you see the **Home** screen. From here you can create
 a new project, open an existing one, or import a STEP file. The Home screen also shows
@@ -28,26 +28,21 @@ To create a new project:
 1. Click **File → New Project** or press `Ctrl+N`.
 2. Enter a project name. ZylForge uses lowercase-kebab-case by default (for example,
    `bracket-assembly-v2`).
-3. Choose a save location. ZylForge projects are stored as folders on disk, not in a
-   proprietary database.
+3. Choose a save location. A ZylForge project is a single JSON file on disk
+   (`.zylforge.json`), not a proprietary database.
 4. Click **Create**.
 
-ZylForge creates the project folder with the following structure:
+ZylForge creates the project file:
 
 ```text
-my-project/
-├── zylforge.toml          # project manifest
-├── documents/
-│   └── main.zfdoc         # default document
-├── exports/
-│   └── (exported STEP files go here)
-└── media/
-    └── (screenshots, renders, attachments)
+my-project.zylforge.json     # the project document (schema_version 2)
 ```
 
-The `zylforge.toml` file stores project-level metadata: name, description, author,
-creation date, and any custom tags. You can edit it directly or through the project
-settings panel.
+The project file stores the full envelope: `project_id`, `project_name`,
+timestamps, the native model + fingerprint, viewport, history, measurements, and
+validation records. Writes are atomic (`.tmp` + rename) with a `.bak` fallback,
+and recovery copies land in `recovery/<project_id>.recovery.json`. Recent
+projects are listed in `recent-projects.json`.
 
 ## Navigating the Interface
 
@@ -55,8 +50,8 @@ The workspace has four main regions:
 
 | Region          | Location      | Purpose                                      |
 |-----------------|---------------|----------------------------------------------|
-| Viewport        | Center        | 3D view of the active document's geometry     |
-| Feature Panel   | Left sidebar  | Ordered list of features in the active document |
+| Viewport        | Center        | 3D view of the model's geometry               |
+| Feature Panel   | Left sidebar  | Ordered list of features in the model         |
 | Properties Panel| Right sidebar | Parameters of the selected feature or operation |
 | Status Bar      | Bottom        | Kernel status, measurement readout, notifications |
 
@@ -84,7 +79,7 @@ The viewport also shows:
 
 ### The Feature Panel
 
-The feature panel on the left shows every feature in the active document, in
+The feature panel on the left shows every feature in the model, in
 historical order. Each feature entry shows:
 
 - An icon indicating the feature kind (box, cylinder, extrude, boolean, fillet,
@@ -220,20 +215,13 @@ You can customize the workspace layout:
 - **Dark/Light theme**: Go to **Settings → Appearance**.
 - **Keyboard shortcuts**: Go to **Settings → Keyboard** to remap shortcuts.
 
-ZylForge remembers your layout between sessions. The layout is stored in the project's
-`zylforge.toml` file, so different projects can have different layouts.
+ZylForge remembers your viewport between sessions: camera and zoom are stored in
+the project file's `viewport` field.
 
-## Working with Multiple Documents
+## Working with the Model
 
-A project can contain multiple documents. Each document has its own feature history
-and geometry. To create a new document:
-
-1. Click **File → New Document** or press `Ctrl+Shift+N`.
-2. Enter a document name.
-3. The new document appears in the document tabs at the top of the viewport.
-
-Switch between documents by clicking their tabs. Each document's feature history is
-independent — changes to one document do not affect another.
+A project file holds one native model with its feature history. Work on a second
+design by creating a second project (**File → New Project**).
 
 ## Using the AI Assistant
 
@@ -256,9 +244,8 @@ See the [AI Workflows](/help/tutorials/ai-workflows) tutorial for advanced AI us
 | Shortcut          | Action                          |
 |-------------------|---------------------------------|
 | `Ctrl+N`          | New project                     |
-| `Ctrl+Shift+N`    | New document                    |
 | `Ctrl+O`          | Open project                    |
-| `Ctrl+S`          | Save current document           |
+| `Ctrl+S`          | Save project                    |
 | `Ctrl+I`          | Import STEP                     |
 | `Ctrl+E`          | Export STEP                     |
 | `Ctrl+Z`          | Undo last feature               |
@@ -271,21 +258,20 @@ See the [AI Workflows](/help/tutorials/ai-workflows) tutorial for advanced AI us
 | `Delete`          | Delete selected feature         |
 | `Escape`          | Cancel current operation        |
 
-## Saving and Auto-Save
+## Saving
 
-ZylForge auto-saves your work every 30 seconds. The auto-save indicator appears in
-the status bar. You can also save manually with `Ctrl+S`.
+Saves are atomic: a `.tmp` file is written and renamed, with a `.bak` fallback if
+a write fails mid-way. Recovery copies are kept in `recovery/<project_id>.recovery.json`.
 
-Saved documents are stored as `.zfdoc` files in the project's `documents/` folder.
-These files are JSON-serialised feature histories — they contain the parameters of
-every feature, not the geometry itself. The geometry is always re-derived from the
-feature history by replaying it through the kernel.
+Saved projects are single `.zylforge.json` files. The feature history is stored as
+JSON — the parameters of every feature, not the tessellated geometry. The native
+model state is regenerated from the feature history (`regenerate_native_model`),
+so geometry is always reproducible (given the same kernel version).
 
 This design means:
 
-- Documents are small (typically under 100 KB).
-- Documents are diffable (you can use `git diff` to see what changed).
-- Documents are portable (you can share them without sharing geometry files).
+- Project files are small and diffable (you can use `git diff` to see what changed).
+- Project files are portable (you can share them without extra geometry files).
 - Geometry is always reproducible (given the same kernel version).
 
 ## Troubleshooting Common Issues
@@ -315,15 +301,3 @@ export is empty, try switching to a different body and back.
 - [Parametric Design](/help/tutorials/parametric)
 - [User Guide: Workspace](/help/user-guide/workspace)
 - [User Guide: Projects](/help/user-guide/projects)
-
-## Media Placeholders
-
-- `workspace-overview.png` — Full workspace layout with annotations pointing to each region
-- `workspace-create-project.png` — New project dialog
-- `workspace-feature-panel.png` — Feature panel with annotated entries
-- `workspace-viewport-controls.png` — Viewport with orbit/pan/zoom indicators
-- `workspace-modelling-panel.png` — Modelling Panel in authoring phase
-- `workspace-approval-dialog.png` — Plan approval dialog with summary and approve/reject buttons
-- `workspace-import-step.png` — STEP import dialog
-- `workspace-export-step.png` — STEP export dialog
-- `workspace-keyboard-shortcuts.png` — Keyboard shortcuts overlay

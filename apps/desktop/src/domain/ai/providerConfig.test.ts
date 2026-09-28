@@ -371,6 +371,28 @@ describe("providerConfig store", () => {
     expect(state.invokeMock).toHaveBeenCalledWith("ai_register_provider", expect.any(Object));
   });
 
+  it("refresh registers Local Ollama even when its credential status is NOT_CONFIGURED", async () => {
+    // Regression: Ollama has no renderer-managed credential, so the register
+    // gate must key off the provider kind — otherwise a Settings-configured
+    // model never reaches the kernel and the report reads NOT_CONFIGURED.
+    state.invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "ai_capabilities") return Promise.resolve(REPORT);
+      if (cmd === "credential_status") {
+        const provider = typeof args?.provider === "string" ? args.provider : "unknown";
+        const status = provider === "local-ollama" ? "NOT_CONFIGURED" : "CONFIGURED";
+        return Promise.resolve(JSON.stringify({ provider, profile: "default", status }));
+      }
+      if (cmd === "ai_register_provider")
+        return Promise.resolve(JSON.stringify({ provider: "local-ollama", status: "READY", reason: "Local Ollama provider registered.", model: null }));
+      return Promise.reject(new Error(`unexpected command ${cmd}`));
+    });
+    await useProviderConfigStore.getState().refresh();
+    expect(state.invokeMock).toHaveBeenCalledWith(
+      "ai_register_provider",
+      expect.objectContaining({ request: expect.objectContaining({ provider: "local-ollama" }) }),
+    );
+  });
+
   it("refresh surfaces a registry read failure honestly", async () => {
     state.invokeMock.mockRejectedValueOnce(new Error("ai_capabilities not found"));
     await useProviderConfigStore.getState().refresh();

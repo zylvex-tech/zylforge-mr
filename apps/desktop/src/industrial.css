@@ -2399,6 +2399,154 @@ a.domain-card:hover {
 
 .learning-step-link { text-decoration: none; color: var(--ind-text-1); }
 
+/* ── Learn / My Progress — real completion bars ─────────────────────────── */
+.learn-section { margin: 18px 0; }
+.learn-section > h2 { font-size: 13px; font-weight: 700; color: var(--ind-text-2); margin-bottom: 10px; }
+
+.learn-paths-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+
+.learn-path-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  background: var(--ind-surface-2);
+  border: 1px solid var(--ind-line);
+  border-radius: var(--ind-radius-lg);
+  text-decoration: none;
+  color: var(--ind-text-1);
+}
+.learn-path-card:hover { border-color: var(--ind-accent-dim); }
+
+.learn-path-icon { font-size: 22px; }
+.learn-path-title { font-size: 13px; font-weight: 700; color: var(--ind-text-1); }
+.learn-path-desc { font-size: 11.5px; color: var(--ind-text-3); line-height: 1.45; }
+
+.learn-path-progress { display: flex; flex-direction: column; gap: 5px; }
+
+.learn-progress-bar {
+  height: 7px;
+  background: var(--ind-surface-3, var(--ind-surface-2));
+  border: 1px solid var(--ind-line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.learn-progress-fill {
+  height: 100%;
+  background: var(--ind-accent);
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+.learn-progress-text { font-size: 10.5px; color: var(--ind-text-3); font-family: var(--ind-mono); }
+
+/* My Progress detail panel (Education → EDU-003) */
+.progress-detail { display: flex; flex-direction: column; gap: 4px; }
+.progress-task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.progress-task-list li {
+  padding: 7px 10px;
+  background: var(--ind-surface-2);
+  border: 1px solid var(--ind-line);
+  border-radius: var(--ind-radius-md, 6px);
+  font-size: 12px;
+  color: var(--ind-text-2);
+}
+
+/* Course & lesson authoring panels (Education → EDU-008 / EDU-009) */
+.education-form { display: flex; flex-direction: column; gap: 6px; }
+.education-form .field-label { margin-top: 8px; }
+.education-form input[type="text"],
+.education-form select {
+  padding: 7px 10px;
+  border: 1px solid var(--ind-line-strong);
+  border-radius: var(--ind-radius);
+  background: var(--ind-surface-inset);
+  color: var(--ind-text-1);
+  font-size: 12.5px;
+  max-width: 460px;
+}
+.education-form input:focus,
+.education-form select:focus { outline: 2px solid var(--ind-accent); outline-offset: -1px; }
+.education-form .form-actions { margin-top: 8px; }
+.form-error { color: var(--ind-danger, #f87171); font-size: 11.5px; margin: 6px 0 0; }
+.form-success { color: var(--ind-ok); font-size: 11.5px; margin: 6px 0 0; }
+
+.inline-form select,
+.data-table select {
+  padding: 6px 8px;
+  border: 1px solid var(--ind-line-strong);
+  border-radius: var(--ind-radius);
+  background: var(--ind-surface-inset);
+  color: var(--ind-text-1);
+  font-size: 12px;
+}
+.inline-form select:focus,
+.data-table select:focus { outline: 2px solid var(--ind-accent); outline-offset: -1px; }
+
+.course-module-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 6px;
+  padding: 10px;
+  background: var(--ind-surface-2);
+  border: 1px solid var(--ind-line);
+  border-radius: var(--ind-radius-md, 6px);
+}
+.course-module-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--ind-text-1);
+  cursor: pointer;
+}
+.course-module-option input { accent-color: var(--ind-accent); }
+
+.course-list,
+.lesson-list { display: flex; flex-direction: column; gap: 10px; }
+.course-card {
+  padding: 12px 14px;
+  background: var(--ind-surface-2);
+  border: 1px solid var(--ind-line);
+  border-radius: var(--ind-radius-md, 6px);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.course-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.course-card-title { margin: 0; font-size: 13px; font-weight: 700; color: var(--ind-text-1); }
+.course-card-actions { display: flex; gap: 6px; }
+.course-card-desc { margin: 0; font-size: 11.5px; color: var(--ind-text-3); line-height: 1.45; }
+.course-module-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.module-tag-done { color: var(--ind-ok); border-color: rgba(52, 211, 153, 0.4); }
+
+/* Validation report verdict banner (Education → EDU-016) */
+.fea-verdict {
+  padding: 9px 12px;
+  border: 1px solid var(--ind-line-strong);
+  border-radius: var(--ind-radius-md, 6px);
+  font-size: 12px;
+  line-height: 1.5;
+  margin-bottom: 10px;
+}
+.fea-verdict strong { font-family: var(--ind-mono); margin-right: 6px; }
+.verdict-pass { color: var(--ind-ok); border-color: rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.07); }
+.verdict-fail { color: var(--ind-danger, #f87171); border-color: rgba(248, 113, 113, 0.45); background: rgba(248, 113, 113, 0.07); }
+.verdict-unknown { color: var(--ind-warn); border-color: rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.07); }
+
+.lesson-step-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.lesson-step-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 9px;
+  background: var(--ind-surface-inset);
+  border: 1px solid var(--ind-line);
+  border-radius: var(--ind-radius);
+}
+.lesson-step-text { font-size: 12px; color: var(--ind-text-1); }
+.lesson-step-actions { display: flex; gap: 4px; }
+
 /* ── Legacy hover-only menu kill switch (belt & braces) ─────────────────── */
 .menu-trigger[aria-expanded="false"] + .menu-dropdown { display: none; }
 

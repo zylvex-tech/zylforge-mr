@@ -9,30 +9,34 @@ The AI system consists of:
 
 - **Chat Store** (`chatStore.ts`): Manages conversation state and message history.
 - **AI Engineer** (`AiEngineer.tsx`): Renders the chat interface.
-- **Tool Definitions**: 10 engineering tools registered with the AI.
+- **Tool Definitions**: 26 engineering tools registered with the AI.
 - **System Prompt**: Instructs the AI on its role and capabilities.
 
 ## Provider Integration
 
-ZylForge supports multiple AI providers:
+ZylForge supports three provider types (custom endpoints included):
 
-| Provider   | Models                              | Streaming | Tool Calling |
-|------------|-------------------------------------|-----------|--------------|
-| OpenAI     | GPT-4, GPT-4o                       | Yes       | Yes          |
-| Anthropic  | Claude 3.5 Sonnet, Claude 3 Opus    | Yes       | Yes          |
-| Google     | Gemini Pro                          | Yes       | Yes          |
-| Custom     | Self-hosted or other                | Depends   | Depends      |
+| Provider type           | Credentials                  | Notes                                  |
+|-------------------------|------------------------------|----------------------------------------|
+| `ollama`                | not required                 | Local models                           |
+| `openai-compatible`     | renderer-managed             | Any OpenAI-compatible endpoint + model |
+| `anthropic-compatible`  | renderer-managed             | Any Anthropic-compatible endpoint      |
+
+The model served by each endpoint is whatever the endpoint exposes — the app
+does not hardcode vendor model names.
 
 ### Provider Configuration
 
 ```typescript
-interface AIProviderConfig {
-  provider: "openai" | "anthropic" | "google" | "custom";
+type AIProviderConfiguration = {
+  id: string;
+  displayName: string;
+  type: "ollama" | "openai-compatible" | "anthropic-compatible";
+  endpoint: string;   // HTTP(S) URL
   model: string;
-  apiKey: string;
-  temperature: number;
-  streaming: boolean;
-}
+  credentialStatus: "not_required" | "not_configured" | "configured" | "unknown";
+  enabled: boolean;
+};
 ```
 
 ## Tool Calling Protocol
@@ -61,6 +65,8 @@ Each tool is defined with:
 
 ### Registered Tools
 
+26 tools are registered (`ENGINEERING_TOOLS` in `chatStore.ts`). The base ten:
+
 | Tool                       | Description                              |
 |----------------------------|------------------------------------------|
 | `create_primitive_box`     | Create a box with dimensions             |
@@ -73,6 +79,10 @@ Each tool is defined with:
 | `loft_active`              | Loft between cross-sections              |
 | `sweep_active`             | Sweep profile along a path               |
 | `revolve_active`           | Revolve profile around an axis           |
+
+The remaining 16 cover holes, shells, patterns, mirror, work planes/axes, sphere/
+cone/torus, scale/rotate/offset, sew/clean, and draft angle — see
+[AI Assistant](/help/user-guide/ai).
 
 ## Context Management
 
@@ -104,18 +114,17 @@ Users can attach files to the conversation:
 
 ## System Prompt
 
-The system prompt instructs the AI on its role:
+The system prompt (`SYSTEM_PROMPT` in `chatStore.ts`) instructs the AI on its role.
+Excerpt:
 
 ```text
-You are ZylForge's AI engineering assistant. You help users create, modify,
-and validate 3D geometry using ZylForge's modelling operations.
+You are the ZylForge Socratic engineering gatekeeper. Help the user turn an
+engineering goal into a precise, measurable intent: ask one clarifying question
+at a time, surface missing parameters, and keep every requirement numeric with
+units. ...
 
-You have access to 10 engineering tools. When a user describes geometry in
-natural language, propose the appropriate tool calls. Always wait for
-approval before executing.
-
-You are a Socratic gatekeeper: you help users understand their designs,
-not just create them. Ask clarifying questions when the request is ambiguous.
+Never claim a shape was built until the user approves the tool call and the
+kernel confirms execution.
 ```
 
 ## Socratic Gatekeeper Role
@@ -157,9 +166,3 @@ Common AI errors:
 - [AI Guide: Intent](/help/ai-guide/intent)
 - [AI Guide: Actions](/help/ai-guide/actions)
 - [Product Overview](/help/documentation/product)
-
-## Media Placeholders
-
-- `ai-architecture.png` — AI system architecture
-- `ai-tool-call-flow.png` — Tool calling flowchart
-- `ai-context.png` — Context management diagram

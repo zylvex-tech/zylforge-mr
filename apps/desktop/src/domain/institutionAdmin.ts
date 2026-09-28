@@ -1,14 +1,29 @@
 // Local institution administration — real, local-first. A small zustand store
-// backed by localStorage models learners and their assignment statuses. No
-// server claims are made anywhere in this module; the data lives on this
-// device only.
+// backed by localStorage models learners, their roles, and their assignment
+// statuses. No server claims are made anywhere in this module; the data lives
+// on this device only.
 import { create } from "zustand";
+
+export const LEARNER_ROLES = ["student", "lecturer", "admin"] as const;
+export type LearnerRole = (typeof LEARNER_ROLES)[number];
+
+export const ROLE_LABELS: Record<LearnerRole, string> = {
+  student: "Student",
+  lecturer: "Lecturer",
+  admin: "Admin",
+};
+
+export function isLearnerRole(value: unknown): value is LearnerRole {
+  return typeof value === "string" && (LEARNER_ROLES as readonly string[]).includes(value);
+}
 
 export type Learner = {
   id: string;
   name: string;
   email: string;
   addedAt: number;
+  /** Institution role (EDU-011 role assignment). Legacy entries default to student. */
+  role: LearnerRole;
 };
 
 export type AssignmentStatus = "assigned" | "submitted" | "graded";
@@ -24,8 +39,9 @@ export type Assignment = {
 type InstitutionAdminState = {
   learners: Learner[];
   assignments: Assignment[];
-  addLearner: (name: string, email: string) => Learner;
+  addLearner: (name: string, email: string, role?: LearnerRole) => Learner;
   removeLearner: (learnerId: string) => void;
+  setLearnerRole: (learnerId: string, role: LearnerRole) => void;
   addAssignment: (title: string, dueUnixMs: number) => Assignment;
   removeAssignment: (assignmentId: string) => void;
   setAssignmentStatus: (assignmentId: string, learnerId: string, status: AssignmentStatus) => void;
@@ -33,7 +49,8 @@ type InstitutionAdminState = {
 };
 
 const STORAGE_KEY = "zylforge-institution-admin";
-const MAX_LEARNERS = 500;
+/** Device-local roster cap (NOT a licensed seat count — no license server exists). */
+export const MAX_LEARNERS = 500;
 const MAX_ASSIGNMENTS = 200;
 
 function newId(prefix: string): string {
@@ -52,7 +69,11 @@ function loadPersisted(): Pick<InstitutionAdminState, "learners" | "assignments"
           if (!l || typeof l !== "object") return false;
           const item = l as Partial<Learner>;
           return typeof item.id === "string" && typeof item.name === "string" && typeof item.email === "string";
-        })
+        }).map((l) => ({
+          // Legacy entries (pre-role) persist as students; unknown roles downgrade.
+          ...l,
+          role: isLearnerRole(l.role) ? l.role : "student",
+        }))
       : [];
     const assignments = Array.isArray(value.assignments)
       ? value.assignments.filter((a): a is Assignment => {
@@ -81,12 +102,13 @@ export const useInstitutionAdmin = create<InstitutionAdminState>((set) => ({
   learners: persisted.learners,
   assignments: persisted.assignments,
 
-  addLearner: (name, email) => {
+  addLearner: (name, email, role) => {
     const learner: Learner = {
       id: newId("learner"),
       name: name.trim() || "Unnamed learner",
       email: email.trim() || "local@learner",
       addedAt: Date.now(),
+      role: isLearnerRole(role) ? role : "student",
     };
     set((state) => {
       const learners = [learner, ...state.learners].slice(0, MAX_LEARNERS);
@@ -107,6 +129,16 @@ export const useInstitutionAdmin = create<InstitutionAdminState>((set) => ({
         return { ...a, statuses };
       });
       const next = { learners, assignments };
+      persist(next);
+      return next;
+    });
+  },
+
+  setLearnerRole: (learnerId, role) => {
+    if (!isLearnerRole(role)) return;
+    set((state) => {
+      const learners = state.learners.map((l) => (l.id === learnerId ? { ...l, role } : l));
+      const next = { learners, assignments: state.assignments };
       persist(next);
       return next;
     });

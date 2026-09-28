@@ -1,7 +1,8 @@
 # Kernel Interfaces
 
-This document covers ZylForge's kernel interfaces: Rust API, geometry operations,
-measurement, validation, and security.
+This document covers ZylForge's kernel interfaces: geometry operations,
+measurement, validation, plan/approval security, and release certificates — all
+against the real `zylforge-kernel` API (`crates/kernel`).
 
 ## Overview
 
@@ -13,66 +14,98 @@ API for geometry operations.
 ### Geometry Operations
 
 ```rust
-// Create a box
-let shape = geometry::create_box(100.0, 50.0, 25.0)?;
+// Create a box — crates/kernel/src/geometry/mod.rs
+let shape = geometry::create_box(100.0, 50.0, 25.0)?; // KernelResult<ShapeHandle>
 
-// Boolean subtract
-let result = geometry::boolean_subtract(base, tool)?;
+// STEP bytes for a fresh box (no approval needed for a primitive)
+let bytes = geometry::create_box_step_bytes(100.0, 50.0, 25.0)?;
 
-// Fillet edges
-let result = geometry::fillet_edges(shape, 5.0, &edges)?;
+// Booleans and fillets are methods on ShapeHandle (geometry/occt_ffi.rs)
+let result = shape.boolean_with(BooleanOp::Subtract, &tool)?; // Union | Subtract | Intersect
+let result = shape.fillet_edges(5.0, &selection)?;
 
-// Export STEP
-let bytes = geometry::export_step(shape)?;
+// Approved-operation STEP export (plan/mod.rs) — token-gated
+let step_bytes = plan::export_step_bytes(&approved, &authority)?;
+let written = plan::export_step_bytes_to_path(&approved, &authority, path)?; // atomic, refuses overwrite
 ```
 
 ### Measurement
 
 ```rust
-// Volume
-let volume = measurement::volume(&shape)?;
+// Per-shape magnitudes are methods on ShapeHandle
+let volume = shape.volume_mm3();      // f64, infallible
+let watertight = shape.is_watertight(); // bool
 
-// Surface area
-let area = measurement::surface_area(&shape)?;
+// measurement/mod.rs constructs a measurement VALUE from a measured number
+// (it does not scan a shape):
+let area = measurement::surface_area(area_mm2, None);
 
-// Topology digest
-let digest = geometry::topology_summary(&shape).topology_digest;
+// Topology digest over stable descriptors — input is the isolated-parser
+// ShapeData, output carries `.topology_digest: String`
+let digest = geometry::topology_summary(&shape_data).topology_digest;
 ```
 
 ### Validation
 
-```rust
-// Validate
-let report = validation::validate(&shape, &constraints)?;
-
-// Check watertightness
-let watertight = validation::is_watertight(&shape)?;
-```
-
-### Security
+Constraint rules live in `constraint.rs`; evaluate them against facts:
 
 ```rust
-// Create approval token
-let token = security::create_approval_token(&plan, &key)?;
+use zylforge_kernel::constraint::ConstraintEvaluator;
 
-// Verify approval token
-let valid = security::verify_approval_token(&token, &plan, &key)?;
-
-// Sign release certificate
-let cert = security::sign_release(&payload, &private_key)?;
+let evaluation = ConstraintEvaluator::evaluate(&constraints, &facts);
+// EvaluationSet — per-constraint satisfied / violated statuses
 ```
+
+There is no `validation` module in the kernel — watertightness is the
+`shape.is_watertight()` method above, and gate verdicts are exposed at the IPC
+layer as `gate_evaluate` / `constraint_evaluate` (see
+[ZylForge API](/help/api/zylforge-api)).
+
+### Plan and Approval Security
+
+```rust
+// plan/mod.rs — approve and verify without executing anything
+plan::authorize_plan(&mut plan, &authority)?;            // signs the approval token into the plan
+plan::verify_approved(&approved, &authority)?;           // fail-closed check, no side effects
+```
+
+Execution/export paths re-verify the token internally (defence in depth) — the
+command layer passes `ApprovedOperation` payloads produced by `authorize_plan`
+only (see `execute_geometry_operation` and `export_geometry_operation`).
+
+### Release Certificates
+
+```rust
+// release.rs — Ed25519, offline, no network/clock/secret on verification
+let cert = release::issue_release_certificate(
+    private_pkcs8, certificate_id, project_id, model_fingerprint,
+    step_bytes, approver, constraints, issued_at,
+)?; // Result<ReleaseCertificate, ReleaseKeyError>
+
+let verdict = release::verify_release_certificate(
+    trusted_public_key_hex, &cert, step_bytes,
+); // ReleaseVerdict — authentic / tampered / untrusted-key / wrong-document / …
+```
+
+The shop-floor binary wrapping this is `zylforge-verify`
+(`crates/release-verifier`).
 
 ## Error Handling
 
-The kernel uses `Result<T, KernelError>`:
+The kernel uses `Result<T, KernelError>` (`error.rs`):
 
 ```rust
 pub enum KernelError {
-    GeometryError(String),
-    ValidationError(String),
-    SecurityError(String),
-    IoError(String),
+    Geometry(String),
+    Planning(String),
+    UnauthorizedExecution(String),
+    AiInference(String),
+    SyncConflict(String),
+    Io(std::io::Error),
+    Serialization(serde_json::Error),
 }
+
+pub type KernelResult<T> = Result<T, KernelError>;
 ```
 
 ## Thread Safety
@@ -85,8 +118,3 @@ shapes.
 - [ZylForge API](/help/api/zylforge-api)
 - [Frontend APIs](/help/api/frontend-apis)
 - [Engineering Documentation](/help/documentation/engineering)
-
-## Media Placeholders
-
-- `kernel-api.png` — Kernel API overview
-- `kernel-modules.png` — Kernel module structure

@@ -310,46 +310,49 @@ ZylForge categorises validation errors by severity:
 
 ## Automated CI Validation
 
-ZylForge can run validation in a CI/CD pipeline using the `zylforge-verify` tool:
+ZylForge has no headless constraint-validation CLI — constraint evaluation runs
+in the app (`constraint_evaluate` / `measure_constraints` / `gate_evaluate`).
+What CI can gate on is release authenticity with the `zylforge-verify` tool:
 
 ```bash
-zylforge-verify --document part.zfdoc --constraints constraints.toml
-```
-
-The tool outputs:
-
-```text
-VALIDATION REPORT
-═════════════════
-watertight: PASS
-volume_min: PASS (125,000 mm³ ≥ 1000 mm³)
-volume_max: PASS (125,000 mm³ ≤ 200,000 mm³)
-face_count: PASS (6 faces ≤ 100)
-
-RESULT: 4/4 PASSED
-EXIT CODE: 0
+cargo build --release -p zylforge-verify
+./target/release/zylforge-verify --key release.pub --certificate cert.json --step part.stp
+echo $?   # 0 = authentic; anything else = do not machine
 ```
 
 Exit codes:
 
-- `0`: All checks passed.
-- `1`: One or more checks failed.
-- `2`: Verification error.
+- `0`: authentic — safe to machine.
+- `10`: signed by an untrusted key.
+- `11`: signature invalid (certificate altered).
+- `12`: certificate genuine, wrong STEP file.
+- `13`: unsupported certificate version.
+- `14`: malformed certificate or key.
+- `2`: usage error.
 
 ## Custom Rules
 
-You can define custom validation rules in the project's `zylforge.toml` file:
+Custom validation rules are **authored in the app** and persisted with the
+workspace — there is no project TOML file. Each rule is a typed constraint
+(quantity + operator + bound) plus its kernel-grammar expression:
 
-```toml
-[validation]
-rules = [
-  { name = "watertight", expr = "watertight = true" },
-  { name = "volume_range", expr = "volume_mm3 >= 1000 && volume_mm3 <= 200000" },
-  { name = "min_wall", expr = "bbox_z_mm >= 5" },
-]
+```typescript
+// domain/authoredConstraintSet.ts — persisted form
+type PersistedConstraint = {
+  id: string;
+  quantity: string;      // e.g. a canonical engineering quantity
+  operator: string;      // comparison operator
+  value: string;
+  unit: string;          // canonical unit for the quantity
+  constraint_type: string;
+  // … plus the kernel expression string
+};
 ```
 
-Custom rules use the same expression syntax as the built-in constraints.
+Re-running a set sends the rebuilt `TypedConstraint` payloads to
+`measure_constraints`; the kernel re-parses every expression
+(`ConstraintBound::from_expression`), so a stale or tampered rule evaluates to
+UNKNOWN / VIOLATED honestly — never a fabricated pass.
 
 ## Reporting
 
@@ -368,14 +371,3 @@ See the [Validation Tutorial](/help/tutorials/validation) for details on each fo
 - [Exporting Tutorial](/help/tutorials/exporting)
 - [Troubleshooting: Validation](/help/troubleshooting/validation)
 - [User Guide: Validation](/help/user-guide/validation)
-
-## Media Placeholders
-
-- `geomval-topology-checks.png` — Topology check results
-- `geomval-edge-connectivity.png` — Edge connectivity visualization
-- `geomval-watertightness.png` — Watertightness check with free edges highlighted
-- `geomval-volume-verification.png` — Volume verification comparison
-- `geomval-brep-integrity.png` — B-Rep integrity check results
-- `geomval-pipeline.png` — Validation pipeline architecture diagram
-- `geomval-error-taxonomy.png` — Error severity classification
-- `geomval-ci-output.png` — CI validation output

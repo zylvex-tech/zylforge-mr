@@ -187,7 +187,7 @@ export function serializeGovernanceDoc(policy: SafetyPolicy, records: AuditRecor
   return JSON.stringify({ schema_version: 1, policy, audit: { records } });
 }
 
-type IntegrityState = "unknown" | "verified" | "broken";
+export type IntegrityState = "unknown" | "empty" | "verified" | "broken";
 
 /**
  * The two guarantees the audit chain offers, reported separately because they are
@@ -242,9 +242,28 @@ export function parseAuditVerification(raw: unknown): AuditVerification {
   };
 }
 
+/**
+ * Badge state derived from a verification (D-02). `verified` requires an intact
+ * chain AND a real, non-zero count of records that passed signature checks:
+ *
+ * - a 0-record chain is `empty` — consistency over nothing is vacuously true
+ *   and must never render as a green VERIFIED badge;
+ * - a missing count (no signing key, or the authenticity pass failed) is
+ *   `unknown` — there is nothing cryptographically verified to claim.
+ */
+export function auditIntegrityState(v: AuditVerification): IntegrityState {
+  if (!v.structuralIntegrity || (v.forged ?? 0) > 0) return "broken";
+  if (!v.keyAvailable || v.total === null) return "unknown";
+  if (v.total === 0) return "empty";
+  return "verified";
+}
+
 /** One-line, honest summary for the governance console. */
 export function auditVerificationLabel(v: AuditVerification): string {
   if (!v.structuralIntegrity) return "Chain broken — a record was altered, deleted, or reordered.";
+  // D-02: an empty chain has nothing to verify — say so instead of
+  // "Verified — all 0 records cryptographically signed."
+  if (v.total === 0) return "No records yet — nothing to verify.";
   if (!v.keyAvailable) {
     return "Structure intact. No signing key on this platform, so records are not cryptographically bound.";
   }
@@ -368,13 +387,12 @@ export const useGovernance = create<GovernanceStore>((set, get) => ({
     try {
       const raw = await invokeCommand<string>("institution_audit_verify");
       const verification = parseAuditVerification(raw);
-      // "verified" requires BOTH an intact structure and no failed signature. A
-      // chain with legacy unsigned records is reported as verified structurally,
-      // with the shortfall spelled out in the label rather than hidden.
-      const integrity: IntegrityState =
-        !verification.structuralIntegrity || (verification.forged ?? 0) > 0
-          ? "broken"
-          : "verified";
+      // D-02: "verified" requires an intact chain, no failed signature, AND a
+      // non-zero record count that actually passed the checks — an empty chain
+      // reads "No records yet", a missing count reads "unverified", and the
+      // detail label spells out which guarantee (structure vs. signatures)
+      // holds rather than rounding up to green.
+      const integrity = auditIntegrityState(verification);
       set({ integrity, verification, lastError: null });
     } catch (error) {
       set({ integrity: "unknown", verification: null, lastError: errorMessage(error) });

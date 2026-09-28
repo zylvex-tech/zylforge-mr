@@ -11,7 +11,7 @@
     "prepare:sidecar:release": "node scripts/prepare-sidecar.mjs --release",
     "preview": "vite preview",
     "tauri": "tauri",
-    "test": "vitest run --pool=threads --maxWorkers=1 --fileParallelism=false"
+    "test": "node ./node_modules/vitest/vitest.mjs run --pool=threads --maxWorkers=1 --fileParallelism=false"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.0.0",

@@ -10,13 +10,17 @@ import { onCommand } from "../domain/commandBus";
 import { buildNativeRecoverySnapshot, parseNativeRecoverySnapshots, type NativeRecoverySnapshot } from "../domain/nativeRecovery";
 import {
   buildMeasurementRecords,
+  buildNativeProjectDocument,
   buildProjectDocument,
   buildValidationRecords,
   defaultProjectPath,
+  parsePersistedSketch,
   parsePersistedWorkbenchState,
   parseProjectViewportState,
   restoreProjectRecords,
 } from "../domain/projectDocument";
+import { useOptionalSketch } from "../contexts/SketchContext";
+import type { SketchDocument } from "./engineering/SketchCanvas";
 import { parseProjectOpenResult, parseProjectOperationError, projectErrorMessage, projectSourceNeedsConfirmation } from "../domain/projectOpen";
 import { validateStepUpload } from "../domain/uploadValidation";
 import { liveControlState, parseAiCapabilities, textIntentSummary, voiceControlState } from "../domain/aiCapabilities";
@@ -26,7 +30,7 @@ import { pushNotification } from "../domain/notifications";
 import { isTauriRuntime } from "../domain/ai/runtime";
 import { nativeProjectFileDialogService, unavailableProjectFileDialogService } from "../domain/projectFileDialog";
 import { MACHINE_PROFILES } from "../domain/machining";
-import { materialById } from "../domain/materials";
+import { materialById, massForVolume } from "../domain/materials";
 import {
   currentPlan,
   exportableOperation,
@@ -70,6 +74,7 @@ type StepViewerProps = {
 };
 
 function StepViewer({ autoLoadSample = false }: StepViewerProps) {
+  const { currentSketch, setCurrentSketch } = useOptionalSketch() ?? { currentSketch: null, setCurrentSketch: () => {} };
   const [loadedShape, setLoadedShape] = useState<ShapeResult | null>(null);
   const [recentRefreshToken, setRecentRefreshToken] = useState(0);
   const [recentOpenPath, setRecentOpenPath] = useState<string | null>(null);
@@ -77,6 +82,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
   const viewportRef = useRef<ViewportHandle>(null);
   const location = useLocation();
   const navigate = useNavigate();
+  const [newProjectRequested, setNewProjectRequested] = useState(false);
   useEffect(() => {
     const $ = <T extends HTMLElement>(sel: string): T => {
       const el = document.querySelector<T>(sel);
@@ -176,6 +182,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
 
     let lastShape: ShapeResult | null = null;
     let lastSourcePath: string | null = null;
+    let isNativeProject = false;
     let currentProjectId: string | undefined;
     let currentProjectName: string | undefined;
     let currentProjectCreatedAt: string | undefined;
@@ -183,6 +190,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     let pendingChangedSource: string | null = null;
     let pendingChangedProjectPath: string | null = null;
     let pendingChangedViewportState: ViewportState | undefined;
+    let pendingChangedSketch: SketchDocument | null = null;
     let pendingChangedProjectId: string | undefined;
     let pendingChangedProjectName: string | undefined;
     let pendingChangedProjectCreatedAt: string | undefined;
@@ -240,10 +248,15 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         currentProjectName = undefined;
         currentProjectCreatedAt = undefined;
         setViewportState(undefined);
+        // A fresh (non-project-preserving) load replaces the document being
+        // worked on; its predecessor's sketch must not survive to be saved into
+        // whatever is saved next.
+        setCurrentSketch(null);
       }
       geometryBadges.replaceChildren();
       setBadge(geometryBadges, "Parsing…", "warn");
       saveProjectBtn.disabled = true;
+      isNativeProject = false;
       opTiming.textContent = "";
       try {
         const raw = await invoke<string>("load_step_file", { path });
@@ -297,6 +310,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         currentProjectName = undefined;
         currentProjectCreatedAt = undefined;
         setViewportState(undefined);
+        setCurrentSketch(null);
         setLoadedShape(null);
         saveProjectBtn.disabled = true;
         renderDfmEmpty();
@@ -314,9 +328,11 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       currentProjectName = undefined;
       currentProjectCreatedAt = undefined;
       setViewportState(undefined);
+      setCurrentSketch(null); // the bundled sample is not this session's sketch
       geometryBadges.replaceChildren();
       setBadge(geometryBadges, "Loading bundled sample…", "warn");
       saveProjectBtn.disabled = true;
+      isNativeProject = false;
       opTiming.textContent = "";
       try {
         const raw = await invoke<string>("load_sample_model");
@@ -369,9 +385,11 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       currentProjectName = undefined;
       currentProjectCreatedAt = undefined;
       setViewportState(undefined);
+      setCurrentSketch(null); // an upload starts a fresh, unsaved document
       geometryBadges.replaceChildren();
       setBadge(geometryBadges, `Uploading ${file.name}…`, "warn");
       saveProjectBtn.disabled = true;
+      isNativeProject = false;
       opTiming.textContent = "";
       try {
         const buffer = await file.arrayBuffer();
@@ -412,14 +430,63 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         log("save_project", "desktop runtime required; browser preview cannot write project files", "warn");
         return;
       }
-      if (!lastShape || !lastSourcePath) {
-        log("save_project", "load and verify a STEP model before saving a project", "warn");
-        return;
-      }
 
       const projectPath = projectPathInput.value.trim();
       if (!projectPath) {
         log("save_project", "a project path is required", "warn");
+        return;
+      }
+
+      if (isNativeProject) {
+        // ── Native ZylForge model save ──────────────────────────────────
+        // Obtain the authoritative v3 model definition from the Rust kernel
+        // and embed it in the project envelope. No external STEP file is needed.
+        const oldText = saveProjectBtn.textContent;
+        saveProjectBtn.disabled = true;
+        saveProjectBtn.textContent = "Saving…";
+        const t0 = performance.now();
+        try {
+          const nativeModelJson = await invoke<string>("submission_model_document");
+          const document = buildNativeProjectDocument({
+            nativeModelJson,
+            projectId: currentProjectId,
+            projectName: currentProjectName ?? "Untitled Native Project",
+            savedAt: new Date().toISOString(),
+            volumeMm3: lastShape?.volume_mm3 ?? 0,
+            areaMm2: lastShape?.area_mm2 ?? 0,
+            faceCount: lastShape?.face_count ?? 0,
+            edgeCount: lastShape?.edge_count ?? 0,
+            isWatertight: lastShape?.is_watertight ?? false,
+            viewportState,
+            sketch: currentSketch ?? undefined,
+          });
+          await invoke("save_project_file", { path: projectPath, document });
+          const persisted = JSON.parse(document) as Record<string, unknown>;
+          currentProjectId = typeof persisted.project_id === "string" ? persisted.project_id : currentProjectId;
+          currentProjectName = typeof persisted.project_name === "string" ? persisted.project_name : currentProjectName;
+          currentProjectCreatedAt = typeof persisted.created_at === "string" ? persisted.created_at : currentProjectCreatedAt;
+          if (currentProjectId) await invoke("clear_recovery_snapshot", { projectId: currentProjectId });
+          const ms = performance.now() - t0;
+          log("save_project", `saved native project ${projectPath}`, "ok", ms);
+          opTiming.textContent = `Native project saved in ${ms.toFixed(0)} ms`;
+          lastOp.textContent = `Last operation: native project save · ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`;
+          setRecentRefreshToken((value) => value + 1);
+        } catch (e) {
+          const ms = performance.now() - t0;
+          const msg = String(e);
+          log("save_project", msg, "err", ms);
+          opTiming.textContent = "Project not saved — see Logs";
+          activateTab("logs");
+        } finally {
+          saveProjectBtn.disabled = false;
+          saveProjectBtn.textContent = oldText;
+        }
+        return;
+      }
+
+      // ── Imported STEP project save (existing flow) ──────────────────────
+      if (!lastShape || !lastSourcePath) {
+        log("save_project", "load and verify a STEP model before saving a project", "warn");
         return;
       }
 
@@ -436,6 +503,9 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         projectName: currentProjectName,
         createdAt: currentProjectCreatedAt,
         viewportState,
+        // G1-05: the sketch document travels with STEP projects too — the save
+        // path must not silently drop it.
+        sketch: currentSketch ?? undefined,
         // Phase 7: persist the real kernel-backed measurement + validation
         // records so the project carries durable engineering truth. The native
         // save layer stamps the authoritative source fingerprint onto them.
@@ -488,14 +558,96 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         projectPathInput.value = result.projectPath;
         const doc = result.projectDocument;
         const restoredViewportState = parseProjectViewportState({ viewport: doc?.viewport, selection: doc?.selection });
+        // The stored sketch is re-validated here once and used by whichever open
+        // path (native, STEP, or confirmation banner) proceeds below.
+        const restoredSketch = parsePersistedSketch(doc?.sketch);
         const restoredProjectId = typeof doc?.project_id === "string" ? doc.project_id : undefined;
         const restoredProjectName = typeof doc?.project_name === "string" ? doc.project_name : undefined;
         const restoredProjectCreatedAt = typeof doc?.created_at === "string" ? doc.created_at : undefined;
         setRecentRefreshToken((value) => value + 1);
+
+        if (result.nativeModel) {
+          // ── Native ZylForge project open ─────────────────────────────
+          // The project carries an embedded v3 model definition. Regenerate
+          // real OCCT geometry through the kernel instead of loading a STEP file.
+          const t0 = performance.now();
+          geometryBadges.replaceChildren();
+          // G1-03: a model-fingerprint mismatch is surfaced, not silently
+          // tolerated — warn before regeneration. The model still opens so the
+          // user is never locked out of their own file (native has no external
+          // source to confirm-against, unlike the STEP flow's confirmation gate).
+          if (result.sourceStatus === "mismatch") {
+            changedProjectFile.textContent = result.projectPath;
+            changedProjectBanner.querySelector<HTMLElement>("[data-project-warning]")!.textContent =
+              "model fingerprint does not match its contents — the file may be tampered with or corrupted";
+            changedProjectBanner.hidden = false;
+            log(
+              "open_project",
+              "native model fingerprint mismatch — stored fingerprint disagrees with the recomputed content hash",
+              "warn",
+            );
+          }
+          setBadge(geometryBadges, "Regenerating native model…", "warn");
+          saveProjectBtn.disabled = true;
+          opTiming.textContent = "";
+          try {
+            const nativeModelJson = JSON.stringify(result.nativeModel);
+            const shapeRaw = await invoke<string>("regenerate_native_model", { nativeModel: nativeModelJson });
+            const shape = parseShapeResult(shapeRaw);
+            lastShape = shape;
+            lastSourcePath = null;
+            isNativeProject = true;
+            setLoadedShape(shape);
+            publishLoadedShape(shape);
+            currentProjectId = restoredProjectId;
+            currentProjectName = restoredProjectName;
+            currentProjectCreatedAt = restoredProjectCreatedAt;
+            setViewportState(restoredViewportState);
+            // G1-05: restore the project's sketch document. The stored value was
+            // re-validated above — raw JSON from disk is never trusted — and a
+            // project without a sketch clears any leftover document, so a later
+            // save cannot carry a stale sketch into this project.
+            setCurrentSketch(restoredSketch ?? null);
+            if (doc?.sketch && !restoredSketch) {
+              log("open_project", "the project's sketch document is malformed and was not restored", "warn");
+            }
+            saveProjectBtn.disabled = false;
+            const ms = performance.now() - t0;
+            renderShape(shape, ms);
+            setBadge(geometryBadges, "Native model regenerated — real OCCT geometry", "ok");
+            log("open_project", `native model regenerated — V=${fmt(shape.volume_mm3)} mm³`, "ok", ms);
+            opTiming.textContent = `Regenerated in ${ms.toFixed(0)} ms`;
+            lastOp.textContent = `Last operation: native project open · ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`;
+          } catch (e) {
+            const ms = performance.now() - t0;
+            const msg = projectErrorMessage(parseProjectOperationError(e));
+            geometryBadges.replaceChildren();
+            setBadge(geometryBadges, "Native regeneration failed — see Logs", "err");
+            geometryOutput.innerHTML = `<span class="j-null">${escapeHtml(msg)}</span>`;
+            log("open_project", msg, "err", ms);
+            opTiming.textContent = `Failed after ${ms.toFixed(0)} ms`;
+            lastShape = null;
+            lastSourcePath = null;
+            isNativeProject = false;
+            currentProjectId = undefined;
+            currentProjectName = undefined;
+            currentProjectCreatedAt = undefined;
+            setViewportState(undefined);
+            setCurrentSketch(null);
+            setLoadedShape(null);
+            saveProjectBtn.disabled = true;
+            renderDfmEmpty();
+          }
+          return;
+        }
+
+        // ── Imported STEP project open (existing flow) ──────────────────
+        isNativeProject = false;
         if (projectSourceNeedsConfirmation(result)) {
           pendingChangedSource = result.sourcePath;
           pendingChangedProjectPath = result.projectPath;
           pendingChangedViewportState = restoredViewportState;
+          pendingChangedSketch = restoredSketch ?? null;
           pendingChangedProjectId = restoredProjectId;
           pendingChangedProjectName = restoredProjectName;
           pendingChangedProjectCreatedAt = restoredProjectCreatedAt;
@@ -513,6 +665,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         currentProjectName = restoredProjectName;
         currentProjectCreatedAt = restoredProjectCreatedAt;
         setViewportState(restoredViewportState);
+        setCurrentSketch(restoredSketch ?? null);
         const loaded = await loadStep(result.sourcePath, false, true);
         if (loaded) {
           projectPathInput.value = result.projectPath;
@@ -562,12 +715,14 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       const source = pendingChangedSource;
       const project = pendingChangedProjectPath;
       const restoredViewportState = pendingChangedViewportState;
+      const restoredSketch = pendingChangedSketch;
       const restoredProjectId = pendingChangedProjectId;
       const restoredProjectName = pendingChangedProjectName;
       const restoredProjectCreatedAt = pendingChangedProjectCreatedAt;
       pendingChangedSource = null;
       pendingChangedProjectPath = null;
       pendingChangedViewportState = undefined;
+      pendingChangedSketch = null;
       pendingChangedProjectId = undefined;
       pendingChangedProjectName = undefined;
       pendingChangedProjectCreatedAt = undefined;
@@ -577,6 +732,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         currentProjectName = restoredProjectName;
         currentProjectCreatedAt = restoredProjectCreatedAt;
         setViewportState(restoredViewportState);
+        setCurrentSketch(restoredSketch);
         void loadStep(source, false, true).then((loaded) => {
           if (loaded && project) projectPathInput.value = project;
         });
@@ -586,6 +742,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       pendingChangedSource = null;
       pendingChangedProjectPath = null;
       pendingChangedViewportState = undefined;
+      pendingChangedSketch = null;
       pendingChangedProjectId = undefined;
       pendingChangedProjectName = undefined;
       pendingChangedProjectCreatedAt = undefined;
@@ -729,9 +886,10 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       });
 
       // 4. Volume / cost estimate with the default material (6061-T6).
+      // massForVolume returns grams → ÷1000 for kg (grams-as-kg was a 1000× error).
       const material = materialById(DEFAULT_MATERIAL_ID);
       const volumeCm3 = shape.volume_mm3 / 1000;
-      const massKg = material ? volumeCm3 * material.density_g_cm3 : null;
+      const massKg = material ? massForVolume(material, volumeCm3) / 1000 : null;
       const costPerKg = material ? COST_TIER_PER_KG[material.cost_tier] ?? 10 : null;
       const costEstimate = massKg !== null && costPerKg !== null ? massKg * costPerKg : null;
       const costValue =
@@ -965,10 +1123,11 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         const shape = parseShapeResult(raw);
         lastShape = shape;
         lastSourcePath = null; // created geometry, not a saved-project source file
+        isNativeProject = true; // kernel-created geometry is a native model
         setLoadedShape(shape);
         publishLoadedShape(shape);
         pathInput.value = `kernel-created · ${shape.source_file}`;
-        saveProjectBtn.disabled = true; // no source .step exists until it is exported
+        saveProjectBtn.disabled = false; // native projects can always be saved
         const ms = performance.now() - t0;
         renderShape(shape, ms);
         setBadge(geometryBadges, "Created by kernel — real OCCT geometry, not a saved project", "warn");
@@ -1157,6 +1316,82 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     function onOpenProjectClick() {
       void openProject();
     }
+    async function onNewProjectRequest(): Promise<void> {
+      if (!isTauri) {
+        log(
+          "new_project",
+          "desktop runtime required to reset the engineering session",
+          "warn",
+        );
+        return;
+      }
+
+      setNewProjectRequested(true);
+
+      try {
+        await invoke("reset_engineering_session");
+
+        // Project identity and source state.
+        lastShape = null;
+        lastSourcePath = null;
+        isNativeProject = false;
+        currentProjectId = undefined;
+        currentProjectName = undefined;
+        currentProjectCreatedAt = undefined;
+        lastIntent = null;
+
+        // Deferred project-change state belongs to the previous session.
+        pendingChangedSource = null;
+        pendingChangedProjectPath = null;
+        pendingChangedViewportState = undefined;
+        pendingChangedSketch = null;
+        pendingChangedProjectId = undefined;
+        pendingChangedProjectName = undefined;
+        pendingChangedProjectCreatedAt = undefined;
+
+        // Starting a new project dismisses recovery UI but does not delete the
+        // recovery snapshot. Explicit discard remains a separate user action.
+        pendingRecovery = null;
+        recoveryBanner.hidden = true;
+        changedProjectBanner.hidden = true;
+
+        // Clear project/source controls.
+        pathInput.value = "";
+        projectPathInput.value = "";
+        saveProjectBtn.disabled = true;
+
+        // Clear renderer and shared geometry state.
+        viewportRef.current?.clearSelection();
+        setViewportState(undefined);
+        setCurrentSketch(null);
+        setLoadedShape(null);
+        publishLoadedShape(null);
+
+        // Clear modelling-operation state from the previous project.
+        opState = initialOperationState;
+        renderOpState();
+
+        // Clear geometry-derived engineering presentation.
+        geometryBadges.replaceChildren();
+        geometryOutput.replaceChildren();
+        renderDfmEmpty();
+
+        opTiming.textContent = "";
+        lastOp.textContent = "Last operation: new project";
+
+        log(
+          "new_project",
+          "created clean unsaved engineering session",
+          "ok",
+        );
+      } catch (error) {
+        log(
+          "new_project",
+          `could not reset engineering session: ${String(error)}`,
+          "err",
+        );
+      }
+    }
     function onRecoverClick() {
       const snapshot = pendingRecovery;
       if (!snapshot) return;
@@ -1255,6 +1490,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     parseBtn.addEventListener("click", onParseClick);
     saveProjectBtn.addEventListener("click", onSaveProjectClick);
     openProjectBtn.addEventListener("click", onOpenProjectClick);
+    window.addEventListener("zylforge:new-project", onNewProjectRequest);
     copyBtn.addEventListener("click", onCopyClick);
     recoverBtn.addEventListener("click", onRecoverClick);
     dismissRecoveryBtn.addEventListener("click", onDismissRecoveryClick);
@@ -1360,14 +1596,16 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
             projectPathInput.value = defaultProjectPath(pendingRecovery.sourcePath);
             recoveryBanner.hidden = false;
             recoveryBanner.querySelector<HTMLElement>("[data-recovery-file]")!.textContent = pendingRecovery.sourceFile;
-          } else if (autoLoadSample) {
+          } else if (autoLoadSample && !newProjectRequested) {
             log("init", "auto-loading bundled sample solid for the workbench", "info");
             void loadSample();
           }
+          setNewProjectRequested(false);
         })
         .catch((error) => {
           log("recovery", `native recovery enumeration failed: ${String(error)}`, "err");
-          if (autoLoadSample) void loadSample();
+          if (autoLoadSample && !newProjectRequested) void loadSample();
+          setNewProjectRequested(false);
         });
     }
 
@@ -1398,6 +1636,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       parseBtn.removeEventListener("click", onParseClick);
       saveProjectBtn.removeEventListener("click", onSaveProjectClick);
       openProjectBtn.removeEventListener("click", onOpenProjectClick);
+      window.removeEventListener("zylforge:new-project", onNewProjectRequest);
       copyBtn.removeEventListener("click", onCopyClick);
       recoverBtn.removeEventListener("click", onRecoverClick);
       dismissRecoveryBtn.removeEventListener("click", onDismissRecoveryClick);
@@ -1420,6 +1659,13 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
 
   useEffect(() => {
     const action = new URLSearchParams(location.search).get("zf_action");
+
+    if (action === "new") {
+      window.dispatchEvent(new Event("zylforge:new-project"));
+      navigate(location.pathname, { replace: true });
+      return;
+    }
+
     const targets: Record<string, string> = {
       "open-project": "#project-path",
       "save-project": "#save-project-btn",
@@ -1526,6 +1772,9 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       }),
       onCommand("geometry:discard", () => {
         document.querySelector<HTMLButtonElement>("#discard-op-btn")?.click();
+      }),
+      onCommand("project:new", () => {
+        window.dispatchEvent(new Event("zylforge:new-project"));
       }),
       onCommand("project:save", () => {
         // If no project path is set, open Save As dialog

@@ -214,6 +214,34 @@ impl AiRuntime {
         }
     }
 
+    /// Register or replace the local (Ollama) provider with a
+    /// Settings-configured endpoint + model. A local server has no OS
+    /// credential, so the desktop shell pushes this whenever the user saves
+    /// the Local Ollama provider — otherwise the registry keeps the built-in
+    /// default model and the report reads NOT_CONFIGURED even though the user
+    /// configured one. Keeps `config.local` in sync so the streaming worker
+    /// builds local requests from the same host/model/timeout.
+    #[cfg(feature = "cloud-http")]
+    pub fn register_local_provider(&mut self, cfg: config::LocalProviderConfig) {
+        use providers::LocalProvider;
+        use transport::{HttpTransport, ReqwestTransport};
+
+        let transport: Arc<dyn HttpTransport> = match ReqwestTransport::new() {
+            Ok(t) => Arc::new(t),
+            Err(e) => {
+                log::warn!("[ai] could not initialize HTTP transport: {e}");
+                return;
+            }
+        };
+        self.registry.register_or_replace(Arc::new(LocalProvider::new(
+            cfg.clone(),
+            true,
+            transport,
+        )));
+        self.config.local = cfg;
+        self.config.local_enabled = true;
+    }
+
     /// Register a raw provider (tests / advanced use). Does not touch config.
     pub fn register_provider(&mut self, provider: Arc<dyn provider::AiProvider>) {
         self.registry.register_or_replace(provider);
@@ -328,6 +356,29 @@ mod tests {
             .iter()
             .any(|s| s.descriptor.kind == provider::ProviderKind::Template
                 && s.availability.is_ready()));
+    }
+
+    /// A Settings-configured Ollama endpoint/model must replace the built-in
+    /// default in the registry (regression: the desktop's registration gate
+    /// used to skip credential-free providers, so a saved model never landed).
+    #[cfg(feature = "cloud-http")]
+    #[test]
+    fn register_local_provider_swaps_in_the_configured_model() {
+        let mut runtime = AiRuntime::from_config(AiConfig::default());
+        runtime.register_local_provider(config::LocalProviderConfig {
+            host: "http://127.0.0.1:11434".into(),
+            model: "commissioning-test-model".into(),
+            timeout_secs: 90,
+        });
+        let status = runtime
+            .provider_statuses()
+            .into_iter()
+            .find(|s| s.descriptor.kind == provider::ProviderKind::Local)
+            .expect("local provider must be registered after register_local_provider");
+        assert_eq!(
+            status.descriptor.model.as_deref(),
+            Some("commissioning-test-model")
+        );
     }
 
     #[test]

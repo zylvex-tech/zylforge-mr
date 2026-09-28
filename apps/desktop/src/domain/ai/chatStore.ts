@@ -14,12 +14,18 @@
 // would blow the quota); chips persist, context is rebuilt by re-attaching.
 
 import { create } from "zustand";
-import type { AttachmentDescriptor } from "./attachments";
+import { imageSendVerdict, type AttachmentDescriptor } from "./attachments";
 import { errorMessage, invokeCommand, isTauriRuntime, listenFor, newId } from "./runtime";
-import { loadSessionMessages as loadSessionMsgs, persistSessionMessages as persistSessionMsgs } from "./sessionStore";
+import {
+  loadSessionMessages as loadSessionMsgs,
+  persistSessionMessages as persistSessionMsgs,
+  useSessionStore,
+} from "./sessionStore";
 import { buildProjectContext, formatProjectContext } from "./projectContext";
 import type { AutoModeConfig, AutoModeLevel } from "./autoMode";
 import { DEFAULT_AUTO_MODE } from "./autoMode";
+import type { ProviderKind } from "./providerConfig";
+import type { ChatImagePayload } from "../aiContract";
 
 function downloadFile(content: string, filename: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType });
@@ -57,7 +63,12 @@ export type ChatMessage = {
   toolCall?: { name: string; arguments: string } | null;
 };
 
-export type AiChatRequestMessage = { role: ChatRole; content: string };
+export type AiChatRequestMessage = {
+  role: ChatRole;
+  content: string;
+  /** Image parts on user turns — omitted entirely when there is nothing to send. */
+  images?: ChatImagePayload[];
+};
 
 /// A function the model may call (kernel `ToolDefinition` wire shape).
 export type AiToolDefinition = {
@@ -348,18 +359,65 @@ export const REVOLVE_ACTIVE_TOOL: AiToolDefinition = {
   },
 };
 
+/** Revolve-cut: revolve a profile and subtract it from one named target body. */
+export const REVOLVE_CUT_TOOL: AiToolDefinition = {
+  name: "revolve_cut",
+  description:
+    "Revolve a closed profile around an axis and subtract the resulting tool from one NAMED target body (the rotational counterpart of cut_extrude). The target must already exist; a cut that removes all material or splits the target into multiple solids is rejected by the kernel.",
+  parameters: {
+    type: "object",
+    properties: {
+      target_feature: { type: "string", description: "ID of the target body feature to cut" },
+      profile: {
+        type: "object",
+        description: "The closed profile to revolve",
+        properties: {
+          profile: { type: "string", enum: ["polygon", "circle"], description: "Profile type" },
+          points_mm: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, description: "Polygon vertices as [x,y,z] in mm" },
+          r_mm: { type: "number", description: "Circle radius in mm", minimum: 0.01 },
+          normal: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Circle plane normal [x,y,z]" },
+          center_mm: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Circle center [x,y,z] in mm, defaults to origin" },
+        },
+        required: ["profile"],
+      },
+      axis_origin: {
+        type: "array",
+        description: "A point on the revolve axis [x,y,z] in mm",
+        items: { type: "number" },
+        minItems: 3,
+        maxItems: 3,
+      },
+      axis_direction: {
+        type: "array",
+        description: "Direction vector of the revolve axis [x,y,z] (will be normalized)",
+        items: { type: "number" },
+        minItems: 3,
+        maxItems: 3,
+      },
+      angle_rad: {
+        type: "number",
+        description: "Revolve angle in radians. Use Math.PI for half turn, 2*Math.PI for full revolution.",
+        minimum: 0.001,
+      },
+    },
+    required: ["target_feature", "profile", "axis_origin", "axis_direction", "angle_rad"],
+    additionalProperties: false,
+  },
+};
+
 /** Create a hole (cylindrical cut) in the active body. */
 export const HOLE_ACTIVE_TOOL: AiToolDefinition = {
   name: "hole_active",
   description:
-    "Create a cylindrical hole in the currently active solid body by boolean subtraction. Specify the hole center position, axis direction, radius, and depth. The body must already exist in the viewport.",
+    "Create a cylindrical hole in the currently active solid body by boolean subtraction. Specify the hole center position, axis direction, radius, and either a blind depth or through_all. The tool is placed AT the requested position ALONG the requested direction. The body must already exist in the viewport.",
   parameters: {
     type: "object",
     properties: {
       position: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Hole center position [x,y,z] in mm" },
       direction: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Hole axis direction [x,y,z] (will be normalized)" },
       radius_mm: { type: "number", description: "Hole radius in mm (positive)", minimum: 0.01 },
-      depth_mm: { type: "number", description: "Hole depth in mm (positive)", minimum: 0.01 },
+      depth_mm: { type: "number", description: "Hole depth in mm (positive). Required for a blind hole; ignored when through_all is true." },
+      through_all: { type: "boolean", description: "When true the hole exits the far side of the body — depth_mm is ignored and the kernel derives the tool depth from the body itself." },
     },
     required: ["position", "direction", "radius_mm", "depth_mm"],
     additionalProperties: false,
@@ -424,12 +482,13 @@ export const CIRC_PATTERN_ACTIVE_TOOL: AiToolDefinition = {
 export const MIRROR_ACTIVE_TOOL: AiToolDefinition = {
   name: "mirror_active",
   description:
-    "Mirror (reflect) the currently active solid body across a plane defined by a point and a normal vector. The body must already exist.",
+    "Mirror (reflect) the currently active solid body across a plane. Either give an explicit plane_origin and plane_normal, or name a work plane with plane_feature — then the persisted work plane IS the mirror plane and its frame is resolved and re-verified by the kernel. The body must already exist.",
   parameters: {
     type: "object",
     properties: {
-      plane_origin: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "A point on the mirror plane [x,y,z] in mm" },
-      plane_normal: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Mirror plane normal vector [x,y,z] (will be normalized)" },
+      plane_origin: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "A point on the mirror plane [x,y,z] in mm. Ignored when plane_feature is set." },
+      plane_normal: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Mirror plane normal vector [x,y,z] (will be normalized). Ignored when plane_feature is set." },
+      plane_feature: { type: "string", description: "ID of an existing work plane feature to mirror across (CAD-013 binding). The kernel resolves and re-verifies the plane coordinates." },
     },
     required: ["plane_origin", "plane_normal"],
     additionalProperties: false,
@@ -602,6 +661,7 @@ export const ENGINEERING_TOOLS: AiToolDefinition[] = [
   LOFT_ACTIVE_TOOL,
   SWEEP_ACTIVE_TOOL,
   REVOLVE_ACTIVE_TOOL,
+  REVOLVE_CUT_TOOL,
   // Tier 1 modelling operations
   HOLE_ACTIVE_TOOL,
   SHELL_ACTIVE_TOOL,
@@ -624,8 +684,37 @@ export const ENGINEERING_TOOLS: AiToolDefinition[] = [
 
 export const CHAT_STORAGE_KEY = "zylforge-ai-chat";
 export const CHAT_STORAGE_LIMIT = 200;
+/** The thread the user is reading, remembered across restarts (D-03). */
+export const ACTIVE_SESSION_KEY = "zylforge-ai-active-session";
+
+export function loadActiveSessionId(): string | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_SESSION_KEY);
+    return raw && typeof raw === "string" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistActiveSessionId(id: string | null): void {
+  try {
+    if (id === null) localStorage.removeItem(ACTIVE_SESSION_KEY);
+    else localStorage.setItem(ACTIVE_SESSION_KEY, id);
+  } catch {
+    /* quota exceeded / private mode */
+  }
+}
 export const DEFAULT_TEMPERATURE = 0.7;
-export const STREAM_TIMEOUT_MS = 120_000;
+// D-20: the kernel bounds every cloud chat-stream attempt at
+// max(provider timeout, 300 s reasoning floor) and retries once with a 2 s
+// backoff — a legitimately slow model can therefore stay silent for up to
+// 602 s before the kernel emits its REAL error. The old 120 s backstop fired
+// mid-retry, surfaced a misleading "timed out" message, and unlistened —
+// swallowing the kernel's eventual outcome (reproduced live twice). This
+// backstop only covers kernel-thread death / a dead event bus (the bridge
+// also emits `ai://stream-error` if the stream channel ends without a
+// terminal event), so it must outlive 602 s.
+export const STREAM_TIMEOUT_MS = 660_000;
 
 export const SYSTEM_PROMPT =
   "You are the ZylForge Socratic engineering gatekeeper. Help the user turn an engineering goal into a precise, measurable intent: ask one clarifying question at a time, surface missing parameters, and keep every requirement numeric with units. When asked, propose the structured intent as a JSON object with name, requirements (description, value, unit), and constraints (type, expression).\n\n" +
@@ -649,11 +738,12 @@ export const SYSTEM_PROMPT =
   "- sweep_active(profile, spine_points_mm): sweep a closed profile along a polyline path. E.g. \"sweep a circle along a path\" → sweep_active({profile:{profile:\"circle\",r_mm:10,normal:[0,0,1],center_mm:[0,0,0]},spine_points_mm:[[0,0,0],[100,0,0],[100,100,0]]}). Sweep is stateless — no existing body needed.\n" +
   "- revolve_active(profile, axis_origin, axis_direction, angle_rad): revolve a closed profile around an axis. Angle in radians (Math.PI = 180°, 2*Math.PI = full turn). E.g. \"revolve a rectangle 360° around the Z axis\" → revolve_active({profile:{profile:\"polygon\",points_mm:[[10,0,0],[10,0,50],[20,0,50],[20,0,0]]},axis_origin:[0,0,0],axis_direction:[0,0,1],angle_rad:2*Math.PI}). Revolve is stateless — no existing body needed.\n" +
   // Tier 1 modelling operations
-  "- hole_active(position, direction, radius_mm, depth_mm): drill a cylindrical hole in the active body. E.g. \"drill a 5mm radius hole 20mm deep at the center\" → hole_active({position:[50,50,0],direction:[0,0,1],radius_mm:5,depth_mm:20}). The body must already exist.\n" +
+  "- hole_active(position, direction, radius_mm, depth_mm, through_all?): drill a cylindrical hole in the active body AT the requested position ALONG the requested direction. For a through-hole pass through_all:true and depth_mm is ignored. E.g. \"drill a 5mm radius hole 20mm deep at the center\" → hole_active({position:[50,50,0],direction:[0,0,1],radius_mm:5,depth_mm:20}); \"drill through\" → hole_active({position:[50,50,0],direction:[0,0,1],radius_mm:5,depth_mm:0,through_all:true}). The body must already exist.\n" +
   "- shell_active(thickness_mm, open_face_ids): hollow out the active body leaving walls of the given thickness. open_face_ids are the face IDs to leave open (e.g. top face). E.g. \"shell the box with 2mm walls, open on top\" → shell_active({thickness_mm:2,open_face_ids:[topFaceId]}). The body must already exist.\n" +
   "- rect_pattern_active(direction_1, count_1, spacing_1_mm, direction_2?, count_2?, spacing_2_mm?): clone the active body in a rectangular grid. E.g. \"make a 3x3 grid of the bolt hole spaced 20mm apart\" → rect_pattern_active({direction_1:[1,0,0],count_1:3,spacing_1_mm:20,direction_2:[0,1,0],count_2:3,spacing_2_mm:20}). The body must already exist.\n" +
   "- circ_pattern_active(axis_origin, axis_direction, count, angle_rad): clone the active body in a circular pattern. E.g. \"make6 copies of the spoke around the Z axis\" → circ_pattern_active({axis_origin:[0,0,0],axis_direction:[0,0,1],count:6,angle_rad:2*Math.PI}). The body must already exist.\n" +
-  "- mirror_active(plane_origin, plane_normal): mirror the active body across a plane. E.g. \"mirror the body across theYZ plane\" → mirror_active({plane_origin:[0,0,0],plane_normal:[1,0,0]}). The body must already exist.\n" +
+  "- mirror_active(plane_origin, plane_normal, plane_feature?): mirror the active body across a plane — give explicit origin+normal, OR name an existing work plane with plane_feature and the kernel resolves and re-verifies its frame. E.g. \"mirror the body across the YZ plane\" → mirror_active({plane_origin:[0,0,0],plane_normal:[1,0,0]}); \"mirror across the work plane f-plane1\" → mirror_active({plane_origin:[0,0,0],plane_normal:[0,0,1],plane_feature:\"f-plane1\"}). The body must already exist.\n" +
+  "- revolve_cut(target_feature, profile, axis_origin, axis_direction, angle_rad): revolve a closed profile around an axis and subtract it from one NAMED target body. E.g. \"cut a ring groove around the plate\" → revolve_cut({target_feature:\"f-plate\",profile:{profile:\"polygon\",points_mm:[[75,50,-5],[85,50,-5],[85,50,15],[75,50,15]]},axis_origin:[50,50,0],axis_direction:[0,0,1],angle_rad:2*Math.PI}). The target must already exist; a cut that splits it into two solids is rejected.\n" +
   "- create_work_plane(origin, normal): create a reference work plane (no geometry produced). E.g. \"create a work plane at z=50\" → create_work_plane({origin:[0,0,50],normal:[0,0,1]}).\n" +
   "- create_work_axis(origin, direction): create a reference work axis (no geometry produced). E.g. \"create a work axis along the X direction\" → create_work_axis({origin:[0,0,0],direction:[1,0,0]}).\n" +
   "Request only ONE tool call per user request, and only request a tool when the user's intent is a concrete buildable geometry with all numeric parameters present. Always use millimetres. Never claim a shape was built — the user's approval and the kernel do that.\n\n" +
@@ -669,8 +759,12 @@ export function trimMessages(messages: ChatMessage[], limit = CHAT_STORAGE_LIMIT
 
 /**
  * Pure: build the kernel request from the thread. Filters error/notice entries
- * and empty content, prepends the system prompt, and injects each attachment's
- * context as a system block right before the message that carries it.
+ * and empty content, prepends the system prompt, injects each attachment's
+ * context as a system block, and attaches image bytes to the user turns that
+ * carry them — only when `options.providerKind` says the provider family has a
+ * real image wire format. Anything held back is recorded IN the message as an
+ * explicit `[image not sent …]` note so neither the model nor the record can
+ * assume pixels were delivered.
  */
 export function buildChatRequest(
   messages: ChatMessage[],
@@ -678,6 +772,7 @@ export function buildChatRequest(
   model: string | null,
   temperature: number,
   tools: AiToolDefinition[] = ENGINEERING_TOOLS,
+  options?: { providerKind?: ProviderKind | null },
 ): AiChatRequest {
   // Build system prompt with project context
   const systemParts = [SYSTEM_PROMPT];
@@ -692,8 +787,39 @@ export function buildChatRequest(
   const out: AiChatRequestMessage[] = [{ role: "system", content: systemParts.join("") }];
   for (const msg of messages) {
     if (msg.kind === "error" || msg.kind === "notice") continue;
-    const body = msg.content.trim();
-    if (body) out.push({ role: msg.role, content: body });
+    let body = msg.content.trim();
+
+    const imageAttachments =
+      msg.role === "user" ? (msg.attachments ?? []).filter((a) => a.kind === "image") : [];
+    let images: ChatImagePayload[] | undefined;
+    if (imageAttachments.length > 0) {
+      const sent: ChatImagePayload[] = [];
+      const excluded: string[] = [];
+      for (const img of imageAttachments) {
+        const verdict = imageSendVerdict(img.mimeType, options?.providerKind);
+        if (!verdict.send) {
+          excluded.push(`${img.name}: ${verdict.reason}`);
+          continue;
+        }
+        if (!img.dataBase64) {
+          excluded.push(
+            `${img.name}: image bytes are kept for this session only and were not re-sent`,
+          );
+          continue;
+        }
+        sent.push({ mime_type: img.mimeType as string, data_base64: img.dataBase64 });
+      }
+      if (excluded.length > 0) {
+        body = `${body}\n\n[image not sent to the model — ${excluded.join("; ")}]`;
+      }
+      if (sent.length > 0) images = sent;
+    }
+
+    if (body) {
+      const entry: AiChatRequestMessage = { role: msg.role, content: body };
+      if (images) entry.images = images;
+      out.push(entry);
+    }
     if (msg.attachments) {
       for (const attachment of msg.attachments) {
         if (attachment.context && attachment.context.trim()) {
@@ -778,17 +904,30 @@ function normalizeChatMessage(raw: unknown): ChatMessage | null {
   if (typeof item.content !== "string") return null;
   const kind = item.kind === "error" || item.kind === "notice" ? item.kind : undefined;
   const attachments = Array.isArray(item.attachments)
-    ? item.attachments.filter(
-        (a): a is AttachmentDescriptor =>
-          !!a &&
-          typeof a === "object" &&
-          typeof (a as AttachmentDescriptor).id === "string" &&
-          typeof (a as AttachmentDescriptor).name === "string" &&
-          ((a as AttachmentDescriptor).kind === "text" || (a as AttachmentDescriptor).kind === "step"),
-      )
+    ? item.attachments.filter((a): a is AttachmentDescriptor => {
+        if (!a || typeof a !== "object") return false;
+        const candidate = a as AttachmentDescriptor;
+        if (typeof candidate.id !== "string" || typeof candidate.name !== "string") return false;
+        return (
+          candidate.kind === "text" || candidate.kind === "step" || candidate.kind === "image"
+        );
+      })
     : undefined;
-  // `context` is intentionally dropped on persistence (quota); chips survive.
-  const chips = attachments?.map((a) => ({ id: a.id, name: a.name, kind: a.kind, summary: a.summary }));
+  // `context` and image BYTES are intentionally dropped on persistence (quota);
+  // chips survive — image chips keep their factual metadata (MIME, dimensions)
+  // but no payload, so history renders truthfully without the bytes.
+  const chips = attachments?.map((a) => ({
+    id: a.id,
+    name: a.name,
+    kind: a.kind,
+    summary: a.summary,
+    mimeType: a.mimeType,
+    width: a.width,
+    height: a.height,
+    byteSize: a.byteSize,
+    source: a.source,
+    createdAt: a.createdAt,
+  }));
   return {
     id: typeof item.id === "string" ? item.id : newId(),
     role,
@@ -843,7 +982,15 @@ export function persistChatMessages(messages: ChatMessage[]): void {
 // Store
 // ---------------------------------------------------------------------------
 
-export type ChatSendOptions = { attachments?: AttachmentDescriptor[] };
+export type ChatSendOptions = {
+  attachments?: AttachmentDescriptor[];
+  /**
+   * Provider FAMILY of the selected config — decides whether image bytes may
+   * go on the wire (`imageSendVerdict`). Unknown ⇒ images are honestly held
+   * back with an inline note rather than silently dropped or faked.
+   */
+  providerKind?: ProviderKind | null;
+};
 
 export type ChatStoreState = {
   messages: ChatMessage[];
@@ -863,6 +1010,17 @@ export type ChatStoreState = {
   resetSession: () => void;
   /** Switch to a different session, saving current and loading target. */
   switchSession: (sessionId: string) => void;
+  /**
+   * Register the LIVE thread under a session id (D-03): persists the id and
+   * writes the current messages under that session immediately, so list,
+   * highlight, and displayed thread agree from the first message onward.
+   */
+  attachSession: (sessionId: string) => void;
+  /**
+   * The active session was removed from the index: forget its id and clear
+   * the thread so no orphaned conversation stays on screen.
+   */
+  detachSession: () => void;
   /** Copy the entire chat to clipboard as markdown. */
   copyChat: () => void;
   /** Export the chat as a downloadable file. */
@@ -882,7 +1040,7 @@ export const initialChatState = {
   temperature: DEFAULT_TEMPERATURE,
   previewMode: false,
   lastSendError: null,
-  activeSessionId: null,
+  activeSessionId: loadActiveSessionId(),
   autoMode: DEFAULT_AUTO_MODE,
 };
 
@@ -932,7 +1090,9 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
       return null;
     }
 
-    const request = buildChatRequest(base, get().provider, get().model, get().temperature);
+    const request = buildChatRequest(base, get().provider, get().model, get().temperature, ENGINEERING_TOOLS, {
+      providerKind: options?.providerKind ?? null,
+    });
     try {
       const response = parseAiChatResponse(await invokeCommand<unknown>("ai_chat_send", { request }));
       finalizeAssistant(assistantId, response.reply, {
@@ -974,7 +1134,9 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
       return null;
     }
 
-    const request = buildChatRequest(base, get().provider, get().model, get().temperature);
+    const request = buildChatRequest(base, get().provider, get().model, get().temperature, ENGINEERING_TOOLS, {
+      providerKind: options?.providerKind ?? null,
+    });
 
     // 1) Start the stream. If the command is not registered yet (or otherwise
     //    rejected), fall back to the non-streaming path on the SAME turn.
@@ -984,7 +1146,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         await invokeCommand<unknown>("ai_chat_stream_start", { request }),
       ).stream_id;
     } catch {
-      return completeNonStreaming(assistantId, base);
+      return completeNonStreaming(assistantId, base, options?.providerKind ?? null);
     }
 
     // 2) Subscribe to the three stream events.
@@ -1038,6 +1200,10 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
   },
 
   switchSession: (sessionId: string) => {
+    // Abandon any in-flight stream before the thread changes hands — its
+    // deltas must not land in the session the user is switching TO.
+    const cleanup = takeStreamCleanup();
+    cleanup?.();
     // Save current messages to current session (or legacy key)
     const currentMessages = useChatStore.getState().messages;
     const currentSessionId = useChatStore.getState().activeSessionId;
@@ -1053,7 +1219,50 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
       const msg = normalizeChatMessage(entry);
       if (msg) messages.push(msg);
     }
-    set({ messages, streaming: false, streamId: null, lastSendError: null, activeSessionId: sessionId });
+    set({
+      messages,
+      streaming: false,
+      streamId: null,
+      lastSendError: null,
+      activeSessionId: sessionId,
+    });
+    persistActiveSessionId(sessionId);
+    // Mirror into the legacy key too, so a restart (which hydrates the legacy
+    // thread) lands on exactly what the user is reading right now.
+    persistChatMessages(messages);
+  },
+
+  attachSession: (sessionId: string) => {
+    set({ activeSessionId: sessionId });
+    persistActiveSessionId(sessionId);
+    // Register the thread's messages under the new id immediately AND seed the
+    // index meta (count/preview/title) — this action runs precisely when a
+    // pre-existing thread first gains a session id, so the subscription below
+    // (which skips id changes) would otherwise never see this transition.
+    const messages = useChatStore.getState().messages;
+    persistSessionMsgs(sessionId, messages);
+    const last = messages[messages.length - 1];
+    const firstUser = messages.find((m) => m.role === "user");
+    useSessionStore.getState().refreshSessionMeta(
+      sessionId,
+      messages.length,
+      last?.content ?? "",
+      firstUser?.content ?? "",
+    );
+  },
+
+  detachSession: () => {
+    const cleanup = takeStreamCleanup();
+    cleanup?.();
+    set({
+      activeSessionId: null,
+      messages: [],
+      streaming: false,
+      streamId: null,
+      lastSendError: null,
+    });
+    persistActiveSessionId(null);
+    persistChatMessages([]);
   },
 
   copyChat: () => {
@@ -1094,6 +1303,29 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     set((state) => ({ autoMode: { ...state.autoMode, level } })),
 }));
 
+// Session mirror (D-03): while a session is active, keep its message store and
+// index meta (count / preview / title) in step with the live thread.
+//   * id changes are skipped — switchSession/attachSession/detachSession do
+//     their own persistence, so a click never rewrites another session's meta;
+//   * mid-stream deltas are skipped (same cadence as the legacy key, which is
+//     persisted on finish/fail) — the stream-completion set mirrors the whole
+//     turn in one write.
+useChatStore.subscribe((state, prev) => {
+  if (state.messages === prev.messages) return;
+  if (state.activeSessionId !== prev.activeSessionId) return;
+  const id = state.activeSessionId;
+  if (!id || state.streaming) return;
+  persistSessionMsgs(id, state.messages);
+  const last = state.messages[state.messages.length - 1];
+  const firstUser = state.messages.find((m) => m.role === "user");
+  useSessionStore.getState().refreshSessionMeta(
+    id,
+    state.messages.length,
+    last?.content ?? "",
+    firstUser?.content ?? "",
+  );
+});
+
 // ---------------------------------------------------------------------------
 // Internal helpers — read/write the live store, so the actions stay thin.
 // ---------------------------------------------------------------------------
@@ -1121,8 +1353,16 @@ function failAssistant(assistantId: string, error: unknown): void {
 async function completeNonStreaming(
   assistantId: string,
   base: ChatMessage[],
+  providerKind: ProviderKind | null = null,
 ): Promise<AiChatResponse | null> {
-  const request = buildChatRequest(base, useChatStore.getState().provider, useChatStore.getState().model, useChatStore.getState().temperature);
+  const request = buildChatRequest(
+    base,
+    useChatStore.getState().provider,
+    useChatStore.getState().model,
+    useChatStore.getState().temperature,
+    ENGINEERING_TOOLS,
+    { providerKind },
+  );
   try {
     const response = parseAiChatResponse(await invokeCommand<unknown>("ai_chat_send", { request }));
     finalizeAssistant(assistantId, response.reply, {

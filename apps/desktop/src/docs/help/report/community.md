@@ -77,9 +77,3 @@ The ZylForge community follows a code of conduct:
 
 - [Reporting via GitHub](/help/report/github)
 - [Reporting via Email](/help/report/email)
-
-## Media Placeholders
-
-- `community-discord.png` — Discord server
-- `community-forum.png` — Forum
-- `community-stackoverflow.png` — Stack Overflow tag

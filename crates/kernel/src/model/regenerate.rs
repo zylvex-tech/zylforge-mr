@@ -1,25 +1,41 @@
-//! Regeneration-ready planning.
+//! Regeneration-ready planning and execution orchestration.
 //!
-//! This module turns a model into an ordered, executable work list WITHOUT
-//! executing anything. It maps each ordered, non-suppressed, non-blocked feature to
-//! an [`ExecutionIntent`] expressed in the kernel's operation vocabulary
-//! ([`crate::plan::PlannedOperation`]). Actual geometry execution is the job of
-//! F2/F3/F4; this module only prepares the deterministic plan.
+//! This module provides two layers:
+//!
+//! 1. **Planning** (`build_plan`): turns a model into an ordered, executable work
+//!    list WITHOUT executing anything. It maps each ordered, non-suppressed,
+//!    non-blocked feature to an [`ExecutionIntent`] expressed in the kernel's
+//!    operation vocabulary ([`crate::plan::PlannedOperation`]). Actual geometry
+//!    execution is the job of F2/F3/F4; this module only prepares the
+//!    deterministic plan.
+//!
+//! 2. **Orchestration** (`regenerate_model`): consumes a plan, issues
+//!    authenticated approvals through the existing native approval gate, and
+//!    executes each intent against a fresh [`crate::plan::GeometryDocument`].
+//!    This is the production bridge between persisted Model definitions and real
+//!    OCCT geometry — the reopen/regeneration path.
 //!
 //! Suppressed features are excluded. Features that transitively depend on a
 //! suppressed feature are marked `blocked` (they cannot be evaluated) and are not
 //! given an intent.
 
+use crate::approval::ApprovalAuthority;
+use crate::geometry;
 use crate::model::graph::depends_on_any;
 use crate::model::parameter::{
-    resolve_boolean_role, resolve_edge_set_role, resolve_feature_ref_role, resolve_profile_role,
-    resolve_role,
+    resolve_boolean_role, resolve_edge_set_role, resolve_feature_ref_role, resolve_optional_role,
+    resolve_profile_role, resolve_role,
 };
 use crate::model::{
     Feature, FeatureId, FeatureKind, Model, ModelError, ModelResult, ParameterValue,
 };
-use crate::plan::PlannedOperation;
+use crate::plan::{
+    execute_feature_with_document, ApprovedOperation, DocumentBody, GeometryDocument,
+    OperationPlan, PlannedOperation,
+};
+use crate::{KernelError, KernelResult};
 use std::collections::HashSet;
+use std::path::Path;
 
 /// What a regeneration step should do for one feature.
 #[derive(Debug, Clone, PartialEq)]
@@ -135,10 +151,22 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             let dx = resolve_role(model, &feature.id, &feature.parameters, "dx_mm")?;
             let dy = resolve_role(model, &feature.id, &feature.parameters, "dy_mm")?;
             let dz = resolve_role(model, &feature.id, &feature.parameters, "dz_mm")?;
+            let vector = [dx, dy, dz];
+            // CAD-013: the persisted profile is in MODEL space, but the feature
+            // still declares the plane it was drawn on — re-check that it really
+            // lies there, so a document edited by hand fails as an inconsistent
+            // definition instead of silently keeping stale geometry.
+            let plane =
+                crate::model::workplane::plane_of(model, &feature.id, &feature.parameters)?;
+            if let Some(id) = &plane {
+                crate::model::workplane::validate_profile_on_plane(model, &profile, &vector, &id.0)?;
+            }
+            let plane_feature = plane.map(|id| id.0);
             Ok(ExecutionIntent::Operation(
                 PlannedOperation::ExtrudeProfile {
                     profile,
-                    vector_mm: [dx, dy, dz],
+                    vector_mm: vector,
+                    plane_feature,
                 },
             ))
         }
@@ -151,6 +179,28 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
                     tool_feature: tool.0,
                 },
             ))
+        }
+        FeatureKind::CutExtrude => {
+            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let profile = resolve_profile_role(&feature.id, &feature.parameters, "profile")?;
+            let dx = resolve_role(model, &feature.id, &feature.parameters, "dx_mm")?;
+            let dy = resolve_role(model, &feature.id, &feature.parameters, "dy_mm")?;
+            let dz = resolve_role(model, &feature.id, &feature.parameters, "dz_mm")?;
+            let vector = [dx, dy, dz];
+            // CAD-013: same contract as an extrude — a persisted cutting profile
+            // must still lie on the plane it declares.
+            let plane =
+                crate::model::workplane::plane_of(model, &feature.id, &feature.parameters)?;
+            if let Some(id) = &plane {
+                crate::model::workplane::validate_profile_on_plane(model, &profile, &vector, &id.0)?;
+            }
+            let plane_feature = plane.map(|id| id.0);
+            Ok(ExecutionIntent::Operation(PlannedOperation::CutExtrude {
+                target_feature: target.0,
+                profile,
+                vector_mm: vector,
+                plane_feature,
+            }))
         }
         FeatureKind::FilletEdges => {
             let radius = resolve_role(model, &feature.id, &feature.parameters, "radius_mm")?;
@@ -232,6 +282,24 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
                 },
             ))
         }
+        FeatureKind::RevolveCutPath => {
+            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let profile = resolve_profile_role(&feature.id, &feature.parameters, "profile")?;
+            let ox = resolve_role(model, &feature.id, &feature.parameters, "axis_ox")?;
+            let oy = resolve_role(model, &feature.id, &feature.parameters, "axis_oy")?;
+            let oz = resolve_role(model, &feature.id, &feature.parameters, "axis_oz")?;
+            let dx = resolve_role(model, &feature.id, &feature.parameters, "axis_dx")?;
+            let dy = resolve_role(model, &feature.id, &feature.parameters, "axis_dy")?;
+            let dz = resolve_role(model, &feature.id, &feature.parameters, "axis_dz")?;
+            let angle = resolve_role(model, &feature.id, &feature.parameters, "angle_rad")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::RevolveCut {
+                target_feature: target.0,
+                profile,
+                axis_origin: [ox, oy, oz],
+                axis_direction: [dx, dy, dz],
+                angle_rad: angle,
+            }))
+        }
         FeatureKind::HoleBody => {
             let px = resolve_role(model, &feature.id, &feature.parameters, "pos_x")?;
             let py = resolve_role(model, &feature.id, &feature.parameters, "pos_y")?;
@@ -241,11 +309,16 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             let dz = resolve_role(model, &feature.id, &feature.parameters, "dir_z")?;
             let radius = resolve_role(model, &feature.id, &feature.parameters, "radius_mm")?;
             let depth = resolve_role(model, &feature.id, &feature.parameters, "depth_mm")?;
+            let through_all = matches!(
+                resolve_optional_role(model, &feature.id, &feature.parameters, "through_all"),
+                Ok(Some(v)) if v != 0.0
+            );
             Ok(ExecutionIntent::Operation(PlannedOperation::HoleActive {
                 position: [px, py, pz],
                 direction: [dx, dy, dz],
                 radius_mm: radius,
                 depth_mm: depth,
+                through_all,
             }))
         }
         FeatureKind::ShellBody => {
@@ -345,9 +418,20 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             let nx = resolve_role(model, &feature.id, &feature.parameters, "normal_x")?;
             let ny = resolve_role(model, &feature.id, &feature.parameters, "normal_y")?;
             let nz = resolve_role(model, &feature.id, &feature.parameters, "normal_z")?;
+            // CAD-013: a mirror that names a work plane must still mirror
+            // across THAT plane's frame — a hand-edited origin/normal is
+            // refused instead of mirrored.
+            let plane =
+                crate::model::workplane::plane_of(model, &feature.id, &feature.parameters)?;
+            if let Some(id) = &plane {
+                crate::model::workplane::verify_mirror_on_plane(
+                    model, [ox, oy, oz], [nx, ny, nz], &id.0,
+                )?;
+            }
             Ok(ExecutionIntent::Operation(PlannedOperation::MirrorActive {
                 plane_origin: [ox, oy, oz],
                 plane_normal: [nx, ny, nz],
+                plane_feature: plane.map(|p| p.0),
             }))
         }
         FeatureKind::WorkPlane => {
@@ -357,10 +441,21 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             let nx = resolve_role(model, &feature.id, &feature.parameters, "normal_x")?;
             let ny = resolve_role(model, &feature.id, &feature.parameters, "normal_y")?;
             let nz = resolve_role(model, &feature.id, &feature.parameters, "normal_z")?;
+            // CAD-013: if this plane declares an offset derivation, re-derive it
+            // and prove the persisted origin/normal still agree. A document whose
+            // plane was edited by hand is an inconsistent definition, and an
+            // inconsistent definition must not regenerate into geometry.
+            crate::model::workplane::verify_work_plane(model, &feature.id)?;
+            let offset_mm =
+                crate::model::workplane::offset_of(model, &feature.id, &feature.parameters)?;
+            let support_plane =
+                crate::model::workplane::support_of(model, &feature.id, &feature.parameters)?;
             Ok(ExecutionIntent::Operation(
                 PlannedOperation::CreateWorkPlane {
                     origin: [ox, oy, oz],
                     normal: [nx, ny, nz],
+                    offset_mm,
+                    support_plane,
                 },
             ))
         }
@@ -457,4 +552,166 @@ pub fn require_finite(value: &ParameterValue) -> ModelResult<()> {
         ParameterValue::EdgeSet { value } => value.validate(),
         ParameterValue::Boolean { .. } | ParameterValue::FeatureRef { .. } => Ok(()),
     }
+}
+
+// ===========================================================================
+// Regeneration orchestration
+// ===========================================================================
+
+/// The result of a successful model regeneration.
+#[derive(Debug)]
+pub struct RegenerationResult {
+    /// The regenerated geometry document with all bodies and active body set.
+    pub document: GeometryDocument,
+}
+
+/// Regenerate a full [`GeometryDocument`] from a persisted [`Model`].
+///
+/// This is the production reopen path: deserialise a v3 document into a Model,
+/// then call this function to obtain real OCCT geometry with feature attribution
+/// preserved. Every execution step goes through the authenticated approval gate
+/// — no bypass is possible.
+///
+/// **Fail-closed**: if ANY required feature fails — missing import file,
+/// approval rejection, geometry execution error, or inconsistent model
+/// state — the entire regeneration returns `Err`. Callers must never
+/// receive a partially regenerated [`GeometryDocument`] as a success.
+///
+/// # Arguments
+///
+/// * `model` — the persisted model definition (typically from `from_v3_document`).
+/// * `authority` — the native process-local approval authority.
+///
+/// # Returns
+///
+/// `Ok(RegenerationResult)` only when every intent in the plan executed
+/// successfully. `Err(KernelError)` with the failing feature ID and context.
+pub fn regenerate_model(
+    model: &Model,
+    authority: &ApprovalAuthority,
+) -> KernelResult<RegenerationResult> {
+    let plan = build_plan(model).map_err(|e| KernelError::Planning(e.to_string()))?;
+    let mut doc = GeometryDocument::default();
+
+    for (feature_id, intent) in &plan.intents {
+        let feature = model
+            .features
+            .iter()
+            .find(|f| &f.id == feature_id)
+            .ok_or_else(|| {
+                KernelError::Planning(format!(
+                "regeneration: plan references feature {feature_id} which is absent from the model \
+                 — corrupted or inconsistent persisted state"
+            ))
+            })?;
+
+        match intent {
+            ExecutionIntent::ImportStep { path } => {
+                let body = execute_import_step(feature_id, path, feature)?;
+                doc.set_active(body);
+            }
+            ExecutionIntent::Operation(operation) => {
+                match &operation {
+                    // WorkPlane and WorkAxis are metadata-only: no geometry produced.
+                    PlannedOperation::CreateWorkPlane { .. }
+                    | PlannedOperation::CreateWorkAxis { .. } => {}
+                    _ => {
+                        // A boolean's target is the document's ACTIVE body, but
+                        // creating the tool body steals activation — in the
+                        // natural authoring order (target, tool, boolean) the
+                        // active body IS the tool, so the operation would
+                        // execute as a self-op: self-Subtract yields no solid,
+                        // self-Union/self-Intersect return the tool unchanged
+                        // (G1-02 run-1 evidence: 0 solids / 8000 / 8000 mm³).
+                        // The op-level tests switch `active_body_id` by hand for
+                        // exactly this reason (plan/mod.rs boolean tests); the
+                        // model path must do it deterministically instead of
+                        // trusting authoring order.
+                        if let PlannedOperation::BooleanActive { tool_feature, .. } = &operation {
+                            retarget_active_body_off_tool(&mut doc, tool_feature);
+                        }
+                        execute_operation_intent(feature_id, operation, authority, &mut doc)?;
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(RegenerationResult { document: doc })
+}
+
+/// Switch the active body off the boolean's own tool feature.
+///
+/// If the active body is the tool (it was just created, or just re-attributed
+/// to the tool feature by a stateful operation), retarget to the most recently
+/// created non-tool body so the boolean executes against the intended target.
+/// Both authoring orders — tool-first `[tool, target, boolean]` (active already
+/// the target, no switch) and natural `[target, tool, boolean]` (active is the
+/// tool, switch) — then replay the same geometry. Self-only chains are left
+/// untouched: there is no other body to target, so behavior matches the
+/// previous code.
+fn retarget_active_body_off_tool(doc: &mut GeometryDocument, tool_feature: &str) {
+    let active_is_tool = doc
+        .active_body_id
+        .as_ref()
+        .and_then(|id| doc.bodies.iter().find(|b| &b.id == id))
+        .and_then(|b| b.feature_id.as_deref())
+        .map_or(false, |f| f == tool_feature);
+    if !active_is_tool {
+        return;
+    }
+    if let Some(target) = doc
+        .bodies
+        .iter()
+        .rev()
+        .find(|b| b.feature_id.as_deref() != Some(tool_feature))
+    {
+        doc.active_body_id = Some(target.id.clone());
+    }
+}
+
+/// Load a STEP file and produce a [`DocumentBody`] with feature attribution.
+fn execute_import_step(
+    feature_id: &FeatureId,
+    path: &str,
+    _feature: &Feature,
+) -> KernelResult<DocumentBody> {
+    let step_path = Path::new(path);
+    // Read the raw STEP bytes from disk.
+    let step_bytes = std::fs::read(step_path).map_err(|e| {
+        KernelError::Planning(format!(
+            "import step for feature {feature_id}: cannot read {path}: {e}"
+        ))
+    })?;
+    // Parse through the isolated OCCT worker — validates the STEP and measures geometry.
+    let shape = geometry::isolated_parser::parse_step_isolated(step_path)?;
+    let topo = geometry::topology_summary(&shape);
+    Ok(DocumentBody {
+        id: format!("import-{feature_id}"),
+        label: format!("Import {path}"),
+        step_bytes,
+        topology_digest: topo.topology_digest,
+        shape,
+        feature_id: Some(feature_id.0.clone()),
+    })
+}
+
+/// Execute a single operation intent through the authenticated approval gate.
+fn execute_operation_intent(
+    feature_id: &FeatureId,
+    operation: &PlannedOperation,
+    authority: &ApprovalAuthority,
+    doc: &mut GeometryDocument,
+) -> KernelResult<()> {
+    let request = format!("regenerate feature {feature_id}: {}", operation.summary());
+    let plan = OperationPlan::for_operation(operation.clone(), request);
+    let token = authority.issue(
+        &plan.plan_id,
+        &plan.source_intent_hash,
+        &plan.geometry_params_hash,
+    )?;
+    let mut approved = ApprovedOperation::from(&plan);
+    approved.approval_token = Some(token);
+    execute_feature_with_document(&approved, authority, doc, &feature_id.0)?;
+    Ok(())
 }

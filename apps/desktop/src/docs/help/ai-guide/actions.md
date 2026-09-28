@@ -12,6 +12,8 @@ goes through a pipeline: propose → validate → plan → approve → execute.
 
 ### Available Tools
 
+26 tools are registered (`ENGINEERING_TOOLS` in `chatStore.ts`). The base ten:
+
 | Tool                       | Description                              |
 |----------------------------|------------------------------------------|
 | `create_primitive_box`     | Create a box                             |
@@ -25,16 +27,20 @@ goes through a pipeline: propose → validate → plan → approve → execute.
 | `sweep_active`             | Sweep along a path                       |
 | `revolve_active`           | Revolve around an axis                   |
 
+The other 16 cover holes, shells, patterns, mirror, work planes/axes, sphere/
+cone/torus, scale/rotate/offset, sew/clean, and draft angle — see
+[AI Assistant](/help/user-guide/ai).
+
 ### Tool Call Format
+
+Tool calls arrive on the `ai://stream-tool-call` event with this wire shape
+(`StreamToolCallEvent` in `chatStore.ts`):
 
 ```json
 {
-  "tool": "create_primitive_box",
-  "parameters": {
-    "width": 100,
-    "height": 50,
-    "depth": 25
-  }
+  "id": "call_abc123",
+  "name": "create_primitive_box",
+  "arguments": "{\"dx_mm\":100,\"dy_mm\":50,\"dz_mm\":25}"
 }
 ```
 
@@ -126,9 +132,3 @@ The error is reported to the user.
 - [AI Assistant](/help/ai-guide/assistant)
 - [Intent Parsing](/help/ai-guide/intent)
 - [AI Workflows](/help/ai-guide/workflows)
-
-## Media Placeholders
-
-- `actions-tool-call.png` — Tool call card
-- `actions-approval.png` — Approval dialog
-- `actions-pipeline.png` — Execution pipeline

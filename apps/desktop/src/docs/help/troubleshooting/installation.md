@@ -106,9 +106,3 @@ This guide covers common installation issues and their solutions.
 - [Performance Troubleshooting](/help/troubleshooting/performance)
 - [Validation Troubleshooting](/help/troubleshooting/validation)
 - [AI Troubleshooting](/help/troubleshooting/ai)
-
-## Media Placeholders
-
-- `install-windows.png` — Windows installation
-- `install-macos.png` — macOS installation
-- `install-linux.png` — Linux installation

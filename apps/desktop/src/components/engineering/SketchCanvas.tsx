@@ -13,6 +13,8 @@
  */
 
 import React, { useRef, useState, useCallback, useEffect } from "react";
+import type { KernelSketchDiagnostics } from "../../domain/sketch";
+import { kernelStatusLabel, kernelStatusDetail } from "../../domain/sketch";
 
 // ---- Types ----------------------------------------------------------------
 
@@ -52,6 +54,12 @@ export type SketchDocument = {
     modified: string;
     units: "mm" | "inch";
     gridSize: number;
+    /**
+     * CAD-013: the work plane this sketch is drawn on, by feature id. Optional,
+     * so sketches written before attachment existed still parse — absence means
+     * model space, which is what they always meant.
+     */
+    attachedPlane?: string;
   };
 };
 
@@ -59,6 +67,7 @@ export type SketchTool =
   | "select"
   | "point"
   | "line"
+  | "rectangle"
   | "arc"
   | "circle"
   | "spline"
@@ -72,6 +81,13 @@ export type SketchCanvasProps = {
   onExportSVG?: (svg: string) => void;
   /** Called when the user requests kernel solve; returns solved document or null on error. */
   onSolveRequest?: (doc: SketchDocument) => Promise<SketchDocument | null>;
+  /**
+   * AUTHORITATIVE kernel evidence from a real `sketch_solve` IPC round trip.
+   * The owner (SketchScreen) sets this only from an actual solve result and
+   * clears it when the document changes. The canvas never fabricates it, and
+   * the local heuristic diagnostics below can never overwrite it.
+   */
+  kernelDiagnostics?: KernelSketchDiagnostics | null;
   width?: number;
   height?: number;
   gridSnap?: boolean;
@@ -104,6 +120,65 @@ function distance(a: SketchPoint, b: SketchPoint): number {
 
 function snapToGrid(value: number, gridSize: number): number {
   return Math.round(value / gridSize) * gridSize;
+}
+
+/**
+ * Build a constrained corner rectangle in the document's native coordinate
+ * unit. Canvas-created documents use millimetres; the dimensional constraints
+ * below therefore carry millimetres, not display pixels.
+ *
+ * The rectangle is ordinary line geometry rather than a visual primitive, so
+ * the existing persistence and kernel constraint bridge can consume it. A
+ * degenerate drag leaves the document unchanged.
+ */
+export function addCornerRectangle(
+  doc: SketchDocument,
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+): SketchDocument {
+  const widthMm = Math.abs(endX - startX);
+  const heightMm = Math.abs(endY - startY);
+  if (!Number.isFinite(widthMm) || !Number.isFinite(heightMm) || widthMm < 1e-6 || heightMm < 1e-6) {
+    return doc;
+  }
+
+  const p1 = newId();
+  const p2 = newId();
+  const p3 = newId();
+  const p4 = newId();
+  const bottom = newId();
+  const right = newId();
+  const top = newId();
+  const left = newId();
+  return {
+    ...doc,
+    points: [
+      ...doc.points,
+      { id: p1, x: startX, y: startY, fixed: false },
+      { id: p2, x: endX, y: startY, fixed: false },
+      { id: p3, x: endX, y: endY, fixed: false },
+      { id: p4, x: startX, y: endY, fixed: false },
+    ],
+    segments: [
+      ...doc.segments,
+      { id: bottom, type: "line", p1, p2 },
+      { id: right, type: "line", p1: p2, p2: p3 },
+      { id: top, type: "line", p1: p3, p2: p4 },
+      { id: left, type: "line", p1: p4, p2: p1 },
+    ],
+    constraints: [
+      ...doc.constraints,
+      { type: "horizontal", segmentId: bottom },
+      { type: "vertical", segmentId: right },
+      { type: "horizontal", segmentId: top },
+      { type: "vertical", segmentId: left },
+      { type: "distance", p1, p2, distanceMm: widthMm },
+      { type: "distance", p1: p2, p2: p3, distanceMm: heightMm },
+    ],
+    metadata: { ...doc.metadata, modified: new Date().toISOString() },
+  };
 }
 
 // ---- SVG Export ------------------------------------------------------------
@@ -982,6 +1057,7 @@ export function SketchCanvas({
   onChange,
   onExportSVG,
   onSolveRequest,
+  kernelDiagnostics,
   width = 800,
   height = 600,
   gridSnap = true,
@@ -994,6 +1070,18 @@ export function SketchCanvas({
   const [hoverPoint, setHoverPoint] = useState<string | null>(null);
   const [selectedEntity, setSelectedEntity] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<SolverDiagnostics | null>(null);
+  // Keep persistence notifications outside React's state-updater callback.
+  // The callback can be evaluated during a render; updating SketchContext from
+  // there causes a cross-component render update warning and is not reliable
+  // under concurrent rendering.
+  const lastEmittedDocument = useRef<SketchDocument>(doc);
+
+  useEffect(() => {
+    if (lastEmittedDocument.current !== doc) {
+      lastEmittedDocument.current = doc;
+      onChange?.(doc);
+    }
+  }, [doc, onChange]);
 
   const getCanvasCoords = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>): { x: number; y: number } => {
@@ -1013,13 +1101,9 @@ export function SketchCanvas({
 
   const updateDoc = useCallback(
     (updater: (prev: SketchDocument) => SketchDocument) => {
-      setDoc((prev) => {
-        const next = updater(prev);
-        onChange?.(next);
-        return next;
-      });
+      setDoc((prev) => updater(prev));
     },
-    [onChange]
+    []
   );
 
   const handleMouseDown = useCallback(
@@ -1036,6 +1120,7 @@ export function SketchCanvas({
           break;
         }
         case "line":
+        case "rectangle":
         case "arc":
         case "circle":
         case "dimension": {
@@ -1094,6 +1179,12 @@ export function SketchCanvas({
             ],
             segments: [...prev.segments, { id: segId, type: "line", p1: p1Id, p2: p2Id }],
           }));
+          break;
+        }
+        case "rectangle": {
+          updateDoc((prev) =>
+            addCornerRectangle(prev, drawing.startX, drawing.startY, x, y),
+          );
           break;
         }
         case "circle": {
@@ -1244,7 +1335,6 @@ export function SketchCanvas({
       const solved = await onSolveRequest(doc);
       if (solved) {
         setDoc(solved);
-        onChange?.(solved);
         setDiagnostics(evaluateDiagnostics(solved));
       }
     } else {
@@ -1254,11 +1344,12 @@ export function SketchCanvas({
         return solved;
       });
     }
-  }, [doc, onSolveRequest, onChange, updateDoc]);
+  }, [doc, onSolveRequest, updateDoc]);
 
   // ---- Toolbar ---------------------------------------------------------------
 
   const tools: { id: SketchTool; label: string; icon: string }[] = [
+    { id: "rectangle", label: "Rectangle", icon: "Rect" },
     { id: "select", label: "Select", icon: "⊹" },
     { id: "point", label: "Point", icon: "•" },
     { id: "line", label: "Line", icon: "╲" },
@@ -1372,7 +1463,52 @@ export function SketchCanvas({
         {selectedEntity && <span>Selected: {selectedEntity}</span>}
       </div>
 
-      {/* Solver Diagnostics Panel */}
+      {/* AUTHORITATIVE kernel evidence — present ONLY when a real
+          sketch_solve IPC round trip has run for the current document. The
+          owner clears it on edits and on failure; the canvas never invents
+          it. Unsupported geometry (arcs/splines) demotes the verdict to
+          PARTIAL because the kernel never saw those entities. */}
+      {kernelDiagnostics && (
+        <div
+          data-testid="kernel-diagnostics"
+          style={{
+            padding: 8,
+            background: "#0d1520",
+            border: `1px solid ${kernelDiagnostics.converged ? "#00d4c880" : "#ff6b6b80"}`,
+            borderRadius: 4,
+            fontSize: 11,
+            fontFamily: "monospace",
+            color: "#aabccb",
+            marginBottom: 4,
+          }}
+        >
+          <div style={{ display: "flex", gap: 16, marginBottom: 4, alignItems: "baseline" }}>
+            <span
+              data-testid="kernel-status-label"
+              style={{
+                color: kernelDiagnostics.converged && kernelDiagnostics.unsupported.length === 0 ? "#00d4c8" : "#ff6b6b",
+                fontWeight: "bold",
+              }}
+            >
+              {kernelStatusLabel(kernelDiagnostics)}
+            </span>
+            <span data-testid="kernel-status-detail">{kernelStatusDetail(kernelDiagnostics)}</span>
+          </div>
+          {kernelDiagnostics.unsupported.length > 0 && (
+            <div data-testid="kernel-unsupported-list" style={{ color: "#f0a030" }}>
+              {kernelDiagnostics.unsupported.map((u) => (
+                <div key={u.id}>
+                  ⚠ {u.type} {u.id}: {u.reason}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* LOCAL PREVIEW — heuristic, computed in the browser, NOT kernel
+          evidence. Kept for immediate interactive feedback only; it can never
+          overwrite or impersonate the authoritative block above. */}
       {diagnostics && (
         <div
           style={{
@@ -1392,9 +1528,9 @@ export function SketchCanvas({
               color: diagnostics.status === "well-constrained" ? "#00d4c8" : diagnostics.status === "over-constrained" ? "#ff6b6b" : "#f0a030",
               fontWeight: "bold",
             }}>
-              {diagnostics.status === "well-constrained" ? "✓ Well-Constrained" :
-               diagnostics.status === "over-constrained" ? "✗ Over-Constrained" :
-               "△ Under-Constrained"}
+              {diagnostics.status === "well-constrained" ? "✓ Well-Constrained (local preview)" :
+               diagnostics.status === "over-constrained" ? "✗ Over-Constrained (local preview)" :
+               "△ Under-Constrained (local preview)"}
             </span>
             <span>DOF: {diagnostics.freeDof} free / {diagnostics.constraintDof} constrained</span>
             <span>Iterations: {diagnostics.iterations}</span>

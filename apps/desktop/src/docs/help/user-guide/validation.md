@@ -50,15 +50,26 @@ Engineering facts are the raw measurements used for validation:
 
 ## Custom Constraints
 
-Define custom constraints in `zylforge.toml`:
+Constraints are authored in-app (Validation workspace) as an **authored
+constraint set** (`authoredConstraintSet.ts`) — each entry is a typed
+quantity + operator + bound, which the module persists as the exact kernel
+expression string bound to the geometry fingerprint:
 
-```toml
-[validation]
-constraints = [
-  { name = "watertight", expr = "watertight = true" },
-  { name = "volume_range", expr = "volume_mm3 >= 1000 && volume_mm3 <= 200000" },
-]
+```json
+{
+  "id": "…",
+  "quantity": "volume",
+  "operator": ">=",
+  "value": "1000",
+  "unit": "mm3",
+  "constraint_type": "dimensional",
+  "expression": "volume >= 1000 mm3",
+  "validated": true
+}
 ```
+
+There is no config-file location for constraints — the kernel re-parses every
+expression on each evaluation.
 
 ## Validation Reports
 
@@ -86,11 +97,17 @@ Validate all bodies: **Tools → Validate All** or `Ctrl+Shift+Alt+V`.
 
 ## CI Integration
 
+Constraint checks run in the app; CI gates on released parts with the real
+verifier:
+
 ```bash
-zylforge-verify --document part.zfdoc --constraints constraints.toml
+cargo build --release -p zylforge-verify
+./target/release/zylforge-verify --key release.pub --certificate cert.json --step part.stp
 ```
 
-Exit codes: 0 = pass, 1 = fail, 2 = error.
+Exit codes: `0` authentic · `10` untrusted signer · `11` signature invalid ·
+`12` wrong STEP file · `13` unsupported version · `14` malformed input ·
+`2` usage error. Non-zero means do not machine.
 
 ## Tolerance
 
@@ -112,10 +129,3 @@ volume_min ≥ 1000 mm³ ± 1%
 - [CAD Operations](/help/user-guide/cad)
 - [Validation Tutorial](/help/tutorials/validation)
 - [Troubleshooting: Validation](/help/troubleshooting/validation)
-
-## Media Placeholders
-
-- `validation-panel.png` — Validation panel
-- `validation-report.png` — Validation report
-- `validation-custom.png` — Custom constraint editor
-- `validation-batch.png` — Batch validation results

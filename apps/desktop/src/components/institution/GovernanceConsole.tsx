@@ -92,14 +92,24 @@ export default function GovernanceConsole() {
         <h2 className="section-title">Workshop Governance</h2>
         <span
           className={`connection-badge ${integrity === "verified" ? "connected" : "not-connected"}`}
-          title="Cryptographic integrity of the audit chain, verified by the kernel."
+          title={
+            integrity === "verified"
+              ? "Cryptographic integrity of the audit chain, verified by the kernel."
+              : integrity === "broken"
+                ? "The kernel found an integrity or signature failure in the audit chain."
+                : integrity === "empty"
+                  ? "No records yet — there is nothing to verify."
+                  : "The chain could not be cryptographically verified (no signing key, or no count to check)."
+          }
         >
           <span className="dot" />
           {integrity === "verified"
             ? "Audit chain verified"
             : integrity === "broken"
               ? "Audit chain TAMPERED"
-              : "Audit chain unverified"}
+              : integrity === "empty"
+                ? "No audit records yet"
+                : "Audit chain unverified"}
         </span>
       </div>
 

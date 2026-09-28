@@ -29,7 +29,7 @@ Type your message and press `Enter`. The AI responds with:
 
 ## Tool Calling
 
-The AI has 10 engineering tools:
+The AI has 26 engineering tools:
 
 | Tool                   | Description                              |
 |------------------------|------------------------------------------|
@@ -43,6 +43,22 @@ The AI has 10 engineering tools:
 | `loft_active`          | Loft between sections                    |
 | `sweep_active`         | Sweep along a path                       |
 | `revolve_active`       | Revolve around an axis                   |
+| `hole_active`          | Cylindrical hole by subtraction          |
+| `shell_active`         | Hollow a body to a wall thickness        |
+| `rect_pattern_active`  | Rectangular pattern of the active body   |
+| `circ_pattern_active`  | Circular pattern around an axis          |
+| `mirror_active`        | Mirror the active body across a plane    |
+| `create_work_plane`    | Reference work plane                     |
+| `create_work_axis`     | Reference work axis                      |
+| `create_sphere`        | Sphere primitive                         |
+| `create_cone`          | Cone primitive                           |
+| `create_torus`         | Torus primitive                          |
+| `scale_active`         | Uniform scale about the origin           |
+| `rotate_active`        | Rotate about an arbitrary axis           |
+| `offset_active`        | Offset all faces (grow/shrink)           |
+| `sew_active`           | Sew and heal topology gaps               |
+| `clean_active`         | Remove degenerate topology               |
+| `draft_angle`          | Draft angle on selected faces            |
 
 ## Approval Workflow
 
@@ -99,9 +115,3 @@ Attach files to the conversation:
 - [AI Guide: Assistant](/help/ai-guide/assistant)
 - [AI Workflows](/help/tutorials/ai-workflows)
 - [Settings](/help/user-guide/settings)
-
-## Media Placeholders
-
-- `ai-chat-panel.png` — AI chat panel
-- `ai-tool-call.png` — Tool call card
-- `ai-settings.png` — AI settings

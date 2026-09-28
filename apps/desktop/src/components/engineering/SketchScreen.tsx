@@ -1,6 +1,8 @@
 import SketchCanvas from "./SketchCanvas";
 import type { SketchDocument } from "./SketchCanvas";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useSketch } from "../../contexts/SketchContext";
+import type { KernelSketchDiagnostics } from "../../domain/sketch";
 
 /**
  * SketchScreen — route host for the interactive 2D sketch canvas.
@@ -9,43 +11,89 @@ import { useCallback, useState } from "react";
  * renders locally in the browser; when the user clicks "Solve", the document
  * is sent to the kernel's Newton-Raphson solver for convergence, and the
  * solved point positions are fed back.
+ *
+ * The kernel's DOF/status diagnostics are AUTHORITATIVE evidence and are kept
+ * separate from the canvas's local heuristic preview: `kernelDiagnostics` is
+ * set only by a real `sketch_solve` IPC round trip, cleared when the sketch is
+ * edited afterwards (the evidence no longer describes the document), and
+ * cleared on solver failure. Nothing here fabricates a kernel result.
  */
 export default function SketchScreen() {
+  const { currentSketch, setCurrentSketch } = useSketch();
   const [solveStatus, setSolveStatus] = useState<string | null>(null);
+  const [kernelDiagnostics, setKernelDiagnostics] = useState<KernelSketchDiagnostics | null>(null);
+  // The document snapshot the last successful kernel solve describes. Any
+  // later edit produces a different object — reference inequality is what
+  // makes the kernel evidence stale.
+  const solvedDocRef = useRef<SketchDocument | null>(null);
+
+  // Every canvas edit — drawn, dragged, or solved — reaches the sketch context
+  // through onChange, so the document the workbench saves is always the one on
+  // screen. The context value is only read for the initial document at mount.
+  const handleSketchChange = useCallback(
+    (doc: SketchDocument): void => {
+      setCurrentSketch(doc);
+      // The solve feedback loop calls onChange with exactly the solved
+      // document; anything else is a user edit that invalidates the evidence.
+      if (doc !== solvedDocRef.current) {
+        setKernelDiagnostics(null);
+        solvedDocRef.current = null;
+      }
+    },
+    [setCurrentSketch],
+  );
 
   const handleSolveRequest = useCallback(
     async (doc: SketchDocument): Promise<SketchDocument | null> => {
       try {
         // Convert canvas doc to kernel format and solve via the domain bridge.
         const { canvasDocToSolveRequest, solveSketch } = await import("../../domain/sketch");
-        const request = canvasDocToSolveRequest(doc);
+        const { request, unsupported } = canvasDocToSolveRequest(doc);
         const result = await solveSketch(request);
 
         if (result.converged) {
           setSolveStatus(
-            `Converged in ${result.iterations} iterations (residual: ${result.max_residual.toExponential(2)})`,
+            `Kernel solve converged in ${result.iterations} iterations (residual: ${result.max_residual.toExponential(2)})`,
           );
         } else {
           setSolveStatus(
-            `Did not converge after ${result.iterations} iterations (residual: ${result.max_residual.toExponential(2)})`,
+            `Kernel solve did not converge after ${result.iterations} iterations (residual: ${result.max_residual.toExponential(2)})`,
           );
         }
+
+        // AUTHORITATIVE evidence, straight from the IPC result. The unsupported
+        // report travels with it so a partial solve can never display as a
+        // fully-verified one.
+        setKernelDiagnostics({
+          converged: result.converged,
+          dof: result.dof,
+          status: result.status,
+          iterations: result.iterations,
+          max_residual: result.max_residual,
+          unsupported,
+        });
 
         // Map solved positions back to the canvas document.
         const pointIdMap = new Map<string, number>();
         doc.points.forEach((p, i) => pointIdMap.set(p.id, i));
 
-        const solvedPoints = doc.points.map((p) => {
-          const idx = pointIdMap.get(p.id);
-          if (idx !== undefined && result.points[idx]) {
-            return { ...p, x: result.points[idx].x, y: result.points[idx].y };
-          }
-          return p;
-        });
-
-        return { ...doc, points: solvedPoints };
+        const solvedDoc: SketchDocument = {
+          ...doc,
+          points: doc.points.map((p) => {
+            const idx = pointIdMap.get(p.id);
+            if (idx !== undefined && result.points[idx]) {
+              return { ...p, x: result.points[idx].x, y: result.points[idx].y };
+            }
+            return p;
+          }),
+        };
+        solvedDocRef.current = solvedDoc;
+        return solvedDoc;
       } catch (e) {
-        setSolveStatus(`Solve failed: ${e}`);
+        // Solver failure: clear any stale kernel evidence and say why.
+        setKernelDiagnostics(null);
+        solvedDocRef.current = null;
+        setSolveStatus(`Kernel solve failed: ${e}`);
         return null;
       }
     },
@@ -67,7 +115,10 @@ export default function SketchScreen() {
           2D Sketch
         </h2>
         {solveStatus && (
-          <span style={{ fontSize: 11, color: solveStatus.includes("Converged") ? "#00d4c8" : "#ff6b6b", fontFamily: "monospace" }}>
+          <span
+            data-testid="kernel-solve-status"
+            style={{ fontSize: 11, color: solveStatus.includes("converged") ? "#00d4c8" : "#ff6b6b", fontFamily: "monospace" }}
+          >
             {solveStatus}
           </span>
         )}
@@ -78,7 +129,10 @@ export default function SketchScreen() {
           height={600}
           gridSnap
           gridSize={5}
+          initialDocument={currentSketch ?? undefined}
+          onChange={handleSketchChange}
           onSolveRequest={handleSolveRequest}
+          kernelDiagnostics={kernelDiagnostics}
         />
       </div>
     </div>

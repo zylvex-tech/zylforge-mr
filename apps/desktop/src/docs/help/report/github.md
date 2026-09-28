@@ -86,9 +86,3 @@ Other approaches you've considered.
 
 - [Reporting via Email](/help/report/email)
 - [Reporting via Community](/help/report/community)
-
-## Media Placeholders
-
-- `github-new-issue.png` — New issue button
-- `github-bug-template.png` — Bug report template
-- `github-feature-template.png` — Feature request template

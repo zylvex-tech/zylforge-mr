@@ -126,33 +126,42 @@ To verify a release certificate:
    - **UNVERIFIABLE**: The public key is not available.
 
 You can also verify a release certificate using the standalone `zylforge-verify`
-command-line tool:
+command-line tool (it needs the certificate file too — QR text files work):
 
 ```bash
-zylforge-verify --step signed-part.stp --public-key release.pub
+zylforge-verify --key release.pub --certificate cert.json --step signed-part.stp
 ```
 
-Exit codes:
+Exit codes (stable, machine-gateable):
 
-- `0`: Valid.
-- `1`: Invalid.
-- `2`: Unverifiable.
+- `0`: authentic — safe to machine.
+- `10`: signed by an untrusted key.
+- `11`: signature invalid (certificate altered).
+- `12`: certificate genuine, wrong STEP file.
+- `13`: unsupported certificate version.
+- `14`: malformed certificate or key.
+- `2`: usage error (nothing was verified).
+
+Anything other than `0` means **do not machine**.
 
 ### QR Code
 
-The QR code contains a compact representation of the release payload:
+The QR code carries the release certificate itself — the exact payload the
+kernel's `qr_payload()` / `parse_qr_payload()` round-trip (same data as the
+certificate JSON file):
 
 ```json
 {
-  "v": 1,
-  "part": "BRACKET-001",
-  "rev": "A",
-  "author": "Jane Doe",
-  "approver": "John Smith",
-  "date": "2026-09-06T14:30:00Z",
-  "digest": "a1b2c3d4...",
-  "validation": "PASS",
-  "sig": "e5f6g7h8..."
+  "version": 1,
+  "certificate_id": "…",
+  "project_id": "…",
+  "model_fingerprint": "…",
+  "step_bytes": 123456,
+  "approver": { "user_id": "…", "role": "…" },
+  "constraints": [{ "quantity": "…", "verdict": "…", "value": null, "unit": null }],
+  "issued_at": 1757169000,
+  "public_key": "…",
+  "signature": "…"
 }
 ```
 
@@ -226,8 +235,8 @@ When sharing geometry with colleagues or customers:
 
 1. Export as STEP AP214 (the most widely supported format).
 2. Include the QR code image for verification.
-3. If the recipient uses ZylForge, share the `.zfdoc` file as well so they can see
-   the feature history.
+3. If the recipient uses ZylForge, share the project file
+   (`*.zylforge.json`) as well so they can see the feature history.
 
 ## Verifying Files
 
@@ -278,13 +287,3 @@ details.
 - [Release Certificate Reference](/help/documentation/engineering)
 - [User Guide: CAD](/help/user-guide/cad)
 - [Troubleshooting: Validation](/help/troubleshooting/validation)
-
-## Media Placeholders
-
-- `export-step-dialog.png` — STEP export dialog with options
-- `export-release-cert.png` — Release certificate creation dialog
-- `export-qr-code.png` — QR code example
-- `export-verify.png` — Release certificate verification result
-- `export-batch.png` — Batch export dialog
-- `export-stl.png` — STL export dialog with quality options
-- `export-metadata.png` — STEP file header metadata

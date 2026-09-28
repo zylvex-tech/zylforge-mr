@@ -43,6 +43,11 @@ pub fn available_operations(model: &Model) -> Vec<FeatureKind> {
     // Requires at least one existing body to act upon.
     if has_body {
         ops.push(FeatureKind::TranslateBody);
+        // CutExtrude consumes a persisted target feature/body and a closed
+        // profile. It is not the generic two-body Boolean operation. RevolveCut
+        // is its rotational counterpart and needs the same precondition.
+        ops.push(FeatureKind::CutExtrude);
+        ops.push(FeatureKind::RevolveCutPath);
         ops.push(FeatureKind::FilletEdges);
         ops.push(FeatureKind::ChamferEdges);
         ops.push(FeatureKind::HoleBody);
@@ -75,6 +80,8 @@ pub fn operation_name(kind: &FeatureKind) -> &'static str {
         FeatureKind::TranslateBody => "Translate",
         FeatureKind::ExtrudeProfile => "Extrude",
         FeatureKind::BooleanBody => "Boolean",
+        FeatureKind::CutExtrude => "Cut Extrude",
+        FeatureKind::RevolveCutPath => "Revolve Cut",
         FeatureKind::FilletEdges => "Fillet",
         FeatureKind::ChamferEdges => "Chamfer",
         FeatureKind::LoftSections => "Loft",
@@ -121,6 +128,7 @@ mod tests {
         let m = empty_model();
         let ops = available_operations(&m);
         assert!(!ops.contains(&FeatureKind::TranslateBody));
+        assert!(!ops.contains(&FeatureKind::CutExtrude));
         assert!(!ops.contains(&FeatureKind::BooleanBody));
         assert!(!ops.contains(&FeatureKind::FilletEdges));
         assert!(!ops.contains(&FeatureKind::ChamferEdges));
@@ -143,6 +151,7 @@ mod tests {
         let m = model_with_feature(FeatureKind::PrimitiveBox);
         let ops = available_operations(&m);
         assert!(ops.contains(&FeatureKind::TranslateBody));
+        assert!(ops.contains(&FeatureKind::CutExtrude));
         assert!(ops.contains(&FeatureKind::FilletEdges));
         assert!(ops.contains(&FeatureKind::ChamferEdges));
         // Tier 1 body-dependent operations also available with 1 body.
@@ -175,6 +184,7 @@ mod tests {
         let ops = available_operations(&m);
         // Imports don't count as "bodies" for the purpose of translate/boolean/fillet.
         assert!(!ops.contains(&FeatureKind::TranslateBody));
+        assert!(!ops.contains(&FeatureKind::CutExtrude));
         assert!(!ops.contains(&FeatureKind::BooleanBody));
         assert!(!ops.contains(&FeatureKind::FilletEdges));
         // Tier 1 body-dependent operations also require real bodies.

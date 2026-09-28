@@ -119,9 +119,3 @@ deterministically and replayed for audits.
 - [Engineering facts](/help/concepts/engineering-facts)
 - [Canonical units and unit normalisation](/help/concepts/canonical-units)
 - [Engineering constraints manual](/help/manuals/engineering-constraints)
-
-MEDIA PLACEHOLDER — SCREENSHOT:
-A future constraint-evaluation panel showing one SATISFIED, one VIOLATED, and
-one UNKNOWN constraint with their evidence rows (fact value, bound, source).
-
-MEDIA: NOT REQUIRED for the unit table — text/reference content.

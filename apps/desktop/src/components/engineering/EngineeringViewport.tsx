@@ -3,6 +3,7 @@ import { selectEntity, type SelectedEntity } from "./selection";
 import { computeFaceGeometricKey, type FaceData, type ShapeResult } from "./geometry-contract";
 import { buildModelTree } from "./model-tree";
 import { INITIAL_CAMERA, intersectRaySegment, intersectRayTriangle, project, rayFromScreen, type Camera } from "./viewport-math";
+import { useViewportStore } from "../../store/useViewportStore";
 import "./EngineeringViewport.css";
 
 export type ViewportSelection = { kind: "face" | "edge"; id: string; faceKey?: string } | null;
@@ -119,8 +120,17 @@ export default forwardRef<ViewportHandle, Props>(function EngineeringViewport({ 
   }, [shape, initialState?.selection?.kind, initialState?.selection?.id, initialState?.selection?.faceKey]);
 
   useEffect(() => {
+    // Publish every selection change into the shared viewport store so
+    // surfaces outside this component — the AI context sidebar's "Selection"
+    // row (P1-2) — read the SAME truth instead of a hard-coded "None
+    // selected". ThreeViewport (the other viewport) writes this same slot.
+    useViewportStore.getState().setSelection(selected ? { kind: selected.kind, id: selected.id } : null);
     onStateChange?.({ camera: { ...cameraRef.current, target: [...cameraRef.current.target] }, selection: selected ? { kind: selected.kind, id: selected.id, faceKey: selected.faceKey } : null });
   }, [selected, onStateChange]);
+
+  // No mounted viewport means no selection: clear the shared slot on unmount
+  // so downstream screens never read a stale pick from an unmounted canvas.
+  useEffect(() => () => useViewportStore.getState().setSelection(null), []);
 
   useEffect(() => {
     const canvas = canvasRef.current;

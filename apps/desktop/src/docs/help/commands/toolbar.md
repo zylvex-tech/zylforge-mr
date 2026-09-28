@@ -62,9 +62,3 @@ The Feature Panel toolbar appears at the top of the panel.
 - [Menu Commands](/help/commands/menu)
 - [Command Palette](/help/commands/palette)
 - [Keyboard Shortcuts](/help/commands/shortcuts)
-
-## Media Placeholders
-
-- `toolbar-main.png` — Main toolbar
-- `toolbar-viewport.png` — Viewport toolbar
-- `toolbar-modelling.png` — Modelling Panel toolbar

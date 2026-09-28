@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SketchProvider } from "../../contexts/SketchContext";
 import ModellingPanel from "./ModellingPanel";
 
 // The approval gate is what these tests are really about: no geometry may be built
@@ -40,7 +41,11 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
-    render(<ModellingPanel invoke={invoke} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
     fireEvent.click(screen.getByTestId("plan"));
     await waitFor(() => expect(screen.getByTestId("approve")).toBeTruthy());
     fireEvent.click(screen.getByTestId("approve"));
@@ -60,7 +65,11 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
-    render(<ModellingPanel invoke={invoke} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
     fireEvent.click(screen.getByTestId("ai-proposed"));
     fireEvent.click(screen.getByTestId("student-modified"));
     fireEvent.click(screen.getByTestId("plan"));
@@ -74,7 +83,11 @@ describe("ModellingPanel — provenance capture (N3)", () => {
   });
 
   it("tells the student what will be recorded before they build", () => {
-    render(<ModellingPanel invoke={vi.fn()} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={vi.fn()} />
+      </SketchProvider>
+    );
     expect(screen.getByTestId("origin-note").textContent).toContain("student-authored");
 
     fireEvent.click(screen.getByTestId("ai-proposed"));
@@ -85,7 +98,11 @@ describe("ModellingPanel — provenance capture (N3)", () => {
   });
 
   it("unchecking the assistant clears the edited flag and hides it, since nothing was proposed", () => {
-    render(<ModellingPanel invoke={vi.fn()} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={vi.fn()} />
+      </SketchProvider>
+    );
     fireEvent.click(screen.getByTestId("ai-proposed"));
     // The edit declaration only exists while a proposal exists.
     expect(screen.getByTestId("student-modified")).toBeTruthy();
@@ -106,7 +123,11 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
-    render(<ModellingPanel invoke={invoke} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
     fireEvent.click(screen.getByTestId("ai-proposed"));
     fireEvent.click(screen.getByTestId("student-modified"));
     fireEvent.click(screen.getByTestId("plan"));
@@ -130,7 +151,11 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockRejectedValueOnce(new Error("AUTHOR_REQUEST_INVALID"));
-    render(<ModellingPanel invoke={invoke} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
     fireEvent.click(screen.getByTestId("plan"));
     await waitFor(() => expect(screen.getByTestId("approve")).toBeTruthy());
     fireEvent.click(screen.getByTestId("approve"));
@@ -150,7 +175,11 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
-    render(<ModellingPanel invoke={invoke} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
     fireEvent.click(screen.getByTestId("ai-proposed"));
     fireEvent.click(screen.getByTestId("student-modified"));
     fireEvent.click(screen.getByTestId("plan"));
@@ -166,7 +195,11 @@ describe("ModellingPanel — provenance capture (N3)", () => {
 describe("ModellingPanel — approval gate", () => {
   it("never executes without an explicit approval", async () => {
     const invoke = vi.fn().mockResolvedValue(PLAN);
-    render(<ModellingPanel invoke={invoke} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
 
     fireEvent.click(screen.getByTestId("plan"));
     await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
@@ -178,7 +211,11 @@ describe("ModellingPanel — approval gate", () => {
 
   it("shows the kernel's own summary for approval, not a renderer-composed one", async () => {
     const invoke = vi.fn().mockResolvedValue(PLAN);
-    render(<ModellingPanel invoke={invoke} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
     fireEvent.click(screen.getByTestId("plan"));
     await waitFor(() =>
       expect(screen.getByTestId("plan-summary").textContent).toContain("Expected volume 60000 mm³"),
@@ -193,7 +230,11 @@ describe("ModellingPanel — approval gate", () => {
       .mockResolvedValueOnce("42") // undo_snapshot returns frame ID
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValue(AUTHORING);
-    render(<ModellingPanel invoke={invoke} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
 
     fireEvent.click(screen.getByTestId("plan"));
     await waitFor(() => expect(screen.getByTestId("approve")).toBeTruthy());
@@ -213,7 +254,11 @@ describe("ModellingPanel — approval gate", () => {
   it("refuses a plan whose token is missing, rather than offering it for approval", async () => {
     const tokenless = JSON.stringify({ plan_id: "p", summary: "something", provenance: "" });
     const invoke = vi.fn().mockResolvedValue(tokenless);
-    render(<ModellingPanel invoke={invoke} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
     fireEvent.click(screen.getByTestId("plan"));
     await waitFor(() =>
       expect(screen.getByTestId("failure").textContent).toContain("no approval token"),
@@ -225,7 +270,11 @@ describe("ModellingPanel — approval gate", () => {
     const invoke = vi
       .fn()
       .mockRejectedValue(new Error("BLEND_FAILED: OCCT could not apply a 50 mm fillet"));
-    render(<ModellingPanel invoke={invoke} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
     fireEvent.click(screen.getByTestId("plan"));
     await waitFor(() =>
       expect(screen.getByTestId("failure").textContent).toContain("BLEND_FAILED"),
@@ -240,7 +289,11 @@ describe("ModellingPanel — approval gate", () => {
       .mockResolvedValueOnce(PLAN)
       .mockResolvedValueOnce(leaky)
       .mockResolvedValue(AUTHORING);
-    render(<ModellingPanel invoke={invoke} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
     fireEvent.click(screen.getByTestId("plan"));
     await waitFor(() => expect(screen.getByTestId("approve")).toBeTruthy());
     fireEvent.click(screen.getByTestId("approve"));
@@ -253,7 +306,11 @@ describe("ModellingPanel — approval gate", () => {
 describe("ModellingPanel — local validation blocks a doomed round trip", () => {
   it("disables planning and names the problem for a zero-depth extrusion", () => {
     const invoke = vi.fn();
-    render(<ModellingPanel invoke={invoke} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
     fireEvent.change(screen.getByTestId("depth"), { target: { value: "0" } });
 
     expect(screen.getByTestId("problems").textContent).toContain("at least 0.01 mm");
@@ -264,7 +321,11 @@ describe("ModellingPanel — local validation blocks a doomed round trip", () =>
 
   it("requires a boolean to name its tool feature before planning", () => {
     const invoke = vi.fn();
-    render(<ModellingPanel invoke={invoke} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
     fireEvent.click(screen.getByTestId("op-boolean_active"));
 
     expect(screen.getByTestId("problems").textContent).toContain("Choose the feature");
@@ -276,7 +337,11 @@ describe("ModellingPanel — local validation blocks a doomed round trip", () =>
   });
 
   it("offers a Z-plane edge selection for blends, so no transient ids are involved", () => {
-    render(<ModellingPanel invoke={vi.fn()} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={vi.fn()} />
+      </SketchProvider>
+    );
     fireEvent.click(screen.getByTestId("op-fillet_active"));
     expect(screen.queryByTestId("plane-z")).toBeNull();
 
@@ -286,7 +351,11 @@ describe("ModellingPanel — local validation blocks a doomed round trip", () =>
   });
 
   it("switches the blend label between radius and distance", () => {
-    render(<ModellingPanel invoke={vi.fn()} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={vi.fn()} />
+      </SketchProvider>
+    );
     fireEvent.click(screen.getByTestId("op-fillet_active"));
     expect(screen.getByText(/Radius \(mm\)/)).toBeTruthy();
     fireEvent.click(screen.getByTestId("op-chamfer_active"));
@@ -301,7 +370,11 @@ describe("ModellingPanel — local validation blocks a doomed round trip", () =>
       .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValue(AUTHORING);
-    render(<ModellingPanel invoke={invoke} />);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
     fireEvent.click(screen.getByTestId("plan"));
     await waitFor(() => expect(screen.getByTestId("approve")).toBeTruthy());
     fireEvent.click(screen.getByTestId("approve"));
@@ -309,5 +382,280 @@ describe("ModellingPanel — local validation blocks a doomed round trip", () =>
 
     fireEvent.click(screen.getByTestId("op-chamfer_active"));
     expect(screen.queryByTestId("built")).toBeNull();
+  });
+});
+
+// The G2 Core CAD Tool Universe expansion: Loft, Sweep, Revolve, Hole, Shell,
+// Rect Pattern, Circ Pattern and Mirror must each author a kernel-bindable
+// payload from their own form defaults and still pass the approval gate —
+// no geometry is executed without an approve, and the payload the kernel
+// receives carries the op the user chose.
+
+const G2_OPS =
+  '["Extrude","Boolean","Fillet","Chamfer","Loft","Sweep","Revolve","Hole","Shell","Rect Pattern","Circ Pattern","Mirror","Work Plane","Work Axis"]';
+
+describe("ModellingPanel — G2 expansion operations", () => {
+  it.each([
+    "loft_active",
+    "sweep_active",
+    "revolve_active",
+    "hole_active",
+    "shell_active",
+    "rect_pattern_active",
+    "circ_pattern_active",
+    "mirror_active",
+  ])("plans %s from its form defaults and waits at the approval gate", async (opId) => {
+    const invoke = vi.fn().mockResolvedValueOnce(G2_OPS).mockResolvedValueOnce(PLAN);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId(`op-${opId}`));
+    // The operation's own form rendered and its defaults validate.
+    expect(screen.queryByTestId("problems")).toBeNull();
+
+    const planButton = screen.getByTestId("plan") as HTMLButtonElement;
+    expect(planButton.disabled).toBe(false);
+    fireEvent.click(planButton);
+
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+    const planCall = invoke.mock.calls.find(([cmd]) => cmd === "plan_modelling_operation");
+    expect(planCall).toBeTruthy();
+    const operation = (planCall![1] as { operation: { op: string } }).operation;
+    expect(operation.op).toBe(opId);
+    // The gate held: nothing was executed, only planned.
+    expect(invoke.mock.calls.some(([cmd]) => cmd === "execute_geometry_operation")).toBe(false);
+  });
+});
+
+describe("ModellingPanel — sketch profile bridge (A-25)", () => {
+  function closedRectSketch() {
+    return {
+      points: [
+        { id: "a", x: 0, y: 0, fixed: false },
+        { id: "b", x: 40, y: 0, fixed: false },
+        { id: "c", x: 40, y: 25, fixed: false },
+        { id: "d", x: 0, y: 25, fixed: false },
+      ],
+      segments: [
+        { id: "s1", type: "line" as const, p1: "a", p2: "b" },
+        { id: "s2", type: "line" as const, p1: "b", p2: "c" },
+        { id: "s3", type: "line" as const, p1: "c", p2: "d" },
+        { id: "s4", type: "line" as const, p1: "d", p2: "a" },
+      ],
+      constraints: [{ type: "horizontal" as const, segmentId: "s1" }],
+      metadata: {
+        created: "2026-09-24T00:00:00.000Z",
+        modified: "2026-09-24T00:00:00.000Z",
+        units: "mm" as const,
+        gridSize: 5,
+      },
+    };
+  }
+
+  function openChainSketch() {
+    const doc = closedRectSketch();
+    doc.segments = doc.segments.slice(0, 3); // a→b, b→c, c→d: open at a and d
+    return doc;
+  }
+
+  function pickSketchProfile() {
+    fireEvent.change(screen.getByTestId("profile-shape"), { target: { value: "sketch" } });
+  }
+
+  it("plans an extrusion whose polygon comes from the closed sketch loop", async () => {
+    const invoke = vi.fn().mockResolvedValueOnce(G2_OPS).mockResolvedValueOnce(PLAN);
+    render(
+      <SketchProvider initialSketch={closedRectSketch()}>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>,
+    );
+    pickSketchProfile();
+    // The panel reports what it is using.
+    expect(screen.getByText(/Using sketch with 4 points, 4 segments, 1 constraints/)).toBeTruthy();
+    expect(screen.queryByTestId("problems")).toBeNull();
+
+    const planButton = screen.getByTestId("plan") as HTMLButtonElement;
+    expect(planButton.disabled).toBe(false);
+    fireEvent.click(planButton);
+    await waitFor(() => expect(screen.getByTestId("approval")).toBeTruthy());
+
+    const planCall = invoke.mock.calls.find(([cmd]) => cmd === "plan_modelling_operation");
+    expect(planCall).toBeTruthy();
+    const operation = (planCall![1] as {
+      operation: { op: string; profile: { profile: string; points_mm: number[][] }; vector_mm: number[] };
+    }).operation;
+    expect(operation.op).toBe("extrude_profile");
+    expect(operation.profile.profile).toBe("polygon");
+    expect(operation.profile.points_mm).toHaveLength(4);
+    // The kernel closes the loop — the first point must not be repeated.
+    expect(operation.profile.points_mm[0]).not.toEqual(operation.profile.points_mm[3]);
+    expect(operation.vector_mm).toEqual([0, 0, 10]);
+  });
+
+  it("refuses an open sketch by name and keeps Plan disabled — no payload is sent", () => {
+    const invoke = vi.fn().mockResolvedValueOnce(G2_OPS);
+    render(
+      <SketchProvider initialSketch={openChainSketch()}>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>,
+    );
+    pickSketchProfile();
+
+    const problems = screen.getByTestId("problems");
+    expect(problems.textContent).toContain("open at point a");
+    expect(problems.textContent).toContain("closed loop");
+
+    const planButton = screen.getByTestId("plan") as HTMLButtonElement;
+    expect(planButton.disabled).toBe(true);
+    fireEvent.click(planButton); // disabled: belt and braces with the in-plan guard
+    expect(invoke.mock.calls.some(([cmd]) => cmd === "plan_modelling_operation")).toBe(false);
+  });
+});
+
+// D-06/D-07: copy correctness, full kernel-name coverage in the UI, and the
+// capability graph re-reading itself after a build (capabilityEpoch).
+describe("ModellingPanel — defect fixes (D-06, D-07)", () => {
+  // The kernel's complete 26-name answer from model_available_operations.
+  const FULL_OPS = JSON.stringify([
+    "Box",
+    "Cylinder",
+    "Sphere",
+    "Cone",
+    "Torus",
+    "Extrude",
+    "Loft",
+    "Sweep",
+    "Revolve",
+    "Work Plane",
+    "Work Axis",
+    "Translate",
+    "Fillet",
+    "Chamfer",
+    "Hole",
+    "Shell",
+    "Draft",
+    "Rect Pattern",
+    "Circ Pattern",
+    "Mirror",
+    "Scale",
+    "Rotate",
+    "Offset",
+    "Sew",
+    "Clean",
+    "Boolean",
+  ]);
+
+  it("renders the Revolve hint with the correct spelling (D-06)", () => {
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={vi.fn().mockResolvedValueOnce(FULL_OPS)} />
+      </SketchProvider>,
+    );
+    fireEvent.click(screen.getByTestId("op-revolve_active"));
+    expect(screen.getByText("Revolve a profile around an axis.")).toBeTruthy();
+    expect(screen.queryByText(/Revolv a profile/)).toBeNull();
+  });
+
+  it("shows previously-dropped operations once the kernel reports them (D-07)", async () => {
+    // Two-phase: first prove the filter really APPLIES (sphere button hidden
+    // by a restricted answer), then prove the kernel's dropped names reach
+    // their buttons on the post-build refetch with the full 26-name list.
+    // Asserting visibility while availableOps is still null would pass even
+    // with the defect present — the filter is only meaningful once applied.
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce('["Extrude","Fillet"]') // mount: restricted list
+      .mockResolvedValueOnce(PLAN) // plan
+      .mockResolvedValueOnce("42") // undo_snapshot
+      .mockResolvedValueOnce(BUILT) // execute
+      .mockResolvedValueOnce(AUTHORING) // author
+      .mockResolvedValueOnce(FULL_OPS); // post-build: full 26-name list
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>,
+    );
+
+    // Phase 1: the restricted answer hides buttons the kernel did not list —
+    // this proves the filter is in force (not the null/"show everything" path).
+    await waitFor(() => expect(screen.queryByTestId("op-create_sphere")).toBeNull());
+    expect(screen.queryByTestId("op-create_torus")).toBeNull();
+    expect(screen.getByTestId("op-extrude_profile")).toBeTruthy();
+    expect(screen.getByTestId("op-fillet_active")).toBeTruthy();
+
+    // Build something, which bumps capabilityEpoch and refetches.
+    fireEvent.click(screen.getByTestId("plan"));
+    await waitFor(() => expect(screen.getByTestId("approve")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("approve"));
+    await waitFor(() => expect(screen.getByTestId("built")).toBeTruthy());
+
+    // Phase 2: the full kernel list brings back every mapped operation —
+    // including the nine whose names the panel's local partial table dropped.
+    for (const id of [
+      "op-create_sphere",
+      "op-create_cone",
+      "op-create_torus",
+      "op-draft_angle",
+      "op-scale_active",
+      "op-rotate_active",
+      "op-offset_active",
+      "op-sew_active",
+      "op-clean_active",
+    ]) {
+      await waitFor(() => expect(screen.getByTestId(id)).toBeTruthy(), { timeout: 2000 });
+    }
+    // Reference geometry and the original ten were always mapped and stay.
+    expect(screen.getByTestId("op-create_work_plane")).toBeTruthy();
+    expect(screen.getByTestId("op-extrude_profile")).toBeTruthy();
+  });
+
+  it("keeps hiding operations the kernel reports unavailable", async () => {
+    // Only three names: everything else must not render a button. Wait for
+    // the HIDDEN assertion — buttons all render until the fetch applies.
+    const invoke = vi.fn().mockResolvedValueOnce('["Extrude","Sphere","Fillet"]');
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>,
+    );
+    await waitFor(() => expect(screen.queryByTestId("op-chamfer_active")).toBeNull());
+    await waitFor(() => expect(screen.getByTestId("op-extrude_profile")).toBeTruthy());
+    expect(screen.getByTestId("op-create_sphere")).toBeTruthy();
+    expect(screen.queryByTestId("op-create_torus")).toBeNull();
+  });
+
+  it("re-reads the capability graph after a build completes (capabilityEpoch)", async () => {
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce(FULL_OPS) // mount: capability fetch
+      .mockResolvedValueOnce(PLAN) // plan
+      .mockResolvedValueOnce("42") // undo_snapshot
+      .mockResolvedValueOnce(BUILT) // execute
+      .mockResolvedValueOnce(AUTHORING) // author
+      .mockResolvedValueOnce('["Extrude"]'); // post-build capability refetch
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>,
+    );
+
+    const capabilityCalls = () =>
+      invoke.mock.calls.filter(([cmd]) => cmd === "model_available_operations");
+    await waitFor(() => expect(capabilityCalls()).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId("plan"));
+    await waitFor(() => expect(screen.getByTestId("approve")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("approve"));
+    await waitFor(() => expect(screen.getByTestId("built")).toBeTruthy());
+
+    // The build changed the model, so availability is fetched again.
+    await waitFor(() => expect(capabilityCalls().length).toBeGreaterThanOrEqual(2));
+
+    // And the refetch result applies: with only Extrude available, the other
+    // buttons are hidden again (proof the second response was consumed).
+    await waitFor(() => expect(screen.queryByTestId("op-create_sphere")).toBeNull());
   });
 });

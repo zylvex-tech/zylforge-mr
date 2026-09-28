@@ -1,46 +1,45 @@
 # Automation APIs
 
-This document covers automation APIs: CLI commands, scripting interfaces, and CI/CD
-integration.
+This document covers ZylForge's automation surfaces: the `zylforge-verify` CLI,
+scripting patterns, and CI/CD integration. (For MCP-based automation, see
+[MCP Interfaces](/help/api/mcp-interfaces); for localhost HTTP automation, see the
+daemon routes in [ZylForge API](/help/api/zylforge-api).)
 
 ## CLI Commands
 
 ### zylforge-verify
 
-Validates geometry against constraints:
+The only shipped CLI binary (`crates/release-verifier`). It answers one question
+offline — **may I machine this STEP file?** — using the engineering team's public
+key, a release certificate, and the STEP file. No network, no clock, no secret.
 
 ```bash
-zylforge-verify --document part.zfdoc --constraints constraints.toml --output report.json
+zylforge-verify --key <64-hex|file> --certificate <cert.json|qr.txt> --step <part.step>
 ```
 
-Exit codes:
+| Argument | Meaning |
+|----------|---------|
+| `--key` | The engineering team's public key: 64 hex characters, or a path to a file containing it |
+| `--certificate` | Release certificate — a JSON certificate or a QR payload text file |
+| `--step` | The STEP file to check |
 
-- `0`: All constraints passed.
-- `1`: One or more constraints failed.
-- `2`: Verification error.
+Exit codes are stable so a machine controller can gate on them without parsing
+text:
 
-### zylforge export
+- `0`: authentic — safe to machine.
+- `10`: signed by an untrusted key.
+- `11`: signature invalid (certificate altered).
+- `12`: certificate genuine, wrong STEP file.
+- `13`: unsupported certificate version.
+- `14`: malformed certificate or key.
+- `2`: usage error (nothing was verified).
 
-Exports geometry:
+Anything other than `0` means **do not machine**. There is deliberately no
+`--force`.
 
-```bash
-zylforge export --document part.zfdoc --format step --output part.stp
-```
-
-### zylforge model
-
-Model operations:
-
-```bash
-# Create a box
-zylforge model create-box --width 100 --height 50 --depth 25
-
-# Validate
-zylforge model validate --constraints watertight,volume_min=1000
-
-# Get topology digest
-zylforge model topology-digest
-```
+There are no other CLI binaries — no `zylforge export`, no `zylforge model`.
+Export, modelling, and validation run in the desktop app (IPC) or over
+[MCP](/help/api/mcp-interfaces)/[HTTP](/help/api/zylforge-api).
 
 ## Scripting
 
@@ -50,54 +49,73 @@ zylforge model topology-digest
 import subprocess
 
 result = subprocess.run(
-    ["zylforge-verify", "--document", "part.zfdoc", "--constraints", "constraints.toml"],
+    ["zylforge-verify",
+     "--key", "release.pub",
+     "--certificate", "cert.json",
+     "--step", "part.stp"],
     capture_output=True,
     text=True,
 )
 
 if result.returncode == 0:
-    print("Validation passed")
+    print("Authentic — safe to machine")
 else:
-    print(f"Validation failed: {result.stderr}")
+    # 10/11/12/13/14 = verification failures, 2 = usage error
+    print(f"Do not machine (exit {result.returncode}): {result.stdout or result.stderr}")
 ```
 
 ### Bash
 
 ```bash
 #!/bin/bash
-zylforge-verify --document part.zfdoc --constraints constraints.toml
+zylforge-verify --key release.pub --certificate cert.json --step part.stp
 if [ $? -eq 0 ]; then
-    echo "Validation passed"
-    zylforge export --document part.zfdoc --format step --output part.stp
+    echo "Authentic — safe to machine"
 else
-    echo "Validation failed"
+    echo "Do not machine"
     exit 1
 fi
 ```
 
 ## CI/CD Integration
 
+`zylforge-verify` gates on released STEP files; build it from source first:
+
+```bash
+cargo build --release -p zylforge-verify   # binary: target/release/zylforge-verify
+```
+
 ### GitHub Actions
 
 ```yaml
-- name: Validate
-  run: zylforge-verify --document part.zfdoc --constraints constraints.toml
+- name: Verify release certificate
+  run: |
+    ./target/release/zylforge-verify \
+      --key release.pub \
+      --certificate artifacts/cert.json \
+      --step artifacts/part.stp
 ```
 
 ### GitLab CI
 
 ```yaml
-validate:
+verify-release:
   script:
-    - zylforge-verify --document part.zfdoc --constraints constraints.toml
+    - cargo build --release -p zylforge-verify
+    - ./target/release/zylforge-verify --key release.pub --certificate cert.json --step part.stp
 ```
 
 ## Pre-Commit Hook
 
 ```bash
 #!/bin/bash
-for zfdoc in $(find . -name "*.zfdoc"); do
-  zylforge-verify --document "$zfdoc" --constraints constraints.toml || exit 1
+# Gate: every staged certificate must verify against its STEP file.
+KEY="${ZYLFORGE_VERIFY_KEY:?set ZYLFORGE_VERIFY_KEY to the public key file}"
+for cert in $(git diff --cached --name-only -- '*.json'); do
+  step="${cert%.json}.stp"
+  if [ -f "$step" ]; then
+    ./target/release/zylforge-verify --key "$KEY" --certificate "$cert" --step "$step" || exit 1
+  fi
 done
 ```
 
@@ -106,9 +124,3 @@ done
 - [ZylForge API](/help/api/zylforge-api)
 - [CLI Reference](/help/commands/palette)
 - [Automation Tutorial](/help/tutorials/automation)
-
-## Media Placeholders
-
-- `automation-cli.png` — CLI commands
-- `automation-scripting.png` — Scripting examples
-- `automation-cicd.png` — CI/CD integration

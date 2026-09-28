@@ -794,12 +794,24 @@ pub fn topology_evidence(faces: &[FaceData], edges: &[EdgeData]) -> TopologyEvid
         known_edges.insert(key);
     }
 
-    // Seam edges of periodic surfaces (cylinders, cones, spheres): OCCT reports
-    // them as a single incidence-1 edge on the lateral face, which would otherwise
-    // look like a hole. An incidence-1 edge is a seam (NOT a boundary) when it is
-    // the ONLY incidence-1 edge on its face and every other edge of that face is
-    // shared. A genuinely open shell — a box missing a face — has at least two
-    // incidence-1 rim edges on the same face, so it is still flagged.
+    // Seam edges of periodic surfaces (cylinders, cones, spheres, tori): OCCT
+    // reports them as incidence-1 edges on the periodic face, which would
+    // otherwise look like a hole. Degenerate edges (a sphere's collapsed poles,
+    // zero-length and reported closed) bound nothing, so they are excluded from
+    // the seam candidacy — counting them used to disqualify the sphere entirely
+    // (3 candidates, no seam marked, its seam then counted as an open rim).
+    //
+    // Two patterns are seams (G1-02 fix):
+    //   * exactly ONE open incidence-1 edge on the face — the single seam of a
+    //     cylinder/cone/sphere; or
+    //   * ALL incidence-1 edges of the face closed — the U- and V-seams of a
+    //     doubly-periodic face (a torus carries two closed seam edges on its
+    //     single face; either pattern alone used to reject both solids).
+    //
+    // Closed siblings of a lone open seam are NOT forgiven, so a cylinder
+    // missing a cap still keeps its rim circle flagged (boundary >= 1), and a
+    // genuinely open shell — a box missing a face, leaving four open unshared
+    // rim edges on one face — matches neither pattern and stays rejected.
     let mut seam_edges: HashSet<String> = HashSet::new();
     for face in faces {
         let face_keys: Vec<String> = if keyed {
@@ -807,20 +819,28 @@ pub fn topology_evidence(faces: &[FaceData], edges: &[EdgeData]) -> TopologyEvid
         } else {
             face.edge_ids.iter().map(|id| id.to_string()).collect()
         };
-        let single: Vec<&String> = face_keys
+        let candidates: Vec<&String> = face_keys
             .iter()
-            .filter(|k| incidence.get(*k).copied().unwrap_or(0) == 1)
+            .filter(|k| {
+                incidence.get(*k).copied().unwrap_or(0) == 1 && !degenerate.contains(*k)
+            })
             .collect();
-        if single.len() != 1 {
-            continue;
-        }
-        let sole = single[0];
-        let others_shared = face_keys
+        let open: Vec<&String> = candidates
             .iter()
-            .filter(|k| *k != sole)
-            .all(|k| incidence.get(k).copied().unwrap_or(0) >= 2);
-        if others_shared && closed_by_key.get(sole).copied() == Some(false) {
-            seam_edges.insert(sole.clone());
+            .copied()
+            .filter(|k| closed_by_key.get(*k).copied() != Some(true))
+            .collect();
+        if open.len() == 1 {
+            seam_edges.insert(open[0].clone());
+        } else if open.is_empty()
+            && !candidates.is_empty()
+            && candidates
+                .iter()
+                .all(|k| closed_by_key.get(*k).copied() == Some(true))
+        {
+            for key in candidates {
+                seam_edges.insert(key.clone());
+            }
         }
     }
 

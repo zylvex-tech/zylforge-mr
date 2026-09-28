@@ -188,6 +188,13 @@ export const useWorkspace = (): WorkspaceContextType => {
   return context;
 };
 
+/** Non-throwing variant for surfaces that render outside the provider tree
+ *  (isolated component tests, future embedded panels). Returns null when no
+ *  provider is mounted, so callers can state an honest unknown instead of
+ *  inventing a workspace name. */
+export const useOptionalWorkspace = (): WorkspaceContextType | null =>
+  useContext(WorkspaceContext) ?? null;
+
 // Hook for getting current workspace
 export const useCurrentWorkspace = () => {
   const { workspace } = useWorkspace();

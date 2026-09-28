@@ -26,16 +26,16 @@
 |-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
 | **Box** | `OcctShape::make_box` → cadrum `Solid::cube` | ✅ 15+ plan tests, 4 FFI tests, 1 session test | ✅ `execute_geometry_operation` | ✅ ModellingPanel | ✅ v3 doc round-trip | ❌ | ✅ Stable | **VERIFIED** | — | — |
 | **Cylinder** | `OcctShape::make_cylinder` → cadrum `Solid::cylinder` | ✅ 5 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
-| **Sphere** | `OcctShape::make_sphere` → cadrum `Solid::sphere` | ⬜ 0 dedicated geometry tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No volume/face validation test | P2 |
-| **Cone** | `OcctShape::make_cone` → cadrum `Solid::cone` | ⬜ 0 dedicated geometry tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No volume/face validation test | P2 |
-| **Torus** | `OcctShape::make_torus` → cadrum `Solid::torus` | ⬜ 0 dedicated geometry tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No volume/face validation test | P2 |
+| **Sphere** | `OcctShape::make_sphere` → cadrum `Solid::sphere` | ✅ 1 plan test, 1 FFI test, **1 model-level regen volume test (G1-02)** — sphere Ϙ4188.790, 1 face, watertight | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable (G1-02: open-seam false-reject fixed) | **VERIFIED** | — | — |
+| **Cone** | `OcctShape::make_cone` → cadrum `Solid::cone` | ✅ 1 plan test, **1 model-level regen volume test (G1-02)** — 10r/20h → Ϙ2094.395 | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
+| **Torus** | `OcctShape::make_torus` → cadrum `Solid::torus` | ✅ 1 plan test, **1 model-level regen volume test (G1-02)** — ring Ϙ14804.41, 2 closed seam edges watertight | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable (G1-02: 2-closed-seam rule fixed) | **VERIFIED** | — | — |
 
 ### Profile/Solid Creation
 
 | Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
 |-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
 | **Extrude** | `OcctShape::extrude_profile` → cadrum `Solid::extrude` | ✅ 8 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
-| **Revolve** | `OcctShape::revolve_profile` → cadrum `Solid::revolve` | ⬜ 0 dedicated geometry tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | Implementation complete but zero geometry tests | P2 |
+| **Revolve** | `OcctShape::revolve_profile` → cadrum `Solid::revolve` | ✅ 1 plan test, **1 model-level regen volume test (G1-02)** — Pappus Ϙ9424.78 | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | Implementation complete but zero geometry tests | P2 |
 | **Sweep** | `OcctShape::sweep_profile` → cadrum `Solid::sweep` | ✅ 3 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
 | **Loft** | `OcctShape::loft_profiles` → cadrum `Solid::loft` (ThruSections) | ✅ 4 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
 
@@ -53,8 +53,8 @@
 |-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
 | **Fillet** | `OcctShape::fillet_edges` → cadrum `BRepFilletAPI_MakeFillet` | ✅ 6 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | 🔶 Face IDs may change | **VERIFIED** | Face refs after fillet | P0 |
 | **Chamfer** | `OcctShape::chamfer_edges` → cadrum `BRepFilletAPI_MakeChamfer` | ✅ 2 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | 🔶 Same | **VERIFIED** | Face refs after chamfer | P0 |
-| **Draft** | `BRepOffsetAPI_DraftAngle` | ⬜ STUB — requires cadrum C++ extension | ⬜ PlannedOperation variant exists | ⬜ ModellingPanel has DraftAngle option | ⬜ FeatureKind exists | ❌ | N/A | **STUB** | cadrum 0.8.16 does not expose DraftAngle API | P3 |
-| **Shell/Thickness** | `OcctShape::shell` → cadrum `BRepOffsetAPI_MakeThickSolid` | ✅ 1 regression test (P0-1: Box→SubCyl→Shell) | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Geometric key fallback | **VERIFIED** | Face refs resolved via 3-strategy matching (direct ID → geometric key → edge overlap) | — |
+| **Draft** | `OcctShape::draft_angle` → cadrum `Solid::draft_angle` (`BRepOffsetAPI_DraftAngle`) | ✅ 1 op test (plan p10) + **1 model-level regen test (G1-02, dual-outcome)** | ✅ "DraftAngle" registered + executes E2E (G1-02 trace `draft branch = SUCCEEDED`) | ⬜ ModellingPanel has DraftAngle option | ✅ FeatureKind exists (serde_v3 round-trips) | ❌ | ⚠ Cross-regen face identity unproven | **PARTIAL** | STUB-era claims (no cadrum API / no variant) are stale — API + variant both present and executing (G1-02); remaining gap = face-id durability across regen (same defect family as Shell round-trip) + UI unverified | P1 |
+| **Shell/Thickness** | `OcctShape::shell` → cadrum `BRepOffsetAPI_MakeThickSolid` | ✅ 1 regression test (P0-1: Box→SubCyl→Shell) + **1 model-level regen test (G1-02, dual-outcome — fail-closed branch observed)** | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ⚠ In-session stable; cross-regen stale | **VERIFIED** (in-session) | 3-strategy matching (direct ID → geometric key → edge overlap) only helps when a live body still holds the old face data; cross-regen in a fresh doc finds none → **fail-closed stale-face error (G1-02 finding)** — shell round-trip blocked | P1 |
 | **Offset** | `OcctShape::offset` → cadrum `solid.offset_surface` | ✅ 1 replay bridge test | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | Replay bridge wired (P1-0) | — |
 
 ### Transform
@@ -64,14 +64,14 @@
 | **Translate** | `OcctShape::translate_by` → cadrum `solid.translate` | ✅ 7 plan tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
 | **Rotate** | `OcctShape::rotate_around` → cadrum `solid.rotate` | ✅ 1 replay bridge test | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | Replay bridge wired (P1-0) | — |
 | **Scale** | `OcctShape::scale_by` → cadrum `solid.scale` | ✅ 1 replay bridge test | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | Replay bridge wired (P1-0) | — |
-| **Mirror** | `OcctShape::mirror` → cadrum `BRepBuilderAPI_Transform` + `gp_Trsf::SetMirror` | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
+| **Mirror** | `OcctShape::mirror` → cadrum `BRepBuilderAPI_Transform` + `gp_Trsf::SetMirror` | ✅ 1 plan test + **1 model-level regen volume test (G1-02)** — volume conserved, centre flips X 50→60 | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
 
 ### Pattern
 
 | Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
 |-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
-| **Linear Pattern** | `OcctShape::rectangular_pattern` → clone + translate + boolean union | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
-| **Circular Pattern** | `OcctShape::circular_pattern` → clone + rotate + boolean union | ⬜ 0 dedicated tests | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | No geometry validation test | P2 |
+| **Linear Pattern** | `OcctShape::rectangular_pattern` → clone + translate + boolean union | ✅ 1 op test + **1 model-level regen test (G1-02)** — 3×2 grid Ϙ6000; count-too-low stays fail-closed (`PATTERN_COUNT_TOO_LOW`) | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
+| **Circular Pattern** | `OcctShape::circular_pattern` → clone + rotate + boolean union | ✅ 1 op test + **1 model-level regen test (G1-02)** — 4 corner-touching cubes Ϙ4000; count-too-low stays fail-closed | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **VERIFIED** | — | — |
 
 ### Topology/Healing
 
@@ -100,7 +100,7 @@
 
 | Operation | Kernel | Kernel Tests | IPC | UI | Persistence | Undo/Redo | Topology | Status | Gap | Priority |
 |-----------|--------|-------------|-----|-----|------------|-----------|----------|--------|-----|----------|
-| **Hole** | Session worker: create_cylinder + boolean_subtract | ⬜ 1 plan test (indirect via FFI) | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ✅ Stable | **PARTIAL** | `direction` parameter ignored; always drills along default axis | P1 |
+| **Hole** | Session worker: create_cylinder + boolean_subtract | ✅ 1 plan test (indirect via FFI) + **1 model-level regen test (G1-02)** — subtract Ϙ14000 from Ϙ60000, watertight | ✅ Same IPC | ✅ ModellingPanel | ✅ v3 doc | ❌ | ⚠ Subtract path verified; placement not | **PARTIAL** | `direction` **and** `position` parameters ignored — the hole arm creates the cylinder on the body's default axis and never translates to `pos_*` (comment claims "at the specified position"; source-read, plan/mod.rs hole arm); placement unimplemented | P1 |
 
 ---
 
@@ -108,14 +108,14 @@
 
 | Status | Count | Operations |
 |--------|-------|------------|
-| **VERIFIED** (full stack + tests) | **18** | Box, Cylinder, Extrude, Sweep, Loft, Union, Subtract, Intersect, Fillet, Chamfer, Shell, Translate, Offset, Rotate, Scale, Clean, WorkPlane, WorkAxis |
-| **PARTIAL** (impl complete, test gaps) | **11** | Sphere, Cone, Torus, Revolve, Mirror, RectPattern, CircPattern, Sew, Hole |
-| **STUB** (variant exists, no impl) | **1** | DraftAngle |
+| **VERIFIED** (full stack + tests) | **25** | Box, Cylinder, Sphere, Cone, Torus, Extrude, Revolve, Sweep, Loft, Union, Subtract, Intersect, Fillet, Chamfer, Shell, Translate, Rotate, Scale, Mirror, Offset, RectPattern, CircPattern, Clean, WorkPlane, WorkAxis |
+| **PARTIAL** (impl complete, residual gap) | **3** | DraftAngle (cross-regen face identity unproven), Sew (semantic gap: proxies to `clean()`), Hole (`direction`/`position` ignored) |
+| **STUB** (variant exists, no impl) | **0** | — (DraftAngle STUB claim retired by G1-02: cadrum API + `PlannedOperation::DraftAngle` both execute) |
 | **MISSING** (no code) | **4** | SplitBody, SplitFace, Trim, Section |
 
-**Tier 1 total: 18 VERIFIED + 11 PARTIAL + 1 STUB + 4 MISSING = 34 operations**
+**Tier 1 total: 25 VERIFIED + 3 PARTIAL + 0 STUB + 4 MISSING = 34 operations** *(counts re-truthed after G1-02, 2026-09-23 — the previous line read "11 PARTIAL" while listing only 9; that arithmetic drift is now closed)*
 
-The 11 PARTIAL operations all have complete OCCT FFI → session worker → IPC → UI → persistence chains. Their gaps are: **Sphere/Cone/Torus/Revolve** lack dedicated geometry validation tests; **Mirror/RectPattern/CircPattern** lack dedicated geometry validation tests; **Sew** delegates to `clean()` and ignores `tolerance_mm` (semantic deficiency); **Hole** ignores the `direction` parameter.
+The 3 PARTIAL operations (DraftAngle, Sew, Hole) all have complete OCCT FFI → session worker → IPC → persistence chains; **Hole** and **Sew** additionally have verified UI legs. Their gaps are: **DraftAngle** executes end-to-end (G1-02) but cross-regen face identity is unproven (face-id durability, same defect family as the Shell round-trip) and the UI option is unverified; **Sew** delegates to `clean()` and ignores `tolerance_mm` (semantic deficiency); **Hole** ignores the `direction` **and** `position` parameters (bores on the body's default axis). The former test-gap PARTIALs — Sphere/Cone/Torus/Revolve/Mirror/RectPattern/CircPattern — were closed by G1-02 model-level regen geometry tests (2026-09-23).
 
 ---
 
@@ -124,8 +124,8 @@ The 11 PARTIAL operations all have complete OCCT FFI → session worker → IPC 
 | Capability | Status | Evidence | Gap | Priority |
 |------------|--------|----------|-----|----------|
 | **Persistent edge identity** | ✅ VERIFIED | `geometric_edge_key()` at nm resolution, orientation-independent, tested against TShape ID collisions | — | — |
-| **Persistent face identity** | ✅ VERIFIED | `face_geometric_key()` uses sorted boundary edge keys; `resolve_face_references()` handles post-boolean/fillet | — | — |
-| **Face refs after boolean/fillet** | ✅ VERIFIED | `resolve_face_references()` 3-strategy matching: direct ID → geometric key → edge overlap heuristic. P0-1 regression test proves Box→SubCyl→Shell with original face IDs succeeds. Shell handler now searches document bodies for old face data. | — | — |
+| **Persistent face identity** | ⚠ PARTIAL | `face_geometric_key()` uses sorted boundary edge keys; `resolve_face_references()` handles post-boolean/fillet — **within a session where a live body still holds the old face data** | Cross-regen/cross-session ids: fresh doc has no body holding the ids → geometric key unreachable → stale-id **fail-closed** (G1-02 shell trace); face data is not persisted alongside the id at authoring time (the shell arm's own resolver comment names that as the fix direction) | P1 |
+| **Face refs after boolean/fillet** | ✅ VERIFIED | `resolve_face_references()` 3-strategy matching: direct ID → geometric key → edge overlap heuristic. P0-1 regression test proves Box→SubCyl→Shell with original face IDs succeeds. Shell handler now searches document bodies for old face data. | Strategies 2–3 degrade to direct-ID-only when the regen doc is fresh (no body holds the ids) → fail-closed (G1-02) — see persistent-face-identity row | P1 |
 | **Undo/Redo** | ❌ MISSING | `edit:undo`/`edit:redo` in command bus only do `document.execCommand("undo")` for text fields. No geometry history stack, no snapshots, no operation replay. | Implement geometry-level undo/redo | **P1** |
 | **2D Sketch System** | ❌ MISSING | `SketchProfile` has Polygon/Circle variants only. No constraint solver, no sketch plane, no 2D canvas. cadrum has no sketcher API. | Build sketch system (P1, after undo/redo) | **P1** |
 | **Assembly Model** | ❌ MISSING | `load_step()` rejects multi-solid files. No multi-body, no mates, no component tree. `generate_assembly()` is text-only documentation. | Build assembly model (P1, depends on topology) | **P1** |

@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::ai::chat::{ChatProviderReply, ChatRequest};
+use crate::ai::chat::{ollama_messages_json, ChatProviderReply, ChatRequest};
 use crate::ai::config::LocalProviderConfig;
 use crate::ai::error::AiError;
 use crate::ai::provider::{
@@ -184,14 +184,12 @@ impl AiProvider for LocalProvider {
             .unwrap_or_else(|| self.config.model.clone());
         let url = format!("{}/api/chat", self.config.host.trim_end_matches('/'));
         // Free-form chat: no `format: json` (unlike intent inference).
+        // Text-only turns keep the string `content` shape; image turns gain
+        // Ollama's `images` array of base64 strings.
         let body = json!({
             "model": model,
             "stream": false,
-            "messages": request
-                .messages
-                .iter()
-                .map(|m| json!({ "role": m.role, "content": m.content }))
-                .collect::<Vec<_>>(),
+            "messages": ollama_messages_json(request),
         })
         .to_string();
 

@@ -6,9 +6,21 @@
 
 export type ChatRole = "user" | "assistant" | "system";
 
+/**
+ * One image carried alongside a message's text (kernel `ImageAttachment`
+ * wire shape). `data_base64` is standard base64 WITHOUT a data: prefix; the
+ * kernel validates type/size/alphabet before it can reach a provider.
+ */
+export type ChatImagePayload = {
+  mime_type: string;
+  data_base64: string;
+};
+
 export type ChatMessagePayload = {
   role: ChatRole;
   content: string;
+  /** Present only on user turns that actually carry image bytes. */
+  images?: ChatImagePayload[];
 };
 
 /// A function the model may call, matching the kernel's `ToolDefinition`.

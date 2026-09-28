@@ -75,8 +75,3 @@ Do NOT report security issues publicly on GitHub.
 
 - [Reporting via GitHub](/help/report/github)
 - [Reporting via Community](/help/report/community)
-
-## Media Placeholders
-
-- `email-bug-report.png` — Bug report email template
-- `email-feature-request.png` — Feature request email template

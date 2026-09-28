@@ -1,3 +1,13 @@
+// CapabilityContext — local-first capability STATE, not authorization.
+//
+// HONESTY NOTE: nothing in the product currently gates a UI action or an IPC
+// command on these values. The desktop app is local-first with no accounts or
+// roles at runtime; this provider only stores a capability/permission draft
+// (persisted to localStorage) and answers read queries about it. Role →
+// permission mapping (`setPermissionsByRole`) produces capability DEFAULTS,
+// never hard entitlement. The previous `useCan*` hooks that hard-coded
+// `true`/`false` were removed on 2026-09-23 (Phase 1 honesty pass): they had
+// zero consumers, and wiring one as authorization would have shipped a lie.
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 
 interface Capability {
@@ -7,7 +17,7 @@ interface Capability {
   scope: 'global' | 'workspace' | 'project';
 }
 
-interface PermissionSet {
+export interface PermissionSet {
   canCreateProjects: boolean;
   canEditProjects: boolean;
   canDeleteProjects: boolean;
@@ -25,7 +35,7 @@ interface CapabilityState {
   workspacePermissions: Record<string, PermissionSet>;
 }
 
-interface CapabilityContextType {
+export interface CapabilityContextType {
   capabilities: CapabilityState;
   hasCapability: (resource: string, action: string) => boolean;
   hasWorkspacePermission: (workspaceId: string, permission: keyof PermissionSet) => boolean;
@@ -186,29 +196,9 @@ export const useCapability = (): CapabilityContextType => {
   return context;
 };
 
-// Helper function to set permissions based on role
+// Helper function to set permissions based on role: maps a role name to its
+// capability DEFAULTS. Unknown roles fall back to the guest set (most
+// restrictive). This is a data mapping only — it does not enforce anything.
 export const setPermissionsByRole = (role: string): PermissionSet => {
   return DEFAULT_PERMISSIONS[role] || DEFAULT_PERMISSIONS.guest;
-};
-
-// Note: These hooks require WorkspaceContext to be available in the component tree
-// They should be used in components that have both providers
-export const useCanCreateProjects = () => {
-  // This would need WorkspaceContext - implement when integrating
-  return true; // Placeholder
-};
-
-export const useCanEditProjects = () => {
-  // This would need WorkspaceContext - implement when integrating
-  return true; // Placeholder
-};
-
-export const useCanDeleteProjects = () => {
-  // This would need WorkspaceContext - implement when integrating
-  return false; // Placeholder
-};
-
-export const useCanRunValidation = () => {
-  // This would need WorkspaceContext - implement when integrating
-  return true; // Placeholder
 };

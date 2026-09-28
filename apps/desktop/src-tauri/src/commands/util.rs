@@ -12,7 +12,10 @@ use zylforge_kernel::geometry::{isolated_parser::ShapeData, ShapeHandle};
 #[cfg(windows)]
 pub fn replace_file_with_backup(path: &Path, temp: &Path, backup: &Path) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{ReplaceFileW, REPLACEFILE_WRITE_THROUGH};
+    use windows_sys::Win32::Storage::FileSystem::{
+        MoveFileExW, ReplaceFileW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        REPLACEFILE_WRITE_THROUGH,
+    };
 
     let wide = |value: &Path| {
         value
@@ -37,9 +40,30 @@ pub fn replace_file_with_backup(path: &Path, temp: &Path, backup: &Path) -> Resu
             std::ptr::null_mut(),
         )
     };
-    if replaced == 0 {
+    if replaced != 0 {
+        return Ok(());
+    }
+
+    // `ReplaceFileW` is preferred because it creates the backup as part of the
+    // replacement. Some Windows filesystems reject it with ERROR_ACCESS_DENIED
+    // for a normal same-directory replacement. Preserve the original explicitly
+    // before using MoveFileExW, so a failed fallback never discards user state.
+    let replace_error = std::io::Error::last_os_error();
+    fs::copy(path, backup).map_err(|e| {
+        format!(
+            "could not atomically replace file ({replace_error}); could not preserve backup: {e}"
+        )
+    })?;
+    let moved = unsafe {
+        MoveFileExW(
+            temp_wide.as_ptr(),
+            path_wide.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if moved == 0 {
         return Err(format!(
-            "could not atomically replace file: {}",
+            "could not atomically replace file ({replace_error}); fallback replacement failed: {}",
             std::io::Error::last_os_error()
         ));
     }

@@ -67,9 +67,3 @@ up*.
 - [Geometry-derived facts](/help/concepts/geometry-derived-facts)
 - [Derived mass](/help/concepts/derived-mass)
 - [Engineering constraints](/help/concepts/engineering-constraints)
-
-MEDIA PLACEHOLDER — SCREENSHOT:
-A future material selector showing the catalog entry (density, yield strength)
-and the facts it contributes to constraint evaluation.
-
-MEDIA: NOT REQUIRED for the table — text/reference content.

@@ -142,10 +142,3 @@ resolves to `UNKNOWN` unless a future phase adds a fact source and units.
 - **Canonical unit** — the single unit the evaluator compares a quantity in.
 - **Fail-closed** — when information is insufficient, return `UNKNOWN` rather
   than assume success.
-
-MEDIA PLACEHOLDER — DIAGRAM:
-A constraint evaluation flow diagram showing: Proposal with typed constraints →
-real fact feed (geometry + material) → canonical-unit normalisation →
-ConstraintEvaluator → SATISFIED / VIOLATED / UNKNOWN → gate/plan decision.
-
-MEDIA: NOT REQUIRED for the terminology table — text/reference content.

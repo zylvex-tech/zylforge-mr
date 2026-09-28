@@ -9,12 +9,16 @@ import {
   CAPABILITY_STATUS_LABEL,
   HIERARCHY_PATH,
   LEVEL_METADATA,
+  detailForLevel,
   featuresVisibleFor,
   levelsVisibleFor,
   statusForLevel,
+  validationChecks,
 } from "../../domain/engineeringHierarchy";
+import { useLoadedShape } from "../../domain/loadedShapeStore";
 import {
   aiStatusChip,
+  findActiveTextProvider,
   parseAiCapabilities,
   type AiStatusInput,
 } from "../../domain/aiCapabilities";
@@ -99,11 +103,17 @@ function EngineeringCommandCenter() {
   const { intent } = useIntent();
   const kernel = useKernelStatus();
   const aiStatus = useAiCapabilities();
+  // The single loaded model — published by StepViewer on every successful
+  // load. The hierarchy details and validation checks read THIS state, never
+  // a parallel or fabricated source.
+  const shape = useLoadedShape((state) => state.shape);
 
   const aiChip = aiStatusChip(aiStatus);
+  // D-09: prefer the ready model-backed provider over the ready template so
+  // the parser label names what actually produces replies.
   const aiReady =
     aiStatus.state === "ready"
-      ? (aiStatus.caps.textIntent.providers.find((p) => p.ready) ?? null)
+      ? findActiveTextProvider(aiStatus.caps.textIntent.providers)
       : null;
   const aiModelDerived = aiReady?.modelDerived ?? false;
   const aiParserLabel =
@@ -155,8 +165,8 @@ function EngineeringCommandCenter() {
           <span className="cc-chip cc-chip-warn" title="Local project files (with source fingerprint + engineering records) are real; hosted/synced project storage is not implemented.">
             Save/sync: local project file
           </span>
-          <span className="cc-chip cc-chip-warn" title="Watertightness is live in the workbench; rule-based validation is not.">
-            Validation: watertightness live
+          <span className="cc-chip cc-chip-warn" title="OCCT topology checks (watertight, boundary/non-manifold edges, closed shell, orientation connectivity) run on every STEP load. DFM rule packs are not in the kernel.">
+            Validation: OCCT topology checks live
           </span>
           <span
             className={`cc-chip${aiChip.warn ? " cc-chip-warn" : ""}`}
@@ -198,6 +208,7 @@ function EngineeringCommandCenter() {
                 <span className={`cap-status status-${status}`}>
                   {CAPABILITY_STATUS_LABEL[status]}
                 </span>
+                <span className="cc-tree-detail">{detailForLevel(node, shape)}</span>
               </li>
             );
           })}
@@ -260,9 +271,32 @@ function EngineeringCommandCenter() {
           </InspectorRegion>
         )}
         {features.validation && (
-          <InspectorRegion title="Validation" status="coming-online">
-            Watertightness (closed manifold) check is live in the viewport. Rule-based DFM
-            validation is coming online.
+          <InspectorRegion title="Validation" status="live">
+            {shape ? (
+              <ul className="cc-validation-list">
+                {validationChecks(shape).map((check) => (
+                  <li key={check.label} className="cc-validation-check">
+                    <span className={`cc-check-verdict cc-verdict-${check.verdict}`}>
+                      {check.verdict === "pass"
+                        ? "PASS"
+                        : check.verdict === "fail"
+                          ? "FAIL"
+                          : "NOT EVALUATED"}
+                    </span>
+                    <span className="cc-check-label">{check.label}</span>
+                    <span className="cc-check-detail">{check.detail}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="cc-validation-empty">
+                Load a STEP file in the viewport to run validation checks.
+              </p>
+            )}
+            <p className="cc-validation-note">
+              Checks above are OCCT-measured topology evidence from the last load. DFM rule
+              packs (machining, tolerances) are not in the kernel and are never simulated.
+            </p>
           </InspectorRegion>
         )}
         {features.aiTools && (
@@ -280,7 +314,7 @@ function EngineeringCommandCenter() {
       {/* BOTTOM — engineering status */}
       <footer className="cc-bottom" aria-label="Engineering status">
         <span className="cc-status-item">Geometry: OCCT 8.0.0 · millimetres</span>
-        <span className="cc-status-item">Validation: watertightness (live in viewport)</span>
+        <span className="cc-status-item">Validation: OCCT topology checks (live on STEP load)</span>
         <span className="cc-status-item">Parser: zylforge-step-parser (isolated process)</span>
         <span className="cc-status-item">AI: nl_to_intent — {aiParserLabel}</span>
         <span className="cc-status-item">Workspace: {workspaceName}</span>

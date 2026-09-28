@@ -29,7 +29,17 @@ export interface SessionStoreState {
   deleteSession: (id: string) => void;
   renameSession: (id: string, title: string) => void;
   setActiveSession: (id: string) => void;
-  refreshSessionMeta: (id: string, messageCount: number, lastMessage: string) => void;
+  /**
+   * Refresh one session's count/preview/updatedAt after its thread changes.
+   * `titleSeed` (the thread's FIRST user message) names an untitled session;
+   * without it the last message would be used, which is usually assistant prose.
+   */
+  refreshSessionMeta: (
+    id: string,
+    messageCount: number,
+    lastMessage: string,
+    titleSeed?: string,
+  ) => void;
 
   // Export
   exportSession: (id: string, format: "markdown" | "json") => string;
@@ -145,7 +155,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     set({ activeSessionId: id });
   },
 
-  refreshSessionMeta: (id, messageCount, lastMessage) => {
+  refreshSessionMeta: (id, messageCount, lastMessage, titleSeed) => {
     const now = Date.now();
     const sessions = get().sessions.map((s) =>
       s.id === id
@@ -154,7 +164,10 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
             updatedAt: now,
             messageCount,
             preview: generatePreview(lastMessage),
-            title: s.title === "New chat" && messageCount > 0 ? generateTitle(lastMessage) : s.title,
+            title:
+              s.title === "New chat" && messageCount > 0
+                ? generateTitle(titleSeed ?? lastMessage)
+                : s.title,
           }
         : s,
     );
@@ -214,8 +227,15 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
   },
 
   loadSessions: () => {
+    // Rehydration must not move the user's highlight: keep the current active
+    // session when it still exists in the index (D-03 — the old code clobbered
+    // it to sessions[0] on every hydrate, and was never called anyway).
     const sessions = loadSessionIndex();
-    const activeSessionId = sessions.length > 0 ? sessions[0].id : null;
+    const current = get().activeSessionId;
+    const activeSessionId =
+      current && sessions.some((s) => s.id === current)
+        ? current
+        : sessions[0]?.id ?? null;
     set({ sessions, activeSessionId });
   },
 

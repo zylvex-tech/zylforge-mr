@@ -2,11 +2,32 @@ import { useMemo } from "react";
 import { useLocation, Link } from "react-router-dom";
 import DomainScreen from "../../components/screens/DomainScreen";
 import GovernanceConsole from "../../components/institution/GovernanceConsole";
+import InstitutionRosterPanel from "../../components/institution/InstitutionRosterPanel";
+import LicensingStatusPanel from "../../components/institution/LicensingStatusPanel";
 import { EDUCATION_SCREENS } from "./educationScreens";
 
 // InstitutionScreen renders the institutional-administration group of the
 // Education vertical from the same canonical screen data. Routes under
 // /app/institution resolve to their registered screen when one exists.
+//
+// Screens whose functionality is real render their working panel here, so the
+// capability label and the surface behind it always agree.
+
+const SCREEN_CHILDREN: Record<string, React.ReactNode> = {
+  // Institution Setup: lecturer management (roster filtered to lecturers) plus
+  // the governance console backing the live RBAC policy capability.
+  "EDU-010": (
+    <>
+      <InstitutionRosterPanel roleFilter="lecturer" title="Lecturer management" />
+      <GovernanceConsole />
+    </>
+  ),
+  // User Management: the full local roster with per-row role assignment.
+  "EDU-011": <InstitutionRosterPanel title="User directory" />,
+  // Licensing: honest status of a backend that does not exist — real local
+  // facts, plainly-labelled absences, no fake activation.
+  "EDU-012": <LicensingStatusPanel />,
+};
 
 function InstitutionLanding() {
   const screens = EDUCATION_SCREENS.filter((s) => s.group === "institution");
@@ -43,7 +64,13 @@ function InstitutionLanding() {
               </h3>
               <p className="capability-desc">{s.intro}</p>
               <span className={`cap-status status-${s.status}`}>
-                {s.status === "planned" ? "PLANNED" : s.status === "future" ? "FUTURE" : "COMING ONLINE"}
+                {s.status === "live"
+                  ? "LIVE"
+                  : s.status === "planned"
+                    ? "PLANNED"
+                    : s.status === "future"
+                      ? "FUTURE"
+                      : "COMING ONLINE"}
               </span>
             </Link>
           ))}
@@ -76,9 +103,10 @@ function InstitutionScreen() {
       domain="Institution"
       icon={match.icon}
       intro={match.intro}
-      connected={false}
+      connected={match.status === "live"}
       capabilities={match.capabilities.map((c) => ({ ...c }))}
     >
+      {SCREEN_CHILDREN[match.id]}
       <div className="screen-cluster-nav" aria-label="Related institution screens">
         {EDUCATION_SCREENS.filter((s) => s.group === "institution").map((s) => (
           <Link key={s.id} to={s.route} className={`cluster-chip${s.id === match.id ? " active" : ""}`}>

@@ -169,6 +169,27 @@ export function registerModellingTools(server: McpServer, bridge: KernelBridge):
   });
 
   registerModellingTool(server, bridge, {
+    name: "zylforge_model_revolve_cut",
+    title: "Propose: revolve cut",
+    description: `Propose revolving a profile about an axis and subtracting the tool from one NAMED target body. The target must exist in the model; the kernel rejects a cut that removes all material or splits the target into multiple solids. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      target_feature: z.string().min(1).describe("Feature id of the target body to cut."),
+      profile: ProfileSchema,
+      axis_origin: Vec3Schema.describe("Axis origin in mm."),
+      axis_direction: Vec3Schema.describe("Axis direction (non-zero)."),
+      angle_rad: z.number().finite().positive().describe("Revolve angle in radians (> 0)."),
+    },
+    build: (a) => ({
+      op: "revolve_cut",
+      target_feature: a.target_feature,
+      profile: a.profile,
+      axis_origin: a.axis_origin,
+      axis_direction: a.axis_direction,
+      angle_rad: a.angle_rad,
+    }),
+  });
+
+  registerModellingTool(server, bridge, {
     name: "zylforge_model_hole",
     title: "Propose: hole",
     description: `Propose drilling a cylindrical hole (radius/depth mm) at a position along a direction, subtracted from the active body. ${PROPOSE_ONLY_NOTE}`,
@@ -176,7 +197,11 @@ export function registerModellingTools(server: McpServer, bridge: KernelBridge):
       position: Vec3Schema.describe("Hole start position in mm."),
       direction: Vec3Schema.describe("Hole axis direction."),
       radius_mm: positiveMm("Hole radius"),
-      depth_mm: positiveMm("Hole depth"),
+      depth_mm: positiveMm("Hole depth (ignored when through_all)"),
+      through_all: z
+        .boolean()
+        .default(false)
+        .describe("Derive the tool depth from the target body so the hole exits the far side."),
     },
     build: (a) => ({
       op: "hole_active",
@@ -184,6 +209,7 @@ export function registerModellingTools(server: McpServer, bridge: KernelBridge):
       direction: a.direction,
       radius_mm: a.radius_mm,
       depth_mm: a.depth_mm,
+      through_all: a.through_all,
     }),
   });
 
@@ -250,8 +276,17 @@ export function registerModellingTools(server: McpServer, bridge: KernelBridge):
     inputSchema: {
       plane_origin: Vec3Schema.describe("Mirror plane origin in mm."),
       plane_normal: Vec3Schema.describe("Mirror plane normal (non-zero)."),
+      plane_feature: z
+        .string()
+        .optional()
+        .describe("Feature id of an existing work plane to mirror across (CAD-013 binding)."),
     },
-    build: (a) => ({ op: "mirror_active", plane_origin: a.plane_origin, plane_normal: a.plane_normal }),
+    build: (a) => ({
+      op: "mirror_active",
+      plane_origin: a.plane_origin,
+      plane_normal: a.plane_normal,
+      ...(a.plane_feature ? { plane_feature: a.plane_feature } : {}),
+    }),
   });
 
   registerModellingTool(server, bridge, {

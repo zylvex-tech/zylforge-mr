@@ -92,9 +92,3 @@ This guide covers validation issues and their solutions.
 - [Installation Troubleshooting](/help/troubleshooting/installation)
 - [Performance Troubleshooting](/help/troubleshooting/performance)
 - [AI Troubleshooting](/help/troubleshooting/ai)
-
-## Media Placeholders
-
-- `validation-watertight.png` — Watertight check failure
-- `validation-volume.png` — Volume mismatch
-- `validation-topology.png` — Topology count mismatch

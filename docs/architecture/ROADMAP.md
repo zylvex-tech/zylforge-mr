@@ -54,6 +54,24 @@
 
 **P1 total: ~52 days**
 
+### Formal descope — signing / auto-update / crash reporting (2026-09-23, Phase 1)
+
+All three capabilities are **verified absent** — no `tauri-plugin-updater`, no panic hook or
+error reporter, no signing configuration in `tauri.conf.json` or the bundle targets
+(evidence: `docs/audit/DEEPSEEK_HARNESS_INDEPENDENT_FORENSIC_AUDIT_2026-08-24.md`
+§Updates/telemetry, §V-08; `docs/architecture/MODELLING_CAPABILITY_MATRIX.md` L175 "❌
+MISSING"). They are now **formally descoped from the current production-ready push** and
+tracked as deferred work:
+
+| Task | Decision | Rationale |
+|------|----------|-----------|
+| P1-9 code signing | **DEFERRED — blocked on certificate procurement** | No code-signing certificate exists in this environment (OV/EV certs require purchased issuing infrastructure). Until procured, any shipped installer is unsigned and Windows SmartScreen will warn — release notes must say so explicitly. Nothing may be labelled "signed". |
+| P2-13 auto-updater | **DEFERRED — blocked on P1-9 + hosting/channel decisions** | The Tauri updater requires signed manifests (depends on P1-9) plus update-hosting and channel decisions. No updater plugin is installed; the app never self-updates (consistent with the offline-by-design posture). Nothing may be labelled "auto-updating". |
+| P1-8 crash handling | **DEFERRED — external crash reporting descoped; local panic-to-log preferred when picked up** | Sentry-class reporting needs an external service, privacy policy, and data-residency decisions that do not exist yet. When this task resumes, the honest first step is a local panic hook writing a crash log on disk (no service dependency), with any telemetry opt-in later. Today: a crash is still silent — no doc or UI may imply crash reports are collected. |
+
+While these descopes hold, **no doc, claim matrix row, or UI string may state that the
+product is signed, auto-updating, or reporting crashes.**
+
 ---
 
 ## P2 — Reliability / Workflow / Manufacturing Depth

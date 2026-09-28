@@ -1,84 +1,54 @@
 # Keyboard Shortcuts
 
-This reference covers all keyboard shortcuts available in ZylForge.
+This reference is generated from the application's command registry — the same
+source the menus, primary navigation, command palette, and shell key handler
+use. If a binding is not listed here, ZylForge does not bind it.
 
-## General
+## Application commands
 
-| Shortcut          | Action                          |
-|-------------------|---------------------------------|
-| `Ctrl+N`          | New project                     |
-| `Ctrl+Shift+N`    | New document                    |
-| `Ctrl+O`          | Open project                    |
-| `Ctrl+S`          | Save                            |
-| `Ctrl+Shift+S`    | Save As                         |
-| `Ctrl+I`          | Import STEP                     |
-| `Ctrl+E`          | Export STEP                     |
-| `Ctrl+Shift+E`    | Export All                      |
-| `Ctrl+Z`          | Undo                            |
-| `Ctrl+Shift+Z`    | Redo                            |
-| `Ctrl+W`          | Close document                  |
-| `Ctrl+Q`          | Quit                            |
-| `Ctrl+Shift+P`    | Command palette                 |
-| `F1`              | Help                            |
+| Shortcut   | Action            | Status | Notes |
+|------------|-------------------|--------|-------|
+| `Ctrl+N`   | New Project       | LIVE   | Opens the engineering workbench |
+| `Ctrl+O`   | Open Project      | LIVE   | Opens the engineering workbench |
+| `Ctrl+S`   | Save              | LIVE   | Saves the active project |
+| `Ctrl+K`   | Command Palette   | LIVE   | Always available |
+| `Ctrl+Z`   | Undo              | LIVE   | While an undo handler is mounted |
+| `Ctrl+Y`   | Redo              | LIVE   | While a redo handler is mounted |
+| `Ctrl+A`   | Select All        | LIVE   | In the viewport when mounted; native text selection on help pages |
+| `Ctrl+X`   | Cut               | PLANNED | Not bound by ZylForge — the OS clipboard handles the key |
+| `Ctrl+C`   | Copy              | PLANNED | Not bound by ZylForge — the OS clipboard handles the key |
+| `Ctrl+V`   | Paste             | PLANNED | Not bound by ZylForge — the OS clipboard handles the key |
+| `Ctrl+?`   | Keyboard Shortcuts | LIVE  | Opens this reference |
 
-## Viewport
+## Text size (any screen)
 
-| Shortcut          | Action                          |
-|-------------------|---------------------------------|
-| `F`               | Fit all geometry                |
-| `G`               | Toggle grid                     |
-| `A`               | Toggle axes                     |
-| `W`               | Toggle wireframe                |
-| `S`               | Toggle shaded                   |
-| `E`               | Toggle edges                    |
-| `Ctrl+Shift+F`    | Full viewport                   |
-| `Numpad 1`        | Top view                        |
-| `Numpad 3`        | Front view                      |
-| `Numpad 7`        | Right view                      |
-| `Numpad 5`        | Isometric view                  |
+| Shortcut  | Action             |
+|-----------|--------------------|
+| `Ctrl+=`  | Increase text size |
+| `Ctrl+-`  | Decrease text size |
+| `Ctrl+0`  | Reset text size    |
 
-## Modelling
+## Viewport controls (canvas focused)
 
-| Shortcut          | Action                          |
-|-------------------|---------------------------------|
-| `M`               | Open Modelling Panel            |
-| `Enter`           | Edit selected feature parameters|
-| `Delete`          | Delete selected feature         |
-| `F2`              | Rename selected feature         |
+Keyboard:
 
-## Validation
+| Shortcut     | Action                                      |
+|--------------|---------------------------------------------|
+| Arrow keys   | Orbit the camera (hold `Shift` for a larger step) |
+| `+` / `=`    | Zoom in                                     |
+| `-`          | Zoom out                                    |
 
-| Shortcut              | Action                          |
-|-----------------------|---------------------------------|
-| `Ctrl+Shift+V`        | Validate                        |
-| `Ctrl+Shift+Alt+V`    | Validate All                    |
+Mouse:
 
-## AI
-
-| Shortcut          | Action                          |
-|-------------------|---------------------------------|
-| `Ctrl+Space`      | Toggle AI assistant             |
-
-## Camera Controls
-
-| Shortcut              | Action                          |
-|-----------------------|---------------------------------|
-| Left-click drag       | Orbit                           |
-| Middle-click drag     | Pan                             |
-| `Shift` + left-click drag | Pan                        |
-| Scroll wheel          | Zoom                            |
-
-## Customisation
-
-Go to **Settings → Keyboard** to customise shortcuts.
+| Input                    | Action                          |
+|--------------------------|---------------------------------|
+| Left-drag                | Orbit                           |
+| `Shift` + left-drag      | Pan                             |
+| Scroll wheel             | Zoom                            |
+| Click                    | Pick a face or edge             |
 
 ## Related Articles
 
 - [Menu Commands](/help/commands/menu)
 - [Toolbar Commands](/help/commands/toolbar)
 - [Command Palette](/help/commands/palette)
-
-## Media Placeholders
-
-- `shortcuts-reference.png` — Shortcuts reference card
-- `shortcuts-settings.png` — Shortcuts customisation

@@ -43,9 +43,17 @@ pub enum PlannedOperation {
     /// Translate the active body by (dx, dy, dz) millimetres.
     TranslateActive { dx_mm: f64, dy_mm: f64, dz_mm: f64 },
     /// Extrude a closed planar profile along a vector.
+    ///
+    /// `plane_feature` (CAD-013) names the work plane the profile was drawn on.
+    /// It is `None` for a profile already expressed in model space. When set,
+    /// `profile` is held in MODEL space — `crate::model::workplane::resolve_plane_attachment`
+    /// bakes it at plan time, so the approved operation, the executed geometry
+    /// and the persisted feature all hold the same coordinates.
     ExtrudeProfile {
         profile: crate::model::ProfileValue,
         vector_mm: [f64; 3],
+        #[serde(default)]
+        plane_feature: Option<String>,
     },
     /// Boolean the active body against the body produced by `tool_feature`.
     /// The tool is named by FEATURE, never by a transient session slot, so an
@@ -53,6 +61,17 @@ pub enum PlannedOperation {
     BooleanActive {
         kind: crate::model::BooleanKind,
         tool_feature: String,
+    },
+    /// Extrude a closed profile and subtract the resulting tool from the body
+    /// attributed to `target_feature`. This is intentionally distinct from a
+    /// generic BooleanActive operation: it binds both the cutting profile and
+    /// extrusion vector to the approval token.
+    CutExtrude {
+        target_feature: String,
+        profile: crate::model::ProfileValue,
+        vector_mm: [f64; 3],
+        #[serde(default)]
+        plane_feature: Option<String>,
     },
     /// Round the selected edges of the active body.
     FilletActive {
@@ -82,13 +101,28 @@ pub enum PlannedOperation {
         axis_direction: [f64; 3],
         angle_rad: f64,
     },
+    /// Revolve a closed profile around an axis and subtract the resulting tool
+    /// from the body attributed to `target_feature`. The revolve counterpart of
+    /// `CutExtrude`: the target is named by FEATURE so the approved operation
+    /// still denotes the same geometry after a restart.
+    RevolveCut {
+        target_feature: String,
+        profile: crate::model::ProfileValue,
+        axis_origin: [f64; 3],
+        axis_direction: [f64; 3],
+        angle_rad: f64,
+    },
     /// Drill a cylindrical hole into the active body. Compound: creates a
-    /// cylinder at `position` along `direction`, then boolean-subtracts.
+    /// cylinder, places it at `position` oriented along `direction`, then
+    /// boolean-subtracts. `through_all` ignores `depth_mm` and derives the tool
+    /// depth from the target body's bounding box on the worker side.
     HoleActive {
         position: [f64; 3],
         direction: [f64; 3],
         radius_mm: f64,
         depth_mm: f64,
+        #[serde(default)]
+        through_all: bool,
     },
     /// Hollow the active body with uniform wall thickness.
     ShellActive {
@@ -113,12 +147,33 @@ pub enum PlannedOperation {
         angle_rad: f64,
     },
     /// Mirror the active body across a plane.
+    ///
+    /// CAD-013: `plane_feature` names a work plane to mirror across. When set,
+    /// `plane_origin`/`plane_normal` are RESOLVED from that plane's persisted
+    /// frame at plan time (`crate::model::workplane::resolve_mirror_plane`), so
+    /// the approved operation and the persisted feature hold the real plane
+    /// coordinates; regeneration re-checks them against the plane it names.
     MirrorActive {
         plane_origin: [f64; 3],
         plane_normal: [f64; 3],
+        #[serde(default)]
+        plane_feature: Option<String>,
     },
     /// Create a reference work plane. Metadata only — no geometry produced.
-    CreateWorkPlane { origin: [f64; 3], normal: [f64; 3] },
+    ///
+    /// CAD-013: an offset plane also records the signed `offset_mm` it sits at
+    /// and the `support_plane` it is measured from (absent = the base XY plane),
+    /// so the origin/normal the user sees is DERIVED from them and re-checked on
+    /// every regeneration. A free-form plane binds neither and keeps its
+    /// authored origin/normal as the whole definition.
+    CreateWorkPlane {
+        origin: [f64; 3],
+        normal: [f64; 3],
+        #[serde(default)]
+        offset_mm: Option<f64>,
+        #[serde(default)]
+        support_plane: Option<String>,
+    },
     /// Create a reference work axis. Metadata only — no geometry produced.
     CreateWorkAxis {
         origin: [f64; 3],
@@ -165,6 +220,31 @@ fn append_len_prefixed(bytes: &mut Vec<u8>, field: &[u8]) {
 
 fn append_f64(bytes: &mut Vec<u8>, value: f64) {
     bytes.extend_from_slice(&value.to_bits().to_be_bytes());
+}
+
+/// Append an optional f64 with an explicit presence tag. `None` and `Some(0.0)`
+/// must not encode the same way — an approval that cannot tell them apart is an
+/// approval for the wrong geometry.
+fn append_optional_f64(bytes: &mut Vec<u8>, value: &Option<f64>) {
+    match value {
+        None => bytes.push(0),
+        Some(v) => {
+            bytes.push(1);
+            append_f64(bytes, *v);
+        }
+    }
+}
+
+/// Append an optional string with an explicit presence tag (see
+/// [`append_optional_f64`]).
+fn append_optional_str(bytes: &mut Vec<u8>, value: &Option<String>) {
+    match value {
+        None => bytes.push(0),
+        Some(s) => {
+            bytes.push(1);
+            append_len_prefixed(bytes, s.as_bytes());
+        }
+    }
 }
 
 /// Canonical bytes for an authored profile. The point count is length-prefixed and
@@ -234,6 +314,7 @@ fn append_profile(bytes: &mut Vec<u8>, profile: &crate::model::ProfileValue) {
             }
         }
     }
+
 }
 
 /// Canonical bytes for an authored edge selection.
@@ -288,17 +369,39 @@ impl PlannedOperation {
                 bytes.extend_from_slice(&dy_mm.to_bits().to_be_bytes());
                 bytes.extend_from_slice(&dz_mm.to_bits().to_be_bytes());
             }
-            PlannedOperation::ExtrudeProfile { profile, vector_mm } => {
+            PlannedOperation::ExtrudeProfile {
+                profile,
+                vector_mm,
+                plane_feature,
+            } => {
                 bytes.push(4);
                 append_profile(&mut bytes, profile);
                 for axis in vector_mm {
                     append_f64(&mut bytes, *axis);
                 }
+                // CAD-013: the attachment is part of the approved intent — two
+                // operations that differ only in the plane they were drawn on
+                // must not share a signature.
+                append_optional_str(&mut bytes, plane_feature);
             }
             PlannedOperation::BooleanActive { kind, tool_feature } => {
                 bytes.push(5);
                 bytes.push(boolean_discriminant(*kind));
                 append_len_prefixed(&mut bytes, tool_feature.as_bytes());
+            }
+            PlannedOperation::CutExtrude {
+                target_feature,
+                profile,
+                vector_mm,
+                plane_feature,
+            } => {
+                bytes.push(30);
+                append_len_prefixed(&mut bytes, target_feature.as_bytes());
+                append_profile(&mut bytes, profile);
+                for axis in vector_mm {
+                    append_f64(&mut bytes, *axis);
+                }
+                append_optional_str(&mut bytes, plane_feature);
             }
             PlannedOperation::FilletActive { radius_mm, edges } => {
                 bytes.push(6);
@@ -347,11 +450,30 @@ impl PlannedOperation {
                 }
                 append_f64(&mut bytes, *angle_rad);
             }
+            PlannedOperation::RevolveCut {
+                target_feature,
+                profile,
+                axis_origin,
+                axis_direction,
+                angle_rad,
+            } => {
+                bytes.push(31);
+                append_len_prefixed(&mut bytes, target_feature.as_bytes());
+                append_profile(&mut bytes, profile);
+                for v in axis_origin {
+                    append_f64(&mut bytes, *v);
+                }
+                for v in axis_direction {
+                    append_f64(&mut bytes, *v);
+                }
+                append_f64(&mut bytes, *angle_rad);
+            }
             PlannedOperation::HoleActive {
                 position,
                 direction,
                 radius_mm,
                 depth_mm,
+                through_all,
             } => {
                 bytes.push(11);
                 for v in position {
@@ -362,6 +484,7 @@ impl PlannedOperation {
                 }
                 append_f64(&mut bytes, *radius_mm);
                 append_f64(&mut bytes, *depth_mm);
+                bytes.push(if *through_all { 1 } else { 0 });
             }
             PlannedOperation::ShellActive {
                 thickness_mm,
@@ -418,6 +541,7 @@ impl PlannedOperation {
             PlannedOperation::MirrorActive {
                 plane_origin,
                 plane_normal,
+                plane_feature,
             } => {
                 bytes.push(15);
                 for v in plane_origin {
@@ -426,8 +550,17 @@ impl PlannedOperation {
                 for v in plane_normal {
                     append_f64(&mut bytes, *v);
                 }
+                // CAD-013: the plane the mirror is bound to is part of the
+                // approved intent — two mirrors differing only in their plane
+                // reference must not share a signature.
+                append_optional_str(&mut bytes, plane_feature);
             }
-            PlannedOperation::CreateWorkPlane { origin, normal } => {
+            PlannedOperation::CreateWorkPlane {
+                origin,
+                normal,
+                offset_mm,
+                support_plane,
+            } => {
                 bytes.push(16);
                 for v in origin {
                     append_f64(&mut bytes, *v);
@@ -435,6 +568,10 @@ impl PlannedOperation {
                 for v in normal {
                     append_f64(&mut bytes, *v);
                 }
+                // CAD-013: the offset derivation is part of the definition being
+                // approved, so it is bound with the same bit-level fidelity.
+                append_optional_f64(&mut bytes, offset_mm);
+                append_optional_str(&mut bytes, support_plane);
             }
             PlannedOperation::CreateWorkAxis { origin, direction } => {
                 bytes.push(17);
@@ -550,9 +687,10 @@ impl PlannedOperation {
             PlannedOperation::ExtrudeProfile {
                 profile,
                 vector_mm,
+                plane_feature,
             } => {
                 let distance = vector_length(vector_mm);
-                match profile {
+                let summary = match profile {
                     crate::model::ProfileValue::Polygon { points_mm } => format!(
                         "Extrude a closed {}-point profile {} mm along ({}, {}, {}). \
                          Expected volume {} mm³ — the kernel will measure the real value on execution.",
@@ -584,6 +722,13 @@ impl PlannedOperation {
                         control_points_mm.len(),
                         trim(distance),
                     ),
+                };
+                match plane_feature {
+                    Some(plane) => format!(
+                        "{summary} Drawn on work plane {plane}: the profile was resolved onto that \
+                         plane when this operation was planned, so these are model coordinates."
+                    ),
+                    None => summary,
                 }
             }
             PlannedOperation::BooleanActive { kind, tool_feature } => {
@@ -597,6 +742,33 @@ impl PlannedOperation {
                      The kernel will measure the real result on execution; a cut that removes \
                      all material is reported as a failure, not an empty body."
                 )
+            }
+            PlannedOperation::CutExtrude {
+                target_feature,
+                profile,
+                vector_mm,
+                plane_feature,
+            } => {
+                let summary = format!(
+                    "Cut-extrude a closed {} profile through target feature {target_feature} by ({}, {}, {}) mm. \
+                     The kernel will reject a non-intersecting cut and measure the real result on execution.",
+                    match profile {
+                        crate::model::ProfileValue::Polygon { .. } => "polygon",
+                        crate::model::ProfileValue::Circle { .. } => "circular",
+                        crate::model::ProfileValue::Ellipse { .. } => "elliptical",
+                        crate::model::ProfileValue::Spline { .. } => "spline",
+                    },
+                    trim(vector_mm[0]),
+                    trim(vector_mm[1]),
+                    trim(vector_mm[2]),
+                );
+                match plane_feature {
+                    Some(plane) => format!(
+                        "{summary} Drawn on work plane {plane}: the cutting profile was resolved \
+                         onto that plane when this operation was planned."
+                    ),
+                    None => summary,
+                }
             }
             PlannedOperation::FilletActive { radius_mm, edges } => format!(
                 "Round {} of the active body with a {} mm radius. \
@@ -671,13 +843,37 @@ impl PlannedOperation {
                     trim(axis_direction[0]), trim(axis_direction[1]), trim(axis_direction[2]),
                 )
             }
-            PlannedOperation::HoleActive { position, direction, radius_mm, depth_mm } => format!(
-                "Drill a cylindrical hole, radius {} mm × depth {} mm, at ({}, {}, {}) along ({}, {}, {}). \
-                 The kernel will measure the real result on execution.",
-                trim(*radius_mm), trim(*depth_mm),
-                trim(position[0]), trim(position[1]), trim(position[2]),
-                trim(direction[0]), trim(direction[1]), trim(direction[2]),
-            ),
+            PlannedOperation::RevolveCut {
+                target_feature,
+                profile,
+                axis_origin,
+                axis_direction,
+                angle_rad,
+            } => {
+                let degrees = angle_rad * 180.0 / std::f64::consts::PI;
+                format!(
+                    "Revolve-cut a closed profile by {:.0}° around axis ({}, {}, {})→({}, {}, {}) \
+                     through target feature {target_feature}. The kernel will reject a \
+                     non-intersecting cut and measure the real result on execution.",
+                    degrees,
+                    trim(axis_origin[0]), trim(axis_origin[1]), trim(axis_origin[2]),
+                    trim(axis_direction[0]), trim(axis_direction[1]), trim(axis_direction[2]),
+                )
+            }
+            PlannedOperation::HoleActive { position, direction, radius_mm, depth_mm, through_all } => {
+                let placement = if *through_all {
+                    "through the body (the kernel derives the tool depth from the body's bounding box)".to_string()
+                } else {
+                    format!("{} mm deep", trim(*depth_mm))
+                };
+                format!(
+                    "Drill a cylindrical hole, radius {} mm, {placement}, at ({}, {}, {}) along ({}, {}, {}). \
+                     The kernel will measure the real result on execution.",
+                    trim(*radius_mm),
+                    trim(position[0]), trim(position[1]), trim(position[2]),
+                    trim(direction[0]), trim(direction[1]), trim(direction[2]),
+                )
+            },
             PlannedOperation::ShellActive { thickness_mm, open_face_ids } => format!(
                 "Hollow the active body with {} mm wall thickness ({} open faces) — \
                  the kernel will measure the real result on execution.",
@@ -705,18 +901,49 @@ impl PlannedOperation {
                     trim(axis_direction[0]), trim(axis_direction[1]), trim(axis_direction[2]),
                 )
             }
-            PlannedOperation::MirrorActive { plane_origin, plane_normal } => format!(
-                "Mirror the active body across plane origin ({}, {}, {}) normal ({}, {}, {}). \
-                 The kernel will measure the real result on execution.",
-                trim(plane_origin[0]), trim(plane_origin[1]), trim(plane_origin[2]),
-                trim(plane_normal[0]), trim(plane_normal[1]), trim(plane_normal[2]),
-            ),
-            PlannedOperation::CreateWorkPlane { origin, normal } => format!(
-                "Create a reference work plane at ({}, {}, {}) normal ({}, {}, {}). \
-                 No geometry is produced — this is a spatial reference for other operations.",
-                trim(origin[0]), trim(origin[1]), trim(origin[2]),
-                trim(normal[0]), trim(normal[1]), trim(normal[2]),
-            ),
+            PlannedOperation::MirrorActive {
+                plane_origin,
+                plane_normal,
+                plane_feature,
+            } => {
+                let base = format!(
+                    "Mirror the active body across plane origin ({}, {}, {}) normal ({}, {}, {}). \
+                     The kernel will measure the real result on execution.",
+                    trim(plane_origin[0]), trim(plane_origin[1]), trim(plane_origin[2]),
+                    trim(plane_normal[0]), trim(plane_normal[1]), trim(plane_normal[2]),
+                );
+                match plane_feature {
+                    Some(plane) => format!(
+                        "{base} The mirror plane is work plane {plane}: its frame was resolved \
+                         into these coordinates when the operation was planned."
+                    ),
+                    None => base,
+                }
+            }
+            PlannedOperation::CreateWorkPlane {
+                origin,
+                normal,
+                offset_mm,
+                support_plane,
+            } => {
+                let base = format!(
+                    "Create a reference work plane at ({}, {}, {}) normal ({}, {}, {}). \
+                     No geometry is produced — this is a spatial reference for other operations.",
+                    trim(origin[0]), trim(origin[1]), trim(origin[2]),
+                    trim(normal[0]), trim(normal[1]), trim(normal[2]),
+                );
+                match offset_mm {
+                    Some(offset) => format!(
+                        "{base} It is an OFFSET of {} at {offset} mm, so its position is derived \
+                         from that support and re-checked on every regeneration.",
+                        support_plane
+                            .as_deref()
+                            .map(|id| format!("work plane {id}"))
+                            .unwrap_or_else(|| "the base XY plane".to_string()),
+                    ),
+                    None => base,
+                }
+            }
             PlannedOperation::CreateWorkAxis { origin, direction } => format!(
                 "Create a reference work axis at ({}, {}, {}) direction ({}, {}, {}). \
                  No geometry is produced — this is a spatial reference for other operations.",
@@ -1197,6 +1424,7 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
         PlannedOperation::ExtrudeProfile {
             profile,
             vector_mm,
+            ..
         } => {
             let distance = vector_length(vector_mm);
             facts.push(EngineeringFact::new(
@@ -1266,13 +1494,16 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
         // would feed a fabricated number into constraint evaluation, which is worse
         // than an honest UNKNOWN — the caller measures the real result instead.
         PlannedOperation::BooleanActive { .. }
+        | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
         | PlannedOperation::ChamferActive { .. }
         // Loft and sweep volumes depend on the 3D geometry of the sections and
-        // spine; no closed-form prediction exists for arbitrary profiles.
+        // spine; no closed-form prediction exists for arbitrary profiles. The
+        // same holds for a revolve cut against an arbitrary target body.
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
         | PlannedOperation::RevolveActive { .. }
+        | PlannedOperation::RevolveCut { .. }
         // Hole/shell/pattern/mirror depend on the input body shape.
         | PlannedOperation::HoleActive { .. }
         | PlannedOperation::ShellActive { .. }
@@ -1308,11 +1539,13 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
     match operation {
         PlannedOperation::ExtrudeProfile { .. } => "ExtrudeProfile",
         PlannedOperation::BooleanActive { .. } => "BooleanActive",
+        PlannedOperation::CutExtrude { .. } => "CutExtrude",
         PlannedOperation::FilletActive { .. } => "FilletActive",
         PlannedOperation::ChamferActive { .. } => "ChamferActive",
         PlannedOperation::LoftActive { .. } => "LoftActive",
         PlannedOperation::SweepActive { .. } => "SweepActive",
         PlannedOperation::RevolveActive { .. } => "RevolveActive",
+        PlannedOperation::RevolveCut { .. } => "RevolveCut",
         PlannedOperation::CreateBox { .. } => "CreateBox",
         PlannedOperation::CreateCylinder { .. } => "CreateCylinder",
         PlannedOperation::TranslateActive { .. } => "TranslateActive",
@@ -1398,7 +1631,11 @@ fn replay_modelling_operation(
 
     let result = (|| -> KernelResult<isolated_parser::ShapeData> {
         match operation {
-            PlannedOperation::ExtrudeProfile { profile, vector_mm } => {
+            PlannedOperation::ExtrudeProfile {
+                profile,
+                vector_mm,
+                ..
+            } => {
                 // Stateless: no existing body participates.
                 session.extrude(&to_session_profile(profile), *vector_mm)
             }
@@ -1422,6 +1659,48 @@ fn replay_modelling_operation(
                 session.import_step(&tool_path)?;
                 let tool_slot = require_slot(&session, "tool")?;
                 session.boolean(to_session_boolean(*kind), &tool_slot, Some(&target_slot))
+            }
+            PlannedOperation::CutExtrude {
+                target_feature,
+                profile,
+                vector_mm,
+                ..
+            } => {
+                if target_feature.trim().is_empty() {
+                    return Err(KernelError::Planning(
+                        "cut-extrude requires a non-empty target feature reference".into(),
+                    ));
+                }
+                if !vector_mm.iter().all(|value| value.is_finite())
+                    || vector_length(vector_mm) <= 1e-9
+                {
+                    return Err(KernelError::Planning(
+                        "cut-extrude direction and depth must be a finite non-zero vector in mm"
+                            .into(),
+                    ));
+                }
+
+                let target = doc
+                    .bodies
+                    .iter()
+                    .find(|body| body.feature_id.as_deref() == Some(target_feature.as_str()))
+                    .ok_or_else(|| {
+                        KernelError::Planning(format!(
+                            "the cut-extrude target body for feature {target_feature} is not in the \
+                             document; regenerate the feature it depends on first"
+                        ))
+                    })?;
+
+                let target_path = scratch.stage("cut-target.step", &target.step_bytes)?;
+                session.import_step(&target_path)?;
+                let target_slot = require_slot(&session, "cut target")?;
+                session.extrude(&to_session_profile(profile), *vector_mm)?;
+                let tool_slot = require_slot(&session, "cutting extrusion")?;
+                session.boolean(
+                    geometry::occt_ffi::BooleanOp::Subtract,
+                    &tool_slot,
+                    Some(&target_slot),
+                )
             }
             PlannedOperation::FilletActive { radius_mm, edges } => {
                 let active = require_active_body(doc, "fillet")?;
@@ -1461,25 +1740,58 @@ fn replay_modelling_operation(
                 *axis_direction,
                 *angle_rad,
             ),
+            PlannedOperation::RevolveCut {
+                target_feature,
+                profile,
+                axis_origin,
+                axis_direction,
+                angle_rad,
+            } => {
+                let target = doc
+                    .bodies
+                    .iter()
+                    .find(|b| b.feature_id.as_deref() == Some(target_feature.as_str()))
+                    .ok_or_else(|| {
+                        KernelError::Planning(format!(
+                            "the revolve-cut target body for feature {target_feature} is not in \
+                             the document; regenerate the feature it depends on first"
+                        ))
+                    })?;
+                let target_path = scratch.stage("revolve-cut-target.step", &target.step_bytes)?;
+                session.import_step(&target_path)?;
+                let target_slot = require_slot(&session, "revolve-cut target")?;
+                session.revolve(
+                    &to_session_profile(profile),
+                    *axis_origin,
+                    *axis_direction,
+                    *angle_rad,
+                )?;
+                let tool_slot = require_slot(&session, "revolve cutting tool")?;
+                session.boolean(
+                    geometry::occt_ffi::BooleanOp::Subtract,
+                    &tool_slot,
+                    Some(&target_slot),
+                )
+            }
             PlannedOperation::HoleActive {
-                position: _,
+                position,
                 direction,
                 radius_mm,
                 depth_mm,
+                through_all,
             } => {
-                // Compound: stage the active body, create a cylinder at the hole
-                // position, then boolean-subtract.
-                let _ = direction; // Direction used for axis in future cylinder orientation
+                // The worker places the tool cylinder at `position` oriented
+                // along `direction` — the placement the approval summary named.
                 let active = require_active_body(doc, "hole")?;
                 let target_path = scratch.stage("target.step", &active.step_bytes)?;
                 session.import_step(&target_path)?;
                 let target_slot = require_slot(&session, "target")?;
-                // Create the hole cylinder at the specified position.
-                session.create_cylinder(*radius_mm, *depth_mm)?;
-                let tool_slot = require_slot(&session, "tool")?;
-                session.boolean(
-                    geometry::occt_ffi::BooleanOp::Subtract,
-                    &tool_slot,
+                session.hole(
+                    *position,
+                    *direction,
+                    *radius_mm,
+                    *depth_mm,
+                    *through_all,
                     Some(&target_slot),
                 )
             }
@@ -1580,6 +1892,9 @@ fn replay_modelling_operation(
             PlannedOperation::MirrorActive {
                 plane_origin,
                 plane_normal,
+                // The plane reference was already resolved into the coordinates
+                // at plan time; the transform needs only the frame itself.
+                plane_feature: _,
             } => {
                 let active = require_active_body(doc, "mirror")?;
                 let path = scratch.stage("target.step", &active.step_bytes)?;
@@ -1890,11 +2205,13 @@ pub fn execute_isolated(
         // message and names the path that does work.
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::BooleanActive { .. }
+        | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
         | PlannedOperation::RevolveActive { .. }
+        | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }
         | PlannedOperation::ShellActive { .. }
         | PlannedOperation::RectPatternActive { .. }
@@ -2069,11 +2386,13 @@ pub fn execute_with_document(
         // body is immediately usable as the input to the next operation.
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::BooleanActive { .. }
+        | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
         | PlannedOperation::RevolveActive { .. }
+        | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }
         | PlannedOperation::ShellActive { .. }
         | PlannedOperation::RectPatternActive { .. }
@@ -2157,11 +2476,13 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         // message and names the path that does work.
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::BooleanActive { .. }
+        | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
         | PlannedOperation::RevolveActive { .. }
+        | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }
         | PlannedOperation::ShellActive { .. }
         | PlannedOperation::RectPatternActive { .. }
@@ -2277,11 +2598,13 @@ pub fn export_step_bytes_to_path(
         // message and names the path that does work.
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::BooleanActive { .. }
+        | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
         | PlannedOperation::RevolveActive { .. }
+        | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }
         | PlannedOperation::ShellActive { .. }
         | PlannedOperation::RectPatternActive { .. }
@@ -2346,11 +2669,13 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         // message and names the path that does work.
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::BooleanActive { .. }
+        | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
         | PlannedOperation::RevolveActive { .. }
+        | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }
         | PlannedOperation::ShellActive { .. }
         | PlannedOperation::RectPatternActive { .. }
@@ -3312,6 +3637,7 @@ mod tests {
         let original = PlannedOperation::ExtrudeProfile {
             profile: rect(100.0, 50.0),
             vector_mm: [0.0, 0.0, 20.0],
+            plane_feature: None,
         };
         // Unchanged: the token must verify.
         approval_survives_swap(original.clone(), original.clone())
@@ -3321,6 +3647,7 @@ mod tests {
         let widened = PlannedOperation::ExtrudeProfile {
             profile: rect(100.1, 50.0),
             vector_mm: [0.0, 0.0, 20.0],
+            plane_feature: None,
         };
         assert!(
             approval_survives_swap(original.clone(), widened).is_err(),
@@ -3331,6 +3658,7 @@ mod tests {
         let deeper = PlannedOperation::ExtrudeProfile {
             profile: rect(100.0, 50.0),
             vector_mm: [0.0, 0.0, 20.5],
+            plane_feature: None,
         };
         assert!(
             approval_survives_swap(original.clone(), deeper).is_err(),
@@ -3349,6 +3677,7 @@ mod tests {
                 ],
             },
             vector_mm: [0.0, 0.0, 20.0],
+            plane_feature: None,
         };
         assert!(
             approval_survives_swap(original, reversed).is_err(),
@@ -3465,6 +3794,7 @@ mod tests {
                 points_mm: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0]],
             },
             vector_mm: [0.0, 0.0, 5.0],
+            plane_feature: None,
         };
         let four = PlannedOperation::ExtrudeProfile {
             profile: ProfileValue::Polygon {
@@ -3476,6 +3806,7 @@ mod tests {
                 ],
             },
             vector_mm: [0.0, 0.0, 5.0],
+            plane_feature: None,
         };
         assert_ne!(three.geometry_params_hash(), four.geometry_params_hash());
     }
@@ -3497,6 +3828,7 @@ mod tests {
                 ],
             },
             vector_mm: [0.0, 0.0, 100.0],
+            plane_feature: None,
         };
         let plan = OperationPlan {
             plan_id: "p".into(),

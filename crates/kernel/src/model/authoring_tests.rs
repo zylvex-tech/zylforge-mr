@@ -51,7 +51,138 @@ fn plate() -> AuthoredParameters {
             ],
         },
         vector_mm: [0.0, 0.0, 10.0],
+        plane_feature: None,
     }
+}
+
+// ── Wave B: RevolveCut authoring contract ───────────────────────────────────
+
+fn revolve_cut(target: &str) -> AuthoredParameters {
+    AuthoredParameters::RevolveCut {
+        target_feature: target.into(),
+        profile: ProfileValue::Polygon {
+            points_mm: vec![
+                [75.0, 50.0, -5.0],
+                [85.0, 50.0, -5.0],
+                [85.0, 50.0, 15.0],
+                [75.0, 50.0, 15.0],
+            ],
+        },
+        axis_origin: [50.0, 50.0, 0.0],
+        axis_direction: [0.0, 0.0, 1.0],
+        angle_rad: std::f64::consts::TAU,
+    }
+}
+
+/// A revolve-cut binds its target as an explicit input dependency, exactly like
+/// a cut-extrude, so suppression of the target blocks the cut instead of
+/// regenerating a tool with nothing to act on.
+#[test]
+fn revolve_cut_records_its_target_as_an_explicit_input_dependency() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-cut", revolve_cut("f-target"), OriginWitness::HumanAuthored)
+        .unwrap();
+    assert_eq!(
+        model.features[1].inputs,
+        vec![crate::model::FeatureInput {
+            source_feature: crate::model::FeatureId::from_string("f-target"),
+            slot: "target".into(),
+        }]
+    );
+    model.features[0].suppressed = true;
+    let plan = crate::model::regenerate::build_plan(&model).unwrap();
+    assert_eq!(
+        plan.blocked,
+        vec![crate::model::FeatureId::from_string("f-cut")]
+    );
+}
+
+/// A revolve-cut that names a target which does not exist must be refused at
+/// authoring — a dangling target can never be allowed into a saved document.
+#[test]
+fn revolve_cut_against_a_missing_target_is_refused_at_authoring() {
+    let mut model = new_model();
+    let error = author_feature(
+        &mut model,
+        "f-cut",
+        revolve_cut("f-ghost"),
+        OriginWitness::HumanAuthored,
+    )
+    .expect_err("a revolve-cut target must exist before the cut");
+    assert!(
+        error.to_string().contains("REFERENCE_INVALIDATED"),
+        "got: {error}"
+    );
+}
+
+/// The authored revolve-cut regenerates into the same PlannedOperation the user
+/// approved — target, profile, axis and angle all survive the round trip.
+#[test]
+fn revolve_cut_regenerates_into_the_approved_operation() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-cut", revolve_cut("f-target"), OriginWitness::HumanAuthored)
+        .unwrap();
+    let plan = crate::model::regenerate::build_plan(&model).unwrap();
+    let op = plan
+        .intents
+        .iter()
+        .find(|(id, _)| id.0 == "f-cut")
+        .map(|(_, intent)| intent.clone())
+        .expect("the revolve-cut is in the plan");
+    match op {
+        crate::model::ExecutionIntent::Operation(PlannedOperation::RevolveCut {
+            target_feature,
+            angle_rad,
+            axis_origin,
+            ..
+        }) => {
+            assert_eq!(target_feature, "f-target");
+            assert_eq!(axis_origin, [50.0, 50.0, 0.0]);
+            assert!((angle_rad - std::f64::consts::TAU).abs() < 1e-12);
+        }
+        other => panic!("expected a RevolveCut intent, got {other:?}"),
+    }
+}
+
+/// Approval binding: a revolve-cut is not interchangeable with a revolve-add or
+/// with a revolve-cut of a different target — the canonical bytes must differ.
+#[test]
+fn revolve_cut_approval_bytes_distinguish_target_and_mode() {
+    let cut = PlannedOperation::RevolveCut {
+        target_feature: "f-target".into(),
+        profile: ProfileValue::Polygon {
+            points_mm: vec![
+                [75.0, 50.0, -5.0],
+                [85.0, 50.0, -5.0],
+                [85.0, 50.0, 15.0],
+                [75.0, 50.0, 15.0],
+            ],
+        },
+        axis_origin: [50.0, 50.0, 0.0],
+        axis_direction: [0.0, 0.0, 1.0],
+        angle_rad: std::f64::consts::TAU,
+    };
+    let add = PlannedOperation::RevolveActive {
+        profile: ProfileValue::Polygon {
+            points_mm: vec![
+                [75.0, 50.0, -5.0],
+                [85.0, 50.0, -5.0],
+                [85.0, 50.0, 15.0],
+                [75.0, 50.0, 15.0],
+            ],
+        },
+        axis_origin: [50.0, 50.0, 0.0],
+        axis_direction: [0.0, 0.0, 1.0],
+        angle_rad: std::f64::consts::TAU,
+    };
+    let mut other_target = cut.clone();
+    if let PlannedOperation::RevolveCut { target_feature, .. } = &mut other_target {
+        *target_feature = "f-other".into();
+    }
+    assert_ne!(cut.canonical_bytes(), add.canonical_bytes());
+    assert_ne!(cut.canonical_bytes(), other_target.canonical_bytes());
 }
 
 #[test]
@@ -147,6 +278,7 @@ fn an_operation_round_trips_through_the_parameter_bridge_without_loss() {
             center_mm: [0.0, 0.0, 0.0],
         },
         vector_mm: [0.0, 0.0, 30.0],
+        plane_feature: None,
     };
     let parameters = parameters_of_operation(&operation).expect("an extrude has parameters");
     assert_eq!(parameters.kind(), crate::model::FeatureKind::ExtrudeProfile);
@@ -181,6 +313,7 @@ fn an_import_operation_yields_no_authored_feature() {
             points_mm: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]],
         },
         vector_mm: [0.0, 0.0, 1.0],
+        plane_feature: None,
     };
     // The one operation that is NOT an authored feature is the import; the bridge
     // returns None for it so the caller records it as an import, not as authorship.

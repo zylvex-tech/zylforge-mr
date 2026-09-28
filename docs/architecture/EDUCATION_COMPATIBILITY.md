@@ -102,6 +102,12 @@ interface PermissionSet {
 - `instructor` - Can manage assignments, grade submissions, view analytics
 - `owner/admin` - Full access including education management
 
+**Honest scope (2026-09-23):** this is capability *state* — persisted defaults
+and read queries only. Nothing in the desktop app gates a UI action or an IPC
+command on these values (local-first, no runtime roles). The hard-coded
+`useCan*` placeholder hooks were removed on 2026-09-23; role → permission
+mapping yields defaults, not enforcement.
+
 ### WorkspaceContext (READY)
 
 **Workspace Types:**

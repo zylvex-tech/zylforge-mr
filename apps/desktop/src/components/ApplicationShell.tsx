@@ -14,7 +14,7 @@ import { useAuthentication } from "../contexts/AuthenticationContext";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { useNotifications } from "../domain/notifications";
 import { commandByShortcut, shortcutFromKeyboardEvent } from "../domain/productRegistry";
-import { onCommand, dispatchCommand } from "../domain/commandBus";
+import { onCommand, dispatchCommand, shouldInterceptAction } from "../domain/commandBus";
 import { parseLocalSettings } from "../domain/settings";
 import { useUndoRedo } from "../hooks/useUndoRedo";
 import markUrl from "../assets/zylforge-mark.svg";
@@ -105,6 +105,11 @@ function ApplicationShell() {
         e.preventDefault();
         navigate(command.action.to);
       } else if (command.action?.kind === "command") {
+        // Take the keystroke only when a handler is mounted for it — otherwise
+        // the browser keeps its native behaviour (Ctrl+A select-all on help
+        // pages, the platform clipboard for Ctrl+C/X/V) instead of us
+        // preventDefault-ing a dispatch nobody honours.
+        if (!shouldInterceptAction(command.action)) return;
         e.preventDefault();
         dispatchCommand(command.action.event);
       }

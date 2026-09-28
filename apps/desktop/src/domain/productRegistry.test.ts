@@ -22,4 +22,14 @@ describe("product command registry", () => {
     expect(commandRoutesAreRegistered()).toBe(true);
     expect(commandRoutesAreRegistered([{ ...PRODUCT_COMMANDS[0], action: { kind: "navigate", to: "/missing" } }])).toBe(false);
   });
+
+  it("never claims LIVE for the clipboard commands no surface handles", () => {
+    // edit.cut/copy/paste have no bus handler anywhere (the menu already grays
+    // them via handlerCounts, and the shell must not intercept their keys).
+    // Until a real handler exists they stay PLANNED — never an aspirational
+    // LIVE claim.
+    for (const id of ["edit.cut", "edit.copy", "edit.paste"]) {
+      expect(PRODUCT_COMMANDS.find((command) => command.id === id)?.status).toBe("PLANNED");
+    }
+  });
 });

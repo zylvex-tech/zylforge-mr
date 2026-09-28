@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dispatchCommand, isCommandActive, onCommand, useCommandBus } from "./commandBus";
+import { dispatchCommand, isCommandActive, onCommand, shouldInterceptAction, useCommandBus } from "./commandBus";
 
 describe("command bus", () => {
   afterEach(() => {
@@ -78,5 +78,20 @@ describe("command bus", () => {
     expect(isCommandActive("selection:clear")).toBe(true);
     off2();
     expect(isCommandActive("selection:clear")).toBe(false);
+  });
+
+  it("only takes a keystroke when something is mounted to honour it", () => {
+    // Palette and navigation are always honoured…
+    expect(shouldInterceptAction({ kind: "openCommandPalette" })).toBe(true);
+    expect(shouldInterceptAction({ kind: "navigate", to: "/help/user-guide" })).toBe(true);
+    // …but a command-kind event is only taken while a handler is mounted.
+    // Unmounted (e.g. Ctrl+A on a help page, Ctrl+C anywhere) the shell must
+    // hand the key back to the browser so native select-all / clipboard survive.
+    const copy = { kind: "command" as const, event: { kind: "edit:copy" as const } };
+    expect(shouldInterceptAction(copy)).toBe(false);
+    const off = onCommand("edit:copy", () => {});
+    expect(shouldInterceptAction(copy)).toBe(true);
+    off();
+    expect(shouldInterceptAction(copy)).toBe(false);
   });
 });

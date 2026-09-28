@@ -72,9 +72,3 @@ This guide covers performance issues and their solutions.
 - [Installation Troubleshooting](/help/troubleshooting/installation)
 - [Validation Troubleshooting](/help/troubleshooting/validation)
 - [AI Troubleshooting](/help/troubleshooting/ai)
-
-## Media Placeholders
-
-- `performance-viewport.png` — Viewport performance settings
-- `performance-regeneration.png` — Regeneration performance
-- `performance-memory.png` — Memory usage

@@ -81,9 +81,3 @@ This guide covers AI assistant issues and their solutions.
 - [Installation Troubleshooting](/help/troubleshooting/installation)
 - [Performance Troubleshooting](/help/troubleshooting/performance)
 - [Validation Troubleshooting](/help/troubleshooting/validation)
-
-## Media Placeholders
-
-- `ai-troubleshooting-key.png` — API key configuration
-- `ai-troubleshooting-rate.png` — Rate limit error
-- `ai-troubleshooting-context.png` — Context issues

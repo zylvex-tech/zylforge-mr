@@ -41,13 +41,39 @@ use super::error::AiError;
 use super::provider::{AiProvider, ProviderDescriptor, ProviderKind};
 use crate::{KernelError, KernelResult};
 
+/// One image carried on a chat turn. Wire shape matches the renderer's
+/// `ChatImagePayload`: a supported `mime_type` plus standard base64 bytes
+/// WITHOUT a `data:` prefix. The kernel validates type/alphabet/size only —
+/// it never decodes or interprets pixels; the provider does that.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageAttachment {
+    /// MIME type — one of `SUPPORTED_IMAGE_MIME_TYPES` (validated).
+    pub mime_type: String,
+    /// Standard base64 payload (validated for alphabet, padding, length).
+    pub data_base64: String,
+}
+
 /// One chat turn. `role` must be `"user"`, `"assistant"`, or `"system"`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
+    /// Images attached to this turn. Additive + defaulted: requests persisted
+    /// before image support existed still deserialize unchanged. Only `user`
+    /// turns may carry images (enforced by `validate_chat_request`).
+    #[serde(default)]
+    pub images: Vec<ImageAttachment>,
 }
+
+/// Image MIME types accepted on a chat turn — mirrors the composer's set.
+pub const SUPPORTED_IMAGE_MIME_TYPES: [&str; 4] =
+    ["image/png", "image/jpeg", "image/webp", "image/gif"];
+/// Hard cap on images per turn (the composer enforces its own lower cap).
+pub const MAX_IMAGES_PER_MESSAGE: usize = 8;
+/// Per-image cap: 4 MiB decoded ⇒ ceil(4 MiB / 3) × 4 base64 characters.
+pub const MAX_IMAGE_BASE64_CHARS: usize = 5_592_408;
 
 /// A chat completion request. `provider`/`model` are optional overrides;
 /// `temperature` must be finite and within `[0, 2]`; `tools` (when present)
@@ -146,6 +172,26 @@ pub fn validate_chat_request(request: &ChatRequest) -> Result<(), AiError> {
             }
         }
     }
+    for (index, message) in request.messages.iter().enumerate() {
+        if message.images.is_empty() {
+            continue;
+        }
+        if message.role != "user" {
+            return Err(AiError::bad_request(format!(
+                "chat message {index} carries images but its role is {} — only user turns accept image input",
+                message.role
+            )));
+        }
+        if message.images.len() > MAX_IMAGES_PER_MESSAGE {
+            return Err(AiError::bad_request(format!(
+                "chat message {index} carries {} images; the cap is {MAX_IMAGES_PER_MESSAGE}",
+                message.images.len()
+            )));
+        }
+        for image in &message.images {
+            validate_image_attachment(image, index)?;
+        }
+    }
     let temperature = request.temperature;
     if !temperature.is_finite() || !(0.0..=2.0).contains(&temperature) {
         return Err(AiError::bad_request(format!(
@@ -156,6 +202,47 @@ pub fn validate_chat_request(request: &ChatRequest) -> Result<(), AiError> {
         if model.trim().is_empty() {
             return Err(AiError::bad_request("chat model override is empty"));
         }
+    }
+    Ok(())
+}
+
+/// Structural validation of one image: supported MIME type, non-empty,
+/// bounded length, standard base64 alphabet with valid terminal padding.
+/// Deliberately no decoding here — a payload that decodes to garbage is the
+/// provider's business to reject, surfaced as its real error.
+fn validate_image_attachment(image: &ImageAttachment, index: usize) -> Result<(), AiError> {
+    if !SUPPORTED_IMAGE_MIME_TYPES.contains(&image.mime_type.as_str()) {
+        return Err(AiError::bad_request(format!(
+            "chat message {index} carries unsupported image type {:?} (supported: png, jpeg, webp, gif)",
+            image.mime_type
+        )));
+    }
+    let payload = &image.data_base64;
+    if payload.is_empty() {
+        return Err(AiError::bad_request(format!(
+            "chat message {index} carries an empty image payload"
+        )));
+    }
+    if payload.len() > MAX_IMAGE_BASE64_CHARS {
+        return Err(AiError::bad_request(format!(
+            "chat message {index} image payload is {} base64 characters; the cap is {MAX_IMAGE_BASE64_CHARS} (about 4 MiB)",
+            payload.len()
+        )));
+    }
+    if payload.len() % 4 != 0
+        || !payload
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/' || c == b'=')
+    {
+        return Err(AiError::bad_request(format!(
+            "chat message {index} image payload is not standard base64"
+        )));
+    }
+    let body = payload.trim_end_matches('=');
+    if body.contains('=') || payload.len() - body.len() > 2 {
+        return Err(AiError::bad_request(format!(
+            "chat message {index} image payload has invalid base64 padding"
+        )));
     }
     Ok(())
 }
@@ -628,6 +715,20 @@ impl super::AiRuntime {
     }
 }
 
+/// Floor for the CLOUD chat-stream request timeout (D-20). This request's
+/// timeout is a TOTAL reqwest bound (connect + write + full body read), and
+/// because the body requests a non-streaming completion the reply arrives as
+/// one delta only AFTER the provider finishes thinking. Reasoning models
+/// legitimately exceed the connection test's 90 s bound (D-08 measured
+/// 63.5 s intent latency; D-20 reproduced live chat replies killed mid-thought
+/// at 90 s while the model was still working), so cloud chat streams wait at
+/// least 5 minutes for the completion. The connection test keeps its own 90 s
+/// bound (D-08); this floor applies only to the chat-stream path. The renderer
+/// backstop (`STREAM_TIMEOUT_MS`) is sized to outlive this worst case:
+/// 300 s x 2 attempts + 2 s backoff < 660 s.
+#[cfg(feature = "cloud-http")]
+const CHAT_STREAM_TIMEOUT_FLOOR_SECS: u64 = 300;
+
 /// Build the provider-specific streaming request: `(url, body, timeout)`.
 #[cfg(feature = "cloud-http")]
 fn stream_request(
@@ -651,7 +752,7 @@ fn stream_request(
             let url = format!("{}/chat/completions", cfg.base_url.trim_end_matches('/'));
             let mut body = json!({
                 "model": model.clone().filter(|m| !m.trim().is_empty()).unwrap_or(cfg.model),
-                "messages": chat_messages_json(request),
+                "messages": openai_messages_json(request),
                 "temperature": request.temperature,
                 "stream": false,
             });
@@ -669,7 +770,11 @@ fn stream_request(
                     }))
                     .collect::<Vec<_>>());
             }
-            Ok((url, body.to_string(), Duration::from_secs(cfg.timeout_secs)))
+            Ok((
+                url,
+                body.to_string(),
+                Duration::from_secs(cfg.timeout_secs.max(CHAT_STREAM_TIMEOUT_FLOOR_SECS)),
+            ))
         }
         ProviderKind::Anthropic => {
             let cfg = config
@@ -688,14 +793,18 @@ fn stream_request(
             if !system.is_empty() {
                 body["system"] = json!(system);
             }
-            Ok((url, body.to_string(), Duration::from_secs(cfg.timeout_secs)))
+            Ok((
+                url,
+                body.to_string(),
+                Duration::from_secs(cfg.timeout_secs.max(CHAT_STREAM_TIMEOUT_FLOOR_SECS)),
+            ))
         }
         ProviderKind::Local => {
             let cfg = config.local.clone();
             let url = format!("{}/api/chat", cfg.host.trim_end_matches('/'));
             let body = json!({
                 "model": model.clone().filter(|m| !m.trim().is_empty()).unwrap_or(cfg.model),
-                "messages": chat_messages_json(request),
+                "messages": ollama_messages_json(request),
                 "stream": false,
             })
             .to_string();
@@ -707,22 +816,85 @@ fn stream_request(
     }
 }
 
-/// The JSON `messages` array for a chat request (all roles verbatim). Used only
-/// by the `cloud-http` streaming worker.
-#[cfg(feature = "cloud-http")]
-fn chat_messages_json(request: &ChatRequest) -> Vec<Value> {
+/// The JSON `messages` array for an OpenAI-compatible chat request. Text-only
+/// turns keep the plain string `content` shape that predates image support;
+/// turns with images become content parts carrying a `data:` URL.
+pub(crate) fn openai_messages_json(request: &ChatRequest) -> Vec<Value> {
     request
         .messages
         .iter()
-        .map(|m| json!({ "role": m.role, "content": m.content }))
-        .collect()
+        .map(openai_message_json)
+        .collect::<Vec<_>>()
+}
+
+/// The JSON `messages` array for an Ollama chat request: plain `content` plus
+/// an `images` array of base64 strings on turns that carry images.
+pub(crate) fn ollama_messages_json(request: &ChatRequest) -> Vec<Value> {
+    request
+        .messages
+        .iter()
+        .map(ollama_message_json)
+        .collect::<Vec<_>>()
+}
+
+/// Wire form of one message for OpenAI-compatible endpoints.
+pub(crate) fn openai_message_json(message: &ChatMessage) -> Value {
+    if message.images.is_empty() {
+        return json!({ "role": message.role, "content": message.content });
+    }
+    let mut parts = vec![json!({ "type": "text", "text": message.content })];
+    for image in &message.images {
+        parts.push(json!({
+            "type": "image_url",
+            "image_url": {
+                "url": format!("data:{};base64,{}", image.mime_type, image.data_base64),
+            },
+        }));
+    }
+    json!({ "role": message.role, "content": parts })
+}
+
+/// Wire form of one message for Ollama (`/api/chat`): text stays a string,
+/// images ride alongside as base64 strings.
+pub(crate) fn ollama_message_json(message: &ChatMessage) -> Value {
+    if message.images.is_empty() {
+        return json!({ "role": message.role, "content": message.content });
+    }
+    json!({
+        "role": message.role,
+        "content": message.content,
+        "images": message
+            .images
+            .iter()
+            .map(|image| image.data_base64.as_str())
+            .collect::<Vec<_>>(),
+    })
+}
+
+/// Wire form of one message for the Anthropic Messages API: text/image
+/// content blocks when images are present, plain string content otherwise.
+pub(crate) fn anthropic_message_json(message: &ChatMessage) -> Value {
+    if message.images.is_empty() {
+        return json!({ "role": message.role, "content": message.content });
+    }
+    let mut blocks = vec![json!({ "type": "text", "text": message.content })];
+    for image in &message.images {
+        blocks.push(json!({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": image.mime_type,
+                "data": image.data_base64,
+            },
+        }));
+    }
+    json!({ "role": message.role, "content": blocks })
 }
 
 /// Anthropic separates `system` from the `messages` array (the Messages API
-/// rejects a system role inside `messages`). Used only by the `cloud-http`
-/// streaming worker.
-#[cfg(feature = "cloud-http")]
-fn split_system_messages(request: &ChatRequest) -> (String, Vec<Value>) {
+/// rejects a system role inside `messages`). Used by both the streaming
+/// worker and the non-streaming Anthropic chat path.
+pub(crate) fn split_system_messages(request: &ChatRequest) -> (String, Vec<Value>) {
     let system = request
         .messages
         .iter()
@@ -734,7 +906,7 @@ fn split_system_messages(request: &ChatRequest) -> (String, Vec<Value>) {
         .messages
         .iter()
         .filter(|m| m.role != "system")
-        .map(|m| json!({ "role": m.role, "content": m.content }))
+        .map(anthropic_message_json)
         .collect::<Vec<_>>();
     (system, messages)
 }
@@ -958,6 +1130,7 @@ mod tests {
                 .map(|(role, content)| ChatMessage {
                     role: role.to_string(),
                     content: content.to_string(),
+                    images: Vec::new(),
                 })
                 .collect(),
             temperature,
@@ -1266,16 +1439,7 @@ pub fn transcribe_audio(
     let text = response.text().unwrap_or_default();
     if !status.is_success() {
         let snippet = text.chars().take(300).collect::<String>();
-        let code = match status.as_u16() {
-            401 | 403 => "AI_AUTH_ERROR",
-            404 => "AI_NOT_FOUND",
-            408 | 429 => "AI_RATE_LIMITED",
-            _ => "AI_PROVIDER_UNAVAILABLE",
-        };
-        return Err(format!(
-            "{code}: transcription endpoint returned HTTP {} — {snippet}",
-            status.as_u16()
-        ));
+        return Err(transcription_status_error(status.as_u16(), &snippet, &url));
     }
 
     let value: serde_json::Value = serde_json::from_str(&text)
@@ -1291,6 +1455,33 @@ pub fn transcribe_audio(
         text: transcript,
         model,
     })
+}
+
+/// Map a non-2xx response from the transcription endpoint to a stable,
+/// human-readable error. A 404 is special: the ENDPOINT itself does not exist
+/// on this provider (verified against `integrate.api.nvidia.com`, which serves
+/// chat completions but returns 404 for `/audio/transcriptions`), i.e. there is
+/// no speech-to-text capability here — not that a file was missing. Reporting
+/// that as a bare `AI_NOT_FOUND: … 404 page not found` made a healthy chat
+/// provider look broken and gave the user no way to understand the failure.
+#[cfg(feature = "cloud-http")]
+fn transcription_status_error(status: u16, snippet: &str, url: &str) -> String {
+    match status {
+        404 => format!(
+            "AI_TRANSCRIPTION_UNAVAILABLE: {url} — this provider exposes no audio \
+             transcription endpoint. Voice input needs an OpenAI-compatible provider with \
+             POST /audio/transcriptions; chat completions on this provider are unaffected."
+        ),
+        401 | 403 => format!(
+            "AI_AUTH_ERROR: transcription endpoint returned HTTP {status} — {snippet}"
+        ),
+        408 | 429 => format!(
+            "AI_RATE_LIMITED: transcription endpoint returned HTTP {status} — {snippet}"
+        ),
+        _ => format!(
+            "AI_PROVIDER_UNAVAILABLE: transcription endpoint returned HTTP {status} — {snippet}"
+        ),
+    }
 }
 
 /// Build a multipart/form-data transcription body: a `model` field followed by
@@ -1356,6 +1547,57 @@ fn transcribe_audio_rejects_empty_audio() {
         err.contains("no audio was captured"),
         "unexpected error: {err}"
     );
+}
+
+#[cfg(feature = "cloud-http")]
+#[test]
+fn transcription_404_reports_a_missing_endpoint_not_a_lost_file() {
+    let err = transcription_status_error(
+        404,
+        "404 page not found",
+        "https://integrate.api.nvidia.com/v1/audio/transcriptions",
+    );
+    assert!(
+        err.starts_with("AI_TRANSCRIPTION_UNAVAILABLE:"),
+        "unexpected error: {err}"
+    );
+    assert!(err.contains("https://integrate.api.nvidia.com/v1/audio/transcriptions"));
+    assert!(err.contains("chat completions on this provider are unaffected"));
+    // The raw body of a missing path is noise, not diagnosis.
+    assert!(!err.contains("404 page not found"));
+}
+
+#[cfg(feature = "cloud-http")]
+#[test]
+fn transcription_auth_and_rate_limit_statuses_keep_their_codes() {
+    let unauthorized = transcription_status_error(401, "bad key", "u");
+    assert!(
+        unauthorized
+            .starts_with("AI_AUTH_ERROR: transcription endpoint returned HTTP 401 — bad key")
+    );
+    let forbidden = transcription_status_error(403, "forbidden", "u");
+    assert!(
+        forbidden.starts_with("AI_AUTH_ERROR: transcription endpoint returned HTTP 403")
+    );
+    let slow = transcription_status_error(408, "slow", "u");
+    assert!(slow.starts_with("AI_RATE_LIMITED:"));
+    let quota = transcription_status_error(429, "quota", "u");
+    assert!(
+        quota.starts_with("AI_RATE_LIMITED: transcription endpoint returned HTTP 429 — quota")
+    );
+}
+
+#[cfg(feature = "cloud-http")]
+#[test]
+fn transcription_other_statuses_report_provider_unavailable() {
+    let boom = transcription_status_error(500, "boom", "u");
+    assert!(
+        boom.starts_with(
+            "AI_PROVIDER_UNAVAILABLE: transcription endpoint returned HTTP 500 — boom"
+        )
+    );
+    let odd = transcription_status_error(418, "teapot", "u");
+    assert!(odd.starts_with("AI_PROVIDER_UNAVAILABLE:"));
 }
 
 // ---------------------------------------------------------------------------
@@ -1451,5 +1693,380 @@ mod retry_tests {
             .expect("first attempt succeeds");
         assert_eq!(response.status, 200);
         assert_eq!(transport.post_count(), 1);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Image attachments on chat turns: serde compatibility, validation rules,
+// and the per-adapter wire forms. These assert STRUCTURAL facts only - the
+// kernel never decodes pixels and never claims a provider understands them.
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+
+    fn img(mime: &str, b64: &str) -> ImageAttachment {
+        ImageAttachment {
+            mime_type: mime.to_string(),
+            data_base64: b64.to_string(),
+        }
+    }
+
+    fn msg_with_images(role: &str, content: &str, images: Vec<ImageAttachment>) -> ChatMessage {
+        ChatMessage {
+            role: role.to_string(),
+            content: content.to_string(),
+            images,
+        }
+    }
+
+    fn req(messages: Vec<ChatMessage>) -> ChatRequest {
+        ChatRequest {
+            provider: None,
+            model: None,
+            messages,
+            temperature: 0.7,
+            tools: Vec::new(),
+        }
+    }
+
+    // -- serde compatibility -------------------------------------------------
+
+    #[test]
+    fn chat_message_without_images_deserializes_to_an_empty_list() {
+        let parsed: ChatMessage =
+            serde_json::from_str(r#"{"role":"user","content":"hi"}"#).unwrap();
+        assert!(parsed.images.is_empty());
+    }
+
+    #[test]
+    fn chat_message_images_roundtrip_through_json() {
+        let original = msg_with_images("user", "look", vec![img("image/png", "QUJD")]);
+        let json = serde_json::to_string(&original).unwrap();
+        let back: ChatMessage = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.images.len(), 1);
+        assert_eq!(back.images[0].mime_type, "image/png");
+        assert_eq!(back.images[0].data_base64, "QUJD");
+    }
+
+    #[test]
+    fn chat_message_still_rejects_unknown_fields() {
+        let result =
+            serde_json::from_str::<ChatMessage>(r#"{"role":"user","content":"hi","vision":true}"#);
+        assert!(result.is_err());
+    }
+
+    // -- validation ---------------------------------------------------------
+
+    #[test]
+    fn validation_accepts_supported_images_on_a_user_turn() {
+        for mime in SUPPORTED_IMAGE_MIME_TYPES {
+            let request = req(vec![msg_with_images(
+                "user",
+                "inspect this",
+                vec![img(mime, "QUJD")],
+            )]);
+            assert!(validate_chat_request(&request).is_ok(), "mime {mime}");
+        }
+    }
+
+    #[test]
+    fn validation_rejects_images_on_non_user_turns() {
+        for role in ["system", "assistant"] {
+            let request = req(vec![msg_with_images(
+                role,
+                "sneaky",
+                vec![img("image/png", "QUJD")],
+            )]);
+            let err = validate_chat_request(&request).unwrap_err();
+            assert_eq!(err.code_str(), "AI_BAD_REQUEST");
+            assert!(
+                err.message.contains("only user turns"),
+                "role {role}: {}",
+                err.message
+            );
+        }
+    }
+
+    #[test]
+    fn validation_rejects_more_than_the_image_cap() {
+        let images = (0..=MAX_IMAGES_PER_MESSAGE)
+            .map(|_| img("image/png", "QUJD"))
+            .collect::<Vec<_>>();
+        let request = req(vec![msg_with_images("user", "so many", images)]);
+        let err = validate_chat_request(&request).unwrap_err();
+        assert_eq!(err.code_str(), "AI_BAD_REQUEST");
+        assert!(err.message.contains("cap"), "{}", err.message);
+    }
+
+    #[test]
+    fn validation_rejects_unsupported_image_mime_and_empty_payloads() {
+        let bad_mime = req(vec![msg_with_images("user", "x", vec![img("image/bmp", "QUJD")])]);
+        assert!(validate_chat_request(&bad_mime)
+            .unwrap_err()
+            .message
+            .contains("unsupported image type"));
+        let empty = req(vec![msg_with_images("user", "x", vec![img("image/png", "")])]);
+        assert!(validate_chat_request(&empty)
+            .unwrap_err()
+            .message
+            .contains("empty image payload"));
+    }
+
+    #[test]
+    fn validation_rejects_malformed_base64_payloads() {
+        let cases: &[&str] = &[
+            "QU",     // length not a multiple of 4
+            "QUJ$",   // charset violation
+            "QU=J",   // padding in the middle
+            "A===",   // more than two trailing padding chars
+        ];
+        for payload in cases {
+            let request = req(vec![msg_with_images("user", "x", vec![img("image/png", payload)])]);
+            let err = validate_chat_request(&request).unwrap_err();
+            assert_eq!(err.code_str(), "AI_BAD_REQUEST", "payload {payload:?}");
+        }
+        // Well-formed padded payloads pass.
+        for payload in ["QUJD", "QUI=", "QU==", "QUJDAA=="] {
+            let request = req(vec![msg_with_images("user", "x", vec![img("image/png", payload)])]);
+            assert!(validate_chat_request(&request).is_ok(), "payload {payload:?}");
+        }
+    }
+
+    #[test]
+    fn validation_rejects_image_payloads_over_the_size_cap() {
+        let oversized = "A".repeat(MAX_IMAGE_BASE64_CHARS + 1);
+        let request = req(vec![msg_with_images(
+            "user",
+            "huge",
+            vec![img("image/png", &oversized)],
+        )]);
+        let err = validate_chat_request(&request).unwrap_err();
+        assert!(err.message.contains("about 4 MiB"), "{}", err.message);
+        // Exactly at the cap passes structural validation (no decoding here).
+        let at_cap = "A".repeat(MAX_IMAGE_BASE64_CHARS);
+        let request = req(vec![msg_with_images(
+            "user",
+            "exact",
+            vec![img("image/png", &at_cap)],
+        )]);
+        assert!(validate_chat_request(&request).is_ok());
+    }
+
+    #[test]
+    fn images_only_count_against_the_cap_when_present() {
+        // A text-only thread with many turns still validates - the image cap
+        // never gates plain text.
+        let request = req(vec![
+            msg_with_images("system", "sys", vec![]),
+            msg_with_images("user", "hello", vec![]),
+            msg_with_images("assistant", "hi", vec![]),
+        ]);
+        assert!(validate_chat_request(&request).is_ok());
+    }
+
+    // -- adapter serialization ----------------------------------------------
+
+    #[test]
+    fn text_only_threads_serialize_exactly_as_before_images_existed() {
+        let request = req(vec![
+            msg_with_images("system", "sys", vec![]),
+            msg_with_images("user", "hello", vec![]),
+        ]);
+        assert_eq!(
+            openai_messages_json(&request),
+            vec![
+                json!({"role": "system", "content": "sys"}),
+                json!({"role": "user", "content": "hello"}),
+            ]
+        );
+        assert_eq!(openai_messages_json(&request), ollama_messages_json(&request));
+        let (system, messages) = split_system_messages(&request);
+        assert_eq!(system, "sys");
+        assert_eq!(messages, vec![json!({"role": "user", "content": "hello"})]);
+    }
+
+    #[test]
+    fn openai_image_turns_become_content_parts_with_data_urls() {
+        let request = req(vec![msg_with_images(
+            "user",
+            "what is this?",
+            vec![img("image/png", "QUJD")],
+        )]);
+        let serialized = openai_messages_json(&request);
+        assert_eq!(
+            serialized[0],
+            json!({
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "what is this?"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,QUJD"}},
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn ollama_image_turns_carry_an_images_array_of_base64_strings() {
+        let request = req(vec![msg_with_images(
+            "user",
+            "look",
+            vec![img("image/jpeg", "QUJD"), img("image/gif", "QUI=")],
+        )]);
+        let serialized = ollama_messages_json(&request);
+        assert_eq!(
+            serialized[0],
+            json!({
+                "role": "user",
+                "content": "look",
+                "images": ["QUJD", "QUI="],
+            })
+        );
+    }
+
+    #[test]
+    fn anthropic_image_turns_become_base64_source_blocks() {
+        let request = req(vec![
+            msg_with_images("system", "sys", vec![]),
+            msg_with_images("user", "see this", vec![img("image/webp", "QUJD")]),
+        ]);
+        let (system, messages) = split_system_messages(&request);
+        assert_eq!(system, "sys");
+        assert_eq!(
+            messages,
+            vec![json!({
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "see this"},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/webp", "data": "QUJD"}},
+                ],
+            })]
+        );
+    }
+
+    #[cfg(feature = "cloud-http")]
+    #[test]
+    fn streaming_request_bodies_carry_images_for_each_adapter() {
+        use std::collections::BTreeMap;
+
+        use crate::ai::config::AiConfig;
+
+        let request = req(vec![msg_with_images(
+            "user",
+            "look",
+            vec![img("image/png", "QUJD")],
+        )]);
+        let model = Some("test-model".to_string());
+
+        // OpenAI-compatible: content parts with a data URL.
+        let cfg = AiConfig::from_map(&BTreeMap::from([(
+            "ZYLFORGE_OPENAI_API_KEY".into(),
+            "sk-test".into(),
+        )]));
+        let (_url, body, _timeout) =
+            stream_request(ProviderKind::OpenAiCompatible, &cfg, &model, &request).unwrap();
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(
+            body["messages"][0]["content"][1]["image_url"]["url"],
+            "data:image/png;base64,QUJD"
+        );
+
+        // Anthropic: base64 source blocks.
+        let cfg = AiConfig::from_map(&BTreeMap::from([(
+            "ZYLFORGE_ANTHROPIC_API_KEY".into(),
+            "sk-ant-test".into(),
+        )]));
+        let (_url, body, _timeout) =
+            stream_request(ProviderKind::Anthropic, &cfg, &model, &request).unwrap();
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["messages"][0]["content"][1]["source"]["data"], "QUJD");
+        assert_eq!(
+            body["messages"][0]["content"][1]["source"]["media_type"],
+            "image/png"
+        );
+
+        // Local (Ollama): images array of base64 strings.
+        let cfg = AiConfig::default();
+        let (_url, body, _timeout) =
+            stream_request(ProviderKind::Local, &cfg, &model, &request).unwrap();
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["messages"][0]["images"][0], "QUJD");
+        assert_eq!(body["messages"][0]["content"], "look");
+    }
+
+    #[cfg(feature = "cloud-http")]
+    #[test]
+    fn streaming_text_only_body_shape_is_unchanged() {
+        use std::collections::BTreeMap;
+
+        use crate::ai::config::AiConfig;
+
+        let request = req(vec![msg_with_images("user", "hello", vec![])]);
+        let model = Some("test-model".to_string());
+        let cfg = AiConfig::from_map(&BTreeMap::from([(
+            "ZYLFORGE_OPENAI_API_KEY".into(),
+            "sk-test".into(),
+        )]));
+        let (_url, body, _timeout) =
+            stream_request(ProviderKind::OpenAiCompatible, &cfg, &model, &request).unwrap();
+        let body: Value = serde_json::from_str(&body).unwrap();
+        // Exactly the pre-image shape: string content, no parts array.
+        assert_eq!(body["messages"][0]["content"], "hello");
+        assert!(body["messages"][0].get("images").is_none());
+    }
+
+    /// D-20: cloud chat-stream requests must floor the provider timeout at the
+    /// reasoning headroom, while a provider configured ABOVE the floor keeps
+    /// its longer bound and the local provider stays at its config value.
+    #[cfg(feature = "cloud-http")]
+    #[test]
+    fn cloud_stream_request_timeout_has_reasoning_floor() {
+        use std::collections::BTreeMap;
+
+        use crate::ai::config::AiConfig;
+
+        let request = req(vec![msg_with_images("user", "hello", vec![])]);
+        let model = Some("test-model".to_string());
+
+        // Default provider timeout (30 s default / 90 s registered) is floored.
+        let cfg = AiConfig::from_map(&BTreeMap::from([(
+            "ZYLFORGE_OPENAI_API_KEY".into(),
+            "sk-test".into(),
+        )]));
+        let configured = cfg.openai.as_ref().unwrap().timeout_secs;
+        assert!(configured < 300, "precondition: test config below the floor");
+        let (_url, _body, timeout) =
+            stream_request(ProviderKind::OpenAiCompatible, &cfg, &model, &request).unwrap();
+        assert_eq!(
+            timeout.as_secs(),
+            300,
+            "cloud chat stream must wait at least the 300 s reasoning floor"
+        );
+
+        // A provider configured above the floor keeps its longer bound.
+        let cfg = AiConfig::from_map(&BTreeMap::from([
+            ("ZYLFORGE_OPENAI_API_KEY".into(), "sk-test".into()),
+            ("ZYLFORGE_OPENAI_TIMEOUT_SECS".into(), "600".into()),
+        ]));
+        let (_url, _body, timeout) =
+            stream_request(ProviderKind::OpenAiCompatible, &cfg, &model, &request).unwrap();
+        assert_eq!(timeout.as_secs(), 600, "an above-floor config must win");
+
+        // Anthropic is cloud too — same floor applies.
+        let cfg = AiConfig::from_map(&BTreeMap::from([(
+            "ZYLFORGE_ANTHROPIC_API_KEY".into(),
+            "sk-ant-test".into(),
+        )]));
+        let (_url, _body, timeout) =
+            stream_request(ProviderKind::Anthropic, &cfg, &model, &request).unwrap();
+        assert_eq!(timeout.as_secs(), 300);
+
+        // Local (Ollama) keeps its configured timeout — no floor.
+        let cfg = AiConfig::default();
+        let local_timeout = cfg.local.timeout_secs;
+        let (_url, _body, timeout) =
+            stream_request(ProviderKind::Local, &cfg, &model, &request).unwrap();
+        assert_eq!(timeout.as_secs(), local_timeout);
     }
 }

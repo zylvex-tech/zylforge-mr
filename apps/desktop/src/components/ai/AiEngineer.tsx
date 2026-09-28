@@ -15,13 +15,28 @@
 //     the model never reaches the DOM.
 //   * Secrets are never displayed or stored by the renderer.
 
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { useNavigate } from "react-router-dom";
 import { aiStatusChip, voiceControlState, type AiCapabilities } from "../../domain/aiCapabilities";
 import {
+  attachmentKindFor,
+  formatBytes,
+  imageSendVerdict,
+  MAX_IMAGE_ATTACHMENTS,
   processAttachment,
   validateAttachment,
   type AttachmentDescriptor,
+  type AttachmentSource,
 } from "../../domain/ai/attachments";
 import { useChatStore, type ChatMessage } from "../../domain/ai/chatStore";
 import { useSessionStore } from "../../domain/ai/sessionStore";
@@ -45,6 +60,7 @@ import ThreeViewport from "../viewport/ThreeViewport";
 import {
   credentialStatusLabel,
   useProviderConfigStore,
+  type ProviderKind,
   type RichProviderCapability,
 } from "../../domain/ai/providerConfig";
 import { errorMessage, invokeCommand, isTauriRuntime } from "../../domain/ai/runtime";
@@ -52,10 +68,12 @@ import {
   createRecognizer,
   isMediaRecorderAvailable,
   isSpeechRecognitionAvailable,
+  isTranscriptionUnavailable,
   type RecognizerHandle,
   type ProviderSttConfig,
 } from "../../domain/ai/voice";
 import "./AiEngineer.css";
+import ToolCallCard from "./ToolCallCard";
 
 // Typed voice-input phase. `recording` was a bare boolean that the component
 // set true on click — before permission/start-up — which could claim LISTENING
@@ -129,6 +147,42 @@ function goalForAssistant(index: number, messages: ChatMessage[]): string {
   return "";
 }
 
+/** D-18: attachments on the user message that originated this assistant reply. */
+function attachmentsForAssistant(index: number, messages: ChatMessage[]): AttachmentDescriptor[] {
+  for (let i = index - 1; i >= 0; i -= 1) {
+    if (messages[i].role === "user") return messages[i].attachments ?? [];
+  }
+  return [];
+}
+
+/** SHA-256 of base64-held bytes as lowercase hex. Returns null when the bytes
+ *  are not held or Web Crypto is unavailable — never a fabricated digest. */
+async function sha256HexOfBase64(base64: string): Promise<string | null> {
+  try {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  } catch {
+    return null;
+  }
+}
+
+/** Hover text for a chip: facts first, then the honest send verdict. */
+function chipTitle(attachment: AttachmentDescriptor, providerKind: ProviderKind | null): string {
+  if (attachment.kind !== "image") return attachment.summary;
+  const verdict = imageSendVerdict(attachment.mimeType, providerKind);
+  const source = attachment.source ? ` · from ${attachment.source}` : "";
+  const bytes = attachment.dataBase64 ? "" : " · bytes kept for this session only";
+  const send = verdict.send
+    ? " · will be sent to the provider as image input"
+    : ` · not sent: ${verdict.reason}`;
+  return `${attachment.summary}${source}${bytes}${send}`;
+}
+
 export default function AiEngineer() {
   const chat = useChatStore();
   const gate = useGateStore();
@@ -139,8 +193,13 @@ export default function AiEngineer() {
   const [composer, setComposer] = useState("");
   const [attachments, setAttachments] = useState<AttachmentDescriptor[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const [voicePhase, setVoicePhase] = useState<VoicePhase>("idle");
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  // Per-provider verdict learned from a real failure: this endpoint has no
+  // /audio/transcriptions path (AI_TRANSCRIPTION_UNAVAILABLE), so the mic is
+  // honestly disabled for THIS provider until another one is selected.
+  const [sttUnavailableFor, setSttUnavailableFor] = useState<string | null>(null);
   const [endpointDraft, setEndpointDraft] = useState("");
   const [modelDraft, setModelDraft] = useState("");
   const [secret, setSecret] = useState("");
@@ -159,6 +218,32 @@ export default function AiEngineer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // D-03: hydrate the persisted session index. loadSessions keeps a
+  // still-valid active id, so re-mounting (navigating back) never hijacks the
+  // highlight — this was dead code before, which is why the sidebar said
+  // "No chats yet" over a live thread.
+  useEffect(() => {
+    useSessionStore.getState().loadSessions();
+  }, []);
+
+  // D-03: list == highlight == displayed thread. A thread that has messages
+  // but no session id (first run after upgrade, or a wiped index) is
+  // registered under a fresh session — titled by its first user message, so
+  // "+ New" style "New chat 16:40" rows stop accumulating under real chats.
+  useEffect(() => {
+    if (chat.streaming || chat.messages.length === 0) return;
+    const sessionsState = useSessionStore.getState();
+    const current = chat.activeSessionId ?? null;
+    if (current !== null && sessionsState.sessions.some((s) => s.id === current)) {
+      if (sessionsState.activeSessionId !== current) sessionsState.setActiveSession(current);
+      return;
+    }
+    const target = sessionsState.createSession();
+    useChatStore.getState().attachSession(target);
+    useSessionStore.getState().setActiveSession(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat.messages, chat.streaming, chat.activeSessionId]);
+
   // Auto-scroll the thread on new content / deltas.
   useEffect(() => {
     const el = threadRef.current;
@@ -175,6 +260,10 @@ export default function AiEngineer() {
       setEndpointDraft(selectedConfig.endpoint);
       setModelDraft(selectedConfig.model);
     }
+    // Voice notes and phases belong to the provider that produced them; a
+    // provider switch must not strand a stale error under the composer (D-04).
+    setVoiceError(null);
+    setVoicePhase((p) => (p === "error" ? "idle" : p));
     // Only re-sync when the provider itself changes, not on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedConfig?.id]);
@@ -219,6 +308,8 @@ export default function AiEngineer() {
       },
     };
   })();
+  const sttUnavailable =
+    sttConfig !== null && sttUnavailableFor !== null && sttUnavailableFor === sttConfig.provider;
   const voiceState = voiceControlState(caps ?? UNKNOWN_CAPS, {
     mediaRecorder: isMediaRecorderAvailable(),
     webSpeech: isSpeechRecognitionAvailable(),
@@ -259,7 +350,14 @@ export default function AiEngineer() {
     setComposer("");
     setAttachments([]);
     setFileError(null);
-    void chat.sendStreaming(content, { attachments: attach });
+    // Moving on clears any stale voice note; it only persists while the voice
+    // flow itself is in error (D-04: the note used to stick forever).
+    setVoiceError(null);
+    setVoicePhase((p) => (p === "error" ? "idle" : p));
+    void chat.sendStreaming(content, {
+      attachments: attach,
+      providerKind: selectedConfig?.kind ?? null,
+    });
   }
 
   function submit(event: FormEvent<HTMLFormElement>): void {
@@ -274,23 +372,84 @@ export default function AiEngineer() {
     }
   }
 
-  async function onFiles(event: ChangeEvent<HTMLInputElement>): Promise<void> {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = "";
+  /** Shared ingestion for picker, drag-and-drop, and clipboard paste. */
+  async function addFiles(files: Array<File>, source: AttachmentSource): Promise<void> {
     setFileError(null);
+    const providerKind = selectedConfig?.kind ?? null;
+    let imageCount = attachments.filter((a) => a.kind === "image").length;
     for (const file of files) {
-      const validation = validateAttachment(file.name, file.size);
+      const validation = validateAttachment(file.name, file.size, file.type);
       if (!validation.ok) {
         setFileError(validation.error);
         continue;
       }
+      const kind = attachmentKindFor(file.name, file.type);
+      if (kind === "image" && imageCount >= MAX_IMAGE_ATTACHMENTS) {
+        setFileError(`You can attach up to ${MAX_IMAGE_ATTACHMENTS} images per message.`);
+        continue;
+      }
       try {
-        const descriptor = await processAttachment(file);
+        const descriptor = await processAttachment(file, { source, providerKind });
         setAttachments((prev) => [...prev, descriptor]);
+        if (kind === "image") imageCount += 1;
       } catch (error) {
         setFileError(`Could not attach "${file.name}": ${errorMessage(error)}`);
       }
     }
+  }
+
+  function onFiles(event: ChangeEvent<HTMLInputElement>): void {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    void addFiles(files, "picker");
+  }
+
+  /**
+   * Ctrl/Cmd+V: images (single, multiple, or mixed with text) become
+   * attachments; a text-only paste keeps the browser's default insert.
+   */
+  function onComposerPaste(event: ClipboardEvent<HTMLTextAreaElement>): void {
+    const data = event.clipboardData;
+    if (!data) return;
+    const files: File[] = [];
+    for (const item of Array.from(data.items ?? [])) {
+      if (item.kind === "file" && item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) files.push(file);
+      }
+    }
+    if (files.length === 0) return;
+    event.preventDefault();
+    const text = data.getData("text/plain");
+    if (text) {
+      setComposer((current) =>
+        current ? `${current}${current.endsWith(" ") ? "" : " "}${text}` : text,
+      );
+    }
+    void addFiles(files, "clipboard");
+  }
+
+  function hasFileItems(dataTransfer: DataTransfer | null): boolean {
+    return Array.from(dataTransfer?.types ?? []).includes("Files");
+  }
+
+  function onComposerDragOver(event: DragEvent<HTMLElement>): void {
+    if (!hasFileItems(event.dataTransfer)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    setDragOver(true);
+  }
+
+  function onComposerDragLeave(): void {
+    setDragOver(false);
+  }
+
+  function onComposerDrop(event: DragEvent<HTMLElement>): void {
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length === 0) return;
+    event.preventDefault();
+    setDragOver(false);
+    void addFiles(files, "drop");
   }
 
   function toggleRecording(): void {
@@ -313,8 +472,15 @@ export default function AiEngineer() {
       onError: (message) => {
         setVoiceError(message);
         setVoicePhase("error");
+        // A missing transcription endpoint is a durable fact about this
+        // provider — remember it so the mic stops claiming availability.
+        if (sttConfig && isTranscriptionUnavailable(message)) {
+          setSttUnavailableFor(sttConfig.provider);
+        }
       },
-      onEnd: () => setVoicePhase("idle"),
+      // Keep an ERROR end state as error (D-04: forcing `idle` here stranded a
+      // red note under the composer while the mic itself showed idle).
+      onEnd: () => setVoicePhase((p) => (p === "error" ? "error" : "idle")),
     }, {
       providerStt: sttConfig ?? undefined,
     });
@@ -332,19 +498,51 @@ export default function AiEngineer() {
   async function runGateFor(msg: ChatMessage, index: number): Promise<void> {
     const goal = goalForAssistant(index, chat.messages);
     const proposal = extractIntentProposal(msg.content) ?? fallbackProposal(goal);
-    const provenance: GateProvenanceInput | undefined = msg.provenance
+    // D-18: attachment provenance is a RENDERER-side merge — the gate wire
+    // stays exactly {goal, proposal}. id/MIME/sha256 come from the
+    // originating user message's attachments; vision_used is the same
+    // structural send verdict the chips show, never a claim about pixels.
+    const sourceAttachments = attachmentsForAssistant(index, chat.messages);
+    const attachmentProvenance = await Promise.all(
+      sourceAttachments.map(async (attachment) => {
+        const sha256 = attachment.dataBase64 ? await sha256HexOfBase64(attachment.dataBase64) : null;
+        const imageSent =
+          attachment.kind === "image" &&
+          !!attachment.dataBase64 &&
+          imageSendVerdict(attachment.mimeType, selectedConfig?.kind ?? null).send;
+        return {
+          id: attachment.id,
+          name: attachment.name,
+          kind: attachment.kind,
+          mime: attachment.mimeType ?? null,
+          sha256,
+          vision_used: imageSent,
+        };
+      }),
+    );
+    const base: GateProvenanceInput = msg.provenance
       ? {
           provider_id: msg.provenance.provider_id,
           model: msg.provenance.model,
           derived_from_model: msg.provenance.derived_from_model,
           is_template: msg.provenance.is_template,
         }
-      : undefined;
-    await gate.runGate(goal, proposal, provenance, msg.id);
+      : { provider_id: null, model: null, derived_from_model: false, is_template: false };
+    await gate.runGate(goal, proposal, { ...base, attachments: attachmentProvenance }, msg.id);
   }
 
   const selectedCredentialStatus = providers.credentialStatuses[selectedConfig?.id ?? ""] ?? "unknown";
   const selectedTestResult = selectedConfig ? providers.testResults[selectedConfig.id] : undefined;
+
+  // Honest pre-send verdict per attached image — a statement about the
+  // provider family's wire format, never a claim that a model can see pixels.
+  const imageNotes = attachments
+    .filter((a) => a.kind === "image")
+    .map((a) => {
+      const verdict = imageSendVerdict(a.mimeType, selectedConfig?.kind ?? null);
+      return verdict.send ? null : `${a.name} will not be sent — ${verdict.reason}.`;
+    })
+    .filter((note): note is string => note !== null);
 
   return (
     <div className="aie-screen">
@@ -463,7 +661,12 @@ export default function AiEngineer() {
                     <div className="aie-msg-attachments">
                       {msg.attachments.map((attachment) => (
                         <span key={attachment.id} className="aie-chip" title={attachment.summary}>
-                          {attachment.kind === "step" ? "📐" : "📄"} {attachment.name}
+                          {attachment.kind === "step"
+                            ? "📐"
+                            : attachment.kind === "image"
+                              ? "🖼"
+                              : "📄"}{" "}
+                          {attachment.name}
                         </span>
                       ))}
                     </div>
@@ -723,12 +926,46 @@ export default function AiEngineer() {
         </aside>
       </div>
 
-      <footer className="aie-composer-wrap">
+      <footer
+        className={`aie-composer-wrap${dragOver ? " aie-drop-active" : ""}`}
+        onDragOver={onComposerDragOver}
+        onDragLeave={onComposerDragLeave}
+        onDrop={onComposerDrop}
+      >
         {attachments.length > 0 && (
           <div className="aie-attachment-chips">
             {attachments.map((attachment) => (
-              <span key={attachment.id} className="aie-chip" title={attachment.summary}>
-                {attachment.kind === "step" ? "📐" : "📄"} {attachment.name}
+              <span
+                key={attachment.id}
+                className={`aie-chip${attachment.kind === "image" ? " aie-chip-image" : ""}`}
+                title={chipTitle(attachment, selectedConfig?.kind ?? null)}
+              >
+                {attachment.kind === "image" ? (
+                  <>
+                    {attachment.dataBase64 && attachment.mimeType ? (
+                      <img
+                        className="aie-chip-thumb"
+                        src={`data:${attachment.mimeType};base64,${attachment.dataBase64}`}
+                        alt=""
+                      />
+                    ) : (
+                      <span className="aie-chip-thumb aie-chip-thumb-missing" aria-hidden="true">
+                        🖼
+                      </span>
+                    )}
+                    <span className="aie-chip-name">{attachment.name}</span>
+                    <span className="aie-chip-meta">
+                      {attachment.width && attachment.height
+                        ? `${attachment.width}×${attachment.height} · `
+                        : ""}
+                      {attachment.mimeType ?? "image"} · {formatBytes(attachment.byteSize ?? 0)}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {attachment.kind === "step" ? "📐" : "📄"} {attachment.name}
+                  </>
+                )}
                 <button
                   type="button"
                   className="aie-chip-remove"
@@ -747,8 +984,14 @@ export default function AiEngineer() {
               type="button"
               className={`aie-icon-btn aie-voice-${voicePhase}${voicePhase === "listening" ? " aie-recording" : ""}`}
               onClick={toggleRecording}
-              disabled={!voiceState.enabled || voicePhase === "processing"}
-              title={voiceState.enabled ? voiceState.reason : `Voice not available: ${voiceState.reason}`}
+              disabled={!voiceState.enabled || voicePhase === "processing" || sttUnavailable}
+              title={
+                sttUnavailable
+                  ? "Voice transcription is unavailable: this provider has no audio transcription endpoint. Chat is unaffected."
+                  : !voiceState.enabled
+                    ? `Voice not available: ${voiceState.reason}`
+                    : voiceState.reason
+              }
               aria-label="Voice input"
               aria-pressed={voicePhase === "listening" || voicePhase === "requesting"}
             >
@@ -758,8 +1001,8 @@ export default function AiEngineer() {
               type="button"
               className="aie-icon-btn"
               onClick={() => fileInputRef.current?.click()}
-              title="Attach .txt .csv .json .md .step .stp"
-              aria-label="Attach file"
+              title="Attach .txt .csv .json .md .step .stp or images (PNG, JPEG, WebP, GIF) — or paste/drop them"
+              aria-label="Attach file or image"
             >
               📎
             </button>
@@ -768,13 +1011,14 @@ export default function AiEngineer() {
               type="file"
               hidden
               multiple
-              accept=".txt,.csv,.json,.md,.step,.stp"
-              onChange={(event) => void onFiles(event)}
+              accept=".txt,.csv,.json,.md,.step,.stp,.png,.jpg,.jpeg,.webp,.gif,image/png,image/jpeg,image/webp,image/gif"
+              onChange={(event) => onFiles(event)}
             />
             <textarea
               value={composer}
               onChange={(event) => setComposer(event.target.value)}
               onKeyDown={onComposerKeyDown}
+              onPaste={onComposerPaste}
               placeholder="Describe an engineering goal…"
               rows={2}
               aria-label="Message the AI engineer"
@@ -787,12 +1031,33 @@ export default function AiEngineer() {
               {chat.streaming ? "Streaming…" : "Send"}
             </button>
           </div>
+          {/* D-17 (reproduced t5-url-paste): a URL pasted into the composer is
+              plain text — the app never fetches it. Say so up front so the
+              composer never implies otherwise. */}
+          <p className="aie-composer-note">
+            Image URLs in your message are not fetched — paste the image itself or attach it separately.
+          </p>
           {!voiceState.enabled && <p className="aie-composer-note">{voiceState.reason}</p>}
-          {voiceError && <p className="aie-composer-note aie-err-text" role="status">{voiceError}</p>}
+          {voiceError && (
+            // A provider that has no transcription endpoint at all is an
+            // availability verdict — rendered neutrally, not as a red error.
+            // Genuine failures (auth, timeout, transport) stay red.
+            <p
+              className={`aie-composer-note${isTranscriptionUnavailable(voiceError) ? "" : " aie-err-text"}`}
+              role="status"
+            >
+              {voiceError}
+            </p>
+          )}
           {!voiceError && voicePhaseLabel(voicePhase) && (
             <p className="aie-composer-note aie-voice-status" role="status">{voicePhaseLabel(voicePhase)}</p>
           )}
           {fileError && <p className="aie-composer-note aie-err-text">{fileError}</p>}
+          {imageNotes.length > 0 && (
+            <p className="aie-composer-note aie-image-note" role="status">
+              {imageNotes.join(" ")}
+            </p>
+          )}
           {chat.lastSendError && <p className="aie-composer-note aie-err-text">{chat.lastSendError}</p>}
         </form>
       </footer>
@@ -923,6 +1188,30 @@ function GateCard({ result, goal }: { result: GateResult; goal: string }) {
         <span>template: {result.provenance.is_template ? "yes" : "no"}</span>
       </div>
 
+      {/* D-18: renderer-side attachment provenance — facts about what left
+          this machine for the request that produced the gated reply. */}
+      {(result.provenance.attachments ?? []).length > 0 && (
+        <div className="aie-gate-attachment-provenance">
+          {(result.provenance.attachments ?? []).map((attachment) => (
+            <div key={attachment.id} className="aie-gate-attachment-row">
+              <span>attachment id: {attachment.id}</span>
+              <span>name: {attachment.name}</span>
+              <span>kind: {attachment.kind}</span>
+              <span>mime: {attachment.mime ?? "not declared"}</span>
+              <span>sha256: {attachment.sha256 ?? "unavailable (bytes not retained)"}</span>
+              {attachment.kind === "image" && (
+                <span>
+                  vision-used:{" "}
+                  {attachment.vision_used
+                    ? "yes (image included in this request)"
+                    : "no (image not included in this request)"}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
       {result.evidence.length > 0 && (
         <details className="aie-evidence-details">
           <summary>Gate evidence ({result.evidence.length})</summary>
@@ -932,269 +1221,6 @@ function GateCard({ result, goal }: { result: GateResult; goal: string }) {
             ))}
           </ul>
         </details>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Tool-call card — renders when the model requested a kernel-executable tool.
-// ---------------------------------------------------------------------------
-
-type ToolCallCardProps = {
-  toolCall: { name: string; arguments: string };
-};
-
-/** Parse `create_primitive_box` arguments into a human-readable goal string
- *  the existing `bridge.execute` pipeline can consume. */
-function parseBoxGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const dx = typeof parsed.dx_mm === "number" ? parsed.dx_mm : NaN;
-    const dy = typeof parsed.dy_mm === "number" ? parsed.dy_mm : NaN;
-    const dz = typeof parsed.dz_mm === "number" ? parsed.dz_mm : NaN;
-    if (Number.isFinite(dx) && Number.isFinite(dy) && Number.isFinite(dz)) {
-      return `create a ${dx} x ${dy} x ${dz} mm box`;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `create_primitive_cylinder` arguments into a goal string. */
-function parseCylinderGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const r = typeof parsed.r_mm === "number" ? parsed.r_mm : NaN;
-    const h = typeof parsed.h_mm === "number" ? parsed.h_mm : NaN;
-    if (Number.isFinite(r) && Number.isFinite(h)) {
-      return `create a cylinder with radius ${r} mm and height ${h} mm`;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `translate_geometry` arguments into a goal string. */
-function parseTranslateGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const dx = typeof parsed.dx_mm === "number" ? parsed.dx_mm : NaN;
-    const dy = typeof parsed.dy_mm === "number" ? parsed.dy_mm : NaN;
-    const dz = typeof parsed.dz_mm === "number" ? parsed.dz_mm : NaN;
-    if (Number.isFinite(dx) && Number.isFinite(dy) && Number.isFinite(dz)) {
-      return `translate the active body by ${dx}, ${dy}, ${dz} mm`;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `extrude_profile` arguments into a goal string. */
-function parseExtrudeGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const vec = parsed.vector_mm;
-    if (!Array.isArray(vec) || vec.length !== 3) return null;
-    const profile = parsed.profile as Record<string, unknown> | undefined;
-    if (!profile) return null;
-    const kind = profile.profile === "circle" ? `circle r=${profile.r_mm}mm` : "polygon";
-    return `extrude ${kind} along (${vec[0]}, ${vec[1]}, ${vec[2]}) mm`;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `boolean_active` arguments into a goal string. */
-function parseBooleanGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const kind = typeof parsed.kind === "string" ? parsed.kind : null;
-    const tool = typeof parsed.tool_feature === "string" ? parsed.tool_feature : null;
-    if (kind && tool) return `${kind} boolean with tool "${tool}"`;
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `fillet_active` arguments into a goal string. */
-function parseFilletGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const r = typeof parsed.radius_mm === "number" ? parsed.radius_mm : NaN;
-    if (!Number.isFinite(r)) return null;
-    const edges = parsed.edges as Record<string, unknown> | undefined;
-    const edgeDesc = edges?.edges === "all" ? "all edges" : `edges at z=${edges?.z_mm}mm`;
-    return `fillet ${edgeDesc} with ${r} mm radius`;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `chamfer_active` arguments into a goal string. */
-function parseChamferGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const d = typeof parsed.distance_mm === "number" ? parsed.distance_mm : NaN;
-    if (!Number.isFinite(d)) return null;
-    const edges = parsed.edges as Record<string, unknown> | undefined;
-    const edgeDesc = edges?.edges === "all" ? "all edges" : `edges at z=${edges?.z_mm}mm`;
-    return `chamfer ${edgeDesc} with ${d} mm distance`;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `loft_active` arguments into a goal string. */
-function parseLoftGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const sections = parsed.sections;
-    if (!Array.isArray(sections) || sections.length < 2) return null;
-    const mode = parsed.ruled === true ? "ruled" : "smooth";
-    return `loft ${sections.length} sections (${mode} blending)`;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `sweep_active` arguments into a goal string. */
-function parseSweepGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const profile = parsed.profile as Record<string, unknown> | undefined;
-    if (!profile) return null;
-    const kind = profile.profile === "circle" ? `circle r=${profile.r_mm}mm` : "polygon";
-    const spine = parsed.spine_points_mm;
-    if (!Array.isArray(spine) || spine.length < 2) return null;
-    return `sweep ${kind} along ${spine.length}-point spine`;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `revolve_active` arguments into a goal string. */
-function parseRevolveGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const profile = parsed.profile as Record<string, unknown> | undefined;
-    if (!profile) return null;
-    const kind = profile.profile === "circle" ? `circle r=${profile.r_mm}mm` : "polygon";
-    const angle = typeof parsed.angle_rad === "number" ? parsed.angle_rad : 0;
-    const degrees = Math.round((angle * 180) / Math.PI);
-    return `revolve ${kind} ${degrees}°`;
-  } catch {
-    return null;
-  }
-}
-
-/** Names of tool calls that route through plan_modelling_operation (typed ops). */
-const MODELLING_TOOL_NAMES = new Set([
-  "extrude_profile", "boolean_active", "fillet_active", "chamfer_active",
-  "loft_active", "sweep_active", "revolve_active",
-  // Tier 1
-  "hole_active", "shell_active", "rect_pattern_active", "circ_pattern_active", "mirror_active",
-  "create_work_plane", "create_work_axis",
-  // Tier 2
-  "create_sphere", "create_cone", "create_torus",
-  "scale_active", "rotate_active", "offset_active", "sew_active", "clean_active", "draft_angle",
-]);
-
-function toolCallGoal(toolCall: { name: string; arguments: string }): string | null {
-  switch (toolCall.name) {
-    case "create_primitive_box":
-      return parseBoxGoal(toolCall.arguments);
-    case "create_primitive_cylinder":
-      return parseCylinderGoal(toolCall.arguments);
-    case "translate_geometry":
-      return parseTranslateGoal(toolCall.arguments);
-    case "extrude_profile":
-      return parseExtrudeGoal(toolCall.arguments);
-    case "boolean_active":
-      return parseBooleanGoal(toolCall.arguments);
-    case "fillet_active":
-      return parseFilletGoal(toolCall.arguments);
-    case "chamfer_active":
-      return parseChamferGoal(toolCall.arguments);
-    case "loft_active":
-      return parseLoftGoal(toolCall.arguments);
-    case "sweep_active":
-      return parseSweepGoal(toolCall.arguments);
-    case "revolve_active":
-      return parseRevolveGoal(toolCall.arguments);
-    default:
-      return null;
-  }
-}
-
-function ToolCallCard({ toolCall }: ToolCallCardProps) {
-  const bridge = useAiViewportBridge();
-  const [buildState, setBuildState] = useState<
-    { status: "idle" } | { status: "building" } | { status: "built"; volume: number; ms: number } | { status: "failed"; error: string }
-  >({ status: "idle" });
-
-  const goal = toolCallGoal(toolCall);
-  if (!goal) return null; // unsupported tool call — render nothing
-  const goalStr: string = goal; // narrowed for the closure
-
-  async function buildInViewport(): Promise<void> {
-    setBuildState({ status: "building" });
-    let outcome;
-    if (MODELLING_TOOL_NAMES.has(toolCall.name)) {
-      // Typed modelling op — route through plan_modelling_operation
-      try {
-        const operation = JSON.parse(toolCall.arguments);
-        operation.op = toolCall.name === "extrude_profile" ? "extrude_profile"
-          : toolCall.name === "boolean_active" ? "boolean_active"
-          : toolCall.name === "fillet_active" ? "fillet_active"
-          : toolCall.name === "chamfer_active" ? "chamfer_active"
-          : toolCall.name === "loft_active" ? "loft_active"
-          : toolCall.name === "sweep_active" ? "sweep_active"
-          : "revolve_active";
-        outcome = await bridge.executeModelling(operation);
-      } catch {
-        outcome = { ok: false as const, stage: "parse", error: "Failed to parse tool call arguments." };
-      }
-    } else {
-      // NL primitive path (box/cylinder/translate)
-      outcome = await bridge.execute(goalStr);
-    }
-    setBuildState(
-      outcome.ok
-        ? { status: "built", volume: outcome.volumeMm3, ms: outcome.executionMs }
-        : { status: "failed", error: outcome.error },
-    );
-  }
-
-  return (
-    <div className="aie-tool-call-card">
-      <div className="aie-tool-head">
-        <span className="aie-tool-badge">Tool call: {toolCall.name}</span>
-        <span className="aie-tool-goal">{goal}</span>
-      </div>
-      <p className="aie-tool-args"><code>{toolCall.arguments}</code></p>
-      <div className="aie-tool-actions">
-        <button
-          type="button"
-          className="aie-primary-btn aie-tool-cta"
-          onClick={() => void buildInViewport()}
-          disabled={buildState.status === "building"}
-          title="Plan → native approval token → isolated OCCT worker → 3D viewport"
-        >
-          {buildState.status === "building" ? "Building in worker…" : "Build in 3D viewport"}
-        </button>
-      </div>
-      {buildState.status === "built" && (
-        <p className="aie-tool-built">
-          Built and measured by the isolated worker: {buildState.volume.toFixed(2)} mm³ in {buildState.ms} ms.
-        </p>
-      )}
-      {buildState.status === "failed" && (
-        <p className="aie-tool-failed">Native execution refused: {buildState.error}</p>
       )}
     </div>
   );

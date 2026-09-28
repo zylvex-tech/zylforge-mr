@@ -123,9 +123,3 @@ I'm designing a mounting bracket for a 50mm motor. The bracket needs four
 - [AI Assistant](/help/ai-guide/assistant)
 - [Intent Parsing](/help/ai-guide/intent)
 - [AI Model Configuration](/help/ai-guide/model)
-
-## Media Placeholders
-
-- `context-history.png` — Conversation history
-- `context-attachments.png` — File attachments
-- `context-model-state.png` — Model state context

@@ -50,6 +50,7 @@ describe("ApplicationMenu — Command Palette item", () => {
     // Each item click closes the menu (it is not hover-locked), so the menu is
     // re-opened before every item — exactly how a user would drive it.
     const fileWorkflows: Array<[RegExp, string]> = [
+      [/^New Project/i, "/app/engineering/workbench?zf_action=new"],
       [/^Open Project/i, "/app/engineering/workbench?zf_action=open-project"],
       [/^Save$/i, "/app/engineering/workbench?zf_action=save-project"],
       [/^Import/i, "/app/engineering/workbench?zf_action=import-step"],
@@ -62,6 +63,7 @@ describe("ApplicationMenu — Command Palette item", () => {
     }
 
     expect(navigateMock.mock.calls).toEqual([
+      ["/app/engineering/workbench?zf_action=new"],
       ["/app/engineering/workbench?zf_action=open-project"],
       ["/app/engineering/workbench?zf_action=save-project"],
       ["/app/engineering/workbench?zf_action=import-step"],
@@ -91,5 +93,33 @@ describe("ApplicationMenu — context command gating", () => {
     const zoom = screen.getByRole("menuitem", { name: /zoom to fit/i }) as HTMLButtonElement;
     expect(zoom.disabled).toBe(false);
     off();
+  });
+
+  // P1-1 regression: Cut/Copy/Paste were registered as available commands with
+  // no handler anywhere, so they rendered as enabled controls that silently
+  // no-oped ("menu deception"). They are PLANNED and must render DISABLED until
+  // a real handler is mounted — there is no silent no-op path.
+  it("renders Cut/Copy/Paste as disabled while no clipboard handler exists", () => {
+    render(<ApplicationMenu onOpenCommandPalette={() => {}} />);
+    openMenu("Edit");
+    for (const name of [/^Cut$/i, /^Copy$/i, /^Paste$/i]) {
+      const item = screen.getByRole("menuitem", { name }) as HTMLButtonElement;
+      expect(item.disabled).toBe(true);
+      expect(item.title).toMatch(/not available/i);
+    }
+  });
+
+  it("does not dispatch a clipboard command from a disabled menu item", () => {
+    const off = onCommand("edit:copy", () => {
+      throw new Error("a handler must not exist in this scenario");
+    });
+    off(); // mount-then-unmount: count returns to zero → item stays disabled
+    render(<ApplicationMenu onOpenCommandPalette={() => {}} />);
+    openMenu("Edit");
+    const copy = screen.getByRole("menuitem", { name: /^Copy$/i }) as HTMLButtonElement;
+    expect(copy.disabled).toBe(true);
+    fireEvent.click(copy);
+    // Disabled buttons swallow the click; nothing reached a handler.
+    expect(useCommandBus.getState().handlerCounts["edit:copy"]).toBeUndefined();
   });
 });

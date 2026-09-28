@@ -61,7 +61,7 @@ export type PlannedOperation =
   | { op: "create_box"; dx_mm: number; dy_mm: number; dz_mm: number }
   | { op: "create_cylinder"; r_mm: number; h_mm: number }
   | { op: "translate_active"; dx_mm: number; dy_mm: number; dz_mm: number }
-  | { op: "extrude_profile"; profile: ProfileValue; vector_mm: Vec3 }
+  | { op: "extrude_profile"; profile: ProfileValue; vector_mm: Vec3; plane_feature?: string }
   | { op: "boolean_active"; kind: BooleanKind; tool_feature: string }
   | { op: "fillet_active"; radius_mm: number; edges: EdgeSetValue }
   | { op: "chamfer_active"; distance_mm: number; edges: EdgeSetValue }
@@ -75,11 +75,20 @@ export type PlannedOperation =
       angle_rad: number;
     }
   | {
+      op: "revolve_cut";
+      target_feature: string;
+      profile: ProfileValue;
+      axis_origin: Vec3;
+      axis_direction: Vec3;
+      angle_rad: number;
+    }
+  | {
       op: "hole_active";
       position: Vec3;
       direction: Vec3;
       radius_mm: number;
       depth_mm: number;
+      through_all?: boolean;
     }
   | { op: "shell_active"; thickness_mm: number; open_face_ids: number[] }
   | {
@@ -98,8 +107,14 @@ export type PlannedOperation =
       count: number;
       angle_rad: number;
     }
-  | { op: "mirror_active"; plane_origin: Vec3; plane_normal: Vec3 }
-  | { op: "create_work_plane"; origin: Vec3; normal: Vec3 }
+  | { op: "mirror_active"; plane_origin: Vec3; plane_normal: Vec3; plane_feature?: string }
+  | {
+      op: "create_work_plane";
+      origin: Vec3;
+      normal: Vec3;
+      offset_mm?: number;
+      support_plane?: string;
+    }
   | { op: "create_work_axis"; origin: Vec3; direction: Vec3 };
 
 /** Every kernel-executable `op` tag, in kernel order. */
@@ -114,6 +129,7 @@ export const PLANNED_OPERATION_TAGS: readonly PlannedOperation["op"][] = [
   "loft_active",
   "sweep_active",
   "revolve_active",
+  "revolve_cut",
   "hole_active",
   "shell_active",
   "rect_pattern_active",
@@ -448,8 +464,12 @@ export function summarizeOperation(op: PlannedOperation): string {
       return `Sweep a ${op.profile.profile} profile along a ${op.spine_points_mm.length}-point spine.`;
     case "revolve_active":
       return `Revolve a ${op.profile.profile} profile by ${(op.angle_rad * 180) / Math.PI} deg about (${op.axis_direction.join(", ")}).`;
+    case "revolve_cut":
+      return `Revolve-cut a ${op.profile.profile} profile by ${(op.angle_rad * 180) / Math.PI} deg about (${op.axis_direction.join(", ")}) through target "${op.target_feature}".`;
     case "hole_active":
-      return `Drill a hole radius ${n(op.radius_mm)} mm × depth ${n(op.depth_mm)} mm at (${op.position.join(", ")}).`;
+      return op.through_all
+        ? `Drill a through-all hole radius ${n(op.radius_mm)} mm at (${op.position.join(", ")}).`
+        : `Drill a hole radius ${n(op.radius_mm)} mm × depth ${n(op.depth_mm)} mm at (${op.position.join(", ")}).`;
     case "shell_active":
       return `Hollow the active body to ${n(op.thickness_mm)} mm wall (${op.open_face_ids.length} open faces).`;
     case "rect_pattern_active":
@@ -457,7 +477,9 @@ export function summarizeOperation(op: PlannedOperation): string {
     case "circ_pattern_active":
       return `Circular pattern: ${op.count} instances over ${(op.angle_rad * 180) / Math.PI} deg about (${op.axis_direction.join(", ")}).`;
     case "mirror_active":
-      return `Mirror the active body across plane origin (${op.plane_origin.join(", ")}) normal (${op.plane_normal.join(", ")}).`;
+      return op.plane_feature
+        ? `Mirror the active body across work plane "${op.plane_feature}".`
+        : `Mirror the active body across plane origin (${op.plane_origin.join(", ")}) normal (${op.plane_normal.join(", ")}).`;
     case "create_work_plane":
       return `Create a reference work plane at (${op.origin.join(", ")}) normal (${op.normal.join(", ")}). No geometry produced.`;
     case "create_work_axis":

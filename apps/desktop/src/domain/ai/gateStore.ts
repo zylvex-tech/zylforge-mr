@@ -60,17 +60,35 @@ export type GateResponse = {
   reason: string;
 };
 
+/** D-18: renderer-side attachment provenance merged onto the decision card.
+ *  NEVER part of the `gate_evaluate` wire — that stays exactly `{goal,
+ *  proposal}`. These facts are computed in the renderer from the originating
+ *  user message's attachments (id/MIME/sha256) and the structural send
+ *  verdict (vision_used — "the image was included in this request", never a
+ *  claim that a model can see pixels). */
+export type GateAttachmentProvenance = {
+  id: string;
+  name: string;
+  kind: string;
+  mime: string | null;
+  sha256: string | null;
+  vision_used: boolean;
+};
+
 export type GateProvenanceInput = {
   provider_id: string | null;
   model: string | null;
   derived_from_model: boolean;
   is_template: boolean;
+  attachments?: GateAttachmentProvenance[];
 };
 
 export type GateProvenance = GateProvenanceInput & {
   decision: GateDecision;
   evidence: string[];
   timestamp: number;
+  /** Always present on a stored result (empty = this turn had none). */
+  attachments: GateAttachmentProvenance[];
 };
 
 export type GateResult = GateResponse & { provenance: GateProvenance };
@@ -273,6 +291,7 @@ export const useGateStore = create<GateStoreState>((set) => ({
           model: provenance?.model ?? null,
           derived_from_model: provenance?.derived_from_model ?? false,
           is_template: provenance?.is_template ?? false,
+          attachments: provenance?.attachments ?? [],
           decision: response.decision,
           evidence: response.evidence,
           timestamp: Date.now(),

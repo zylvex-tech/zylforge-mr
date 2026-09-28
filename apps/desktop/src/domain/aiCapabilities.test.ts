@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   aiStatusChip,
+  findActiveTextProvider,
   liveControlState,
   parseAiCapabilities,
   textIntentSummary,
@@ -132,5 +133,40 @@ describe("ZylForge AI capabilities", () => {
     expect(aiStatusChip({ state: "preview" }).warn).toBe(false);
     expect(aiStatusChip({ state: "checking" }).label).toMatch(/checking/i);
     expect(aiStatusChip({ state: "error" }).warn).toBe(true);
+  });
+});
+
+// D-09: the registry lists the always-ready offline template FIRST. With a
+// configured model provider also ready, a plain find(ready) reported
+// "offline template" — misstating which provider produces every reply.
+describe("provider precedence when template AND model are ready (D-09)", () => {
+  function bothReady() {
+    const caps = parseAiCapabilities(REPORT);
+    caps.textIntent.providers.forEach((p) => (p.ready = true));
+    return caps;
+  }
+
+  it("the chip names the model provider, not the template listed first", () => {
+    const chip = aiStatusChip({ state: "ready", caps: bothReady() });
+    expect(chip.label).toBe("AI: OpenAI-compatible");
+    expect(chip.warn).toBe(false);
+    expect(chip.title).toMatch(/gpt-4o-mini/);
+  });
+
+  it("the text-intent summary names the model provider, not the template", () => {
+    expect(textIntentSummary(bothReady())).toBe(
+      "OpenAI-compatible — openai_compatible",
+    );
+  });
+
+  it("findActiveTextProvider prefers ready+modelDerived, then ready, then null", () => {
+    const caps = parseAiCapabilities(REPORT);
+    expect(findActiveTextProvider(caps.textIntent.providers)?.id).toBe("template-offline");
+
+    caps.textIntent.providers[1].ready = true;
+    expect(findActiveTextProvider(caps.textIntent.providers)?.id).toBe("openai");
+
+    caps.textIntent.providers.forEach((p) => (p.ready = false));
+    expect(findActiveTextProvider(caps.textIntent.providers)).toBeNull();
   });
 });

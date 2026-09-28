@@ -1,7 +1,7 @@
 # MCP Documentation
 
 This document covers the Model Context Protocol (MCP) in ZylForge: architecture,
-interfaces, and tool definitions.
+interfaces, and tool definitions. Source of truth: `mcp/zylforge-mcp/README.md`.
 
 ## What is MCP?
 
@@ -11,50 +11,82 @@ and data sources through a standardised interface.
 ## Architecture
 
 ```text
-┌─────────────┐     stdio/HTTP     ┌─────────────┐
-│  ZylForge   │ ←───────────────→ │  MCP Plugin  │
-│  (Client)   │                    │  (Server)    │
-└─────────────┘                    └─────────────┘
+┌─────────────┐    MCP (stdio)    ┌──────────────────┐   bridge   ┌─────────────────┐
+│  MCP client │ ←───────────────→ │ zylforge-mcp      │ ─────────→ │ ZylForge kernel │
+│  (Claude,   │  stdin / stdout    │ node dist/index.js│  mock /    │ (app / daemon)  │
+│   ZCode, …) │                    └──────────────────┘  http      └─────────────────┘
+└─────────────┘
 ```
+
+ZylForge runs a **server**, not a client: an MCP-capable client spawns
+`mcp/zylforge-mcp` as a subprocess.
 
 ### Communication
 
-- **stdio**: Plugin runs as a subprocess, communicates via stdin/stdout.
-- **HTTP**: Plugin runs as a web server, communicates via HTTP.
+- **stdio**: the server runs as a subprocess of the MCP client and communicates
+  via stdin/stdout. This is the only MCP transport it implements.
+- **Bridge (outbound HTTP)**: with `ZYLFORGE_BRIDGE=http-daemon`, the bridge calls
+  the local daemon (`ZYLFORGE_DAEMON_URL`, default `http://127.0.0.1:8787`).
 
 ## Tool Definitions
 
 Each tool has:
 
-- **Name**: Unique identifier.
+- **Name**: Unique identifier (`zylforge_*`).
 - **Description**: What the tool does.
-- **Parameters**: JSON Schema defining the input.
+- **Parameters**: JSON Schema defining the input (Zod-validated server-side).
 - **Handler**: Async function that executes the tool.
 
 ## ZylForge's MCP Server
 
-ZylForge exposes its own MCP server for external tools:
+Build and run the Node package directly:
 
 ```bash
-zylforge --mcp-server
+cd mcp/zylforge-mcp
+npm install
+npm run build
+node dist/index.js        # stdio transport, mock bridge (default)
+```
+
+Client registration (see [MCP Interfaces](/help/api/mcp-interfaces) for the full
+catalog):
+
+```json
+{
+  "mcpServers": {
+    "zylforge": {
+      "command": "node",
+      "args": ["C:/Projects/zylforge-mr/mcp/zylforge-mcp/dist/index.js"],
+      "env": { "ZYLFORGE_BRIDGE": "mock" }
+    }
+  }
+}
 ```
 
 ### Exposed Tools
 
-- `create_primitive_box`
-- `create_primitive_cylinder`
-- `translate_geometry`
-- `extrude_profile`
-- `boolean_active`
-- `fillet_active`
-- `chamfer_active`
-- `loft_active`
-- `sweep_active`
-- `revolve_active`
-- `export_step`
-- `validate_geometry`
-- `get_topology_digest`
-- `get_engineering_facts`
+**31 tools**, all prefixed `zylforge_`:
+
+- **Propose** (mutating; return `approval_required`, human approves in-app):
+  `zylforge_model_create_box`, `zylforge_model_create_cylinder`,
+  `zylforge_model_translate`, `zylforge_model_extrude_profile`,
+  `zylforge_model_boolean`, `zylforge_model_fillet`, `zylforge_model_chamfer`,
+  `zylforge_model_loft`, `zylforge_model_sweep`, `zylforge_model_revolve`,
+  `zylforge_model_hole`, `zylforge_model_shell`, `zylforge_model_rect_pattern`,
+  `zylforge_model_circ_pattern`, `zylforge_model_mirror`,
+  `zylforge_model_work_plane`, `zylforge_model_work_axis`,
+  `zylforge_release_issue_certificate`.
+- **Read** (safe; return results directly): `zylforge_model_list_operations`,
+  `zylforge_model_get_document`, `zylforge_fea_supported_check`,
+  `zylforge_fea_mesh_generate`, `zylforge_fea_run_analysis`,
+  `zylforge_cam_feeds_speeds_lookup`, `zylforge_cam_generate_toolpath`,
+  `zylforge_materials_list`, `zylforge_materials_get`,
+  `zylforge_measure_loaded_solid`, `zylforge_measure_point_distance`,
+  `zylforge_measure_edge_angle`, `zylforge_release_verify_certificate`.
+
+The desktop app's internal AI-assistant tool names (`create_primitive_box`,
+`boolean_active`, …) are a different surface — they are renderer-side tool calls,
+not MCP tools, and are documented with the AI assistant, not here.
 
 ## Plugin Registration
 
@@ -65,18 +97,14 @@ Plugins register with ZylForge through:
 
 ## Security
 
-- Tool calls require approval.
-- Plugins run in sandboxed processes.
-- Network access is restricted.
+- Mutating tool calls never execute directly — they propose, and a human approves
+  in the desktop app (`approval_required` envelopes).
+- The server is a plain child process of the MCP client; it holds no ZylForge
+  credentials (the default mock bridge needs no network at all).
+- Release signing is impossible from MCP: the server never holds the private key.
 
 ## Related Articles
 
 - [Plugin Development](/help/documentation/plugin)
 - [API Reference](/help/api/zylforge-api)
 - [Automation](/help/user-guide/automation)
-
-## Media Placeholders
-
-- `mcp-architecture.png` — MCP architecture diagram
-- `mcp-tools.png` — Tool definitions
-- `mcp-security.png` — Security model

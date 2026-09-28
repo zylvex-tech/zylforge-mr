@@ -94,9 +94,3 @@ What does the watertight constraint mean?
 - [AI Assistant](/help/ai-guide/assistant)
 - [AI Actions](/help/ai-guide/actions)
 - [Validation](/help/user-guide/validation)
-
-## Media Placeholders
-
-- `ai-validation-check.png` — AI validation check
-- `ai-validation-diagnosis.png` — Error diagnosis
-- `ai-validation-fix.png` — Suggested fix

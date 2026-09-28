@@ -23,6 +23,13 @@ export type SketchSolverEdge = {
   end: SketchPointId;
 };
 
+/** A circle defined by center point and a point on the circumference, matching Rust `SketchCircle`. */
+export type SketchSolverCircle = {
+  id: SketchEdgeId;
+  center: SketchPointId;
+  rim_point: SketchPointId;
+};
+
 /** Geometric constraints matching the Rust `SketchConstraint` enum. */
 export type SketchSolverConstraint =
   | { Horizontal: SketchPointId }
@@ -44,19 +51,90 @@ export type SketchSolverConstraint =
 export type SketchSolveRequest = {
   points: SketchSolverPoint[];
   edges: SketchSolverEdge[];
+  circles: SketchSolverCircle[];
   constraints: SketchSolverConstraint[];
   max_iterations?: number;
   tolerance?: number;
 };
+
+/** Solver-state classification from the kernel's Jacobian-rank diagnostics. */
+export type SketchSolverStatus =
+  | { status: "fully_constrained" }
+  | { status: "under_constrained"; dof: number }
+  | { status: "over_constrained" }
+  | { status: "conflicting" };
 
 /** Result from the kernel sketch solver. */
 export type SketchSolveResult = {
   converged: boolean;
   iterations: number;
   max_residual: number;
+  /** Remaining degrees of freedom at the solution — Jacobian rank evidence, not constraint counting. */
+  dof: number;
+  status: SketchSolverStatus;
   /** Updated point positions after solving (same order as input). */
   points: SketchSolverPoint[];
 };
+
+/**
+ * A canvas entity the kernel solver cannot represent. The conversion bridge
+ * reports these explicitly instead of silently dropping them, so a sketch
+ * containing arcs or splines can never be presented as fully kernel-verified
+ * merely because the supported subset solved.
+ */
+export type UnsupportedSketchEntity = {
+  id: string;
+  type: "arc" | "spline";
+  reason: string;
+};
+
+/**
+ * AUTHORITATIVE kernel evidence for a sketch: the result of an actual
+ * `sketch_solve` IPC call plus the conversion bridge's unsupported-entity
+ * report. The canvas must never fabricate this — no IPC, no kernel evidence.
+ * `unsupported.length > 0` demotes the verification label to
+ * PARTIAL / UNSUPPORTED KERNEL GEOMETRY even when the kernel subset solved.
+ */
+export type KernelSketchDiagnostics = {
+  converged: boolean;
+  dof: number;
+  status: SketchSolverStatus;
+  iterations: number;
+  max_residual: number;
+  /** Entities the kernel could not represent; they did NOT participate in the solve. */
+  unsupported: UnsupportedSketchEntity[];
+};
+
+/**
+ * The display label for kernel evidence. Unsupported geometry demotes the
+ * verdict: a solve over a subset is not a verification of the whole sketch.
+ */
+export function kernelStatusLabel(kd: KernelSketchDiagnostics): string {
+  if (kd.unsupported.length > 0) {
+    return "PARTIAL — UNSUPPORTED KERNEL GEOMETRY";
+  }
+  switch (kd.status.status) {
+    case "fully_constrained":
+      return "FULLY CONSTRAINED";
+    case "under_constrained":
+      return `UNDER CONSTRAINED — DOF: ${kd.status.dof}`;
+    case "over_constrained":
+      return "OVER CONSTRAINED";
+    case "conflicting":
+      return "CONFLICTING CONSTRAINTS";
+  }
+}
+
+/** One-line plain summary for the status bar, from real IPC evidence only. */
+export function kernelStatusDetail(kd: KernelSketchDiagnostics): string {
+  const verdict = kd.converged
+    ? `converged in ${kd.iterations} iterations (residual ${kd.max_residual.toExponential(2)})`
+    : `did not converge after ${kd.iterations} iterations (residual ${kd.max_residual.toExponential(2)})`;
+  const unsupported = kd.unsupported.length > 0
+    ? `; ${kd.unsupported.length} unsupported entity(ies) excluded from the solve`
+    : "";
+  return `${verdict}${unsupported}`;
+}
 
 /**
  * Solve a 2D sketch constraint system on the kernel's Newton-Raphson solver.
@@ -76,10 +154,15 @@ export async function solveSketch(request: SketchSolveRequest): Promise<SketchSo
  * Convert the interactive SketchCanvas document to a kernel-compatible
  * solve request. This bridges the canvas's string-keyed entities to the
  * kernel's numeric PointId/EdgeId scheme.
+ *
+ * Entities the kernel cannot represent (arcs, splines) are reported in
+ * `unsupported` rather than silently omitted: a solve that excludes geometry
+ * must say so, or the resulting status would overstate what was verified.
  */
 export function canvasDocToSolveRequest(
   doc: import("../components/engineering/SketchCanvas").SketchDocument,
-): SketchSolveRequest {
+): { request: SketchSolveRequest; unsupported: UnsupportedSketchEntity[] } {
+  const unsupported: UnsupportedSketchEntity[] = [];
   const pointIdMap = new Map<string, number>();
   const points: SketchSolverPoint[] = doc.points.map((p, i) => {
     pointIdMap.set(p.id, i);
@@ -88,7 +171,10 @@ export function canvasDocToSolveRequest(
 
   const edgeIdMap = new Map<string, number>();
   const edges: SketchSolverEdge[] = [];
+  const circles: SketchSolverCircle[] = [];
   let edgeIdx = 0;
+  let circleIdx = 0;
+
   for (const seg of doc.segments) {
     if (seg.type === "line") {
       const start = pointIdMap.get(seg.p1);
@@ -98,6 +184,40 @@ export function canvasDocToSolveRequest(
         edgeIdMap.set(seg.id, edgeIdx);
         edgeIdx++;
       }
+    } else if (seg.type === "circle") {
+      const center = pointIdMap.get(seg.center);
+      if (center !== undefined) {
+        // For circles, the rim point is implicit — we use the same point
+        // index as a placeholder; the kernel uses the radius constraint
+        // to compute the actual rim position. We still need a distinct
+        // rim point ID for the kernel's SketchCircle struct.
+        // Create a synthetic rim point at the radius distance along +X axis.
+        const rimPointIdx = points.length;
+        points.push({
+          id: rimPointIdx,
+          x: doc.points[center].x + seg.radius,
+          y: doc.points[center].y,
+        });
+        circles.push({
+          id: circleIdx,
+          center,
+          rim_point: rimPointIdx,
+        });
+        edgeIdMap.set(seg.id, circleIdx);
+        circleIdx++;
+      }
+    } else if (seg.type === "arc") {
+      unsupported.push({
+        id: seg.id,
+        type: "arc",
+        reason: "the kernel solver represents lines and circles only; this arc did not participate in the solve",
+      });
+    } else if (seg.type === "spline") {
+      unsupported.push({
+        id: seg.id,
+        type: "spline",
+        reason: "the kernel solver represents lines and circles only; this spline did not participate in the solve",
+      });
     }
   }
 
@@ -176,5 +296,5 @@ export function canvasDocToSolveRequest(
     }
   }
 
-  return { points, edges, constraints };
+  return { request: { points, edges, circles, constraints }, unsupported };
 }

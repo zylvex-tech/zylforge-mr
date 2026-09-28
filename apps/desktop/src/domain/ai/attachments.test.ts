@@ -1,14 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  IMAGE_FILE_CAP_BYTES,
+  MAX_IMAGE_ATTACHMENTS,
   STEP_FILE_CAP_BYTES,
   TEXT_FILE_CAP_BYTES,
+  attachmentKindFor,
   attachmentKindForName,
+  bytesToBase64,
   fileExtension,
   formatMeasuredSummary,
+  imageSendVerdict,
   loadStepAttachment,
   parseMeasuredShape,
   processAttachment,
+  processImageAttachment,
   readTextAttachment,
+  resolveImageMime,
   validateAttachment,
   type FileLike,
   type MeasuredShape,
@@ -170,3 +177,202 @@ describe("attachments processAttachment", () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// Image attachments (Phase 2): kind resolution, structural send verdicts,
+// base64 encoding, and the descriptor pipeline. Dimensions come from a real
+// decode probe (injected here), never from invented numbers.
+// ---------------------------------------------------------------------------
+
+function imageFile(name: string, bytes: Uint8Array, type?: string): FileLike {
+  return {
+    name,
+    type,
+    size: bytes.byteLength,
+    text: async () => "",
+    arrayBuffer: async () => bytes.buffer.slice(0) as ArrayBuffer,
+  };
+}
+
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+describe("image kind and MIME resolution", () => {
+  it("attachmentKindForName recognises supported image extensions", () => {
+    expect(attachmentKindForName("shot.png")).toBe("image");
+    expect(attachmentKindForName("shot.jpg")).toBe("image");
+    expect(attachmentKindForName("shot.jpeg")).toBe("image");
+    expect(attachmentKindForName("shot.webp")).toBe("image");
+    expect(attachmentKindForName("shot.gif")).toBe("image");
+    expect(attachmentKindForName("shot.tiff")).toBeNull();
+  });
+
+  it("attachmentKindFor resolves images from extension OR declared type", () => {
+    expect(attachmentKindFor("shot.png")).toBe("image");
+    expect(attachmentKindFor("shot", "image/png")).toBe("image"); // clipboard file, no extension
+    expect(attachmentKindFor("doc.txt", "image/png")).toBe("text"); // text/step extensions win
+    expect(attachmentKindFor("part.step")).toBe("step");
+    // A declared image MIME wins over an exotic extension: the decode probe
+    // is the real gate (an actual .exe fails to decode and is rejected).
+    expect(attachmentKindFor("shell.exe", "image/png")).toBe("image");
+    expect(attachmentKindFor("shot.tiff", "image/tiff")).toBeNull(); // unsupported format
+  });
+
+  it("resolveImageMime maps extensions, declared types, and the image/jpg alias", () => {
+    expect(resolveImageMime("a.PNG")).toBe("image/png");
+    expect(resolveImageMime("a.jpeg")).toBe("image/jpeg");
+    expect(resolveImageMime("", "image/webp")).toBe("image/webp");
+    expect(resolveImageMime("", "image/jpg")).toBe("image/jpeg"); // common non-standard alias
+    expect(resolveImageMime("a.png", "image/jpeg")).toBe("image/jpeg"); // declared type wins
+    expect(resolveImageMime("a.bmp", "image/bmp")).toBeNull();
+    expect(resolveImageMime("a.png", "application/pdf")).toBe("image/png"); // fall back to extension
+  });
+
+  it("validateAttachment applies the image cap, rejects empty images, and lists image formats", () => {
+    expect(validateAttachment("a.png", 1024)).toEqual({ ok: true });
+    const oversized = validateAttachment("a.png", IMAGE_FILE_CAP_BYTES + 1);
+    expect(oversized.ok).toBe(false);
+    if (!oversized.ok) expect(oversized.error).toMatch(/limit/i);
+    const empty = validateAttachment("a.png", 0);
+    expect(empty.ok).toBe(false);
+    if (!empty.ok) expect(empty.error).toMatch(/empty/i);
+    expect(validateAttachment("clipboard-name", 100, "image/png")).toEqual({ ok: true });
+    const unsupported = validateAttachment("a.exe", 10);
+    expect(unsupported.ok).toBe(false);
+    if (!unsupported.ok) expect(unsupported.error).toMatch(/png/);
+  });
+});
+
+describe("imageSendVerdict - structural wire-format statements only", () => {
+  it("accepts supported images for provider families with an image wire format", () => {
+    expect(imageSendVerdict("image/png", "openai-compatible")).toEqual({ send: true });
+    expect(imageSendVerdict("image/jpeg", "anthropic")).toEqual({ send: true });
+    expect(imageSendVerdict("image/webp", "local-ollama")).toEqual({ send: true });
+    expect(imageSendVerdict("image/gif", "openai-compatible")).toEqual({ send: true });
+  });
+
+  it("holds images back for the offline template provider", () => {
+    const verdict = imageSendVerdict("image/png", "template-offline");
+    expect(verdict.send).toBe(false);
+    if (!verdict.send) expect(verdict.reason).toMatch(/no image input path/);
+  });
+
+  it("holds images back when no provider is selected yet", () => {
+    const nullVerdict = imageSendVerdict("image/png", null);
+    expect(nullVerdict.send).toBe(false);
+    if (!nullVerdict.send) expect(nullVerdict.reason).toMatch(/no provider/i);
+    const undefinedVerdict = imageSendVerdict("image/png", undefined);
+    expect(undefinedVerdict.send).toBe(false);
+  });
+
+  it("rejects formats outside the supported four", () => {
+    const bmp = imageSendVerdict("image/bmp", "openai-compatible");
+    expect(bmp.send).toBe(false);
+    if (!bmp.send) expect(bmp.reason).toMatch(/unsupported image format/i);
+    const none = imageSendVerdict(undefined, "openai-compatible");
+    expect(none.send).toBe(false);
+  });
+});
+
+describe("bytesToBase64", () => {
+  it("matches the standard base64 vector", () => {
+    expect(bytesToBase64(new TextEncoder().encode("Hello world!"))).toBe("SGVsbG8gd29ybGQh");
+    expect(bytesToBase64(new TextEncoder().encode("Hi"))).toBe("SGk=");
+    expect(bytesToBase64(new Uint8Array(0))).toBe("");
+  });
+
+  it("handles payloads larger than the chunk boundary (32 KiB slices)", () => {
+    const bytes = new Uint8Array(0x8000 + 4).fill(0x41); // 'A', 32772 bytes
+    const b64 = bytesToBase64(bytes);
+    expect(b64.length).toBe(Math.ceil(bytes.length / 3) * 4);
+    expect(b64.startsWith("QUFB")).toBe(true); // 'AAA' group
+    expect(b64.endsWith("=")).toBe(false); // 32772 % 3 === 0 -> no padding
+  });
+});
+
+describe("processImageAttachment", () => {
+  const probe = vi.fn(async (_dataUrl: string) => ({ width: 1600, height: 900 }));
+
+  it("produces a factual descriptor (MIME, dimensions, source, base64)", async () => {
+    probe.mockClear();
+    const file = imageFile("screenshot.png", PNG_BYTES, "image/png");
+    const descriptor = await processImageAttachment(file, {
+      source: "clipboard",
+      providerKind: "openai-compatible",
+      probe,
+    });
+    expect(descriptor.kind).toBe("image");
+    expect(descriptor.mimeType).toBe("image/png");
+    expect(descriptor.width).toBe(1600);
+    expect(descriptor.height).toBe(900);
+    expect(descriptor.byteSize).toBe(PNG_BYTES.byteLength);
+    expect(descriptor.source).toBe("clipboard");
+    expect(descriptor.visionEligible).toBe(true);
+    expect(descriptor.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(descriptor.dataBase64).toBe(bytesToBase64(PNG_BYTES));
+    expect(descriptor.context).toContain("1600×900");
+    expect(descriptor.summary).toContain("image");
+    // Dimensions came from the injected probe, exactly once.
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(probe.mock.calls[0][0]).toBe(`data:image/png;base64,${descriptor.dataBase64}`);
+  });
+
+  it("records structural ineligibility when the provider has no image path", async () => {
+    const descriptor = await processImageAttachment(imageFile("a.png", PNG_BYTES, "image/png"), {
+      providerKind: "template-offline",
+      probe,
+    });
+    expect(descriptor.visionEligible).toBe(false);
+  });
+
+  it("rejects images over the 4 MiB cap and empty images with clear errors", async () => {
+    const big = imageFile("big.png", new Uint8Array(IMAGE_FILE_CAP_BYTES + 1), "image/png");
+    await expect(processImageAttachment(big, { probe })).rejects.toThrow(/limit/i);
+    const empty = imageFile("a.png", new Uint8Array(0), "image/png");
+    await expect(processImageAttachment(empty, { probe })).rejects.toThrow(/empty/i);
+  });
+
+  it("surfaces an honest error when the payload will not decode", async () => {
+    const failing = vi.fn(async () => {
+      throw new Error("the data did not decode as an image");
+    });
+    await expect(
+      processImageAttachment(imageFile("a.png", PNG_BYTES, "image/png"), { probe: failing }),
+    ).rejects.toThrow(/Could not attach "a.png"/);
+  });
+
+  it("refuses a non-image payload routed to the image path", async () => {
+    await expect(
+      processImageAttachment(imageFile("notes.txt", new Uint8Array([65]), "text/plain"), {
+        probe,
+      }),
+    ).rejects.toThrow(/Unsupported image file/i);
+  });
+});
+
+describe("processAttachment dispatches images to the image path", () => {
+  it("builds an image descriptor without touching the kernel", async () => {
+    const invokeFn = vi.fn();
+    const probe = vi.fn(async (_dataUrl: string) => ({ width: 64, height: 64 }));
+    const file = imageFile("icon.png", PNG_BYTES, "image/png");
+    const descriptor = await processAttachment(file, {
+      invokeFn: invokeFn as never,
+      source: "drop",
+      providerKind: "anthropic",
+      probe,
+    });
+    expect(descriptor.kind).toBe("image");
+    expect(descriptor.source).toBe("drop");
+    expect(invokeFn).not.toHaveBeenCalled();
+  });
+
+  it("still routes text files to the text path when a MIME type is declared", async () => {
+    const descriptor = await processAttachment(textFile("notes.txt", "hello"));
+    expect(descriptor.kind).toBe("text");
+  });
+
+  it("exposes MAX_IMAGE_ATTACHMENTS as the composer cap", () => {
+    expect(MAX_IMAGE_ATTACHMENTS).toBeGreaterThanOrEqual(1);
+    expect(MAX_IMAGE_ATTACHMENTS).toBeLessThanOrEqual(8);
+  });
+});
+

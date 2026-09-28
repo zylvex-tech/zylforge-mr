@@ -45,12 +45,16 @@ export type ApprovedOperationRecord = {
   artifactReference?: string;
 };
 
+import type { SketchDocument } from "../components/engineering/SketchCanvas";
+
 export type PersistedWorkbenchState = {
   measurements?: MeasurementRecord[];
   validation?: ValidationRecord[];
   history?: ProjectHistoryEntry[];
   approvedOperations?: ApprovedOperationRecord[];
   constraintSets?: PersistedConstraintSet[];
+  /** Optional 2D sketch document for native projects (G1-05 sketch persistence). */
+  sketch?: SketchDocument;
 };
 
 /**
@@ -204,7 +208,7 @@ export function restoreValidation(record: ValidationRecord, currentFingerprint: 
   };
 }
 
-export function parsePersistedWorkbenchState(input: { measurements?: unknown; validation?: unknown; history?: unknown; approvedOperations?: unknown; constraintSets?: unknown }): PersistedWorkbenchState {
+export function parsePersistedWorkbenchState(input: { measurements?: unknown; validation?: unknown; history?: unknown; approvedOperations?: unknown; constraintSets?: unknown; sketch?: unknown }): PersistedWorkbenchState {
   const measurements = Array.isArray(input.measurements) ? input.measurements.filter((item): item is MeasurementRecord => {
     if (!item || typeof item !== "object") return false;
     const value = item as Record<string, unknown>;
@@ -253,7 +257,123 @@ export function parsePersistedWorkbenchState(input: { measurements?: unknown; va
         && typeof item.expression === "string" && typeof item.validated === "boolean";
     });
   }) : [];
-  return { measurements, validation, history, approvedOperations, constraintSets };
+  // Sketch document (G1-05): re-validated on every entry point — raw JSON from
+  // disk is never trusted.
+  const sketch = parsePersistedSketch(input.sketch);
+  return { measurements, validation, history, approvedOperations, constraintSets, sketch };
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+function isFiniteNum(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isValidSegment(seg: unknown, pointIds: Set<string>): boolean {
+  if (!seg || typeof seg !== "object") return false;
+  const s = seg as Record<string, unknown>;
+  if (!isNonEmptyString(s.id) || !isNonEmptyString(s.type)) return false;
+  switch (s.type) {
+    case "line":
+      return isNonEmptyString(s.p1) && isNonEmptyString(s.p2)
+        && pointIds.has(s.p1) && pointIds.has(s.p2);
+    case "arc":
+      return isNonEmptyString(s.center) && isNonEmptyString(s.start) && isNonEmptyString(s.end)
+        && typeof s.clockwise === "boolean"
+        && pointIds.has(s.center) && pointIds.has(s.start) && pointIds.has(s.end);
+    case "circle":
+      return isNonEmptyString(s.center) && pointIds.has(s.center) && isFiniteNum(s.radius);
+    case "spline":
+      return Array.isArray(s.controlPoints) && s.controlPoints.length > 0
+        && s.controlPoints.every((id) => isNonEmptyString(id) && pointIds.has(id));
+    default:
+      return false;
+  }
+}
+
+function isValidConstraint(c: unknown, pointIds: Set<string>, segmentIds: Set<string>): boolean {
+  if (!c || typeof c !== "object") return false;
+  const v = c as Record<string, unknown>;
+  const seg = (id: unknown): boolean => isNonEmptyString(id) && segmentIds.has(id);
+  const pt = (id: unknown): boolean => isNonEmptyString(id) && pointIds.has(id);
+  const bothSegs = (): boolean => seg(v.seg1) && seg(v.seg2);
+  switch (v.type) {
+    case "horizontal":
+    case "vertical":
+      return seg(v.segmentId);
+    case "coincident":
+      return pt(v.p1) && pt(v.p2);
+    case "distance":
+      return pt(v.p1) && pt(v.p2) && isFiniteNum(v.distanceMm);
+    case "tangent":
+    case "parallel":
+    case "perpendicular":
+    case "equal_length":
+      return bothSegs();
+    case "angle":
+      return bothSegs() && isFiniteNum(v.angleDeg);
+    case "fix_point":
+      return pt(v.pointId) && isFiniteNum(v.x) && isFiniteNum(v.y);
+    case "radius":
+      return seg(v.segmentId) && isFiniteNum(v.radiusMm);
+    case "diameter":
+      return seg(v.segmentId) && isFiniteNum(v.diameterMm);
+    default:
+      return false;
+  }
+}
+
+/**
+ * Parse a persisted sketch document defensively.
+ *
+ * Accepts only a structurally complete SketchDocument: finite point
+ * coordinates, well-formed typed segments whose point references exist,
+ * well-formed typed constraints whose references exist, and complete metadata
+ * (created/modified strings, mm|inch units, finite grid size). Anything else
+ * — including the malformed shapes a hand-edited or truncated project file can
+ * hold — returns `undefined`; a stored sketch is never partially trusted.
+ */
+export function parsePersistedSketch(raw: unknown): SketchDocument | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const s = raw as Record<string, unknown>;
+  if (!Array.isArray(s.points) || !Array.isArray(s.segments) || !Array.isArray(s.constraints)) {
+    return undefined;
+  }
+
+  const pointsOk = s.points.every((p: unknown) => {
+    if (!p || typeof p !== "object") return false;
+    const point = p as Record<string, unknown>;
+    return isNonEmptyString(point.id)
+      && isFiniteNum(point.x) && isFiniteNum(point.y)
+      && typeof point.fixed === "boolean";
+  });
+  if (!pointsOk) return undefined;
+  const pointIds = new Set<string>(
+    (s.points as Array<Record<string, unknown>>).map((p) => p.id as string),
+  );
+
+  if (!s.segments.every((seg: unknown) => isValidSegment(seg, pointIds))) return undefined;
+  const segmentIds = new Set<string>(
+    (s.segments as Array<Record<string, unknown>>).map((seg) => seg.id as string),
+  );
+
+  if (!s.constraints.every((c: unknown) => isValidConstraint(c, pointIds, segmentIds))) {
+    return undefined;
+  }
+
+  const meta = s.metadata && typeof s.metadata === "object"
+    ? s.metadata as Record<string, unknown>
+    : null;
+  const metadataOk = !!meta
+    && typeof meta.created === "string"
+    && typeof meta.modified === "string"
+    && (meta.units === "mm" || meta.units === "inch")
+    && isFiniteNum(meta.gridSize);
+  if (!metadataOk) return undefined;
+
+  return s as unknown as SketchDocument;
 }
 
 export function buildProjectDocument(snapshot: Omit<RecoverySnapshot, "schemaVersion"> & { viewportState?: ViewportState } & PersistedWorkbenchState): string {
@@ -287,9 +407,70 @@ export function buildProjectDocument(snapshot: Omit<RecoverySnapshot, "schemaVer
     history: snapshot.history ?? [{ id: crypto.randomUUID(), operation: "model-imported", summary: `Imported ${snapshot.sourceFile}`, at: snapshot.savedAt, projectId: snapshot.projectId }],
     approved_operations: snapshot.approvedOperations ?? [],
     constraint_sets: snapshot.constraintSets ?? [],
+    sketch: snapshot.sketch ?? null,
     persistence: {
       mode: "local-project-reference",
       note: "Geometry is reloaded from source_path and verified by the local OCCT kernel.",
+    },
+  }, null, 2);
+}
+
+/**
+ * Build a schema-2 project document for a NATIVE ZylForge model (kernel-created
+ * geometry, not an imported STEP file). The v3 model definition is embedded
+ * directly in the project envelope — no external source file is needed.
+ *
+ * The `nativeModelJson` must be the authoritative v3 model JSON obtained from
+ * the kernel via `submission_model_document`. The frontend never produces its
+ * own model serialization.
+ */
+export function buildNativeProjectDocument(options: {
+  nativeModelJson: string;
+  projectId?: string;
+  projectName: string;
+  savedAt: string;
+  volumeMm3: number;
+  areaMm2: number;
+  faceCount: number;
+  edgeCount: number;
+  isWatertight: boolean;
+  viewportState?: ViewportState;
+  /** Optional 2D sketch document for native projects (G1-05 sketch persistence). */
+  sketch?: SketchDocument;
+}): string {
+  const nativeModel: Record<string, unknown> = JSON.parse(options.nativeModelJson);
+  const modelFingerprint = typeof nativeModel.model_fingerprint === "string"
+    ? nativeModel.model_fingerprint
+    : "";
+  return JSON.stringify({
+    schema_version: 2,
+    project_id: options.projectId ?? crypto.randomUUID(),
+    project_name: options.projectName,
+    application: "ZylForge Desktop",
+    application_version: "0.1.0",
+    created_at: options.savedAt,
+    modified_at: options.savedAt,
+    saved_at: options.savedAt,
+    native_model: nativeModel,
+    model_fingerprint: modelFingerprint,
+    geometry_summary: {
+      volume_mm3: options.volumeMm3,
+      area_mm2: options.areaMm2,
+      face_count: options.faceCount,
+      edge_count: options.edgeCount,
+      is_watertight: options.isWatertight,
+    },
+    viewport: options.viewportState?.camera ?? { camera: "isometric", zoom: 1 },
+    selection: options.viewportState?.selection ?? null,
+    measurements: [],
+    validation: [],
+    history: [{ id: crypto.randomUUID(), operation: "model-created", summary: "Native ZylForge model", at: options.savedAt }],
+    approved_operations: [],
+    constraint_sets: [],
+    sketch: options.sketch ?? null,
+    persistence: {
+      mode: "native-model",
+      note: "Geometry is regenerated from the embedded native model definition by the local OCCT kernel.",
     },
   }, null, 2);
 }

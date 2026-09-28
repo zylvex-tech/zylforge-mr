@@ -59,11 +59,31 @@ function appendProfile(parts: Buffer[], profile: ProfileValue): void {
     for (const p of profile.points_mm) {
       vec3(parts, p);
     }
-  } else {
+  } else if (profile.profile === "circle") {
     // Circle: tag 2, then r, normal (3), center (3).
     parts.push(u8(2), f64be(profile.r_mm));
     vec3(parts, profile.normal);
     vec3(parts, profile.center_mm);
+  } else if (profile.profile === "ellipse") {
+    // Ellipse: tag 3, then a, b, normal (3), center (3).
+    parts.push(u8(3), f64be(profile.a_mm), f64be(profile.b_mm));
+    vec3(parts, profile.normal);
+    vec3(parts, profile.center_mm);
+  } else {
+    // Spline: tag 4, length-prefixed control points, degree (u32),
+    // length-prefixed knots, length-prefixed weights.
+    parts.push(u8(4), u32be(profile.control_points_mm.length));
+    for (const p of profile.control_points_mm) {
+      vec3(parts, p);
+    }
+    parts.push(u32be(profile.degree), u32be(profile.knots.length));
+    for (const k of profile.knots) {
+      parts.push(f64be(k));
+    }
+    parts.push(u32be(profile.weights.length));
+    for (const w of profile.weights) {
+      parts.push(f64be(w));
+    }
   }
 }
 
@@ -87,6 +107,24 @@ function booleanDiscriminant(kind: "union" | "subtract" | "intersect"): number {
   }
 }
 
+/** Optional f64 with presence tag — mirrors the kernel `append_optional_f64`. */
+function optionalF64(parts: Buffer[], v: number | undefined | null): void {
+  if (v === undefined || v === null) {
+    parts.push(u8(0));
+  } else {
+    parts.push(u8(1), f64be(v));
+  }
+}
+
+/** Optional string with presence tag — mirrors the kernel `append_optional_str`. */
+function optionalStr(parts: Buffer[], s: string | undefined | null): void {
+  if (s === undefined || s === null) {
+    parts.push(u8(0));
+  } else {
+    parts.push(u8(1), lenPrefixed(Buffer.from(s, "utf8")));
+  }
+}
+
 /**
  * The canonical, versioned bytes for a planned operation. Mirrors the Rust match
  * arm-for-arm, including the numeric discriminants (1..=17) and field order.
@@ -107,6 +145,7 @@ export function canonicalBytes(op: PlannedOperation): Buffer {
       parts.push(u8(4));
       appendProfile(parts, op.profile);
       vec3(parts, op.vector_mm);
+      optionalStr(parts, op.plane_feature);
       break;
     case "boolean_active":
       parts.push(u8(5), u8(booleanDiscriminant(op.kind)), lenPrefixed(Buffer.from(op.tool_feature, "utf8")));
@@ -141,11 +180,18 @@ export function canonicalBytes(op: PlannedOperation): Buffer {
       vec3(parts, op.axis_direction);
       parts.push(f64be(op.angle_rad));
       break;
+    case "revolve_cut":
+      parts.push(u8(31), lenPrefixed(Buffer.from(op.target_feature, "utf8")));
+      appendProfile(parts, op.profile);
+      vec3(parts, op.axis_origin);
+      vec3(parts, op.axis_direction);
+      parts.push(f64be(op.angle_rad));
+      break;
     case "hole_active":
       parts.push(u8(11));
       vec3(parts, op.position);
       vec3(parts, op.direction);
-      parts.push(f64be(op.radius_mm), f64be(op.depth_mm));
+      parts.push(f64be(op.radius_mm), f64be(op.depth_mm), u8(op.through_all ? 1 : 0));
       break;
     case "shell_active":
       parts.push(u8(12), f64be(op.thickness_mm), u32be(op.open_face_ids.length));
@@ -175,11 +221,14 @@ export function canonicalBytes(op: PlannedOperation): Buffer {
       parts.push(u8(15));
       vec3(parts, op.plane_origin);
       vec3(parts, op.plane_normal);
+      optionalStr(parts, op.plane_feature);
       break;
     case "create_work_plane":
       parts.push(u8(16));
       vec3(parts, op.origin);
       vec3(parts, op.normal);
+      optionalF64(parts, op.offset_mm);
+      optionalStr(parts, op.support_plane);
       break;
     case "create_work_axis":
       parts.push(u8(17));

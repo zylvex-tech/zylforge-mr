@@ -3,6 +3,7 @@ import {
   createRecognizer,
   getRecognitionCtor,
   isSpeechRecognitionAvailable,
+  isTranscriptionUnavailable,
   type RecognizerCallbacks,
   type SpeechRecognitionLike,
   type SpeechRecognitionResultLike,
@@ -387,5 +388,32 @@ describe("provider STT recognizer", () => {
     clearWindowSpeech();
     const handle = createRecognizer(callbacks(), {});
     expect(handle).toBeNull();
+  });
+});
+
+describe("isTranscriptionUnavailable", () => {
+  it("recognises the missing-endpoint verdict", () => {
+    expect(
+      isTranscriptionUnavailable(
+        "AI_TRANSCRIPTION_UNAVAILABLE: https://p.example/v1/audio/transcriptions — this provider exposes no audio transcription endpoint.",
+      ),
+    ).toBe(true);
+  });
+
+  it("does not misclassify auth, timeout, or generic provider errors", () => {
+    expect(
+      isTranscriptionUnavailable(
+        "AI_AUTH_ERROR: transcription endpoint returned HTTP 403 — forbidden",
+      ),
+    ).toBe(false);
+    expect(isTranscriptionUnavailable("AI_TIMEOUT: request timed out after 10000 ms")).toBe(false);
+    expect(
+      isTranscriptionUnavailable(
+        "AI_PROVIDER_UNAVAILABLE: transcription endpoint returned HTTP 500 — boom",
+      ),
+    ).toBe(false);
+    expect(isTranscriptionUnavailable(null)).toBe(false);
+    expect(isTranscriptionUnavailable(undefined)).toBe(false);
+    expect(isTranscriptionUnavailable("")).toBe(false);
   });
 });

@@ -24,6 +24,10 @@ import {
 } from "../domain/ai/providerConfig";
 import { renderMarkdownSafe } from "../domain/ai/markdown";
 import { isTauriRuntime } from "../domain/ai/runtime";
+import { useOptionalWorkspace } from "../contexts/WorkspaceContext";
+import { shortHash, useViewportStore } from "../store/useViewportStore";
+import { useLoadedShape } from "../domain/loadedShapeStore";
+import ToolCallCard from "./ai/ToolCallCard";
 
 type Props = { collapsed: boolean; onToggle: () => void };
 
@@ -48,6 +52,12 @@ export default function AIContextSidebar({ collapsed, onToggle }: Props) {
   const location = useLocation();
   const chat = useChatStore();
   const providers = useProviderConfigStore();
+  // P1-2 fix: the "Current context" rows read REAL state now — the workspace
+  // provider, the shared viewport-selection slot (written by both viewports),
+  // and the loaded shape's measured validation flags — never hard-coded text.
+  const workspaceContext = useOptionalWorkspace();
+  const selection = useViewportStore((state) => state.selection);
+  const loadedShape = useLoadedShape((state) => state.shape);
   const [prompt, setPrompt] = useState("");
   const threadRef = useRef<HTMLDivElement>(null);
 
@@ -88,6 +98,29 @@ export default function AIContextSidebar({ collapsed, onToggle }: Props) {
   }
 
   const routeName = location.pathname.replace(/^\/app\/?/, "").replaceAll("/", " / ") || "workspace";
+
+  // Real workspace name (same lookup the application shell uses); an honest
+  // unknown when no provider is mounted instead of an invented label.
+  const workspaceName = workspaceContext
+    ? workspaceContext.workspace.availableWorkspaces.find((w) => w.id === workspaceContext.workspace.currentWorkspaceId)?.name ??
+      "No workspace"
+    : "Unknown — no workspace provider";
+
+  // Real selection from the shared slot: "Face a1b2c3d4" / "Edge 9f8e7d6c" /
+  // "None". Both viewports write it, and they clear it on unmount.
+  const selectionLabel = selection
+    ? `${selection.kind === "face" ? "Face" : "Edge"} ${shortHash(selection.id, 8)}`
+    : "None";
+
+  // Real validation from the kernel-measured shape currently loaded — validity
+  // and watertightness come straight from OCCT's parsed result, not from the
+  // chat pipeline's display state.
+  const validationLabel = !loadedShape
+    ? "No model loaded"
+    : `${loadedShape.face_count} faces · ${loadedShape.is_valid ? "valid" : "INVALID"} · ${
+        loadedShape.is_watertight ? "watertight" : "NOT watertight"
+      }`;
+
   const preview = !isTauriRuntime();
 
   // Provider line: live from the shared store, never hard-coded.
@@ -128,7 +161,7 @@ export default function AIContextSidebar({ collapsed, onToggle }: Props) {
       <div className="ai-provider-status"><span className={`ai-status-dot ${active ? "ready" : providers.reportStatus === "checking" ? "checking" : ""}`} />{providerLine}</div>
 
       <section className="ai-context-section"><h3>Current context</h3>
-        <dl><div><dt>Workspace</dt><dd>Local engineering workspace</dd></div><div><dt>View</dt><dd>{routeName}</dd></div><div><dt>Selection</dt><dd>None selected</dd></div><div><dt>Validation</dt><dd>{chat.streaming ? "Responding…" : "Awaiting model"}</dd></div></dl>
+        <dl><div><dt>Workspace</dt><dd>{workspaceName}</dd></div><div><dt>View</dt><dd>{routeName}</dd></div><div><dt>Selection</dt><dd>{selectionLabel}</dd></div><div><dt>Validation</dt><dd>{validationLabel}</dd></div></dl>
       </section>
 
       <section className="ai-context-section"><h3>Conversation</h3>
@@ -155,6 +188,10 @@ export default function AIContextSidebar({ collapsed, onToggle }: Props) {
                       dangerouslySetInnerHTML={{ __html: renderMarkdownSafe(msg.content) }}
                     />
                   )}
+                  {/* D-19: the proposal text tells the user to "approve it
+                      below" — render the SAME approval card the AI Engineer
+                      route uses, so the promise has a control to click. */}
+                  {!isUser && msg.toolCall && <ToolCallCard toolCall={msg.toolCall} />}
                   {msg.provenance && !isUser && (
                     <div className="ai-msg-mini-provenance">
                       {msg.provenance.provider_id}

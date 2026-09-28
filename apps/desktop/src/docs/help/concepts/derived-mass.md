@@ -84,9 +84,3 @@ end.
 - [Geometry-derived facts](/help/concepts/geometry-derived-facts)
 - [Canonical units and unit normalisation](/help/concepts/canonical-units)
 - [Typed constraint evaluation](/help/concepts/constraint-evaluation)
-
-MEDIA PLACEHOLDER — DIAGRAM:
-A diagram showing Volume (measured) × Density (catalog) → Mass (derived, grams)
-→ constraint comparison `mass < bound`.
-
-MEDIA: NOT REQUIRED for the worked example — text content.

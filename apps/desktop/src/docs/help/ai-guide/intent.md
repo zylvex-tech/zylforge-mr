@@ -145,9 +145,3 @@ The AI explains the limitation and suggests alternatives.
 - [AI Assistant](/help/ai-guide/assistant)
 - [AI Actions](/help/ai-guide/actions)
 - [AI Context](/help/ai-guide/context)
-
-## Media Placeholders
-
-- `intent-parsing-flow.png` — Intent parsing flowchart
-- `intent-entities.png` — Entity recognition
-- `intent-tool-calls.png` — Generated tool calls

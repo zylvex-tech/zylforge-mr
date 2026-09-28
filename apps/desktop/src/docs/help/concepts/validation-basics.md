@@ -53,9 +53,3 @@ an engineering solid.
 - [Watertightness](/help/concepts/watertightness)
 - [Troubleshooting: geometry](/help/troubleshooting/geometry)
 - [Geometry-derived facts](/help/concepts/geometry-derived-facts)
-
-MEDIA PLACEHOLDER — SCREENSHOT:
-A future validation panel showing PASS / WARNING / FAIL evidence for a loaded
-model with the reason for each result.
-
-MEDIA: NOT REQUIRED for the check table — text/reference content.

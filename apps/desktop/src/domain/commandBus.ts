@@ -8,6 +8,7 @@
 // of dispatching it into the void. `dispatchCommand` returns whether the command
 // was actually handled, so callers never silently no-op.
 import { create } from "zustand";
+import type { CommandAction } from "./productRegistry";
 
 export type CommandEvent =
   // Viewport / geometry (honoured by the engineering workbench)
@@ -112,6 +113,19 @@ export function dispatchCommand(event: CommandEvent): boolean {
 /** Whether a command currently has at least one mounted handler. */
 export function isCommandActive(kind: CommandEvent["kind"]): boolean {
   return (useCommandBus.getState().handlerCounts[kind] ?? 0) > 0;
+}
+
+/**
+ * Whether a keystroke mapped to this action should be taken by the shell
+ * (preventDefault + run). Palette and navigation are always honoured; a
+ * command-kind event is only taken when a handler is currently mounted —
+ * otherwise the browser keeps its native behaviour (Ctrl+A text selection on
+ * help pages, the platform clipboard for Ctrl+C/X/V) instead of a
+ * preventDefault dispatch into the void.
+ */
+export function shouldInterceptAction(action: CommandAction): boolean {
+  if (action.kind === "command") return isCommandActive(action.event.kind);
+  return true;
 }
 
 /** Emit a command only when a feature is enabled (menu gating helper). */

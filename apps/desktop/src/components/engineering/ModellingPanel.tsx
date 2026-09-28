@@ -1,12 +1,16 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { useSketch } from "../../contexts/SketchContext";
 import {
+  availableOpSet,
   circleProfile,
   edgesAtZ,
   rectangleProfile,
+  sketchToProfile,
   validateModellingOperation,
   type BooleanKind,
   type EdgeSetValue,
   type ModellingOperation,
+  type Point3,
 } from "../../domain/modelling";
 
 // Modelling panel — authors the parametric operations the kernel implements.
@@ -30,16 +34,25 @@ type PlanState =
   | { phase: "planned"; planJson: string; summary: string; provenance: string }
   | { phase: "building" }
   | { phase: "built"; volumeMm3: number; watertight: boolean }
+  /**
+   * CAD-013: reference geometry was approved and RECORDED, and nothing was
+   * executed — a work plane or axis produces no body by design, so this phase
+   * deliberately reports no volume. Reporting one would be inventing a
+   * measurement the kernel never took.
+   */
+  | { phase: "reference"; opName: string }
   | { phase: "failed"; message: string };
 
-const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = [
+export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = [
   { id: "extrude_profile", label: "Extrude", hint: "Push a closed profile along a direction." },
   { id: "boolean_active", label: "Boolean", hint: "Cut, join, or intersect with another body." },
+  { id: "cut_extrude", label: "Cut Extrude", hint: "Extrude a profile and subtract it from one named body." },
   { id: "fillet_active", label: "Fillet", hint: "Round selected edges." },
   { id: "chamfer_active", label: "Chamfer", hint: "Bevel selected edges." },
   { id: "loft_active", label: "Loft", hint: "Blend between two or more cross-section profiles." },
   { id: "sweep_active", label: "Sweep", hint: "Sweep a profile along a spine path." },
-  { id: "revolve_active", label: "Revolve", hint: "Revolv a profile around an axis." },
+  { id: "revolve_active", label: "Revolve", hint: "Revolve a profile around an axis." },
+  { id: "revolve_cut", label: "Revolve Cut", hint: "Revolve a profile and subtract it from one named body." },
   // Tier 1 modelling operations
   { id: "hole_active", label: "Hole", hint: "Drill a cylindrical hole in the active body." },
   { id: "shell_active", label: "Shell", hint: "Hollow out the active body leaving walls." },
@@ -90,12 +103,79 @@ function errorText(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason);
 }
 
+/** Millimetres for a read-only derivation readout — no phantom precision. */
+function fmtMm(value: number): string {
+  return String(Math.round(value * 1000) / 1000);
+}
+
+/** One persisted work plane, as the panel needs it to offer a choice. */
+type WorkPlaneEntry = {
+  id: string;
+  origin: Point3;
+  /** Unit normal — normalised here because an offset is measured along it. */
+  normal: Point3;
+};
+
+function normalizeVector(v: Point3): Point3 {
+  const length = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+  if (!Number.isFinite(length) || length < 1e-12) return [0, 0, 1];
+  return [v[0] / length, v[1] / length, v[2] / length];
+}
+
+/**
+ * Read the work planes out of the kernel's own v3 document.
+ *
+ * The renderer never invents a plane: the origin and normal offered here are
+ * the PERSISTED roles, which is exactly what the kernel re-derives from on
+ * regeneration — so an offset computed from them matches what the kernel will
+ * verify rather than merely agreeing by chance.
+ */
+function parseWorkPlanes(raw: string): WorkPlaneEntry[] {
+  const parsed: unknown = JSON.parse(raw);
+  const doc = (parsed ?? {}) as { features?: unknown };
+  if (!Array.isArray(doc.features)) return [];
+
+  const literal = (parameters: Record<string, unknown>, name: string): number | undefined => {
+    const binding = parameters[name] as { type?: unknown; number?: unknown } | undefined;
+    if (!binding || binding.type !== "literal" || typeof binding.number !== "number") {
+      return undefined;
+    }
+    return binding.number;
+  };
+
+  const planes: WorkPlaneEntry[] = [];
+  for (const candidate of doc.features) {
+    const feature = (candidate ?? {}) as Record<string, unknown>;
+    const kind = (feature.kind ?? {}) as { kind?: unknown };
+    if (kind.kind !== "work_plane" || typeof feature.id !== "string") continue;
+    const parameters = (feature.parameters ?? {}) as Record<string, unknown>;
+    planes.push({
+      id: feature.id,
+      origin: [
+        literal(parameters, "origin_x") ?? 0,
+        literal(parameters, "origin_y") ?? 0,
+        literal(parameters, "origin_z") ?? 0,
+      ],
+      normal: normalizeVector([
+        literal(parameters, "normal_x") ?? 0,
+        literal(parameters, "normal_y") ?? 0,
+        literal(parameters, "normal_z") ?? 1,
+      ]),
+    });
+  }
+  return planes;
+}
+
 export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
   const [kind, setKind] = useState<OperationKind>("extrude_profile");
   const [state, setState] = useState<PlanState>({ phase: "authoring" });
 
   // Capability graph: fetch which operations the current model supports.
-  const [availableOps, setAvailableOps] = useState<Set<string> | null>(null);
+  const [availableOps, setAvailableOps] = useState<Set<OperationKind> | null>(null);
+  // Bumped after every successful build: availability changes the moment
+  // geometry enters the model, so the capability fetch re-runs on this epoch
+  // (a fetch keyed on [invoke] alone goes stale after the first build).
+  const [capabilityEpoch, setCapabilityEpoch] = useState(0);
 
   // Provenance capture (N3). The student declares how the parameters came to exist;
   // the KERNEL derives the final origin from the two flags, so wholesale-accepted AI
@@ -113,15 +193,24 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
   } | null>(null);
 
   // Extrude
-  const [profileShape, setProfileShape] = useState<"rectangle" | "circle">("rectangle");
+  const [profileShape, setProfileShape] = useState<"rectangle" | "circle" | "sketch">("rectangle");
   const [width, setWidth] = useState("100");
   const [height, setHeight] = useState("60");
   const [radius, setRadius] = useState("10");
   const [depth, setDepth] = useState("10");
 
+  const { currentSketch, setCurrentSketch } = useSketch();
+  // Sketch → profile conversion runs during render (validation below is
+  // render-time), so it must report problems rather than throw. Non-sketch
+  // profile shapes have no conversion and therefore no sketch problems.
+  const sketchConversion = profileShape === "sketch" ? sketchToProfile(currentSketch) : null;
+  const sketchProblems = sketchConversion && !sketchConversion.ok ? sketchConversion.problems : [];
+
   // Boolean
   const [booleanKind, setBooleanKind] = useState<BooleanKind>("subtract");
   const [toolFeature, setToolFeature] = useState("");
+  const [cutTargetFeature, setCutTargetFeature] = useState("");
+  const [revolveCutTarget, setRevolveCutTarget] = useState("");
 
   // Blend
   const [blendSize, setBlendSize] = useState("2");
@@ -141,6 +230,7 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
   // Hole
   const [holeRadius, setHoleRadius] = useState("5");
   const [holeDepth, setHoleDepth] = useState("20");
+  const [holeThroughAll, setHoleThroughAll] = useState(false);
   const [holePosX, setHolePosX] = useState("0");
   const [holePosY, setHolePosY] = useState("0");
   const [holePosZ, setHolePosZ] = useState("0");
@@ -181,6 +271,8 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
   const [mirrorNormalX, setMirrorNormalX] = useState("1");
   const [mirrorNormalY, setMirrorNormalY] = useState("0");
   const [mirrorNormalZ, setMirrorNormalZ] = useState("0");
+  // CAD-013: when set, the mirror resolves its plane from this work plane.
+  const [mirrorPlane, setMirrorPlane] = useState("");
 
   // Work Plane
   const [wpOriginX, setWpOriginX] = useState("0");
@@ -198,7 +290,61 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
   const [waDirY, setWaDirY] = useState("0");
   const [waDirZ, setWaDirZ] = useState("1");
 
-  // Fetch available operations from the capability graph whenever the model changes.
+  // CAD-013 — work-plane attachment and offset planes.
+  //
+  // The plane list is fetched LAZILY, on the first focus/pointerdown of a
+  // select that shows it — never on mount. Mount-time IPC would both cost a
+  // round trip the user did not ask for and race the capability fetch above;
+  // a plane list is only needed at the moment someone reaches for it.
+  const [workPlanes, setWorkPlanes] = useState<WorkPlaneEntry[] | null>(null);
+  const [sketchPlane, setSketchPlane] = useState("");
+  const [wpMode, setWpMode] = useState<"free" | "offset">("free");
+  const [wpSupport, setWpSupport] = useState("");
+  const [wpOffset, setWpOffset] = useState("10");
+
+  const loadWorkPlanes = (): void => {
+    if (workPlanes !== null) return; // already resolved, including a failed lookup
+    try {
+      const result = invoke<string>("submission_model_document");
+      if (result && typeof (result as Promise<string>).then === "function") {
+        (result as Promise<string>)
+          .then((raw) => {
+            try {
+              setWorkPlanes(parseWorkPlanes(raw));
+            } catch {
+              setWorkPlanes([]);
+            }
+          })
+          .catch(() => setWorkPlanes([]));
+      } else {
+        setWorkPlanes([]);
+      }
+    } catch {
+      setWorkPlanes([]);
+    }
+  };
+
+  // The panel mirrors the sketch's own attachment, so a sketch reopened from a
+  // project comes back already naming its plane. Local state keeps the select
+  // responsive; the sketch document is what persists.
+  const attachedPlane = currentSketch?.metadata?.attachedPlane ?? "";
+  useEffect(() => {
+    setSketchPlane(attachedPlane);
+  }, [attachedPlane]);
+
+  const chooseSketchPlane = (planeId: string): void => {
+    setSketchPlane(planeId);
+    if (!currentSketch) return;
+    const metadata = { ...currentSketch.metadata };
+    if (planeId) metadata.attachedPlane = planeId;
+    else delete metadata.attachedPlane;
+    setCurrentSketch({ ...currentSketch, metadata });
+  };
+
+  // Fetch available operations from the capability graph whenever the model
+  // changes OR a build completes (capabilityEpoch). Name→id mapping is the
+  // domain's single 26-name table (availableOpSet) — a local partial copy is
+  // exactly how kernel operations went missing from this panel (D-07).
   useEffect(() => {
     let cancelled = false;
     try {
@@ -207,27 +353,11 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
         (result as Promise<string>)
           .then((raw) => {
             if (cancelled) return;
-            const names: string[] = JSON.parse(raw);
-            // Map kernel names to the OPERATION ids used in this panel.
-            const nameToId: Record<string, string> = {
-              Extrude: "extrude_profile",
-              Boolean: "boolean_active",
-              Fillet: "fillet_active",
-              Chamfer: "chamfer_active",
-              Loft: "loft_active",
-              Sweep: "sweep_active",
-              Revolve: "revolve_active",
-              // Tier 1 modelling operations
-              Hole: "hole_active",
-              Shell: "shell_active",
-              "Rect Pattern": "rect_pattern_active",
-              "Circ Pattern": "circ_pattern_active",
-              Mirror: "mirror_active",
-              "Work Plane": "create_work_plane",
-              "Work Axis": "create_work_axis",
-            };
-            const ids = new Set(names.map((n) => nameToId[n]).filter(Boolean));
-            setAvailableOps(ids);
+            const names: unknown = JSON.parse(raw);
+            if (!Array.isArray(names)) {
+              throw new Error("model_available_operations did not return a name list");
+            }
+            setAvailableOps(availableOpSet(names as string[]));
           })
           .catch(() => {
             // If the IPC fails (e.g. preview mode), show all operations.
@@ -239,7 +369,7 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
       if (!cancelled) setAvailableOps(null);
     }
     return () => { cancelled = true; };
-  }, [invoke]);
+  }, [invoke, capabilityEpoch]);
 
   const num = (value: string): number => {
     const parsed = Number.parseFloat(value);
@@ -249,6 +379,28 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
   const edges = (): EdgeSetValue =>
     selection === "all" ? { edges: "all" } : edgesAtZ(num(planeZ));
 
+  // An offset plane's origin and normal are OUTPUTS of its definition, not
+  // inputs the user types — that is what makes it re-derivable. The kernel
+  // computes origin = support.origin + support.normal × offset and verifies it;
+  // this computes the same thing the same way, and the free-form fields are
+  // hidden in offset mode so the two can never disagree in the UI.
+  const wpDerived = useMemo(() => {
+    const offset = num(wpOffset);
+    const safeOffset = Number.isFinite(offset) ? offset : 0;
+    const support = (workPlanes ?? []).find((p) => p.id === wpSupport);
+    if (!support) {
+      return { origin: [0, 0, safeOffset] as Point3, normal: [0, 0, 1] as Point3 };
+    }
+    return {
+      origin: [
+        support.origin[0] + support.normal[0] * safeOffset,
+        support.origin[1] + support.normal[1] * safeOffset,
+        support.origin[2] + support.normal[2] * safeOffset,
+      ] as Point3,
+      normal: support.normal,
+    };
+  }, [wpOffset, wpSupport, workPlanes]);
+
   const operation = (): ModellingOperation => {
     switch (kind) {
       case "extrude_profile":
@@ -257,11 +409,36 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
           profile:
             profileShape === "rectangle"
               ? rectangleProfile(num(width), num(height))
-              : circleProfile(num(radius)),
+              : profileShape === "circle"
+              ? circleProfile(num(radius))
+              : sketchConversion && sketchConversion.ok
+              ? sketchConversion.profile
+              // Invalid sketch: fall back to the (valid, never-planned — Plan is
+              // disabled by sketchProblems) rectangle so the depth field still validates.
+              : rectangleProfile(num(width), num(height)),
           vector_mm: [0, 0, num(depth)],
+          // CAD-013: name the plane only when one is chosen, so every operation
+          // written before it serialises exactly as it always did.
+          ...(sketchPlane ? { plane_feature: sketchPlane } : {}),
         };
       case "boolean_active":
         return { op: "boolean_active", kind: booleanKind, tool_feature: toolFeature };
+      case "cut_extrude":
+        return {
+          op: "cut_extrude",
+          target_feature: cutTargetFeature,
+          profile:
+            profileShape === "rectangle"
+              ? rectangleProfile(num(width), num(height))
+              : profileShape === "circle"
+              ? circleProfile(num(radius))
+              : sketchConversion && sketchConversion.ok
+              ? sketchConversion.profile
+              : rectangleProfile(num(width), num(height)),
+          vector_mm: [0, 0, num(depth)],
+          // CAD-013: a cut drawn on a plane cuts along that plane's normal.
+          ...(sketchPlane ? { plane_feature: sketchPlane } : {}),
+        };
       case "fillet_active":
         return { op: "fillet_active", radius_mm: num(blendSize), edges: edges() };
       case "chamfer_active":
@@ -289,6 +466,15 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
           axis_direction: [0, 0, 1],
           angle_rad: num(revolveAngle),
         };
+      case "revolve_cut":
+        return {
+          op: "revolve_cut",
+          target_feature: revolveCutTarget,
+          profile: circleProfile(10),
+          axis_origin: [0, 0, 0],
+          axis_direction: [0, 0, 1],
+          angle_rad: num(revolveAngle),
+        };
       // Tier 1 modelling operations
       case "hole_active":
         return {
@@ -297,6 +483,7 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
           direction: [num(holeDirX), num(holeDirY), num(holeDirZ)],
           radius_mm: num(holeRadius),
           depth_mm: num(holeDepth),
+          ...(holeThroughAll ? { through_all: true } : {}),
         };
       case "shell_active":
         return {
@@ -327,13 +514,28 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
           op: "mirror_active",
           plane_origin: [num(mirrorOriginX), num(mirrorOriginY), num(mirrorOriginZ)],
           plane_normal: [num(mirrorNormalX), num(mirrorNormalY), num(mirrorNormalZ)],
+          // CAD-013: mirroring across a named work plane resolves the plane
+          // coordinates from that plane's persisted frame at plan time.
+          ...(mirrorPlane ? { plane_feature: mirrorPlane } : {}),
         };
       case "create_work_plane":
-        return {
-          op: "create_work_plane",
-          origin: [num(wpOriginX), num(wpOriginY), num(wpOriginZ)],
-          normal: [num(wpNormalX), num(wpNormalY), num(wpNormalZ)],
-        };
+        // Offset mode sends a DEFINITION (support + offset) and the origin that
+        // follows from it; free mode sends the authored origin and normal.
+        // Either way the kernel derives and verifies — the panel never gets to
+        // assert a position the definition cannot produce.
+        return wpMode === "offset"
+          ? {
+              op: "create_work_plane",
+              origin: wpDerived.origin,
+              normal: wpDerived.normal,
+              offset_mm: num(wpOffset),
+              ...(wpSupport ? { support_plane: wpSupport } : {}),
+            }
+          : {
+              op: "create_work_plane",
+              origin: [num(wpOriginX), num(wpOriginY), num(wpOriginZ)],
+              normal: [num(wpNormalX), num(wpNormalY), num(wpNormalZ)],
+            };
       case "create_work_axis":
         return {
           op: "create_work_axis",
@@ -375,10 +577,11 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
     }
   };
 
-  const problems = validateModellingOperation(operation());
+  const problems = [...sketchProblems, ...validateModellingOperation(operation())];
   const canPlan = problems.length === 0 && state.phase !== "planning";
 
   async function plan(): Promise<void> {
+    if (problems.length > 0) return; // belt: the Plan button is already disabled
     setState({ phase: "planning" });
     try {
       const raw = await invoke<string>("plan_modelling_operation", { operation: operation() });
@@ -397,21 +600,28 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
       const operation = plan.operation;
 
       // Snapshot current state for undo (Gate 5)
-      const opName = (operation as Record<string, unknown>)?.op ?? "unknown";
+      const opName = String((operation as Record<string, unknown>)?.op ?? "unknown");
+      // CAD-013: reference geometry approves to a RECORD, not a build. The kernel
+      // refuses to execute a work plane or axis — neither produces a body, by
+      // design — so executing here would fail a perfectly valid approval, and
+      // reporting a volume for one would be a measurement the kernel never took.
+      const metadataOnly = opName === "create_work_plane" || opName === "create_work_axis";
       try {
-        await invoke<string>("undo_snapshot", { description: String(opName) });
+        await invoke<string>("undo_snapshot", { description: opName });
       } catch {
         // Non-fatal: if undo snapshot fails, proceed with the operation anyway
       }
 
-      const raw = await invoke<string>("execute_geometry_operation", {
-        approved: {
-          plan_id: plan.plan_id,
-          request: plan.request,
-          operation,
-          approval_token: plan.approval_token,
-        },
-      });
+      const raw = metadataOnly
+        ? null
+        : await invoke<string>("execute_geometry_operation", {
+            approved: {
+              plan_id: plan.plan_id,
+              request: plan.request,
+              operation,
+              approval_token: plan.approval_token,
+            },
+          });
 
       // The capture point: the feature enters the student model immediately after a
       // successful build, stamped with the kernel-derived origin. A feature that was
@@ -451,7 +661,20 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
         return;
       }
 
-      setState({ phase: "built", ...readBuilt(raw) });
+      if (metadataOnly) {
+        // The feature is in the model; there is no geometry result to report and
+        // none is invented. The next time the model regenerates this plane will
+        // be re-derived from the definition the approval covered.
+        setState({ phase: "reference", opName });
+        setCapabilityEpoch((epoch) => epoch + 1);
+        return;
+      }
+
+      setState({ phase: "built", ...readBuilt(raw ?? "") });
+      // Geometry changed → the capability graph changed. Refetch on next render
+      // so newly-unlocked operations (e.g. Boolean needs two bodies) appear
+      // without a reload.
+      setCapabilityEpoch((epoch) => epoch + 1);
     } catch (reason) {
       setState({ phase: "failed", message: errorText(reason) });
     }
@@ -529,20 +752,63 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
         )}
       </div>
 
-      {kind === "extrude_profile" && (
+      {(kind === "extrude_profile" || kind === "cut_extrude") && (
         <div className="governance-block">
-          <h3 className="governance-block-title">Profile</h3>
+          <h3 className="governance-block-title">{kind === "cut_extrude" ? "Cutting Profile" : "Profile"}</h3>
+          {kind === "cut_extrude" && (
+            <label>
+              Target feature
+              <input
+                data-testid="cut-target-feature"
+                value={cutTargetFeature}
+                placeholder="f-plate"
+                onChange={(e) => setCutTargetFeature(e.target.value)}
+              />
+            </label>
+          )}
           <label>
             Shape
             <select
               data-testid="profile-shape"
               value={profileShape}
-              onChange={(e) => setProfileShape(e.target.value as "rectangle" | "circle")}
+              onChange={(e) => setProfileShape(e.target.value as "rectangle" | "circle" | "sketch")}
             >
               <option value="rectangle">Rectangle</option>
               <option value="circle">Circle</option>
+              <option value="sketch" disabled={!currentSketch}>
+                Sketch Profile
+                {!currentSketch && " (create a sketch first)"}
+              </option>
             </select>
           </label>
+          {/* CAD-013: which plane this profile is drawn on. The options are
+              fetched on first use — focus or pointerdown — never on mount. A
+              persisted attachment shows its id until that fetch fills the list. */}
+          <label>
+            Plane
+            <select
+              data-testid="sketch-plane"
+              value={sketchPlane}
+              onFocus={loadWorkPlanes}
+              onPointerDown={loadWorkPlanes}
+              onChange={(e) => chooseSketchPlane(e.target.value)}
+            >
+              <option value="">Model space (no plane)</option>
+              {workPlanes === null && sketchPlane && (
+                <option value={sketchPlane}>{sketchPlane}</option>
+              )}
+              {(workPlanes ?? []).map((plane) => (
+                <option key={plane.id} value={plane.id}>
+                  {plane.id} (origin {plane.origin[0]}, {plane.origin[1]}, {plane.origin[2]})
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="governance-note">
+            {sketchPlane
+              ? "The profile is read on that plane, and the kernel resolves it onto model space when the operation is planned."
+              : "Drawn in model space: the profile's own coordinates are the model's."}
+          </p>
           {profileShape === "rectangle" ? (
             <>
               <label>
@@ -558,14 +824,24 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
                 />
               </label>
             </>
-          ) : (
+          ) : profileShape === "circle" ? (
             <label>
               Radius (mm)
               <input data-testid="radius" value={radius} onChange={(e) => setRadius(e.target.value)} />
             </label>
+          ) : (
+            currentSketch ? (
+              <div style={{ fontSize: 12, color: "#8899aa", marginTop: 4 }}>
+                Using sketch with {currentSketch.points.length} points, {currentSketch.segments.length} segments, {currentSketch.constraints.length} constraints
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, color: "#ff6b6b", marginTop: 4 }}>
+                No sketch available — create one at /app/engineering/sketch
+              </div>
+            )
           )}
           <label>
-            Depth (mm)
+            {kind === "cut_extrude" ? "Cut depth (mm)" : "Depth (mm)"}
             <input data-testid="depth" value={depth} onChange={(e) => setDepth(e.target.value)} />
           </label>
         </div>
@@ -696,6 +972,33 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
         </div>
       )}
 
+      {kind === "revolve_cut" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Revolve Cut</h3>
+          <label>
+            Target feature
+            <input
+              data-testid="revolve-cut-target"
+              value={revolveCutTarget}
+              placeholder="f-plate"
+              onChange={(e) => setRevolveCutTarget(e.target.value)}
+            />
+          </label>
+          <label>
+            Angle (radians)
+            <input
+              data-testid="revolve-angle"
+              value={revolveAngle}
+              onChange={(e) => setRevolveAngle(e.target.value)}
+            />
+          </label>
+          <p className="governance-note">
+            Revolves the profile around the Z-axis through the origin and subtracts the tool from the
+            named target body. The cut is refused if the tool does not intersect the target.
+          </p>
+        </div>
+      )}
+
       {kind === "hole_active" && (
         <div className="governance-block">
           <h3 className="governance-block-title">Hole</h3>
@@ -719,12 +1022,26 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
             Radius (mm)
             <input data-testid="hole-radius" value={holeRadius} onChange={(e) => setHoleRadius(e.target.value)} />
           </label>
-          <label>
-            Depth (mm)
-            <input data-testid="hole-depth" value={holeDepth} onChange={(e) => setHoleDepth(e.target.value)} />
+          <label className="governance-check">
+            <input
+              data-testid="hole-through-all"
+              type="checkbox"
+              checked={holeThroughAll}
+              onChange={(e) => setHoleThroughAll(e.target.checked)}
+            />
+            Through all
           </label>
+          {!holeThroughAll && (
+            <label>
+              Depth (mm)
+              <input data-testid="hole-depth" value={holeDepth} onChange={(e) => setHoleDepth(e.target.value)} />
+            </label>
+          )}
           <p className="governance-note">
-            Drill a cylindrical hole at the specified position. The body must already exist.
+            Drill a cylindrical hole at the specified position along the given direction.
+            {holeThroughAll
+              ? " Through all: the kernel derives the tool depth from the body itself, so the hole always exits the far side."
+              : " The body must already exist."}
           </p>
         </div>
       )}
@@ -829,24 +1146,51 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
         <div className="governance-block">
           <h3 className="governance-block-title">Mirror</h3>
           <label>
-            Plane Origin
-            <div className="coord-row">
-              <input data-testid="mirror-origin-x" value={mirrorOriginX} onChange={(e) => setMirrorOriginX(e.target.value)} placeholder="X" />
-              <input data-testid="mirror-origin-y" value={mirrorOriginY} onChange={(e) => setMirrorOriginY(e.target.value)} placeholder="Y" />
-              <input data-testid="mirror-origin-z" value={mirrorOriginZ} onChange={(e) => setMirrorOriginZ(e.target.value)} placeholder="Z" />
-            </div>
+            Mirror across
+            <select
+              data-testid="mirror-plane"
+              value={mirrorPlane}
+              onFocus={loadWorkPlanes}
+              onPointerDown={loadWorkPlanes}
+              onChange={(e) => setMirrorPlane(e.target.value)}
+            >
+              <option value="">Explicit plane (below)</option>
+              {workPlanes === null && mirrorPlane && <option value={mirrorPlane}>{mirrorPlane}</option>}
+              {(workPlanes ?? []).map((plane) => (
+                <option key={plane.id} value={plane.id}>
+                  {plane.id} (origin {plane.origin[0]}, {plane.origin[1]}, {plane.origin[2]})
+                </option>
+              ))}
+            </select>
           </label>
-          <label>
-            Plane Normal
-            <div className="coord-row">
-              <input data-testid="mirror-normal-x" value={mirrorNormalX} onChange={(e) => setMirrorNormalX(e.target.value)} placeholder="nx" />
-              <input data-testid="mirror-normal-y" value={mirrorNormalY} onChange={(e) => setMirrorNormalY(e.target.value)} placeholder="ny" />
-              <input data-testid="mirror-normal-z" value={mirrorNormalZ} onChange={(e) => setMirrorNormalZ(e.target.value)} placeholder="nz" />
-            </div>
-          </label>
-          <p className="governance-note">
-            Mirror the active body across a plane. The body must already exist.
-          </p>
+          {mirrorPlane ? (
+            <p className="governance-note">
+              The plane coordinates are resolved from work plane {mirrorPlane} when the operation is
+              planned, and re-checked against it on every regeneration.
+            </p>
+          ) : (
+            <>
+              <label>
+                Plane Origin
+                <div className="coord-row">
+                  <input data-testid="mirror-origin-x" value={mirrorOriginX} onChange={(e) => setMirrorOriginX(e.target.value)} placeholder="X" />
+                  <input data-testid="mirror-origin-y" value={mirrorOriginY} onChange={(e) => setMirrorOriginY(e.target.value)} placeholder="Y" />
+                  <input data-testid="mirror-origin-z" value={mirrorOriginZ} onChange={(e) => setMirrorOriginZ(e.target.value)} placeholder="Z" />
+                </div>
+              </label>
+              <label>
+                Plane Normal
+                <div className="coord-row">
+                  <input data-testid="mirror-normal-x" value={mirrorNormalX} onChange={(e) => setMirrorNormalX(e.target.value)} placeholder="nx" />
+                  <input data-testid="mirror-normal-y" value={mirrorNormalY} onChange={(e) => setMirrorNormalY(e.target.value)} placeholder="ny" />
+                  <input data-testid="mirror-normal-z" value={mirrorNormalZ} onChange={(e) => setMirrorNormalZ(e.target.value)} placeholder="nz" />
+                </div>
+              </label>
+              <p className="governance-note">
+                Mirror the active body across a plane. The body must already exist.
+              </p>
+            </>
+          )}
         </div>
       )}
 
@@ -854,23 +1198,76 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
         <div className="governance-block">
           <h3 className="governance-block-title">Work Plane</h3>
           <label>
-            Origin
-            <div className="coord-row">
-              <input data-testid="wp-origin-x" value={wpOriginX} onChange={(e) => setWpOriginX(e.target.value)} placeholder="X" />
-              <input data-testid="wp-origin-y" value={wpOriginY} onChange={(e) => setWpOriginY(e.target.value)} placeholder="Y" />
-              <input data-testid="wp-origin-z" value={wpOriginZ} onChange={(e) => setWpOriginZ(e.target.value)} placeholder="Z" />
-            </div>
+            Definition
+            <select
+              data-testid="wp-mode"
+              value={wpMode}
+              onChange={(e) => setWpMode(e.target.value as "free" | "offset")}
+            >
+              <option value="free">Free plane (origin + normal)</option>
+              <option value="offset">Offset from another plane</option>
+            </select>
           </label>
-          <label>
-            Normal
-            <div className="coord-row">
-              <input data-testid="wp-normal-x" value={wpNormalX} onChange={(e) => setWpNormalX(e.target.value)} placeholder="nx" />
-              <input data-testid="wp-normal-y" value={wpNormalY} onChange={(e) => setWpNormalY(e.target.value)} placeholder="ny" />
-              <input data-testid="wp-normal-z" value={wpNormalZ} onChange={(e) => setWpNormalZ(e.target.value)} placeholder="nz" />
-            </div>
-          </label>
-          <p className="governance-note">
-            Create a reference work plane (no geometry produced). Used as a construction reference.
+          {wpMode === "free" ? (
+            <>
+              <label>
+                Origin
+                <div className="coord-row">
+                  <input data-testid="wp-origin-x" value={wpOriginX} onChange={(e) => setWpOriginX(e.target.value)} placeholder="X" />
+                  <input data-testid="wp-origin-y" value={wpOriginY} onChange={(e) => setWpOriginY(e.target.value)} placeholder="Y" />
+                  <input data-testid="wp-origin-z" value={wpOriginZ} onChange={(e) => setWpOriginZ(e.target.value)} placeholder="Z" />
+                </div>
+              </label>
+              <label>
+                Normal
+                <div className="coord-row">
+                  <input data-testid="wp-normal-x" value={wpNormalX} onChange={(e) => setWpNormalX(e.target.value)} placeholder="nx" />
+                  <input data-testid="wp-normal-y" value={wpNormalY} onChange={(e) => setWpNormalY(e.target.value)} placeholder="ny" />
+                  <input data-testid="wp-normal-z" value={wpNormalZ} onChange={(e) => setWpNormalZ(e.target.value)} placeholder="nz" />
+                </div>
+              </label>
+            </>
+          ) : (
+            <>
+              {/* Options load on focus/pointerdown, never on mount. */}
+              <label>
+                Measured from
+                <select
+                  data-testid="wp-support"
+                  value={wpSupport}
+                  onFocus={loadWorkPlanes}
+                  onPointerDown={loadWorkPlanes}
+                  onChange={(e) => setWpSupport(e.target.value)}
+                >
+                  <option value="">Base XY plane</option>
+                  {workPlanes === null && wpSupport && (
+                    <option value={wpSupport}>{wpSupport}</option>
+                  )}
+                  {(workPlanes ?? []).map((plane) => (
+                    <option key={plane.id} value={plane.id}>
+                      {plane.id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Offset (mm)
+                <input
+                  data-testid="wp-offset"
+                  value={wpOffset}
+                  onChange={(e) => setWpOffset(e.target.value)}
+                />
+              </label>
+            </>
+          )}
+          <p className="governance-note" data-testid="wp-derived">
+            {wpMode === "offset"
+              ? `Origin (${fmtMm(wpDerived.origin[0])}, ${fmtMm(wpDerived.origin[1])}, ${fmtMm(
+                  wpDerived.origin[2],
+                )}) follows from that offset and normal, and the kernel re-derives and re-checks it on every regeneration. `
+              : ""}
+            Create a reference work plane (no geometry produced). Used as a construction
+            reference.
           </p>
         </div>
       )}
@@ -933,6 +1330,18 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
           Built. Measured volume {state.volumeMm3} mm³
           {state.watertight ? ", watertight." : ", NOT watertight — inspect before use."}
         </p>
+      )}
+      {state.phase === "reference" && (
+        <div className="governance-block" data-testid="reference-recorded">
+          <p className="verification-result right">
+            Reference geometry recorded — no body produced by design.
+          </p>
+          <p className="governance-note">
+            Nothing was executed for {state.opName}: the kernel builds no volume for a
+            spatial reference, so none is claimed here. The definition was recorded, and
+            it is re-derived from that definition every time the model regenerates.
+          </p>
+        </div>
       )}
       {state.phase === "failed" && (
         <p className="verification-result wrong" role="alert" data-testid="failure">

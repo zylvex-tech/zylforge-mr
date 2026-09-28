@@ -103,9 +103,3 @@ server.tool("my_tool", "Description", {}, async () => {
 - [MCP Interfaces](/help/api/mcp-interfaces)
 - [Plugin Development](/help/documentation/plugin)
 - [ZylForge API](/help/api/zylforge-api)
-
-## Media Placeholders
-
-- `plugin-api-setup.png` — Plugin setup
-- `plugin-api-tools.png` — Tool registration
-- `plugin-api-config.png` — Configuration

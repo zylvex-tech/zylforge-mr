@@ -65,7 +65,7 @@ Every AI-assisted operation follows this five-step flow:
                        ▼
 ┌─────────────────────────────────────────────────────────────┐
 │ AI proposes a tool call                                      │
-│ { tool: "create_primitive_box", params: { dx: 100, ... } }  │
+│ { name: "create_primitive_box", arguments: { dx_mm: 100 } } │
 └──────────────────────┬──────────────────────────────────────┘
                        │
                        ▼
@@ -211,6 +211,8 @@ AI: Done. The bracket has a Ø50mm through-hole. V=180,365 mm³.
 
 ### Available Tools
 
+26 tools are registered (`ENGINEERING_TOOLS` in `chatStore.ts`). The base ten:
+
 | Tool | Description | Example prompt |
 |------|-------------|----------------|
 | `create_primitive_box` | Create a box at the origin | "Create a 100×50×20mm box" |
@@ -223,6 +225,10 @@ AI: Done. The bracket has a Ø50mm through-hole. V=180,365 mm³.
 | `loft_active` | Loft between cross-section profiles | "Loft a square to a circle" |
 | `sweep_active` | Sweep a profile along a path | "Sweep a circle along a path" |
 | `revolve_active` | Revolve a profile around an axis | "Revolve a rectangle 360° around Z" |
+
+The other 16 cover holes, shells, patterns, mirror, work planes/axes, sphere/
+cone/torus, scale/rotate/offset, sew/clean, and draft angle — see
+[AI Assistant](/help/user-guide/ai).
 
 ### Tool Call Parameters
 
@@ -437,18 +443,20 @@ invokeCommand("ai_chat_send", {
 })
 ```
 
-### ai_chat_stream
+### ai_chat_stream_start
 
-Streams a response token-by-token.
+Starts a streamed reply (same request shape as `ai_chat_send`); returns
+`{ stream_id: string }`. Deltas then arrive as events; if the start is rejected
+(for example, command unavailable), the store falls back to `ai_chat_send`.
 
 ```typescript
-invokeCommand("ai_chat_stream", { ... })
+const { stream_id } = await invokeCommand("ai_chat_stream_start", { /* ChatSendRequest */ });
 
-// Events:
-// "ai:stream:start"    — streaming begins
-// "ai:stream:token"    — each token
-// "ai:stream:end"      — streaming complete
-// "ai:stream:error"    — error occurred
+// Events (subscribe with listenFor from domain/ai/runtime):
+// "ai://stream"            — each delta         { stream_id, delta }
+// "ai://stream-done"       — streaming complete { stream_id, provider_id, model }
+// "ai://stream-tool-call"  — a tool call arrived { stream_id, tool_call }
+// "ai://stream-error"      — error occurred      { stream_id, error }
 ```
 
 ## Related Articles
@@ -459,14 +467,3 @@ invokeCommand("ai_chat_stream", { ... })
 - [Project Context](/help/ai-guide/context) — How project context is built
 - [CAD Operations](/help/user-guide/cad) — The 10 modelling operations
 - [Validation Basics](/help/concepts/validation-basics) — How kernel results are checked
-
-## Media Placeholders
-
-- `ai-chat-panel.png` — The AI chat panel in the Engineering Workbench
-- `ai-provider-settings.png` — The AI provider configuration screen
-- `ai-tool-call.png` — A tool call request in the chat
-- `ai-approval-dialog.png` — The tool call approval dialog
-- `ai-session-sidebar.png` — The chat session sidebar
-- `ai-export-options.png` — The export options (Markdown, JSON)
-- `ai-offline-mode.png` — The offline template mode indicator
-- `ai-project-context.png` — Project context injection visualization

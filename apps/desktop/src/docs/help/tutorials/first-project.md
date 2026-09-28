@@ -523,55 +523,77 @@ The Modelling Panel filters its operation dropdown based on these preconditions.
 
 ### plan_modelling_operation
 
-Plans a modelling operation without executing it.
+Plans a modelling operation without executing it — and authorizes the plan
+(kernel mints the HMAC approval token).
 
 ```typescript
 // IPC command
 invokeCommand("plan_modelling_operation", {
-  kind: "primitive_box",
-  params: { dx_mm: 100, dy_mm: 50, dz_mm: 20 }
+  operation: { op: "create_box", dx_mm: 100, dy_mm: 50, dz_mm: 20 },
 })
 
-// Response
-interface ModellingPlan {
-  operation: string;
-  params: Record<string, unknown>;
-  expected_volume_mm3: number;
-  expected_area_mm2: number;
-  fingerprint: string;
+// Response — serialized OperationPlan (kernel plan/mod.rs)
+interface OperationPlan {
+  plan_id: string;
+  operation: { op: string; /* variant fields, e.g. dx_mm, dy_mm, dz_mm */ };
+  summary: string;
+  provenance: string;
+  request: string;
+  source_intent_hash: string;
+  geometry_params_hash: string;
+  approval_token: { signature: string; /* … */ } | null;
 }
 ```
 
-### execute_approved_operation
+For natural-language prompts, the sibling command is
+`invokeCommand("plan_geometry_operation", { prompt })` — the kernel parses the
+dimensions deterministically and mints the token.
 
-Executes a previously approved operation.
+### execute_geometry_operation
+
+Executes a previously approved operation. The renderer sends the plan's own
+payload back verbatim (`plan_id`, `request`, `operation`, `approval_token`); the
+kernel re-verifies the token against recomputed hashes before running OCCT in the
+isolated worker, and refuses payloads without a token:
 
 ```typescript
-invokeCommand("execute_approved_operation", {
-  plan: planResponse,
-  approval_token: "hmac-bound-token"
+invokeCommand("execute_geometry_operation", {
+  approved: {
+    plan_id: plan.plan_id,
+    request: plan.request,
+    operation: plan.operation,
+    approval_token: plan.approval_token,
+  },
 })
 ```
 
-### import_step
+### load_step_file
 
-Imports a STEP file as a new body.
+Imports a STEP file as a new body (siblings: `load_step_multi_file` — one solid
+per file; `load_step_bytes` — raw bytes):
 
 ```typescript
-invokeCommand("import_step", {
+invokeCommand("load_step_file", {
   path: "/path/to/file.step"
 })
 ```
 
-### export_step
+### export_geometry_operation
 
-Exports the active body as a STEP file.
+Writes an approved operation to a STEP file — approval token verified, atomic
+write, refuses to overwrite an existing file:
 
 ```typescript
-invokeCommand("export_step", {
+invokeCommand("export_geometry_operation", {
+  approved,            // same shape as execute_geometry_operation
   path: "/path/to/output.step"
 })
 ```
+
+Mesh formats (STL, OBJ, glTF, DXF, SVG, 3MF) export via `interop_export` with
+`{ format, name }`, returning base64 bytes — registered, but no UI caller calls
+it yet (only its file-writing IGES sibling `interop_export_iges_file` is wired
+into the UI).
 
 ## Related Articles
 
@@ -584,15 +606,3 @@ invokeCommand("export_step", {
 - [Inspecting Geometry](/help/tutorials/inspecting-geometry) — Deep dive into measurement and topology
 - [Parametric Design](/help/tutorials/parametric) — Building parametric models with feature history
 - [AI Workflows](/help/tutorials/ai-workflows) — Using the AI engineer for geometry creation
-
-## Media Placeholders
-
-- `first-project-workbench.png` — The Engineering Workbench with empty viewport
-- `first-project-box.png` — A rendered 100×50×20 mm box in the viewport
-- `first-project-measurements.png` — The Measurement Panel showing box measurements
-- `first-project-fillet.png` — The box after a 3 mm fillet on all edges
-- `first-project-model-tree.png` — The model tree showing faces and edges
-- `first-project-export.png` — The STEP export dialog
-- `first-project-save.png` — The project save dialog
-- `first-project-boolean.png` — Multi-body Boolean subtract workflow
-- `first-project-command-palette.png` — The command palette with search results

@@ -1,19 +1,28 @@
 // File handling for the AI engineer composer.
 //
-// Two families of attachments:
+// Three families of attachments:
 //   * text (.txt/.csv/.json/.md) — read as UTF-8, inlined into the request as
 //     a system context block, capped at 256 KiB.
 //   * STEP geometry (.step/.stp) — the bytes are handed to the kernel command
 //     `load_step_bytes` (capped at 16 MiB); the kernel measures the solid and
 //     returns the ShapeResult JSON, which this module reduces to a compact
 //     measured summary that feeds the engineer's context.
+//   * image (png/jpg/jpeg/webp/gif) — kept as base64 on the descriptor with
+//     factual metadata (MIME, dimensions, byte size) so the composer can show
+//     a thumbnail. Whether pixels are actually SENT to a model is decided per
+//     request by `imageSendVerdict` (structural facts about the provider
+//     family) — this module never claims a model can interpret an image.
 //
 // Every kernel call is guarded: a missing/unregistered command surfaces its
 // real error instead of a fake success.
 
 import { invokeCommand, newId, type InvokeFn } from "./runtime";
+import type { ProviderKind } from "./providerConfig";
 
-export type AttachmentKind = "text" | "step";
+export type AttachmentKind = "text" | "step" | "image";
+
+/** Where the bytes came from — recorded for honest provenance on the chip. */
+export type AttachmentSource = "picker" | "drop" | "clipboard";
 
 /** Rendered as a chip; `context` is injected into the chat request. */
 export type AttachmentDescriptor = {
@@ -22,12 +31,51 @@ export type AttachmentDescriptor = {
   kind: AttachmentKind;
   summary: string;
   context?: string;
+  // Image-only fields (absent for text/step chips).
+  mimeType?: string;
+  byteSize?: number;
+  width?: number;
+  height?: number;
+  source?: AttachmentSource;
+  /** Structural eligibility AT ATTACH TIME (see `imageSendVerdict`). A
+   *  snapshot for the chip, not a promise — the send path re-evaluates it. */
+  visionEligible?: boolean;
+  /** ISO-8601. */
+  createdAt?: string;
+  /** Raw image bytes, base64. Session-scoped: intentionally NOT persisted
+   *  (localStorage quota) — after a restart the chip survives without bytes. */
+  dataBase64?: string;
 };
 
 export const TEXT_EXTENSIONS = ["txt", "csv", "json", "md"] as const;
 export const STEP_EXTENSIONS = ["step", "stp"] as const;
+export const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif"] as const;
 export const TEXT_FILE_CAP_BYTES = 256 * 1024;
 export const STEP_FILE_CAP_BYTES = 16 * 1024 * 1024;
+/** Per-image cap: pasted screenshots live well under this; keeps one message's
+ *  base64 payload reasonable over the Tauri IPC boundary. */
+export const IMAGE_FILE_CAP_BYTES = 4 * 1024 * 1024;
+export const MAX_IMAGE_ATTACHMENTS = 6;
+
+export const SUPPORTED_IMAGE_MIME_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+] as const;
+export type SupportedImageMimeType = (typeof SUPPORTED_IMAGE_MIME_TYPES)[number];
+
+const MIME_BY_IMAGE_EXT: Record<string, SupportedImageMimeType> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+};
+
+function isSupportedImageMime(value: string): value is SupportedImageMimeType {
+  return (SUPPORTED_IMAGE_MIME_TYPES as readonly string[]).includes(value);
+}
 
 /** The measured subset of the kernel's ShapeResult used for engineer context. */
 export type MeasuredShape = {
@@ -53,6 +101,31 @@ export function attachmentKindForName(name: string): AttachmentKind | null {
   const ext = fileExtension(name);
   if ((TEXT_EXTENSIONS as readonly string[]).includes(ext)) return "text";
   if ((STEP_EXTENSIONS as readonly string[]).includes(ext)) return "step";
+  if ((IMAGE_EXTENSIONS as readonly string[]).includes(ext)) return "image";
+  return null;
+}
+
+/**
+ * Canonical MIME for an image candidate: trusts the OS-declared `type` when it
+ * is one of the four supported types, else falls back to the file extension
+ * (clipboard files in WebView2 arrive as `image.png`, but some sources omit or
+ * mangle names — the browser `type` is the better signal when present).
+ * Returns null when the file is not a supported image.
+ */
+export function resolveImageMime(name: string, type?: string): SupportedImageMimeType | null {
+  const declared = (type ?? "").toLowerCase();
+  if (declared === "image/jpg") return "image/jpeg"; // common non-standard alias
+  if (isSupportedImageMime(declared)) return declared;
+  const fromExt = MIME_BY_IMAGE_EXT[fileExtension(name)];
+  return fromExt ?? null;
+}
+
+/** Kind from name and/or declared MIME type; null for anything unsupported. */
+export function attachmentKindFor(name: string, type?: string): AttachmentKind | null {
+  const ext = fileExtension(name);
+  if ((TEXT_EXTENSIONS as readonly string[]).includes(ext)) return "text";
+  if ((STEP_EXTENSIONS as readonly string[]).includes(ext)) return "step";
+  if (resolveImageMime(name, type)) return "image";
   return null;
 }
 
@@ -65,22 +138,78 @@ export function formatBytes(bytes: number): string {
 }
 
 /** Extension + size cap validation. Pure; used by both UI and tests. */
-export function validateAttachment(name: string, sizeBytes: number): AttachmentValidation {
-  const kind = attachmentKindForName(name);
+export function validateAttachment(
+  name: string,
+  sizeBytes: number,
+  type?: string,
+): AttachmentValidation {
+  const kind = attachmentKindFor(name, type);
   if (!kind) {
     return {
       ok: false,
-      error: `Unsupported file "${name}". Supported: ${[...TEXT_EXTENSIONS, ...STEP_EXTENSIONS].join(", ")}.`,
+      error: `Unsupported file "${name}". Supported: ${[
+        ...TEXT_EXTENSIONS,
+        ...STEP_EXTENSIONS,
+        ...IMAGE_EXTENSIONS,
+      ].join(", ")}.`,
     };
   }
-  const cap = kind === "step" ? STEP_FILE_CAP_BYTES : TEXT_FILE_CAP_BYTES;
+  const cap =
+    kind === "step"
+      ? STEP_FILE_CAP_BYTES
+      : kind === "image"
+        ? IMAGE_FILE_CAP_BYTES
+        : TEXT_FILE_CAP_BYTES;
   if (sizeBytes > cap) {
     return {
       ok: false,
       error: `"${name}" is ${formatBytes(sizeBytes)}; the ${kind} attachment limit is ${formatBytes(cap)}.`,
     };
   }
+  if (kind === "image" && sizeBytes === 0) {
+    return { ok: false, error: `"${name}" is empty — there is no image to attach.` };
+  }
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Image input — structural eligibility only (never a model-capability claim)
+// ---------------------------------------------------------------------------
+
+/**
+ * Will this image actually be put on the wire for the given provider family?
+ *
+ * This is a statement about wire formats, not about intelligence:
+ *   * no provider selected → nothing can be sent yet;
+ *   * `template-offline` replies from a local template — it has no image input
+ *     path at all, so pixels never leave the composer;
+ *   * openai-compatible / anthropic / local-ollama all define an image part in
+ *     their message schemas, so a supported-format image is carried end to end.
+ * Whether a specific MODEL understands the pixels is verified only when the
+ * provider answers — a rejection surfaces as the provider's real error.
+ */
+export type ImageSendVerdict = { send: true } | { send: false; reason: string };
+
+export function imageSendVerdict(
+  mimeType: string | undefined,
+  providerKind: ProviderKind | null | undefined,
+): ImageSendVerdict {
+  if (!mimeType || !isSupportedImageMime(mimeType)) {
+    return {
+      send: false,
+      reason: `unsupported image format ${mimeType ? `"${mimeType}"` : "(unknown)"} — supported: PNG, JPEG, WebP, GIF`,
+    };
+  }
+  if (providerKind === null || providerKind === undefined) {
+    return { send: false, reason: "no provider is selected yet, so nothing can be sent" };
+  }
+  if (providerKind === "template-offline") {
+    return {
+      send: false,
+      reason: "the offline template provider has no image input path — the image stays local",
+    };
+  }
+  return { send: true };
 }
 
 /**
@@ -155,6 +284,8 @@ export function formatMeasuredSummary(shape: MeasuredShape): string {
 export type FileLike = {
   name: string;
   size: number;
+  /** OS-declared MIME, when the source provides one (clipboard/drop usually do). */
+  type?: string;
   text: () => Promise<string>;
   arrayBuffer: () => Promise<ArrayBuffer>;
 };
@@ -231,13 +362,21 @@ export async function loadStepAttachment(
 /** Validate, read, and reduce one attachment to a descriptor (chip + context). */
 export async function processAttachment(
   file: FileLike,
-  deps?: { invokeFn?: InvokeFn },
+  deps?: {
+    invokeFn?: InvokeFn;
+    source?: AttachmentSource;
+    providerKind?: ProviderKind | null;
+    probe?: ImageProbe;
+  },
 ): Promise<AttachmentDescriptor> {
-  const validation = validateAttachment(file.name, file.size);
-  if (!validation.ok) throw new Error(validation.error);
-  const kind = attachmentKindForName(file.name) as AttachmentKind;
+  const kind = attachmentKindFor(file.name, file.type);
+  if (kind === "image") return processImageAttachment(file, deps);
 
-  if (kind === "step") {
+  const validation = validateAttachment(file.name, file.size, file.type);
+  if (!validation.ok) throw new Error(validation.error);
+  const resolvedKind = kind ?? "text";
+
+  if (resolvedKind === "step") {
     const shape = await loadStepAttachment(file, deps);
     return {
       id: newId(),
@@ -255,5 +394,95 @@ export async function processAttachment(
     kind: "text",
     summary: `${file.name} — text (${text.length} chars${truncated ? ", truncated" : ""})`,
     context: `Attached file "${file.name}" (text):\n${text}`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Image attachments — bytes stay local to the session; facts stay factual
+// ---------------------------------------------------------------------------
+
+/** Base64-encode bytes without blowing the call stack on multi-MiB files. */
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const CHUNK = 0x8000; // 32 KiB slices keep String.fromCharCode within limits
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
+
+export type ImageDimensions = { width: number; height: number };
+export type ImageProbe = (dataUrl: string) => Promise<ImageDimensions>;
+
+/**
+ * Decode-probe via a real Image element (WebView2 decodes data: URLs). A file
+ * that will not decode is rejected honestly instead of being attached with
+ * invented dimensions.
+ */
+export function probeImageDimensions(dataUrl: string): Promise<ImageDimensions> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        resolve({ width: img.naturalWidth, height: img.naturalHeight });
+      } else {
+        reject(new Error("the image decoded to zero pixels"));
+      }
+    };
+    img.onerror = () => reject(new Error("the data did not decode as an image"));
+    img.src = dataUrl;
+  });
+}
+
+/**
+ * Validate, decode, and reduce one image file to a descriptor:
+ * bytes → base64 (for thumbnails + the wire), dimensions from a real decode,
+ * factual metadata, and a structural eligibility snapshot.
+ */
+export async function processImageAttachment(
+  file: FileLike,
+  deps?: {
+    source?: AttachmentSource;
+    providerKind?: ProviderKind | null;
+    probe?: ImageProbe;
+  },
+): Promise<AttachmentDescriptor> {
+  const validation = validateAttachment(file.name, file.size, file.type);
+  if (!validation.ok) throw new Error(validation.error);
+  const mime = resolveImageMime(file.name, file.type);
+  if (!mime) {
+    throw new Error(
+      `Unsupported image file "${file.name}". Supported: ${IMAGE_EXTENSIONS.join(", ")}.`,
+    );
+  }
+
+  const buffer = await readFileBytes(file);
+  const dataBase64 = bytesToBase64(new Uint8Array(buffer));
+  const dataUrl = `data:${mime};base64,${dataBase64}`;
+
+  let dimensions: ImageDimensions;
+  try {
+    dimensions = await (deps?.probe ?? probeImageDimensions)(dataUrl);
+  } catch (error) {
+    throw new Error(
+      `Could not attach "${file.name}": ${error instanceof Error ? error.message : String(error)}.`,
+    );
+  }
+
+  const verdict = imageSendVerdict(mime, deps?.providerKind);
+  return {
+    id: newId(),
+    name: file.name,
+    kind: "image",
+    summary: `${file.name} — image ${mime}, ${dimensions.width}×${dimensions.height} (${formatBytes(file.size)})`,
+    context: `Attached image "${file.name}" (${mime}, ${dimensions.width}×${dimensions.height}, ${formatBytes(file.size)}).`,
+    mimeType: mime,
+    byteSize: file.size,
+    width: dimensions.width,
+    height: dimensions.height,
+    source: deps?.source ?? "picker",
+    visionEligible: verdict.send,
+    createdAt: new Date().toISOString(),
+    dataBase64,
   };
 }

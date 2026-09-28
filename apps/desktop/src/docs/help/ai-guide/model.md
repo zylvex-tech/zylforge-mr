@@ -90,9 +90,3 @@ For air-gapped environments:
 - [AI Assistant](/help/ai-guide/assistant)
 - [Settings](/help/user-guide/settings)
 - [AI Documentation](/help/documentation/ai)
-
-## Media Placeholders
-
-- `model-settings.png` — AI settings panel
-- `model-provider.png` — Provider selection
-- `model-api-key.png` — API key configuration

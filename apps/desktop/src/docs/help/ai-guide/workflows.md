@@ -89,9 +89,3 @@ Check if this geometry is watertight and has a volume between 50,000 and 200,000
 - [AI Assistant](/help/ai-guide/assistant)
 - [AI Actions](/help/ai-guide/actions)
 - [AI Context](/help/ai-guide/context)
-
-## Media Placeholders
-
-- `workflows-sequential.png` — Sequential operations
-- `workflows-compound.png` — Compound parts
-- `workflows-iteration.png` — Design iteration

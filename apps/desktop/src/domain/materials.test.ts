@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MATERIALS, materialById, materialsByGroup, searchMaterials } from "./materials";
+import { MATERIALS, costForMass, materialById, materialsByGroup, massForVolume, searchMaterials } from "./materials";
 
 const KEBAB_CASE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const STANDARD_TOKEN = /(?:ASTM|ISO|SAE|MIL)/;
@@ -80,5 +80,34 @@ describe("engineering material library", () => {
         expect(source).toMatch(STANDARD_TOKEN);
       }
     }
+  });
+});
+
+describe("mass and cost derivation (G1: mass = volume × density)", () => {
+  it("derives grams from cm³ × g/cm³ and converts to kilograms correctly (hand calc)", () => {
+    const al = materialById("6061-t6");
+    expect(al).toBeDefined();
+
+    // Hand calc: 100,000 mm³ = 100 cm³; 100 cm³ × 2.7 g/cm³ = 270 g = 0.27 kg.
+    // This is the exact regression that showed 270.000 kg in the workbench
+    // (grams displayed as kilograms — a 1000× mass and cost error).
+    const volumeCm3 = 100_000 / 1000;
+    const massG = massForVolume(al!, volumeCm3);
+    expect(massG).toBeCloseTo(270, 9);
+
+    const massKg = massG / 1000;
+    expect(massKg).toBeCloseTo(0.27, 12);
+
+    // Material cost: library value 6061-T6 = $2.50/kg × 0.27 kg = $0.675.
+    expect(costForMass(al!, massKg)).toBeCloseTo(0.675, 9);
+  });
+
+  it("keeps mass monotonic with volume for the default material", () => {
+    const al = materialById("6061-t6");
+    expect(al).toBeDefined();
+    const small = massForVolume(al!, 10);
+    const large = massForVolume(al!, 100);
+    expect(large).toBeGreaterThan(small);
+    expect(large / small).toBeCloseTo(10, 9);
   });
 });

@@ -245,6 +245,10 @@ pub struct HoleParams {
     pub direction: [f64; 3],
     pub radius_mm: f64,
     pub depth_mm: f64,
+    /// When true, `depth_mm` is ignored and the tool depth is derived from the
+    /// target body's bounding box so the hole always exits the far side.
+    #[serde(default)]
+    pub through_all: bool,
     #[serde(default)]
     pub input_slot: Option<String>,
 }

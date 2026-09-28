@@ -273,12 +273,19 @@ fn run_parser_with_override(
             .ok_or_else(|| KernelError::Geometry(format!("{context} binary not found")))?,
     };
 
-    let mut child = Command::new(&parser)
+    let mut command = Command::new(&parser);
+    command
         .args(args)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(KernelError::Io)?;
+        .stderr(Stdio::piped());
+    // The sidecar is a headless worker; without this flag a Windows release
+    // build pops a console window for it on every spawn (PH-08/G1-02 hardening).
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = command.spawn().map_err(KernelError::Io)?;
 
     let stdout_handle = child
         .stdout
@@ -693,7 +700,7 @@ fn export_transform_step_isolated_inner(
 /// longer tight enough to fire on a slow start.
 fn parse_timeout(path: &Path) -> Duration {
     let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-    let default_secs = if size >= 50 * 1024 * 1024 { 30 } else { 15 };
+    let default_secs = if size >= 50 * 1024 * 1024 { 60 } else { 45 };
     timeout_override_or(default_secs)
 }
 
@@ -701,7 +708,7 @@ fn parse_timeout(path: &Path) -> Duration {
 /// against). Same cold-start rationale as `parse_timeout`. Overridable via
 /// `ZYLFORGE_STEP_TIMEOUT_SECONDS`.
 fn worker_timeout() -> Duration {
-    timeout_override_or(15)
+    timeout_override_or(45)
 }
 
 fn timeout_override_or(default_secs: u64) -> Duration {

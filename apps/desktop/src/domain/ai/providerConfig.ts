@@ -466,7 +466,13 @@ export const useProviderConfigStore = create<ProviderConfigStoreState>((set, get
       statuses[config.id] = await getCredentialStatus(config);
       // Push the Settings-configured provider (endpoint/model + OS credential)
       // into the kernel registry so the shared chat pipeline can resolve it.
-      if (config.endpoint.trim() && statuses[config.id] === "configured") {
+      // Local Ollama has no renderer-managed credential — `configured` is
+      // never true for it — so it registers by kind instead; otherwise the
+      // configured model never reaches the kernel and the report keeps the
+      // built-in default model (NOT_CONFIGURED) despite a saved one.
+      const registerable =
+        statuses[config.id] === "configured" || config.kind === "local-ollama";
+      if (config.endpoint.trim() && registerable) {
         await registerProvider(config);
       }
     }
@@ -477,7 +483,9 @@ export const useProviderConfigStore = create<ProviderConfigStoreState>((set, get
       set({ reportStatus: "error", lastError: `Provider registry unavailable: ${errorMessage(error)}` });
       return;
     }
-    set({ report, reportStatus: "ready", credentialStatuses: statuses });
+    // D-09: a successful refresh clears a stale lastError — an old failure
+    // banner must not outlive the state that produced it.
+    set({ report, reportStatus: "ready", credentialStatuses: statuses, lastError: null });
   },
   saveConfig: (config) => {
     const configs = get().configs.map((entry) => (entry.id === config.id ? config : entry));
@@ -519,6 +527,10 @@ export const useProviderConfigStore = create<ProviderConfigStoreState>((set, get
         credentialStatuses: { ...state.credentialStatuses, [config.id]: status },
         lastError: null,
       }));
+      // D-09: a newly-stored credential changes which providers are ready —
+      // re-read the capability report so the chip/summary stop claiming the
+      // offline template once a model-backed provider is configured.
+      void get().refresh();
     } catch (error) {
       set({ lastError: `Credential not saved: ${errorMessage(error)}` });
     }

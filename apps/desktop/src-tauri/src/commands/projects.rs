@@ -24,6 +24,9 @@ const RECENT_PROJECTS_SCHEMA: u64 = 1;
 pub const MAX_RECOVERY_BYTES: usize = 5 * 1024 * 1024;
 const RECOVERY_SCHEMA: u64 = 1;
 
+/// Maximum size for an embedded native model within a project document (10 MiB).
+const MAX_NATIVE_MODEL_BYTES: usize = 10 * 1024 * 1024;
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -48,12 +51,26 @@ pub fn classify_project_error(message: String) -> String {
         "PROJECT_PERMISSION_DENIED"
     } else if message.contains("already exists") {
         "PROJECT_OVERWRITE_REJECTED"
+    } else if message.contains("native_model") && message.contains("malformed") {
+        "NATIVE_MODEL_INVALID"
+    } else if message.contains("native_model") && message.contains("regeneration") {
+        "NATIVE_MODEL_REGENERATION_FAILED"
     } else if message.contains("source") || message.contains("project path") {
         "PROJECT_INVALID"
     } else {
         "PROJECT_OPERATION_FAILED"
     };
     project_error(code, message)
+}
+
+/// Returns `true` when the project document carries an embedded native model
+/// (the `native_model` key is a non-null object). This determines the project
+/// mode: native vs. imported-STEP.
+pub fn is_native_project(parsed: &serde_json::Value) -> bool {
+    parsed
+        .get("native_model")
+        .and_then(|v| v.as_object())
+        .is_some()
 }
 
 pub fn validated_existing_step_path(path: &Path) -> Result<PathBuf, String> {
@@ -401,13 +418,36 @@ pub fn atomic_create_project(path: &Path, document: &str) -> Result<(), String> 
     let parsed: serde_json::Value = serde_json::from_str(document)
         .map_err(|_| "project document is not valid JSON".to_string())?;
     supported_project_schema(&parsed)?;
-    let source_path = parsed
-        .get("source_path")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("");
-    if source_path.is_empty() {
-        return Err("project document is missing source_path".to_string());
+
+    if is_native_project(&parsed) {
+        // Native project: validate native_model is present and well-formed.
+        let native = parsed
+            .get("native_model")
+            .and_then(|v| v.as_object())
+            .ok_or_else(|| "native project document is missing native_model".to_string())?;
+        if native.get("schema_version").and_then(|v| v.as_u64()) != Some(3) {
+            return Err(
+                "native model schema_version must be 3 (kernel v3 model definition)".to_string(),
+            );
+        }
+        if native
+            .get("model_id")
+            .and_then(|v| v.as_str())
+            .is_none_or(str::is_empty)
+        {
+            return Err("native model is missing model_id".to_string());
+        }
+    } else {
+        // STEP project: source_path is required.
+        let source_path = parsed
+            .get("source_path")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        if source_path.is_empty() {
+            return Err("project document is missing source_path".to_string());
+        }
     }
+
     let parent = path
         .parent()
         .ok_or_else(|| "project path has no parent directory".to_string())?;
@@ -449,13 +489,18 @@ fn atomic_replace_project(path: &Path, document: &str) -> Result<(), String> {
     let parsed: serde_json::Value = serde_json::from_str(document)
         .map_err(|_| "project document is not valid JSON".to_string())?;
     supported_project_schema(&parsed)?;
-    if parsed
-        .get("source_path")
-        .and_then(serde_json::Value::as_str)
-        .is_none_or(str::is_empty)
-    {
-        return Err("project document is missing source_path".to_string());
+
+    if !is_native_project(&parsed) {
+        // STEP project: source_path is required.
+        if parsed
+            .get("source_path")
+            .and_then(serde_json::Value::as_str)
+            .is_none_or(str::is_empty)
+        {
+            return Err("project document is missing source_path".to_string());
+        }
     }
+
     let parent = path
         .parent()
         .ok_or_else(|| "project path has no parent directory".to_string())?;
@@ -503,8 +548,14 @@ pub struct ProjectOpenResult {
     pub source_status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved_fingerprint: Option<String>,
-    pub current_fingerprint: String,
+    /// Recomputed content fingerprint (STEP file sha256 / native model
+    /// fingerprint). Omitted when it could not be computed (G1-03).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_fingerprint: Option<String>,
     pub project_document: serde_json::Value,
+    /// Embedded native Model v3 definition, present only for native projects.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub native_model: Option<serde_json::Value>,
 }
 
 pub fn open_project_path(path: &Path) -> Result<ProjectOpenResult, String> {
@@ -524,11 +575,52 @@ pub fn open_project_path(path: &Path) -> Result<ProjectOpenResult, String> {
     let parsed: serde_json::Value = serde_json::from_str(&document)
         .map_err(|_| "project document is not valid JSON".to_string())?;
     let schema_version = supported_project_schema(&parsed)?;
-    let source_path = parsed
-        .get("source_path")
-        .and_then(serde_json::Value::as_str)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| "project document is missing source_path".to_string())?;
+
+    let native_model = if is_native_project(&parsed) {
+        let model = parsed
+            .get("native_model")
+            .cloned()
+            .ok_or_else(|| "native project is missing native_model".to_string())?;
+        // Validate size: reject unreasonably large embedded models.
+        let model_bytes = serde_json::to_vec(&model)
+            .map_err(|e| format!("could not measure native model: {e}"))?;
+        if model_bytes.len() > MAX_NATIVE_MODEL_BYTES {
+            return Err(format!(
+                "embedded native model is {} bytes, exceeds {} byte limit",
+                model_bytes.len(),
+                MAX_NATIVE_MODEL_BYTES
+            ));
+        }
+        // Validate v3 schema_version within the embedded model.
+        if model.get("schema_version").and_then(|v| v.as_u64()) != Some(3) {
+            return Err(
+                "native model schema_version must be 3 (kernel v3 model definition)".to_string(),
+            );
+        }
+        if model
+            .get("model_id")
+            .and_then(|v| v.as_str())
+            .is_none_or(str::is_empty)
+        {
+            return Err("native model is missing model_id".to_string());
+        }
+        Some(model)
+    } else {
+        None
+    };
+
+    let source_path = if native_model.is_some() {
+        // Native projects do not require an external source file.
+        String::new()
+    } else {
+        parsed
+            .get("source_path")
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "project document is missing source_path".to_string())?
+            .to_string()
+    };
+
     let saved_fingerprint = match parsed.get("source_fingerprint") {
         None => None,
         Some(value) => {
@@ -553,34 +645,83 @@ pub fn open_project_path(path: &Path) -> Result<ProjectOpenResult, String> {
             )
         }
     };
-    let source = validated_source_path(path, source_path)?;
-    let current_fingerprint = sha256_file(&source)?;
-    let source_file = parsed
-        .get("source_file")
-        .and_then(serde_json::Value::as_str)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-        .or_else(|| {
-            source
-                .file_name()
-                .and_then(|name| name.to_str())
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| "source.step".to_string());
+
+    let (source_file, current_fingerprint, source_status) = if let Some(ref nm) = native_model {
+        // Native project: no STEP file to hash. G1-03 — recompute the model
+        // fingerprint from the embedded definition and compare it against BOTH
+        // stored copies (native_model + envelope). A disagreement is detected
+        // here and surfaced as `source_status = "mismatch"`; it is never
+        // silently tolerated. Projects with no stored fingerprint surface as
+        // "unverified", mirroring the STEP path.
+        let stored_native = nm
+            .get("model_fingerprint")
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        let stored_envelope = parsed
+            .get("model_fingerprint")
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        // Saved copy: native_model is authoritative, envelope is the fallback
+        // (the same selection rule the save path stamps back into the envelope).
+        let saved = stored_native.clone().or(stored_envelope.clone());
+        let recomputed = zylforge_kernel::model::serde_v3::from_v3_document(nm)
+            .ok()
+            .map(|model| zylforge_kernel::model::model_fingerprint(&model));
+        let source_status: &'static str = match (&saved, &recomputed) {
+            (None, _) => "unverified",
+            // Content could not be parsed — verification impossible, not a mismatch.
+            (Some(_), None) => "unverified",
+            (Some(saved), Some(current)) => {
+                let copies_agree = stored_native
+                    .as_deref()
+                    .is_none_or(|value| value.eq_ignore_ascii_case(saved))
+                    && stored_envelope
+                        .as_deref()
+                        .is_none_or(|value| value.eq_ignore_ascii_case(saved));
+                if copies_agree && current.eq_ignore_ascii_case(saved) {
+                    "verified"
+                } else {
+                    "mismatch"
+                }
+            }
+        };
+        (String::new(), recomputed, source_status)
+    } else {
+        // STEP project: validate the source file exists and fingerprint it.
+        let source = validated_source_path(path, &source_path)?;
+        let current_fp = sha256_file(&source)?;
+        let sf = parsed
+            .get("source_file")
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .or_else(|| {
+                source
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "source.step".to_string());
+        let ss = match saved_fingerprint {
+            Some(saved) if saved.eq_ignore_ascii_case(&current_fp) => "verified",
+            Some(_) => "changed",
+            None => "unverified",
+        };
+        (sf, Some(current_fp), ss)
+    };
 
     Ok(ProjectOpenResult {
         schema_version,
         project_path: path.to_string_lossy().into_owned(),
-        source_path: source.to_string_lossy().into_owned(),
+        source_path,
         source_file,
-        source_status: match saved_fingerprint {
-            Some(saved) if saved.eq_ignore_ascii_case(&current_fingerprint) => "verified",
-            Some(_) => "changed",
-            None => "unverified",
-        },
+        source_status,
         saved_fingerprint: saved_fingerprint.map(str::to_ascii_lowercase),
         current_fingerprint,
         project_document: parsed,
+        native_model,
     })
 }
 
@@ -597,34 +738,65 @@ fn set_session_project_from_document(state: &AppState, document: &serde_json::Va
 pub fn save_project_path(project_path: &Path, document: &str) -> Result<(), String> {
     let mut parsed: serde_json::Value = serde_json::from_str(document)
         .map_err(|_| "project document is not valid JSON".to_string())?;
-    let source_path = parsed
-        .get("source_path")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("");
-    let source = validated_source_path(project_path, source_path)?;
-    let digest = sha256_file(&source)?;
-    parsed["source_fingerprint"] = serde_json::json!({
-        "algorithm": "sha256",
-        "digest": digest,
-    });
-    for record in parsed
-        .get_mut("measurements")
-        .and_then(serde_json::Value::as_array_mut)
-        .into_iter()
-        .flatten()
-    {
-        if let Some(evidence) = record.get_mut("kernelEvidence") {
-            evidence["sourceFingerprint"] = serde_json::Value::String(digest.clone());
+
+    if is_native_project(&parsed) {
+        // Native project: validate native_model, stamp model_fingerprint.
+        let native = parsed
+            .get("native_model")
+            .and_then(|v| v.as_object())
+            .ok_or_else(|| "native project document is missing native_model".to_string())?;
+        if native.get("schema_version").and_then(|v| v.as_u64()) != Some(3) {
+            return Err(
+                "native model schema_version must be 3 (kernel v3 model definition)".to_string(),
+            );
+        }
+        if native
+            .get("model_id")
+            .and_then(|v| v.as_str())
+            .is_none_or(str::is_empty)
+        {
+            return Err("native model is missing model_id".to_string());
+        }
+        // Stamp the envelope-level model_fingerprint from the authoritative
+        // native_model for downstream consumers.
+        let model_fingerprint = native
+            .get("model_fingerprint")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        parsed["model_fingerprint"] = serde_json::json!(model_fingerprint);
+    } else {
+        // STEP project: existing fingerprint logic.
+        let source_path = parsed
+            .get("source_path")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        let source = validated_source_path(project_path, source_path)?;
+        let digest = sha256_file(&source)?;
+        parsed["source_fingerprint"] = serde_json::json!({
+            "algorithm": "sha256",
+            "digest": digest,
+        });
+        for record in parsed
+            .get_mut("measurements")
+            .and_then(serde_json::Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(evidence) = record.get_mut("kernelEvidence") {
+                evidence["sourceFingerprint"] = serde_json::Value::String(digest.clone());
+            }
+        }
+        for record in parsed
+            .get_mut("validation")
+            .and_then(serde_json::Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            record["sourceFingerprint"] = serde_json::Value::String(digest.clone());
         }
     }
-    for record in parsed
-        .get_mut("validation")
-        .and_then(serde_json::Value::as_array_mut)
-        .into_iter()
-        .flatten()
-    {
-        record["sourceFingerprint"] = serde_json::Value::String(digest.clone());
-    }
+
     let enriched = serde_json::to_string_pretty(&parsed)
         .map_err(|e| format!("could not serialize project document: {e}"))?;
     atomic_replace_project(project_path, &enriched)

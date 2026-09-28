@@ -1,7 +1,10 @@
 //! Geometry pipeline: entity selection, NL intent, plan/validate modelling operations.
+//! Telemetry (SYS-001) — events emitted at every lifecycle boundary.
 
 use tauri::State;
 use zylforge_kernel::geometry::{EdgeData, FaceData, ShapeHandle};
+use zylforge_kernel::{Event, EventType};
+use zylforge_kernel::telemetry;
 
 use crate::AppState;
 
@@ -95,15 +98,48 @@ pub fn plan_modelling_operation(
     let operation: zylforge_kernel::plan::PlannedOperation =
         serde_json::from_value(value).map_err(|e| format!("MODELLING_OPERATION_INVALID: {e}"))?;
 
+    // CAD-013: resolve the work-plane meaning BEFORE the operation is planned and
+    // HMAC-bound, so the approval covers the geometry that will actually run.
+    // `resolve_plane_attachment` checks an offset plane against its support and
+    // bakes an attached sketch profile from plane-local into model space; either
+    // failure surfaces here, before the user is asked to approve anything.
+    let operation = {
+        let model = state
+            .session_model
+            .lock()
+            .map_err(|e| format!("session model unavailable: {e}"))?;
+        let resolved =
+            zylforge_kernel::model::workplane::resolve_plane_attachment(&operation, &model)
+                .map_err(|e| e.to_string())?;
+        // CAD-013 (Wave B): a mirror bound to a work plane resolves its plane
+        // coordinates from the plane's persisted frame, so the approval and the
+        // executed transform carry the real plane geometry.
+        zylforge_kernel::model::workplane::resolve_mirror_plane(&resolved, &model)
+            .map_err(|e| e.to_string())?
+    };
+
+    // Emit intent-received event so the telemetry sink records the incoming plan.
+    telemetry::emit(Event::new(EventType::IntentReceived));
+
     validate_modelling_operation(&operation)?;
 
     let mut plan = zylforge_kernel::plan::OperationPlan::for_operation(
         operation,
         "modelling operation authored in the workspace",
     );
-    zylforge_kernel::plan::authorize_plan(&mut plan, &state.approval_authority)
-        .map_err(|e| e.to_string())?;
-    serde_json::to_string(&plan).map_err(|e| e.to_string())
+    // Authorize the plan — if this fails, emit OperationRejected before
+    // returning the error to the caller, so the telemetry sink records
+    // the rejection alongside the intent.
+    match zylforge_kernel::plan::authorize_plan(&mut plan, &state.approval_authority) {
+        Ok(()) => {
+            telemetry::emit(Event::new(EventType::OperationApproved));
+            serde_json::to_string(&plan).map_err(|e| e.to_string())
+        }
+        Err(e) => {
+            telemetry::emit(Event::new(EventType::OperationRejected));
+            Err(e.to_string())
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -116,6 +152,30 @@ pub fn validate_modelling_operation(
     use zylforge_kernel::plan::PlannedOperation as Op;
     match operation {
         Op::ExtrudeProfile { profile, .. } => profile.validate().map_err(|e| e.to_string()),
+        Op::CutExtrude {
+            target_feature,
+            profile,
+            vector_mm,
+            ..
+        } => {
+            if target_feature.trim().is_empty() {
+                return Err(
+                    "CUT_EXTRUDE_TARGET_MISSING: a cut-extrude must name the target body feature"
+                        .into(),
+                );
+            }
+            profile.validate().map_err(|e| e.to_string())?;
+            let length_sq = vector_mm[0] * vector_mm[0]
+                + vector_mm[1] * vector_mm[1]
+                + vector_mm[2] * vector_mm[2];
+            if !length_sq.is_finite() || length_sq < 1e-12 {
+                return Err(
+                    "CUT_EXTRUDE_DEGENERATE_DIRECTION: depth vector must be finite and non-zero"
+                        .into(),
+                );
+            }
+            Ok(())
+        }
         Op::FilletActive { edges, .. } | Op::ChamferActive { edges, .. } => {
             edges.validate().map_err(|e| e.to_string())
         }
@@ -174,16 +234,58 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
-        Op::CreateBox { .. } | Op::CreateCylinder { .. } | Op::TranslateActive { .. } => Ok(()),
-        Op::HoleActive {
-            radius_mm,
-            depth_mm,
+        Op::RevolveCut {
+            target_feature,
+            profile,
+            axis_direction,
+            angle_rad,
             ..
         } => {
+            if target_feature.trim().is_empty() {
+                return Err(
+                    "REVOLVE_CUT_TARGET_MISSING: a revolve-cut must name the target body feature"
+                        .into(),
+                );
+            }
+            profile.validate().map_err(|e| e.to_string())?;
+            let len_sq = axis_direction[0] * axis_direction[0]
+                + axis_direction[1] * axis_direction[1]
+                + axis_direction[2] * axis_direction[2];
+            if len_sq < 1e-6 {
+                return Err(
+                    "REVOLVE_CUT_DEGENERATE_AXIS: axis direction must not be zero-length".into(),
+                );
+            }
+            if !angle_rad.is_finite() || *angle_rad <= 0.0 {
+                return Err(
+                    "REVOLVE_CUT_INVALID_ANGLE: angle must be a positive number in radians".into(),
+                );
+            }
+            Ok(())
+        }
+        Op::CreateBox { .. } | Op::CreateCylinder { .. } | Op::TranslateActive { .. } => Ok(()),
+        Op::HoleActive {
+            position,
+            direction,
+            radius_mm,
+            depth_mm,
+            through_all,
+        } => {
+            if !position.iter().all(|v| v.is_finite()) {
+                return Err("HOLE_INVALID_POSITION: position must be three finite numbers".into());
+            }
+            let len_sq = direction[0] * direction[0]
+                + direction[1] * direction[1]
+                + direction[2] * direction[2];
+            if !len_sq.is_finite() || len_sq < 1e-6 {
+                return Err("HOLE_DEGENERATE_DIRECTION: direction must not be zero-length".into());
+            }
             if !radius_mm.is_finite() || *radius_mm <= 0.0 {
                 return Err("HOLE_INVALID_RADIUS: radius must be a positive number".into());
             }
-            if !depth_mm.is_finite() || *depth_mm <= 0.0 {
+            // Depth is only consumed by a blind hole; a through-all hole derives
+            // it from the target body's bounding box on the kernel side.
+            if !*through_all && (!depth_mm.is_finite() || *depth_mm <= 0.0) {
                 return Err("HOLE_INVALID_DEPTH: depth must be a positive number".into());
             }
             Ok(())

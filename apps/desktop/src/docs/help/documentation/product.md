@@ -91,7 +91,7 @@ The frontend is a React application:
 ### AI Integration
 
 - Natural language to geometry.
-- 10 engineering tools.
+- 26 engineering tools.
 - Approval workflow.
 - Multi-provider support (OpenAI, Anthropic, Google).
 
@@ -140,9 +140,3 @@ The frontend is a React application:
 - [Engineering Documentation](/help/documentation/engineering)
 - [AI Documentation](/help/documentation/ai)
 - [Developer Guide](/help/documentation/developer)
-
-## Media Placeholders
-
-- `product-architecture.png` — Architecture diagram
-- `product-capabilities.png` — Capabilities overview
-- `product-requirements.png` — System requirements

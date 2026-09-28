@@ -209,6 +209,36 @@
 }
 .aie-chip-remove:hover { color: var(--zf-status-error); }
 
+/* Image chips: factual metadata (MIME / dimensions / size) around a real
+ * thumbnail — no AI badges, no "analyzed" claims. */
+.aie-chip-image { padding-left: 3px; border-radius: 8px; }
+.aie-chip-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--zf-surface-panel);
+  flex: 0 0 auto;
+}
+.aie-chip-thumb-missing {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+.aie-chip-name {
+  color: var(--zf-text-secondary);
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aie-chip-meta {
+  color: var(--zf-text-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
 .aie-provenance {
   display: flex;
   flex-wrap: wrap;
@@ -330,6 +360,23 @@
   color: var(--zf-text-disabled);
 }
 
+.aie-gate-attachment-provenance {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.aie-gate-attachment-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 5px 8px;
+  border: 1px dashed var(--zf-border-default);
+  border-radius: 4px;
+  font-size: 10px;
+  color: var(--zf-text-disabled);
+}
+
 .aie-evidence-details { margin-top: 8px; }
 .aie-evidence-details summary {
   cursor: pointer;
@@ -444,6 +491,13 @@
   background: var(--zf-surface-panel);
 }
 
+/* Drag-over state: an obvious, keyboard-neutral drop target. */
+.aie-drop-active {
+  border-top-color: var(--zf-accent, var(--zf-border-strong));
+  background: var(--zf-surface-panel-raised);
+  box-shadow: inset 0 2px 0 var(--zf-accent, var(--zf-border-strong));
+}
+
 .aie-attachment-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 
 .aie-composer-row { display: flex; align-items: flex-end; gap: 8px; }
@@ -502,6 +556,8 @@
 .aie-send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .aie-composer-note { margin: 8px 0 0; font-size: 11px; color: var(--zf-text-muted); line-height: 1.4; }
+/* Image send-exclusion notes: informative, not an error. */
+.aie-image-note { color: var(--zf-status-warning, var(--zf-text-muted)); }
 
 /* ---- Shared buttons / text --------------------------------------------- */
 

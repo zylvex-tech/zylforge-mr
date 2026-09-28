@@ -23,20 +23,25 @@ vi.mock("./projectContext", () => ({
 }));
 
 import {
+  ACTIVE_SESSION_KEY,
   CHAT_STORAGE_KEY,
   CHAT_STORAGE_LIMIT,
   ENGINEERING_TOOLS,
   SYSTEM_PROMPT,
   buildChatRequest,
   initialChatState,
+  loadActiveSessionId,
   loadChatMessages,
   parseAiChatResponse,
   parseStreamStart,
   persistChatMessages,
   trimMessages,
   useChatStore,
+  STREAM_TIMEOUT_MS,
   type ChatMessage,
 } from "./chatStore";
+import { loadSessionMessages, useSessionStore } from "./sessionStore";
+import type { AttachmentDescriptor } from "./attachments";
 
 function captureStreamHandlers(): Record<string, (payload: unknown) => void> {
   const handlers: Record<string, (payload: unknown) => void> = {};
@@ -103,6 +108,7 @@ describe("chatStore pure helpers", () => {
       "loft_active",
       "sweep_active",
       "revolve_active",
+      "revolve_cut",
       "hole_active",
       "shell_active",
       "rect_pattern_active",
@@ -146,6 +152,7 @@ describe("chatStore pure helpers", () => {
       "loft_active",
       "sweep_active",
       "revolve_active",
+      "revolve_cut",
       "hole_active",
       "shell_active",
       "rect_pattern_active",
@@ -171,6 +178,55 @@ describe("chatStore pure helpers", () => {
     expect(SYSTEM_PROMPT).toContain("translate_geometry");
     expect(SYSTEM_PROMPT).toContain("millimetres");
     expect(SYSTEM_PROMPT).toContain("revolve_active");
+  });
+
+  // ── Wave B parity: the AI surface carries the new/changed operations ──────
+
+  it("revolve_cut requires the named target and matches the kernel wire shape", () => {
+    const tool = ENGINEERING_TOOLS.find((t) => t.name === "revolve_cut");
+    expect(tool).toBeDefined();
+    const props = tool!.parameters.properties as Record<string, { required?: boolean }>;
+    expect(tool!.parameters.required).toEqual([
+      "target_feature",
+      "profile",
+      "axis_origin",
+      "axis_direction",
+      "angle_rad",
+    ]);
+    expect(Object.keys(tool!.parameters.properties)).toEqual([
+      "target_feature",
+      "profile",
+      "axis_origin",
+      "axis_direction",
+      "angle_rad",
+    ]);
+    expect(props.target_feature).toBeDefined();
+  });
+
+  it("hole_active exposes through_all and keeps position/direction first-class", () => {
+    const tool = ENGINEERING_TOOLS.find((t) => t.name === "hole_active")!;
+    const props = tool.parameters.properties as Record<string, { description: string }>;
+    expect(Object.keys(tool.parameters.properties)).toEqual([
+      "position",
+      "direction",
+      "radius_mm",
+      "depth_mm",
+      "through_all",
+    ]);
+    // The schema itself must state the placement contract that was once broken.
+    expect(props.position.description).toContain("position");
+    expect(props.through_all!.description).toContain("exits the far side");
+  });
+
+  it("mirror_active preserves the CAD-013 plane_feature binding", () => {
+    const tool = ENGINEERING_TOOLS.find((t) => t.name === "mirror_active")!;
+    const props = tool.parameters.properties as Record<string, { description: string }>;
+    expect(Object.keys(tool.parameters.properties)).toEqual([
+      "plane_origin",
+      "plane_normal",
+      "plane_feature",
+    ]);
+    expect(props.plane_feature!.description).toContain("work plane");
   });
 
   it("parseAiChatResponse parses object and string payloads and rejects malformed", () => {    const parsed = parseAiChatResponse({
@@ -332,6 +388,15 @@ describe("chatStore send flows", () => {
     expect(useChatStore.getState().streamId).toBeNull();
   });
 
+  it("keeps the stream backstop above the kernel worst-case window (D-20)", () => {
+    // The kernel may legitimately stay silent for
+    // max(provider timeout, 300 s reasoning floor) x 2 attempts + 2 s backoff
+    // = 602 s before emitting its REAL error. The renderer backstop fires
+    // only above that window, so it must outlive it (reproduced D-20: the old
+    // 120 s backstop fired mid-retry and swallowed the kernel outcome).
+    expect(STREAM_TIMEOUT_MS).toBeGreaterThanOrEqual(660_000);
+  });
+
   it("resetSession clears the thread and any active stream", async () => {
     state.invokeMock.mockResolvedValueOnce({ stream_id: "s1" });
     await useChatStore.getState().sendStreaming("hello");
@@ -399,5 +464,217 @@ describe("chatStore persistence", () => {
     await useChatStore.getState().sendMessage("hello");
     const stored = JSON.parse(localStorage.getItem(CHAT_STORAGE_KEY) ?? "[]") as unknown[];
     expect(stored).toHaveLength(3);
+  });
+});
+
+describe("session coherence (D-03)", () => {
+  const userMsg = (content: string): ChatMessage => ({
+    id: `u-${content}`,
+    role: "user",
+    content,
+    timestamp: 1,
+  });
+
+  beforeEach(() => {
+    localStorage.clear();
+    useSessionStore.setState({ sessions: [], activeSessionId: null });
+    useChatStore.setState({
+      ...initialChatState,
+      messages: [],
+      activeSessionId: null,
+      streaming: false,
+      streamId: null,
+      lastSendError: null,
+    });
+  });
+
+  it("loadActiveSessionId reads the persisted id and tolerates absence", () => {
+    expect(loadActiveSessionId()).toBeNull();
+    localStorage.setItem(ACTIVE_SESSION_KEY, "sess-abc");
+    expect(loadActiveSessionId()).toBe("sess-abc");
+    localStorage.removeItem(ACTIVE_SESSION_KEY);
+    expect(loadActiveSessionId()).toBeNull();
+  });
+
+  it("attachSession persists the id, mirrors messages, and seeds index meta", () => {
+    useChatStore.setState({ messages: [userMsg("Draw a flange")] });
+    const id = useSessionStore.getState().createSession();
+    useChatStore.getState().attachSession(id);
+
+    expect(loadActiveSessionId()).toBe(id);
+    expect(useChatStore.getState().activeSessionId).toBe(id);
+    expect(loadSessionMessages(id)).toHaveLength(1);
+    const session = useSessionStore.getState().sessions.find((s) => s.id === id);
+    expect(session?.messageCount).toBe(1);
+    expect(session?.title).toBe("Draw a flange");
+  });
+
+  it("switchSession saves the current thread, loads the target, and persists both keys", () => {
+    useChatStore.setState({ messages: [userMsg("first thread")] });
+    const a = useSessionStore.getState().createSession();
+    useChatStore.getState().attachSession(a);
+
+    const b = useSessionStore.getState().createSession();
+    useChatStore.getState().switchSession(b);
+
+    expect(useChatStore.getState().activeSessionId).toBe(b);
+    expect(loadActiveSessionId()).toBe(b);
+    expect(useChatStore.getState().messages).toHaveLength(0);
+    // The legacy key mirrors what the user is reading (restart lands here).
+    expect(loadChatMessages()).toHaveLength(0);
+
+    useChatStore.getState().switchSession(a);
+    expect(useChatStore.getState().messages.map((m) => m.content)).toEqual(["first thread"]);
+    expect(loadChatMessages()).toHaveLength(1);
+    // A's stored messages were not clobbered by the round-trip.
+    expect(loadSessionMessages(a)).toHaveLength(1);
+  });
+
+  it("switchSession abandons an in-flight stream instead of leaking it", () => {
+    useChatStore.setState({ streaming: true, streamId: "stream-1" });
+    const b = useSessionStore.getState().createSession();
+    useChatStore.getState().switchSession(b);
+    expect(useChatStore.getState().streaming).toBe(false);
+    expect(useChatStore.getState().streamId).toBeNull();
+  });
+
+  it("the mirror subscription persists edits and refreshes index meta", () => {
+    const id = useSessionStore.getState().createSession();
+    useChatStore.getState().attachSession(id);
+    expect(useSessionStore.getState().sessions[0].title).toBe("New chat");
+
+    useChatStore.setState({ messages: [userMsg("Model a housing")] });
+
+    expect(loadSessionMessages(id)).toHaveLength(1);
+    const session = useSessionStore.getState().sessions.find((s) => s.id === id);
+    expect(session?.title).toBe("Model a housing");
+    expect(session?.messageCount).toBe(1);
+  });
+
+  it("the mirror skips mid-stream deltas and stores the completed turn once", () => {
+    const id = useSessionStore.getState().createSession();
+    useChatStore.getState().attachSession(id);
+
+    useChatStore.setState({ messages: [userMsg("stream me")], streaming: true });
+    expect(loadSessionMessages(id)).toHaveLength(0); // no per-delta churn
+
+    useChatStore.setState({
+      messages: [
+        userMsg("stream me"),
+        { id: "a1", role: "assistant", content: "done", timestamp: 2 },
+      ],
+      streaming: false,
+    });
+    expect(loadSessionMessages(id)).toHaveLength(2);
+    expect(useSessionStore.getState().sessions[0].messageCount).toBe(2);
+  });
+
+  it("detachSession clears the thread, forgets the id, and clears the persisted key", () => {
+    const id = useSessionStore.getState().createSession();
+    useChatStore.setState({ messages: [userMsg("about to be deleted")] });
+    useChatStore.getState().attachSession(id);
+
+    useChatStore.getState().detachSession();
+
+    expect(useChatStore.getState().activeSessionId).toBeNull();
+    expect(useChatStore.getState().messages).toHaveLength(0);
+    expect(loadActiveSessionId()).toBeNull();
+    expect(loadChatMessages()).toHaveLength(0);
+  });
+});
+
+describe("buildChatRequest image handling", () => {
+  const imageChip = (over: Partial<AttachmentDescriptor> = {}): AttachmentDescriptor => ({
+    id: "img1",
+    name: "shot.png",
+    kind: "image",
+    summary: "shot.png — image image/png, 800×600 (1000 B)",
+    mimeType: "image/png",
+    width: 800,
+    height: 600,
+    byteSize: 1000,
+    source: "drop",
+    dataBase64: "AAAA",
+    createdAt: "2026-09-24T12:00:00.000Z",
+    ...over,
+  });
+
+  const thread = (chip: AttachmentDescriptor): ChatMessage[] => [
+    { id: "u1", role: "user", content: "Look at this screenshot", timestamp: 1, attachments: [chip] },
+  ];
+
+  it("carries image bytes for provider families with an image wire format", () => {
+    const request = buildChatRequest(thread(imageChip()), "p", "m", 0.2, ENGINEERING_TOOLS, {
+      providerKind: "openai-compatible",
+    });
+    const withImages = request.messages.filter((m) => m.images);
+    expect(withImages).toHaveLength(1);
+    expect(withImages[0].role).toBe("user");
+    expect(withImages[0].images).toEqual([{ mime_type: "image/png", data_base64: "AAAA" }]);
+    expect(withImages[0].content).not.toMatch(/image not sent/);
+  });
+
+  it("holds pixels back for the offline template provider with an explicit in-content note", () => {
+    const request = buildChatRequest(thread(imageChip()), "p", "m", 0.2, ENGINEERING_TOOLS, {
+      providerKind: "template-offline",
+    });
+    expect(request.messages.some((m) => m.images)).toBe(false);
+    const user = request.messages.find((m) => m.role === "user");
+    expect(user?.content).toMatch(/\[image not sent to the model/);
+    expect(user?.content).toMatch(/no image input path/);
+  });
+
+  it("holds images back when no provider kind is passed (safe default)", () => {
+    const request = buildChatRequest(thread(imageChip()), "p", "m", 0.2, ENGINEERING_TOOLS);
+    expect(request.messages.some((m) => m.images)).toBe(false);
+    const user = request.messages.find((m) => m.role === "user");
+    expect(user?.content).toMatch(/no provider/);
+  });
+
+  it("marks chips whose bytes are session-only after a restart", () => {
+    const request = buildChatRequest(
+      thread(imageChip({ dataBase64: undefined })),
+      "p",
+      "m",
+      0.2,
+      ENGINEERING_TOOLS,
+      { providerKind: "anthropic" },
+    );
+    expect(request.messages.some((m) => m.images)).toBe(false);
+    const user = request.messages.find((m) => m.role === "user");
+    expect(user?.content).toMatch(/kept for this session only/);
+  });
+
+  it("never attaches images to non-user turns", () => {
+    const messages: ChatMessage[] = [
+      { id: "m1", role: "assistant", content: "summarising", timestamp: 1, attachments: [imageChip()] },
+    ];
+    const request = buildChatRequest(messages, "p", "m", 0.2, ENGINEERING_TOOLS, {
+      providerKind: "openai-compatible",
+    });
+    expect(request.messages.some((m) => m.images)).toBe(false);
+    const assistant = request.messages.find((m) => m.role === "assistant");
+    expect(assistant?.content).not.toMatch(/image not sent/);
+  });
+
+  it("leaves text-only threads byte-identical in shape (no images field)", () => {
+    const messages: ChatMessage[] = [{ id: "u1", role: "user", content: "plain", timestamp: 1 }];
+    const request = buildChatRequest(messages, "p", "m", 0.2, ENGINEERING_TOOLS, {
+      providerKind: "openai-compatible",
+    });
+    for (const m of request.messages) expect(m.images).toBeUndefined();
+  });
+
+  it("persists image chips without their bytes (quota) but keeps factual metadata", () => {
+    localStorage.clear();
+    persistChatMessages(thread(imageChip()));
+    const reloaded = loadChatMessages();
+    const chip = reloaded[0].attachments?.[0];
+    expect(chip?.kind).toBe("image");
+    expect(chip?.mimeType).toBe("image/png");
+    expect(chip?.width).toBe(800);
+    expect(chip?.height).toBe(600);
+    expect(chip?.dataBase64).toBeUndefined();
+    expect(chip?.context).toBeUndefined();
   });
 });

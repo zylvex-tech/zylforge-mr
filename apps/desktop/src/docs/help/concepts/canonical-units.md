@@ -84,9 +84,3 @@ this makes evaluation reproducible and auditable.
 - [Engineering constraints](/help/concepts/engineering-constraints)
 - [Derived mass](/help/concepts/derived-mass)
 - [Engineering facts](/help/concepts/engineering-facts)
-
-MEDIA PLACEHOLDER — DIAGRAM:
-A diagram showing a fact and a bound in different units converging on the
-canonical unit before comparison, and an incompatible unit branching to UNKNOWN.
-
-MEDIA: NOT REQUIRED for the conversion table — text/reference content.

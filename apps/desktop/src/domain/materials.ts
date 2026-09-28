@@ -163,7 +163,10 @@ export function fatigueEnduranceLimit(material: EngineeringMaterial): number | n
   return material.fatigue_sn_curve[material.fatigue_sn_curve.length - 1].stress_amplitude_mpa;
 }
 
-/** Estimate mass for a given volume in cm³. */
+/**
+ * Mass for a given volume — returns **grams** (density is g/cm³, volume is cm³).
+ * Divide by 1000 for kilograms (hand calc: 6061-T6 2.7 g/cm³ × 100 cm³ = 270 g).
+ */
 export function massForVolume(material: EngineeringMaterial, volumeCm3: number): number {
   return material.density_g_cm3 * volumeCm3;
 }

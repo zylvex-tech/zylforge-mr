@@ -108,9 +108,23 @@ export function liveControlState(caps: AiCapabilities): ControlState {
   return { enabled: true, label: "Live", reason: "Start a realtime engineering session." };
 }
 
+/**
+ * The provider that will actually produce replies (D-09): prefer a READY
+ * model-backed provider over a ready offline template, regardless of registry
+ * order. The registry lists the template first, so a plain `find(ready)`
+ * reported "offline template" while a configured model did the real work —
+ * misstating the provenance of every reply.
+ */
+export function findActiveTextProvider(
+  providers: ProviderCapability[],
+): ProviderCapability | null {
+  const ready = providers.filter((p) => p.ready);
+  return ready.find((p) => p.modelDerived) ?? ready[0] ?? null;
+}
+
 /** One-line, honest summary of the text-intent provider that will be used. */
 export function textIntentSummary(caps: AiCapabilities): string {
-  const ready = caps.textIntent.providers.find((p) => p.ready);
+  const ready = findActiveTextProvider(caps.textIntent.providers);
   if (!ready) return "No AI provider is ready.";
   const kind = ready.modelDerived ? ready.kind : "offline template (not a language model)";
   return `${ready.name} — ${kind}`;
@@ -153,7 +167,9 @@ export function aiStatusChip(input: AiStatusInput): AiStatusChip {
       title: "The AI provider registry could not be read.",
     };
   }
-  const ready = input.caps.textIntent.providers.find((p) => p.ready) ?? null;
+  // D-09: prefer the ready model-backed provider over the ready template —
+  // registry order must not decide what the chip claims produced replies.
+  const ready = findActiveTextProvider(input.caps.textIntent.providers);
   if (!ready) {
     return {
       label: "AI: not configured",

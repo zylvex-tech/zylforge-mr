@@ -52,9 +52,3 @@ that kind have no fact source and evaluate to `UNKNOWN`.
 - [Typed constraint evaluation](/help/concepts/constraint-evaluation)
 - [Derived mass](/help/concepts/derived-mass)
 - [Engineering facts](/help/concepts/engineering-facts)
-
-MEDIA PLACEHOLDER — SCREENSHOT:
-A future engineering command center showing a part proposal with a
-`mass < 500g` manufacturing constraint and its SATISFIED verdict with evidence.
-
-MEDIA: NOT REQUIRED for the example table — text/reference content.

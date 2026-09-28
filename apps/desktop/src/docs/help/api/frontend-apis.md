@@ -1,98 +1,114 @@
 # Frontend APIs
 
 This document covers ZylForge's frontend APIs: React components, domain logic,
-and state management.
+and state management — all verified against the application source.
 
 ## Overview
 
 The frontend is a React application with TypeScript. It communicates with the kernel
-through Tauri's IPC mechanism.
+through Tauri's IPC mechanism, wrapped by `invokeCommand` / `listenFor`
+(`apps/desktop/src/domain/ai/runtime.ts`).
 
 ## Domain Layer
 
-### modelling.ts
+### modelling.ts (`domain/modelling.ts`)
 
 The modelling domain provides types and helpers for modelling operations:
 
 ```typescript
-// Operation types
+// Operation union (~25 variants — full definition at domain/modelling.ts:45)
 type ModellingOperation =
-  | { op: "extrude_profile"; profile: Profile; vector_mm: number[] }
+  | { op: "extrude_profile"; profile: ProfileValue; vector_mm: Point3 }
   | { op: "boolean_active"; kind: BooleanKind; tool_feature: string }
   | { op: "fillet_active"; radius_mm: number; edges: EdgeSetValue }
   | { op: "chamfer_active"; distance_mm: number; edges: EdgeSetValue }
-  | { op: "loft_active"; sections: Profile[] }
-  | { op: "sweep_active"; profile: Profile; spine: Path }
-  | { op: "revolve_active"; profile: Profile; axis_origin: number[]; axis_direction: number[]; angle_rad: number }
-  | { op: "translate_active"; dx: number; dy: number; dz: number };
+  // … hole_active, shell_active, rect_pattern_active, circ_pattern_active,
+  //   mirror_active, create_work_plane, create_work_axis, create_sphere,
+  //   scale_active, rotate_active, draft_angle, …
+  ;
 
-// Validation
-function validateModellingOperation(op: ModellingOperation): string | null;
+// Validation — returns the list of problems ([] means valid)
+function validateModellingOperation(operation: ModellingOperation): string[];
 
-// Available operations
-function availableOpSet(): Promise<Set<string>>;
+// Available operations — filters a name list against the known op tags (sync)
+function availableOpSet(names: string[]): Set<ModellingOperation["op"]>;
 ```
 
-### ai/chatStore.ts
+### ai/chatStore.ts (`domain/ai/chatStore.ts`)
 
-The chat store manages AI conversation state:
+The chat store manages AI conversation state (Zustand store `useChatStore`):
 
 ```typescript
-// Message type
-interface Message {
-  role: "user" | "assistant" | "system";
-  content: string;
-  toolCalls?: ToolCall[];
-}
-
-// Send message
-function sendMessage(message: string): Promise<void>;
-
-// Get history
-function getHistory(): Message[];
+type ChatStoreState = {
+  messages: ChatMessage[];        // conversation history (client-side)
+  streaming: boolean;
+  streamId: string | null;
+  provider: string | null;
+  model: string | null;
+  // …
+  sendMessage: (text: string, options?: ChatSendOptions) => Promise<AiChatResponse | null>;
+  sendStreaming: (text: string, options?: ChatSendOptions) => Promise<AiChatResponse | null>;
+  resetSession: () => void;
+  switchSession: (sessionId: string) => void;
+  copyChat: () => void;
+  exportChat: (format: "markdown" | "json") => void;
+  // …
+};
 ```
 
-### provenance.ts
+`sendMessage` → `ai_chat_send` (non-streaming). `sendStreaming` →
+`ai_chat_stream_start` plus `ai://stream` / `ai://stream-done` /
+`ai://stream-error` / `ai://stream-tool-call` events, falling back to
+`ai_chat_send` when the stream start is rejected. History is the `messages`
+field — there is no history IPC command.
 
-Provenance types for tracking feature origin:
+### education/provenance.ts (`domain/education/provenance.ts`)
+
+Provenance and assessment types for education workflows:
 
 ```typescript
-type OriginKind = "HumanAuthored" | "AiProposedAccepted" | "AiProposedEdited" | "FullyAiAuthored";
+type FeatureOrigin =
+  | "human_authored"
+  | "ai_proposed_accepted"
+  | "ai_proposed_edited"
+  | "imported"
+  | "unrecorded";
 
-interface OriginWitness {
-  kind: OriginKind;
-  ai_proposed: boolean;
-  accepted_as_is: boolean;
-}
+type AssistTier = "full_autonomy" | "guided" | "hint_only" | "locked";
+
+// Also exported: ProvenanceSummary, PolicyBreach, SubmissionEvaluation,
+// AttestationVerdict, AttributionConfidence, ASSIST_TIERS, and helpers
+// originLabel / tierLabel / parseEvaluation / parseVerdict / verdictLabel /
+// attributionConfidence / aiShareLabel.
 ```
 
 ## Components
 
-### ModellingPanel
+### ModellingPanel (`components/engineering/ModellingPanel.tsx`)
 
-The Modelling Panel for creating geometry:
-
-```tsx
-<ModellingPanel invoke={invoke} />
-```
-
-### AiEngineer
-
-The AI assistant chat interface:
+The Modelling Panel for creating geometry — takes the IPC wrapper as a prop:
 
 ```tsx
-<AiEngineer invoke={invoke} />
+<ModellingPanel invoke={invokeCommand} />
 ```
 
-### ValidationPanel
+(`ModellingPanel({ invoke }: { invoke: InvokeFn })`.)
 
-The validation results panel:
+### AiEngineer (`components/ai/AiEngineer.tsx`)
+
+The AI assistant chat interface — takes no props:
 
 ```tsx
-<ValidationPanel invoke={invoke} />
+<AiEngineer />
 ```
 
-### MarkdownHelpPanel
+### ConstraintEvaluationScreen (`components/engineering/ConstraintEvaluationScreen.tsx`)
+
+The engineering-constraint evaluation screen — takes no props. It calls
+`measure_constraints` to derive real facts from the loaded OCCT shape and
+evaluates the authored constraint catalog against them.
+
+### MarkdownHelpPanel (`components/help/MarkdownHelpPanel.tsx`)
 
 The help article viewer:
 
@@ -100,30 +116,34 @@ The help article viewer:
 <MarkdownHelpPanel category="tutorials" topic="workspace" />
 ```
 
+(`MarkdownHelpPanel({ category, topic, onNotFound })`.)
+
 ## State Management
 
 ZylForge uses React's useState and useEffect for state management. The chat store
-uses a custom store pattern.
+uses a custom store pattern (Zustand), with focused stores for other slices
+(`gateStore`, `sessionStore`, `loadedShapeStore`, `notifications`, …).
 
 ## IPC Invocation
 
-All kernel calls go through Tauri's invoke:
+Renderer code calls kernel commands through the app's wrapper (Tauri `invoke`
+under the hood; rejects with a typed error in browser previews):
 
 ```typescript
-const result = await invoke("model_create_feature", {
-  kind: "PrimitiveBox",
-  parameters: { width_mm: 100, height_mm: 50, depth_mm: 25 },
+import { invokeCommand } from "../domain/ai/runtime";
+
+// Registered command with its real argument shape.
+// Note: `interop_export` is registered but has no UI caller yet (backend-only).
+const base64 = await invokeCommand<string>("interop_export", {
+  format: "stl",
+  name: "bracket",
 });
 ```
+
+The full command catalog lives in [ZylForge API](/help/api/zylforge-api).
 
 ## Related Articles
 
 - [ZylForge API](/help/api/zylforge-api)
 - [Kernel Interfaces](/help/api/kernel-interfaces)
 - [Developer Guide](/help/documentation/developer)
-
-## Media Placeholders
-
-- `frontend-architecture.png` — Frontend architecture
-- `frontend-components.png` — Component hierarchy
-- `frontend-state.png` — State management

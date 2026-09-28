@@ -33,31 +33,35 @@ Change a parameter across multiple features:
 
 ## MCP Interfaces
 
-ZylForge exposes an MCP server for programmatic access:
+ZylForge exposes an MCP server (stdio subprocess, 31 tools) for programmatic access:
 
 ```typescript
-import { McpClient } from "@modelcontextprotocol/sdk/client/mcp.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-const client = new McpClient();
+const transport = new StdioClientTransport({
+  command: "node",
+  args: ["dist/index.js"],
+  cwd: "mcp/zylforge-mcp",
+});
+const client = new Client({ name: "my-automation", version: "0.1.0" });
 await client.connect(transport);
 
+// Propose tools return an approval_required envelope — approve in-app
 const result = await client.callTool({
-  name: "create_primitive_box",
-  arguments: { width: 100, height: 50, depth: 25 },
+  name: "zylforge_model_create_box",
+  arguments: { dx_mm: 100, dy_mm: 50, dz_mm: 25 },
 });
 ```
 
 ## Command-Line Interface
 
+The only shipped CLI binary is `zylforge-verify` (offline release verification):
+
 ```bash
-# Create a box
-zylforge model create-box --width 100 --height 50 --depth 25
-
-# Validate
-zylforge model validate --constraints watertight,volume_min=1000
-
-# Export
-zylforge model export --format step --output part.stp
+# Verify a released STEP file against its release certificate
+zylforge-verify --key release.pub --certificate cert.json --step part.step
+# exit 0 = authentic · anything else = DO NOT MACHINE
 ```
 
 ## CI/CD Integration
@@ -65,22 +69,26 @@ zylforge model export --format step --output part.stp
 ### GitHub Actions
 
 ```yaml
-- name: Validate
-  run: zylforge-verify --document part.zfdoc --constraints constraints.toml
+- name: Build verifier
+  run: cargo build --release -p zylforge-verify
+- name: Verify release
+  run: ./target/release/zylforge-verify --key release.pub --certificate cert.zfc --step part.step
 ```
 
 ### Exit Codes
 
-- `0`: All constraints passed.
-- `1`: One or more constraints failed.
-- `2`: Verification error.
+- `0`: authentic — safe to machine.
+- `10`/`11`/`12`/`13`/`14`: untrusted signer / signature invalid / wrong STEP file / unsupported version / malformed.
+- `2`: usage error (nothing was verified).
 
 ## Pre-Commit Hook
 
 ```bash
 #!/bin/bash
-for zfdoc in $(find . -name "*.zfdoc"); do
-  zylforge-verify --document "$zfdoc" --constraints constraints.toml || exit 1
+for step in $(find . -name "*.step" -o -name "*.stp"); do
+  cert="${step%.*}.zfc"
+  [ -f "$cert" ] || continue
+  ./target/release/zylforge-verify --key release.pub --certificate "$cert" --step "$step" || exit 1
 done
 ```
 
@@ -93,9 +101,3 @@ Create custom tools as MCP servers. See [Plugins Tutorial](/help/tutorials/plugi
 - [Automation Tutorial](/help/tutorials/automation)
 - [MCP Documentation](/help/documentation/mcp)
 - [API Overview](/help/api/zylforge-api)
-
-## Media Placeholders
-
-- `automation-batch.png` — Batch operations
-- `automation-mcp.png` — MCP connection
-- `automation-ci.png` — CI/CD pipeline

@@ -16,44 +16,46 @@ can copy, move, or share them like any folder.
 3. Choose a save location.
 4. Click **Create**.
 
-ZylForge creates:
+ZylForge creates a single project file:
 
 ```text
-my-project/
-├── zylforge.toml          # project manifest
-├── documents/
-│   └── main.zfdoc         # default document
-├── exports/
-└── media/
+my-project.zylforge.json     # the project document (schema_version 2)
 ```
 
-## Project Manifest
+## Project Document
 
-The `zylforge.toml` file stores project metadata:
+The `.zylforge.json` file is the project — an atomic, backup-guarded JSON
+envelope:
 
-```toml
-[project]
-name = "my-project"
-description = "A mounting bracket for a 50mm motor"
-author = "Jane Doe"
-created = "2026-09-06T14:30:00Z"
-tags = ["bracket", "motor", "v2"]
-
-[validation]
-constraints = [
-  { name = "watertight", expr = "watertight = true" },
-  { name = "volume_min", expr = "volume_mm3 >= 50000" },
-]
+```json
+{
+  "schema_version": 2,
+  "project_id": "…",
+  "project_name": "my-project",
+  "application": "ZylForge Desktop",
+  "application_version": "0.1.0",
+  "created_at": "2026-09-06T14:30:00.000Z",
+  "modified_at": "2026-09-06T14:30:00.000Z",
+  "native_model": { },
+  "model_fingerprint": "…",
+  "viewport": { "camera": "isometric", "zoom": 1 },
+  "history": [],
+  "measurements": [],
+  "validation": []
+}
 ```
+
+Writes are atomic (`.tmp` + rename) with a `.bak` fallback; recovery copies land
+in a `recovery/` directory as `<project_id>.recovery.json`.
 
 ## Opening a Project
 
 1. Click **File → Open Project** or press `Ctrl+O`.
-2. Navigate to the project folder.
-3. Select the `zylforge.toml` file or the project folder.
-4. Click **Open**.
+2. Navigate to the project file (`*.zylforge.json`).
+3. Click **Open**.
 
-ZylForge loads all documents in the project and opens the last active document.
+ZylForge loads the project document and restores the model, viewport, history,
+measurements, and validation records.
 
 ## Recent Projects
 
@@ -62,14 +64,15 @@ to keep it at the top of the list.
 
 ## Project Structure
 
-Each project contains:
+Each project is one file:
 
-| Folder/File      | Purpose                                      |
-|------------------|----------------------------------------------|
-| `zylforge.toml`  | Project manifest and metadata                |
-| `documents/`     | Engineering documents (`.zfdoc` files)       |
-| `exports/`       | Exported STEP, STL, and other files          |
-| `media/`         | Screenshots, renders, and attachments        |
+| File                      | Purpose                                     |
+|---------------------------|---------------------------------------------|
+| `*.zylforge.json`         | The project document (model + state)        |
+| `recovery/*.recovery.json`| Automatic recovery copies                   |
+| `recent-projects.json`    | Home-screen list of recently opened projects|
+
+Exports (STEP, STL, …) are written where you choose in the Export Center.
 
 ## Importing Projects
 
@@ -82,16 +85,16 @@ Each project contains:
 ### From Folder
 
 1. Click **File → Open Project**.
-2. Select a folder containing `zylforge.toml`.
+2. Select a `*.zylforge.json` project file.
 3. ZylForge opens the project.
 
 ## Exporting Projects
 
-### Export All Documents
+### Export All
 
 1. Click **File → Export All**.
 2. Choose an output directory.
-3. ZylForge exports each document as a separate STEP file.
+3. ZylForge exports the project's geometry to STEP.
 
 ### Export as ZIP
 
@@ -105,12 +108,12 @@ Each project contains:
 2. Enter a new name.
 3. Click **Duplicate**.
 
-ZylForge copies the entire project folder with a new name.
+ZylForge copies the project file with a new name.
 
 ## Deleting Projects
 
 1. Close the project.
-2. Delete the project folder from disk.
+2. Delete the `.zylforge.json` file from disk.
 
 ZylForge does not have a built-in delete function to prevent accidental data loss.
 
@@ -118,12 +121,12 @@ ZylForge does not have a built-in delete function to prevent accidental data los
 
 Access project settings through **File → Project Settings**:
 
-- **Name**: The project name.
-- **Description**: A brief description.
-- **Author**: The project author.
-- **Tags**: Free-form tags for organisation.
-- **Validation constraints**: Project-wide validation rules.
-- **AI settings**: Project-specific AI configuration.
+- **Name**: The project name (`project_name` in the project document).
+
+Projects have no separate description/author/tags fields or project-wide
+constraint file — authored validation constraints are composed in-app and
+persisted as a constraint set bound to the geometry fingerprint (see
+[Validation](/help/user-guide/validation)).
 
 ## Version Control
 
@@ -136,7 +139,8 @@ git add .
 git commit -m "Initial project"
 ```
 
-The feature history is stored as JSON in `.zfdoc` files, so diffs are human-readable.
+The feature history is stored as JSON in the project file, so diffs are
+human-readable.
 
 ## Related Articles
 
@@ -144,10 +148,3 @@ The feature history is stored as JSON in `.zfdoc` files, so diffs are human-read
 - [CAD Operations](/help/user-guide/cad)
 - [Settings](/help/user-guide/settings)
 - [Collaboration](/help/user-guide/collaboration)
-
-## Media Placeholders
-
-- `projects-new.png` — New project dialog
-- `projects-structure.png` — Project folder structure
-- `projects-manifest.png` — Project manifest editor
-- `projects-recent.png` — Recent projects list

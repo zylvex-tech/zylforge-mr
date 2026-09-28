@@ -212,6 +212,26 @@ invoking Tauri. Existing release artifacts were inspected and hashed only as
 files; they are not treated as current-source runtime evidence. No clean
 installation or installed GUI verification was performed.
 
+## Release Verification Gate — update (2026-09-23)
+
+The current-source NSIS rebuild **now starts and completes**: `npx tauri build
+--bundles nsis` (found-state Tauri CLI + win32 native binary, no installs) ran the
+full pipeline — `beforeBuildCommand` (sidecar prep, `tsc` 0 errors, vite build ✓),
+release profile (7m 43s) — and produced
+`target/release/bundle/nsis/ZylForge Desktop_0.1.0_x64-setup.exe`: **21,399,870 bytes,
+SHA256 `AA1B6530833421E538C8D9AB2CA8B4C7B62A879E9C1E8A86F583027BEA9F50DB`** (app exe
+53,527,552 bytes, SHA256 `44EEE877EBA47BB35AC0786BA72B72609A359A21E19B26A889D152E41C6E6145`).
+The 2026-08-22 `helper_unknown_error: setup refresh had errors` did not recur.
+
+Scope of this evidence: **file/build level only** — no installation, no installed-app
+launch, and no GUI verification were performed (runtime legs are outside this session's
+evidence rules; this is not runtime evidence). The bundle is **unsigned** — code signing
+is formally descoped pending certificate procurement (`docs/architecture/ROADMAP.md`
+descope, 2026-09-23), so Windows SmartScreen will warn. The separate release-build
+"159×27 stub window" defect remains **OPEN** (source forensics complete, runtime repro
+required — see `docs/audit/WAVE1_EXECUTION_BOARD.md` PH-08). The 2026-08-22 gate record
+above stands as written for its date.
+
 ## Persistence Closure Verification (2026-08-22)
 
 The bounded persistence increment adds a source-level project lifecycle state

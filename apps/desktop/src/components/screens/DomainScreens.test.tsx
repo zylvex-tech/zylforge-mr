@@ -32,7 +32,7 @@ describe("ProjectsScreen — real project explorer", () => {
     expect(screen.getByRole("heading", { name: "Projects" })).toBeTruthy();
     expect(screen.getByText("Recent projects")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /new project/i }));
-    expect(navigateMock).toHaveBeenCalledWith("/app/engineering/workbench?zf_action=open-project");
+    expect(navigateMock).toHaveBeenCalledWith("/app/engineering/workbench?zf_action=new");
   });
 
   it("handles the ?zf_action=new deep link with a real workbench CTA", () => {

@@ -138,12 +138,3 @@ wired into the UI.
   per-constraint verdicts + evidence).
 - **Fact source** — where a fact came from (geometry measurement, material
   catalog, or a derived value).
-
-MEDIA PLACEHOLDER — SCREENSHOT:
-The Constraint Evaluation workspace showing a part with four authored
-constraints (`mass < 500 g`, `volume <= 100000 mm3`, `surface_area <= 1000 mm2`,
-`yield >= 200 MPa`) after Run evaluation: one SATISFIED, one VIOLATED, one
-UNKNOWN row, each with its reason and evidence, and the measured-geometry
-readout (including the surface-area measurement) beside it.
-
-MEDIA: NOT REQUIRED for the error table — text/reference content.

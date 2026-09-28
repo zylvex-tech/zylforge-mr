@@ -328,8 +328,11 @@ To add custom constraints:
 3. Enter the expression.
 4. Click **Save**.
 
-Custom constraints are stored in the project's `zylforge.toml` file under the
-`[validation]` section.
+Custom constraints are composed in-app and persisted as an **authored constraint
+set** (`authoredConstraintSet.ts`) — typed quantity + operator + bound plus the
+kernel-grammar expression, bound to the source geometry's fingerprint. On re-run
+the kernel re-parses every expression, so a stale or tampered expression reports
+UNKNOWN / VIOLATED honestly, never a fabricated pass.
 
 ## Batch Validation
 
@@ -343,18 +346,19 @@ This is useful for checking an entire assembly or a family of parts at once.
 
 ## CI Integration
 
-ZylForge can run validation as part of a CI/CD pipeline. The `zylforge-verify`
-command-line tool validates a document without opening the GUI:
+Constraint evaluation itself runs in the app (IPC: `constraint_evaluate`,
+`measure_constraints`, `gate_evaluate`) — there is no headless constraint-runner
+CLI. What CI *can* gate on is a released part: build `zylforge-verify` from source
+and verify the certificate against the STEP file:
 
 ```bash
-zylforge-verify --document my-part.zfdoc --constraints constraints.toml --output report.json
+cargo build --release -p zylforge-verify
+./target/release/zylforge-verify --key release.pub --certificate cert.json --step part.stp
 ```
 
-Exit codes:
-
-- `0`: All constraints passed.
-- `1`: One or more constraints failed.
-- `2`: Verification error (invalid document, missing constraints, etc.).
+Exit codes (stable): `0` authentic · `10` untrusted signer · `11` signature
+invalid · `12` wrong STEP file · `13` unsupported version · `14` malformed
+certificate or key · `2` usage error. Non-zero means **do not machine**.
 
 See the [CI/CD Pipeline](/help/tutorials/automation) tutorial for integration
 examples.
@@ -366,13 +370,3 @@ examples.
 - [Exporting Tutorial](/help/tutorials/exporting)
 - [User Guide: Validation](/help/user-guide/validation)
 - [Troubleshooting: Validation](/help/troubleshooting/validation)
-
-## Media Placeholders
-
-- `validation-panel.png` — Validation panel with constraint results
-- `validation-report-console.png` — Console validation report
-- `validation-report-json.png` — JSON validation report
-- `validation-report-pdf.png` — PDF validation report
-- `validation-custom-constraints.png` — Custom constraint editor
-- `validation-batch.png` — Batch validation results
-- `validation-ci-output.png` — CI validation output

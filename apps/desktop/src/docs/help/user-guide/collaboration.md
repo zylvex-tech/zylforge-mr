@@ -90,9 +90,3 @@ Use the AI assistant for team communication:
 - [Projects](/help/user-guide/projects)
 - [Exporting](/help/tutorials/exporting)
 - [Provenance](/help/documentation/education)
-
-## Media Placeholders
-
-- `collaboration-sharing.png` — Project sharing dialog
-- `collaboration-review.png` — Feature history review
-- `collaboration-approval.png` — Approval chain

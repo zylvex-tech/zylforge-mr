@@ -40,9 +40,3 @@ the validation evidence refer to the same geometric element you selected.
 - [Topology](/help/concepts/topology)
 - [Curves and edges](/help/concepts/curves)
 - [Measurement manual](/help/manuals/measurement)
-
-MEDIA PLACEHOLDER — SCREENSHOT:
-A solid in the viewport with one face highlighted and the face's measured area
-shown in the inspector.
-
-MEDIA: NOT REQUIRED for the surface/face definitions — text/reference content.

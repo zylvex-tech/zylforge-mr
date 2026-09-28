@@ -1,25 +1,89 @@
 import { describe, expect, it } from "vitest";
+import type { ShapeResult } from "../components/engineering/geometry-contract";
 import {
   CAPABILITY_STATUS_LABEL,
   HIERARCHY_PATH,
   LEVEL_METADATA,
+  detailForLevel,
   featuresVisibleFor,
   levelsVisibleFor,
   statusForLevel,
+  validationChecks,
 } from "./engineeringHierarchy";
+
+/** Partial shape fixture — only the fields validation/detail logic reads. */
+const SHAPE = {
+  source_file: "C:\\parts\\crank.step",
+  volume_mm3: 1234.5,
+  area_mm2: 678.9,
+  is_valid: true,
+  is_watertight: true,
+  face_count: 12,
+  edge_count: 24,
+  topology: {
+    edge_incidence_checked: true,
+    boundary_edge_count: 0,
+    non_manifold_edge_count: 0,
+    invalid_reference_count: 0,
+    closed_shell: true,
+    orientation_consistency: "consistent",
+  },
+} as unknown as ShapeResult;
 
 describe("Engineering Command Center information hierarchy", () => {
   it("defines the authoritative project-to-edge hierarchy in order", () => {
     expect(HIERARCHY_PATH).toEqual(["project", "model", "body", "solid", "face", "edge"]);
   });
 
-  it("does not mark child topology live beneath absent project/model parents", () => {
-    expect(statusForLevel("solid")).toBe("coming-online");
-    expect(statusForLevel("face")).toBe("coming-online");
-    expect(statusForLevel("edge")).toBe("coming-online");
+  it("marks OCCT-backed levels live and unbacked ownership levels coming-online", () => {
+    // solid/face/edge are backed by real OCCT data (measured aggregate plus
+    // per-entity topology): these are the surfaces the coming-online build
+    // wired up. project/model/body have no persisted backend and must not
+    // advertise LIVE even when child data exists.
+    expect(statusForLevel("solid")).toBe("live");
+    expect(statusForLevel("face")).toBe("live");
+    expect(statusForLevel("edge")).toBe("live");
     expect(statusForLevel("body")).toBe("coming-online");
     expect(statusForLevel("project")).toBe("coming-online");
     expect(statusForLevel("model")).toBe("coming-online");
+  });
+
+  it("reports hierarchy detail from the loaded shape only — no fabricated data", () => {
+    expect(detailForLevel("face", null)).toBe("no model loaded");
+    expect(detailForLevel("edge", null)).toBe("no model loaded");
+    expect(detailForLevel("solid", null)).toContain("load a STEP file");
+    expect(detailForLevel("project", null)).toBe("no project store yet");
+    expect(detailForLevel("body", null)).toBe("per-body breakdown not exposed yet");
+    expect(detailForLevel("face", SHAPE)).toBe("12 faces");
+    expect(detailForLevel("edge", SHAPE)).toBe("24 edges");
+    expect(detailForLevel("model", SHAPE)).toBe("loaded: crank.step");
+    expect(detailForLevel("solid", SHAPE)).toContain("watertight");
+  });
+
+  it("derives validation checks only from OCCT shape evidence", () => {
+    const checks = validationChecks(SHAPE);
+    expect(checks.length).toBeGreaterThanOrEqual(10);
+    expect(checks.every((check) => check.verdict === "pass")).toBe(true);
+    const byLabel = Object.fromEntries(checks.map((check) => [check.label, check]));
+    expect(byLabel["Boundary edges = 0"].detail).toBe("0 boundary edges");
+    // The kernel's own wording: connectivity, never an outward-normals claim.
+    expect(byLabel["Orientation connectivity"].detail).toContain("not outward normals");
+
+    const broken = {
+      ...SHAPE,
+      is_watertight: false,
+      topology: {
+        ...SHAPE.topology,
+        boundary_edge_count: 3,
+        closed_shell: false,
+        orientation_consistency: "inconsistent",
+      },
+    } as unknown as ShapeResult;
+    const brokenChecks = validationChecks(broken);
+    expect(brokenChecks.find((c) => c.label === "Watertight (closed manifold)")?.verdict).toBe("fail");
+    expect(brokenChecks.find((c) => c.label === "Boundary edges = 0")?.verdict).toBe("fail");
+    expect(brokenChecks.find((c) => c.label === "Closed shell")?.verdict).toBe("fail");
+    expect(brokenChecks.find((c) => c.label === "Orientation connectivity")?.verdict).toBe("fail");
   });
 
   it("exposes the full lifecycle vocabulary", () => {

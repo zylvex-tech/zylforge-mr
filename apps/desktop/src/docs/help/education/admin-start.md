@@ -61,9 +61,3 @@ Configure institution-wide policies:
 - [Institution Setup](/help/education/institution-setup)
 - [User Management](/help/education/user-management)
 - [Licensing](/help/education/licensing)
-
-## Media Placeholders
-
-- `admin-dashboard.png` — Admin dashboard
-- `admin-users.png` — User management
-- `admin-licensing.png` — Licensing

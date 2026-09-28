@@ -568,6 +568,110 @@ fn clear_geometry_document(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
+/// Reset all project-scoped engineering state for a new project.
+///
+/// This intentionally preserves process/application-scoped services such as
+/// the geometry engine, AI runtime/provider configuration, approval authority,
+/// and decision authority. Only state that belongs to the current engineering
+/// project/session is discarded.
+fn reset_engineering_session_state(state: &AppState) -> Result<(), String> {
+    {
+        let mut doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+        *doc = zylforge_kernel::plan::GeometryDocument::default();
+    }
+
+    {
+        let mut loaded_shape = state.loaded_shape.lock().map_err(|e| e.to_string())?;
+        *loaded_shape = None;
+    }
+
+    {
+        let mut session_project = state.session_project.lock().map_err(|e| e.to_string())?;
+        *session_project = None;
+    }
+
+    {
+        let mut session_model = state.session_model.lock().map_err(|e| e.to_string())?;
+        *session_model = zylforge_kernel::model::Model::new(
+            zylforge_kernel::model::ModelId::from_string("session-model"),
+        );
+    }
+
+    {
+        let mut undo_stack = state.undo_stack.lock().map_err(|e| e.to_string())?;
+        *undo_stack = zylforge_kernel::plan::undo::UndoRedoStack::default();
+    }
+
+    {
+        let mut sync_engine = state.sync_engine.lock().map_err(|e| e.to_string())?;
+        *sync_engine = zylforge_kernel::sync::SyncEngine::new();
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+fn reset_engineering_session(state: State<'_, AppState>) -> Result<(), String> {
+    reset_engineering_session_state(state.inner())
+}
+
+/// Regenerate real OCCT geometry from an embedded native Model v3 definition.
+///
+/// This is the open-path for native projects: the frontend passes the
+/// `native_model` object extracted from the project document, and this command
+/// deserializes it, installs it as the session model, regenerates geometry, and
+/// returns the serialized active-body shape for viewport rendering.
+///
+/// A fresh `ApprovalAuthority` is created for authenticated execution. This
+/// does NOT imply the project has human lifecycle status APPROVED — runtime
+/// authorization is separate from engineering approval state.
+#[tauri::command]
+fn regenerate_native_model(
+    state: State<'_, AppState>,
+    native_model: String,
+) -> Result<String, String> {
+    regenerate_native_model_state(state.inner(), &native_model)
+}
+
+/// Body of [`regenerate_native_model`], split out so the native open-path can be
+/// exercised in tests without a Tauri `State` wrapper (mirrors the
+/// `reset_engineering_session` / `reset_engineering_session_state` pairing).
+fn regenerate_native_model_state(state: &AppState, native_model: &str) -> Result<String, String> {
+    let model_value: serde_json::Value = serde_json::from_str(native_model)
+        .map_err(|e| format!("NATIVE_MODEL_INVALID: native_model is not valid JSON: {e}"))?;
+    let model = zylforge_kernel::model::serde_v3::from_v3_document(&model_value)
+        .map_err(|e| format!("NATIVE_MODEL_INVALID: {e}"))?;
+
+    // Install as the session model so subsequent operations can reference it.
+    {
+        let mut session = state.session_model.lock().map_err(|e| e.to_string())?;
+        *session = model.clone();
+    }
+
+    // Regenerate real geometry through the kernel's OCCT pipeline.
+    let authority = ApprovalAuthority::generate();
+    let result = zylforge_kernel::model::regenerate::regenerate_model(&model, &authority)
+        .map_err(|e| format!("NATIVE_MODEL_REGENERATION_FAILED: {e}"))?;
+
+    // Install the regenerated document into the geometry document.
+    {
+        let mut doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+        *doc = result.document;
+    }
+
+    // Set loaded_shape from the active body for viewport rendering + backward compat.
+    {
+        let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+        let active = doc
+            .active_body()
+            .ok_or_else(|| "NATIVE_MODEL_REGENERATION_FAILED: no active body after regeneration")?;
+        let shape_data = active.shape.clone();
+        let mut loaded = state.loaded_shape.lock().map_err(|e| e.to_string())?;
+        *loaded = Some(ShapeHandle::from_shape_data(shape_data.clone()));
+        serialize_shape_data(&shape_data)
+    }
+}
+
 /// Return which modelling operations are available given the current session model.
 /// The frontend uses this to filter the operation dropdown in the ModellingPanel.
 #[tauri::command]
@@ -1876,6 +1980,8 @@ fn main() {
             export_geometry_operation,
             get_geometry_document,
             clear_geometry_document,
+            reset_engineering_session,
+            regenerate_native_model,
             model_available_operations,
             get_session_model_fingerprint,
             ai_capabilities,
@@ -1907,6 +2013,8 @@ fn main() {
             workspace_store_load,
             education_store_save,
             education_store_load,
+            learn_store_save,
+            learn_store_load,
             institution_authorize,
             institution_store_save,
             institution_store_load,
@@ -1952,7 +2060,10 @@ fn main() {
             sync::get_project_data_for_sync,
             sync::sync_local_file_push,
             sync::sync_local_file_pull,
-            sync::apply_sync_data
+            sync::apply_sync_data,
+            commands::telemetry::flush_telemetry,
+            commands::telemetry::set_actor_role,
+            commands::telemetry::set_project_id
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1966,19 +2077,22 @@ mod tests {
     };
     use super::commands::measurement::solid_measurements;
     use super::commands::projects::{
-        atomic_create_project, classify_project_error, open_project_path, read_recent_projects,
-        read_recovery_entries, record_recent_project, save_project_path, sha256_file,
-        validate_recovery_snapshot, validated_existing_step_path, write_recent_projects,
-        write_recovery_snapshot_path, RecentProjectEntry, MAX_RECOVERY_BYTES,
+        atomic_create_project, classify_project_error, open_project_path,
+        read_recent_projects, read_recovery_entries, record_recent_project, save_project_path,
+        sha256_file, validate_recovery_snapshot, validated_existing_step_path,
+        write_recent_projects, write_recovery_snapshot_path, RecentProjectEntry,
+        MAX_RECOVERY_BYTES,
     };
     use super::commands::store::{
-        load_education_store_path, load_workspace_store_path, save_education_store_path,
-        save_workspace_store_path, MAX_EDUCATION_STORE_BYTES, MAX_WORKSPACE_STORE_BYTES,
+        load_education_store_path, load_learn_store_path, load_workspace_store_path,
+        save_education_store_path, save_learn_store_path, save_workspace_store_path,
+        MAX_EDUCATION_STORE_BYTES, MAX_LEARN_STORE_BYTES, MAX_WORKSPACE_STORE_BYTES,
     };
     use super::commands::window::validate_window_action;
     use super::{
         ai_capability_report, decision_context_from_session, export_geometry_operation_inner,
-        materialize_sample, parse_approved_operation, sanitize_upload_name, select_shape_entity,
+        materialize_sample, parse_approved_operation, regenerate_native_model_state,
+        reset_engineering_session_state, sanitize_upload_name, select_shape_entity,
         serialize_shape, serialize_shape_data, stage_upload, validate_modelling_operation,
         AppState, SessionProjectContext, MAX_UPLOAD_BYTES, SAMPLE_STEP,
     };
@@ -2023,6 +2137,113 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// W1-07 registry-truth guard: every `#[tauri::command]` definition in this
+    /// crate must appear in the single `generate_handler!` list, and vice versa.
+    /// Prevents "defined but never registered" runtime command-not-found defects.
+    #[test]
+    fn every_tauri_command_is_registered() {
+        use std::collections::BTreeSet;
+
+        fn defined_command_names(src: &str) -> Vec<String> {
+            let lines: Vec<&str> = src.lines().collect();
+            let mut names = Vec::new();
+            for (i, line) in lines.iter().enumerate() {
+                if !line.trim().starts_with("#[tauri::command]") {
+                    continue;
+                }
+                // Scan a few lines below the attribute for the fn signature,
+                // skipping doc comments and intervening attributes.
+                for candidate_raw in lines.iter().skip(i + 1).take(5) {
+                    let candidate = candidate_raw.trim();
+                    if candidate.starts_with("//") || candidate.starts_with('#') {
+                        continue;
+                    }
+                    let name = candidate.find("fn ").and_then(|idx| {
+                        let parsed: String = candidate[idx + 3..]
+                            .chars()
+                            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                            .collect();
+                        (!parsed.is_empty()).then_some(parsed)
+                    });
+                    if let Some(name) = name {
+                        names.push(name);
+                    }
+                    break;
+                }
+            }
+            names
+        }
+
+        let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut sources = vec![src_dir.join("main.rs")];
+        let mut command_files: Vec<PathBuf> = fs::read_dir(src_dir.join("commands"))
+            .expect("src/commands directory must be readable")
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().map_or(false, |ext| ext.to_str() == Some("rs")))
+            .collect();
+        command_files.sort();
+        sources.extend(command_files);
+
+        let mut defined: BTreeSet<String> = BTreeSet::new();
+        for path in &sources {
+            let text = fs::read_to_string(path)
+                .unwrap_or_else(|err| panic!("failed to read {path:?}: {err}"));
+            for name in defined_command_names(&text) {
+                defined.insert(name);
+            }
+        }
+        assert!(
+            !defined.is_empty(),
+            "expected to discover #[tauri::command] definitions in src/"
+        );
+
+        let main_text = fs::read_to_string(src_dir.join("main.rs")).expect("read main.rs");
+        // Restrict the scan to code before this tests module, so the string
+        // literals inside this very test are not counted as handler sites.
+        let code = &main_text[..main_text
+            .find("#[cfg(test)]")
+            .expect("tests module present in main.rs")];
+        assert_eq!(
+            code.match_indices("generate_handler![").count(),
+            1,
+            "expected exactly one generate_handler! invocation in main.rs"
+        );
+        let start = code
+            .find("generate_handler![")
+            .expect("generate_handler![ present in main.rs")
+            + "generate_handler![".len();
+        let end = start
+            + code[start..]
+                .find(']')
+                .expect("generate_handler! block is closed");
+        let mut registered: BTreeSet<String> = BTreeSet::new();
+        for line in code[start..end].lines() {
+            let entry = line.split("//").next().unwrap_or("").trim();
+            let entry = entry.trim_end_matches(',').trim();
+            if entry.is_empty()
+                || !entry
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':')
+            {
+                continue;
+            }
+            if let Some(name) = entry.rsplit("::").next() {
+                registered.insert(name.to_string());
+            }
+        }
+
+        let missing: Vec<&String> = defined.difference(&registered).collect();
+        assert!(
+            missing.is_empty(),
+            "#[tauri::command] fns missing from generate_handler!: {missing:?}"
+        );
+        let orphaned: Vec<&String> = registered.difference(&defined).collect();
+        assert!(
+            orphaned.is_empty(),
+            "generate_handler! entries without a #[tauri::command] definition: {orphaned:?}"
+        );
     }
 
     #[test]
@@ -2827,6 +3048,7 @@ mod tests {
                 .map(|(role, content)| zylforge_kernel::ai::chat::ChatMessage {
                     role: role.to_string(),
                     content: content.to_string(),
+                    images: Vec::new(),
                 })
                 .collect(),
             temperature: 0.7,
@@ -3056,6 +3278,64 @@ mod tests {
     }
 
     #[test]
+    fn learn_store_round_trips_and_rejects_oversize_and_corrupt_state() {
+        let dir = test_dir("learn-store");
+        let path = dir.join("learn-progress.json");
+
+        // Absent store loads as None — the frontend falls back to its honest
+        // empty state (never a fabricated document).
+        assert!(load_learn_store_path(&path).unwrap().is_none());
+
+        // Valid round-trip: completed lesson, passed assessment, awarded skill.
+        let document = r#"{"schema_version":1,"lessons":{"intro-to-sketch":{"completed":true,"completedSections":[],"completedAt":"2026-09-22T00:00:00.000Z","contentVersion":1}},"assessments":{"sketch-check":{"attempts":[{"attemptNumber":1,"score":90,"items":[],"startedAt":"2026-09-22T00:00:00.000Z","completedAt":"2026-09-22T00:00:00.000Z"}],"bestScore":90,"passed":true,"passedAt":"2026-09-22T00:00:00.000Z"}},"skills":[{"skill_id":"sketching","label":"Sketching","evidence_ids":["sketch-check"],"earned_at":"2026-09-22T00:00:00.000Z","proficiency":0.9}],"last_activity_at":"2026-09-22T00:00:00.000Z","started_at":"2026-09-22T00:00:00.000Z"}"#;
+        save_learn_store_path(&path, document).unwrap();
+        let loaded: serde_json::Value =
+            serde_json::from_str(&load_learn_store_path(&path).unwrap().unwrap()).unwrap();
+        assert_eq!(loaded["lessons"]["intro-to-sketch"]["completed"], true);
+        assert_eq!(loaded["assessments"]["sketch-check"]["passed"], true);
+        assert_eq!(loaded["skills"][0]["skill_id"], "sketching");
+
+        // Replacement keeps a `.bak` of the previous store.
+        let updated = r#"{"schema_version":1,"lessons":{},"assessments":{},"skills":[],"last_activity_at":"2026-09-22T01:00:00.000Z","started_at":"2026-09-22T00:00:00.000Z"}"#;
+        save_learn_store_path(&path, updated).unwrap();
+        let backup: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(format!("{}.bak", path.display())).unwrap())
+                .unwrap();
+        assert!(
+            backup["lessons"]["intro-to-sketch"]["completed"]
+                .as_bool()
+                .unwrap()
+        );
+
+        // A corrupt store loads as None — never surfaced as valid.
+        fs::write(&path, "not json").unwrap();
+        assert!(load_learn_store_path(&path).unwrap().is_none());
+
+        // Schema/shape validation and the size cap are enforced before any write.
+        assert!(save_learn_store_path(
+            &path,
+            r#"{"schema_version":2,"lessons":{},"assessments":{},"skills":[]}"#
+        )
+        .unwrap_err()
+        .contains("schema"));
+        assert!(save_learn_store_path(
+            &path,
+            r#"{"schema_version":1,"lessons":[],"assessments":{},"skills":[]}"#
+        )
+        .unwrap_err()
+        .contains("must be an object"));
+        let oversized = format!(
+            r#"{{"schema_version":1,"lessons":{{"x":"{}"}},"assessments":{{}},"skills":[]}}"#,
+            "x".repeat(MAX_LEARN_STORE_BYTES)
+        );
+        assert!(save_learn_store_path(&path, &oversized)
+            .unwrap_err()
+            .contains("limit"));
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn serialize_shape_data_matches_the_loaded_shape_contract() {
         let data = zylforge_kernel::geometry::create_box_isolated(100.0, 50.0, 20.0)
             .expect("isolated box must build");
@@ -3277,6 +3557,33 @@ mod tests {
     }
 
     #[test]
+    fn validate_modelling_operation_requires_a_real_cut_extrude_target_and_depth() {
+        let missing_target: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
+            serde_json::json!({
+                "op": "cut_extrude",
+                "target_feature": " ",
+                "profile": rect_profile_json(20.0, 20.0),
+                "vector_mm": [0.0, 0.0, 10.0]
+            }),
+        )
+        .unwrap();
+        let error = validate_modelling_operation(&missing_target).unwrap_err();
+        assert!(error.contains("CUT_EXTRUDE_TARGET_MISSING"), "got: {error}");
+
+        let zero_depth: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
+            serde_json::json!({
+                "op": "cut_extrude",
+                "target_feature": "f-target",
+                "profile": rect_profile_json(20.0, 20.0),
+                "vector_mm": [0.0, 0.0, 0.0]
+            }),
+        )
+        .unwrap();
+        let error = validate_modelling_operation(&zero_depth).unwrap_err();
+        assert!(error.contains("CUT_EXTRUDE_DEGENERATE_DIRECTION"), "got: {error}");
+    }
+
+    #[test]
     fn validate_modelling_operation_refuses_a_non_positive_blend_tolerance() {
         let op: zylforge_kernel::plan::PlannedOperation =
             serde_json::from_value(serde_json::json!({
@@ -3298,6 +3605,12 @@ mod tests {
                 "vector_mm": [0.0, 0.0, 20.0]
             }),
             serde_json::json!({ "op": "boolean_active", "kind": "subtract", "tool_feature": "f-drill" }),
+            serde_json::json!({
+                "op": "cut_extrude",
+                "target_feature": "f-target",
+                "profile": rect_profile_json(20.0, 20.0),
+                "vector_mm": [0.0, 0.0, 10.0]
+            }),
             serde_json::json!({
                 "op": "fillet_active",
                 "radius_mm": 2.0,
@@ -3384,5 +3697,585 @@ mod tests {
             zylforge_kernel::plan::execute_with_document(&swapped, &authority, &mut doc).is_err(),
             "a token issued for one profile must not execute another"
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // P1-C: Native model project integration tests
+    // -----------------------------------------------------------------------
+
+    /// Build a native project document embedding a v3 model definition.
+    fn native_project_envelope(model: &serde_json::Value, project_name: &str) -> String {
+        serde_json::json!({
+            "schema_version": 2,
+            "project_id": "p-native-test",
+            "project_name": project_name,
+            "application": "ZylForge Desktop",
+            "application_version": "0.1.0",
+            "created_at": "2026-09-21T00:00:00.000Z",
+            "modified_at": "2026-09-21T00:00:00.000Z",
+            "native_model": model,
+            "model_fingerprint": model.get("model_fingerprint").and_then(|v| v.as_str()).unwrap_or(""),
+            "viewport": { "camera": "isometric", "zoom": 1 },
+            "history": [],
+            "measurements": [],
+            "validation": [],
+        })
+        .to_string()
+    }
+
+    fn native_test_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "zylforge-native-test-{name}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A. Native project round trip: Box → Translate, save, reload, verify.
+    #[test]
+    fn native_project_save_open_round_trip() {
+        let dir = native_test_dir("round-trip");
+        let path = dir.join("project.zylforge.json");
+
+        // Build a v3 model: 100×50×30 box, translate (0, 25, 0) → volume 150000.
+        let model = zylforge_kernel::model::serde_v3::to_v3_document(
+            &zylforge_kernel::model::ProjectId::from_string("p-native-rt"),
+            &native_box_translate_model(),
+        );
+
+        let document = native_project_envelope(&model, "Native Round Trip");
+
+        // Save.
+        atomic_create_project(&path, &document).expect("native create must succeed");
+        assert!(path.exists());
+
+        // Open.
+        let result = open_project_path(&path).expect("native open must succeed");
+        assert_eq!(result.schema_version, 2);
+        assert!(
+            result.native_model.is_some(),
+            "open must return native_model"
+        );
+        // G1-03: verification now runs on native opens — a matching stored
+        // fingerprint surfaces as "verified", not the old silent "native".
+        assert_eq!(result.source_status, "verified");
+        assert!(
+            result.source_path.is_empty(),
+            "native project has no source_path"
+        );
+
+        // Verify the native_model is a valid v3 document.
+        let nm = result.native_model.unwrap();
+        assert_eq!(nm.get("schema_version").and_then(|v| v.as_u64()), Some(3));
+        assert!(nm.get("model_id").and_then(|v| v.as_str()).is_some());
+
+        // Verify the model can be deserialized.
+        let restored = zylforge_kernel::model::serde_v3::from_v3_document(&nm)
+            .expect("native model must deserialize");
+        assert_eq!(
+            restored.features.len(),
+            2,
+            "must have box + translate features"
+        );
+
+        // Verify geometry regeneration through the kernel.
+        let authority = ApprovalAuthority::generate();
+        let result = zylforge_kernel::model::regenerate::regenerate_model(&restored, &authority)
+            .expect("regeneration must succeed");
+        let active = result
+            .document
+            .active_body()
+            .expect("must have active body");
+        assert!(
+            (active.shape.volume_mm3 - 150_000.0).abs() < 1.0,
+            "volume must be 150000, got {}",
+            active.shape.volume_mm3
+        );
+        assert!(active.shape.is_watertight);
+        assert!(
+            (active.shape.center_mm[1] - 50.0).abs() < 0.1,
+            "center Y must be 50, got {}",
+            active.shape.center_mm[1]
+        );
+
+        cleanup_test(&dir);
+    }
+
+    /// G1-03: a stored model fingerprint that disagrees with the recomputed
+    /// content hash (or with the envelope copy) must be detected and surfaced
+    /// as `mismatch`; a project with no stored fingerprint at all surfaces as
+    /// `unverified`. The old always-"native" silence is forbidden.
+    #[test]
+    fn native_project_fingerprint_mismatch_is_surfaced() {
+        let dir = native_test_dir("fp-mismatch");
+        let path = dir.join("project.zylforge.json");
+
+        let model = zylforge_kernel::model::serde_v3::to_v3_document(
+            &zylforge_kernel::model::ProjectId::from_string("p-native-fp"),
+            &native_box_translate_model(),
+        );
+        let document = native_project_envelope(&model, "Fingerprint Mismatch");
+        atomic_create_project(&path, &document).expect("create must succeed");
+
+        // Phase 1: an untampered project verifies against its recomputed hash.
+        let clean = open_project_path(&path).expect("open must succeed");
+        assert_eq!(clean.source_status, "verified");
+        let recomputed = clean
+            .current_fingerprint
+            .expect("verified open must carry the recomputed fingerprint");
+        assert_eq!(recomputed.len(), 64);
+
+        // Phase 2: tamper ONLY the envelope copy → stored copies disagree.
+        let mut parsed: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let wrong = "b".repeat(64);
+        parsed["model_fingerprint"] = serde_json::json!(wrong);
+        fs::write(&path, serde_json::to_string_pretty(&parsed).unwrap()).unwrap();
+        assert_eq!(
+            open_project_path(&path)
+                .expect("open must still succeed")
+                .source_status,
+            "mismatch",
+            "envelope/native copy disagreement must be surfaced"
+        );
+
+        // Phase 3: tamper the native copy too → stored hash vs recomputed hash.
+        let mut parsed: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        parsed["native_model"]["model_fingerprint"] = serde_json::json!(wrong);
+        fs::write(&path, serde_json::to_string_pretty(&parsed).unwrap()).unwrap();
+        let tampered = open_project_path(&path).expect("open must still succeed");
+        assert_eq!(tampered.source_status, "mismatch");
+        assert_eq!(
+            tampered.current_fingerprint.as_deref(),
+            Some(recomputed.as_str()),
+            "recomputed fingerprint reflects the untampered content"
+        );
+
+        // Phase 4: strip both stored copies → nothing to compare → unverified
+        // (recompute still possible, so the current fingerprint is reported).
+        let mut parsed: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        parsed["model_fingerprint"] = serde_json::Value::String(String::new());
+        parsed["native_model"]["model_fingerprint"] = serde_json::Value::String(String::new());
+        fs::write(&path, serde_json::to_string_pretty(&parsed).unwrap()).unwrap();
+        let legacy = open_project_path(&path).expect("open must still succeed");
+        assert_eq!(legacy.source_status, "unverified");
+        assert!(
+            legacy.current_fingerprint.is_some(),
+            "recompute remains possible without stored copies"
+        );
+
+        cleanup_test(&dir);
+    }
+
+    /// B. Stateful native project: Extrude → Fillet, save, open, regenerate.
+    #[test]
+    fn native_project_stateful_extrude_fillet() {
+        let dir = native_test_dir("stateful");
+        let path = dir.join("project.zylforge.json");
+
+        // Build a v3 model: Box + Fillet(all edges, r=5mm).
+        let model = zylforge_kernel::model::serde_v3::to_v3_document(
+            &zylforge_kernel::model::ProjectId::from_string("p-native-sf"),
+            &native_extrude_fillet_model(),
+        );
+
+        let document = native_project_envelope(&model, "Stateful Native");
+        atomic_create_project(&path, &document).expect("native create must succeed");
+
+        // Open and regenerate.
+        let result = open_project_path(&path).expect("native open must succeed");
+        let nm = result.native_model.expect("must have native_model");
+        let restored = zylforge_kernel::model::serde_v3::from_v3_document(&nm)
+            .expect("model must deserialize");
+        let authority = ApprovalAuthority::generate();
+        let regen = zylforge_kernel::model::regenerate::regenerate_model(&restored, &authority)
+            .expect("regeneration must succeed");
+        let active = regen.document.active_body().expect("must have active body");
+        assert!(
+            active.shape.volume_mm3 > 20_000.0 && active.shape.volume_mm3 < 25_000.0,
+            "box+fillet volume must be in range, got {}",
+            active.shape.volume_mm3
+        );
+        assert!(active.shape.is_watertight);
+
+        cleanup_test(&dir);
+    }
+
+    /// C. Existing STEP project compatibility: schema-2 STEP projects still work.
+    #[test]
+    fn step_project_compatibility_unchanged() {
+        let dir = native_test_dir("step-compat");
+        let path = dir.join("bracket.zylforge.json");
+        let source = dir.join("bracket.step");
+        fs::write(&source, "STEP DATA").unwrap();
+
+        let document = serde_json::json!({
+            "schema_version": 2,
+            "project_id": "p-step-compat",
+            "project_name": "Step Compat",
+            "application": "ZylForge Desktop",
+            "application_version": "0.1.0",
+            "created_at": "2026-09-21T00:00:00.000Z",
+            "modified_at": "2026-09-21T00:00:00.000Z",
+            "source_path": source.to_string_lossy(),
+            "source_file": "bracket.step",
+        })
+        .to_string();
+
+        // Create.
+        atomic_create_project(&path, &document).expect("step create must succeed");
+
+        // Open: STEP projects still need source_path and the file must exist.
+        // sha256_file will succeed because the file exists (even though it's
+        // not real STEP data — the fingerprint logic doesn't care).
+        let result = open_project_path(&path).expect("step open must succeed");
+        assert!(
+            result.native_model.is_none(),
+            "STEP project must not have native_model"
+        );
+        assert_eq!(result.source_status, "unverified");
+
+        cleanup_test(&dir);
+    }
+
+    /// D. Native project does not require source_path.
+    #[test]
+    fn native_project_save_without_source_path() {
+        let dir = native_test_dir("no-source");
+        let path = dir.join("project.zylforge.json");
+
+        let model = zylforge_kernel::model::serde_v3::to_v3_document(
+            &zylforge_kernel::model::ProjectId::from_string("p-no-src"),
+            &native_box_translate_model(),
+        );
+        let document = native_project_envelope(&model, "No Source");
+
+        // Save must succeed without source_path.
+        atomic_create_project(&path, &document)
+            .expect("native create without source_path must succeed");
+
+        // Overwrite (replace) must also succeed.
+        let document2 = native_project_envelope(&model, "No Source Updated");
+        save_project_path(&path, &document2).expect("native replace must succeed");
+
+        // Verify the replacement.
+        let result = open_project_path(&path).expect("open after replace must succeed");
+        assert!(result.native_model.is_some());
+
+        cleanup_test(&dir);
+    }
+
+    /// E. Malformed native model: open must fail closed.
+    #[test]
+    fn native_project_open_rejects_malformed_model() {
+        let dir = native_test_dir("malformed");
+        let path = dir.join("project.zylforge.json");
+
+        // Write a project envelope with a broken native_model (missing model_id)
+        // directly to disk, bypassing create validation.
+        let document = serde_json::json!({
+            "schema_version": 2,
+            "project_id": "p-malformed",
+            "project_name": "Malformed",
+            "application": "ZylForge Desktop",
+            "application_version": "0.1.0",
+            "created_at": "2026-09-21T00:00:00.000Z",
+            "modified_at": "2026-09-21T00:00:00.000Z",
+            "native_model": {
+                "schema_version": 3,
+                "model_id": "",
+                "model_fingerprint": "abc",
+                "features": []
+            },
+        });
+        fs::write(&path, serde_json::to_string_pretty(&document).unwrap())
+            .expect("write must succeed");
+
+        // Open must fail: empty model_id is invalid.
+        let err = open_project_path(&path).expect_err("open must fail for malformed native model");
+        assert!(
+            err.contains("model_id") || err.contains("native"),
+            "error must mention native model issue: {err}"
+        );
+
+        cleanup_test(&dir);
+    }
+
+    /// F. Approval-material exclusion: saved native project must not contain
+    ///    approval tokens, HMAC keys, or ephemeral authorization material.
+    #[test]
+    fn native_project_excludes_approval_material() {
+        let dir = native_test_dir("no-approval");
+        let path = dir.join("project.zylforge.json");
+
+        let model = zylforge_kernel::model::serde_v3::to_v3_document(
+            &zylforge_kernel::model::ProjectId::from_string("p-no-auth"),
+            &native_box_translate_model(),
+        );
+        let document = native_project_envelope(&model, "No Auth");
+        atomic_create_project(&path, &document).expect("create must succeed");
+
+        // Read back and check for forbidden fields.
+        let raw = fs::read_to_string(&path).expect("read must succeed");
+        assert!(
+            !raw.contains("approval_token"),
+            "project must not contain approval_token"
+        );
+        assert!(!raw.contains("hmac"), "project must not contain hmac");
+        assert!(
+            !raw.contains("authority_key"),
+            "project must not contain authority_key"
+        );
+        assert!(!raw.contains("secret"), "project must not contain secret");
+
+        cleanup_test(&dir);
+    }
+
+    // -----------------------------------------------------------------------
+    // W1-05: native project lifecycle — session install, reset, full journey
+    // -----------------------------------------------------------------------
+
+    /// Regenerate command body: installs the session model + geometry on
+    /// success, and fails closed with the documented error prefixes on bad
+    /// input without mutating the session.
+    #[test]
+    fn regenerate_native_model_state_installs_session_and_fails_closed() {
+        let state = test_app_state();
+
+        // Malformed JSON → NATIVE_MODEL_INVALID, session untouched.
+        let err = regenerate_native_model_state(&state, "not-json")
+            .expect_err("malformed model must fail closed");
+        assert!(
+            err.starts_with("NATIVE_MODEL_INVALID:"),
+            "error must carry the documented prefix: {err}"
+        );
+        assert!(
+            state.session_model.lock().unwrap().features.is_empty(),
+            "failed install must not mutate the session model"
+        );
+
+        // Valid v3 document → session installed, geometry regenerated.
+        let model = zylforge_kernel::model::serde_v3::to_v3_document(
+            &zylforge_kernel::model::ProjectId::from_string("p-regen-cmd"),
+            &native_box_translate_model(),
+        );
+        let model_json = serde_json::to_string(&model).unwrap();
+        let shape_json = regenerate_native_model_state(&state, &model_json)
+            .expect("regeneration must succeed");
+        assert!(!shape_json.is_empty(), "viewport payload must not be empty");
+
+        {
+            let session = state.session_model.lock().unwrap();
+            assert_eq!(
+                session.features.len(),
+                2,
+                "box + translate must be installed"
+            );
+            assert_eq!(
+                zylforge_kernel::model::model_fingerprint(&session),
+                zylforge_kernel::model::model_fingerprint(&native_box_translate_model()),
+                "installed session model must fingerprint-match the authored model"
+            );
+        }
+        {
+            let doc = state.geometry_document.lock().unwrap();
+            let active = doc
+                .active_body()
+                .expect("active body must exist after regeneration");
+            assert!(
+                (active.shape.volume_mm3 - 150_000.0).abs() < 1.0,
+                "volume must be 150000, got {}",
+                active.shape.volume_mm3
+            );
+        }
+        assert!(
+            state.loaded_shape.lock().unwrap().is_some(),
+            "viewport shape must be loaded"
+        );
+    }
+
+    /// W1-05 end-to-end journey: create → save → reopen → session install →
+    /// close, proving no project-scoped state bleeds across the reset boundary
+    /// while the saved file survives the close.
+    #[test]
+    fn native_project_lifecycle_journey_create_save_reopen_close() {
+        let dir = native_test_dir("lifecycle");
+        let path = dir.join("journey.zylforge.json");
+        let state = test_app_state();
+
+        // CREATE: bind the session to a project and author the model state.
+        *state.session_project.lock().unwrap() = Some(SessionProjectContext {
+            project_id: "p-journey".to_string(),
+        });
+        *state.session_model.lock().unwrap() = native_box_translate_model();
+        let model = zylforge_kernel::model::serde_v3::to_v3_document(
+            &zylforge_kernel::model::ProjectId::from_string("p-journey"),
+            &native_box_translate_model(),
+        );
+        let document = native_project_envelope(&model, "Lifecycle Journey");
+        atomic_create_project(&path, &document).expect("create must succeed");
+
+        // SAVE: overwrite in place through the save path.
+        save_project_path(&path, &document).expect("save must succeed");
+
+        // REOPEN: parse from disk and install into the session via the same
+        // command body the frontend invokes.
+        let reopened = open_project_path(&path).expect("reopen must succeed");
+        assert_eq!(reopened.source_status, "verified");
+        let nm = reopened.native_model.expect("native model present");
+        let model_json = serde_json::to_string(&nm).unwrap();
+        regenerate_native_model_state(&state, &model_json).expect("session install must succeed");
+
+        {
+            let session = state.session_model.lock().unwrap();
+            assert_eq!(
+                zylforge_kernel::model::model_fingerprint(&session),
+                zylforge_kernel::model::model_fingerprint(&native_box_translate_model()),
+                "reopened session must fingerprint-match the authored model"
+            );
+        }
+        {
+            let doc = state.geometry_document.lock().unwrap();
+            let active = doc.active_body().expect("active body after reopen");
+            assert!(
+                (active.shape.volume_mm3 - 150_000.0).abs() < 1.0,
+                "reopened volume must be 150000, got {}",
+                active.shape.volume_mm3
+            );
+        }
+        assert!(state.loaded_shape.lock().unwrap().is_some());
+
+        // CLOSE: reset clears every project-scoped field — no bleed into the
+        // next project — while the file on disk survives.
+        reset_engineering_session_state(&state).expect("close reset must succeed");
+        assert!(
+            state.session_project.lock().unwrap().is_none(),
+            "session project context must be cleared on close"
+        );
+        assert!(
+            state.loaded_shape.lock().unwrap().is_none(),
+            "loaded shape must be cleared on close"
+        );
+        {
+            let session = state.session_model.lock().unwrap();
+            assert!(
+                session.features.is_empty(),
+                "session model must be fresh after close"
+            );
+        }
+        {
+            let doc = state.geometry_document.lock().unwrap();
+            assert!(
+                doc.active_body().is_none(),
+                "geometry document must be default after close"
+            );
+        }
+        assert!(path.exists(), "close must not delete the saved project");
+
+        cleanup_test(&dir);
+    }
+
+    /// Native model builder: 100×50×30 box + translate (0, 25, 0).
+    fn native_box_translate_model() -> zylforge_kernel::model::Model {
+        let mut model = zylforge_kernel::model::Model::new(
+            zylforge_kernel::model::ModelId::from_string("m-native-box"),
+        );
+        let mut box_f = zylforge_kernel::model::Feature::new(
+            zylforge_kernel::model::FeatureId::from_string("f-box"),
+            zylforge_kernel::model::FeatureKind::PrimitiveBox,
+        );
+        box_f.authored_index = 0;
+        box_f.parameters.insert(
+            "dx_mm".into(),
+            zylforge_kernel::model::ParameterValue::literal(100.0),
+        );
+        box_f.parameters.insert(
+            "dy_mm".into(),
+            zylforge_kernel::model::ParameterValue::literal(50.0),
+        );
+        box_f.parameters.insert(
+            "dz_mm".into(),
+            zylforge_kernel::model::ParameterValue::literal(30.0),
+        );
+
+        let mut tx = zylforge_kernel::model::Feature::new(
+            zylforge_kernel::model::FeatureId::from_string("f-tx"),
+            zylforge_kernel::model::FeatureKind::TranslateBody,
+        );
+        tx.authored_index = 1;
+        tx.parameters.insert(
+            "dx_mm".into(),
+            zylforge_kernel::model::ParameterValue::literal(0.0),
+        );
+        tx.parameters.insert(
+            "dy_mm".into(),
+            zylforge_kernel::model::ParameterValue::literal(25.0),
+        );
+        tx.parameters.insert(
+            "dz_mm".into(),
+            zylforge_kernel::model::ParameterValue::literal(0.0),
+        );
+        tx.inputs.push(zylforge_kernel::model::FeatureInput {
+            source_feature: zylforge_kernel::model::FeatureId::from_string("f-box"),
+            slot: "body".into(),
+        });
+
+        model.features = vec![box_f, tx];
+        model
+    }
+
+    /// Native model builder: Box + Fillet(all edges, r=5mm).
+    fn native_extrude_fillet_model() -> zylforge_kernel::model::Model {
+        let mut model = zylforge_kernel::model::Model::new(
+            zylforge_kernel::model::ModelId::from_string("m-native-extrude"),
+        );
+        let mut ext = zylforge_kernel::model::Feature::new(
+            zylforge_kernel::model::FeatureId::from_string("f-ext"),
+            zylforge_kernel::model::FeatureKind::PrimitiveBox,
+        );
+        ext.authored_index = 0;
+        ext.parameters.insert(
+            "dx_mm".into(),
+            zylforge_kernel::model::ParameterValue::literal(40.0),
+        );
+        ext.parameters.insert(
+            "dy_mm".into(),
+            zylforge_kernel::model::ParameterValue::literal(20.0),
+        );
+        ext.parameters.insert(
+            "dz_mm".into(),
+            zylforge_kernel::model::ParameterValue::literal(30.0),
+        );
+
+        let mut fillet = zylforge_kernel::model::Feature::new(
+            zylforge_kernel::model::FeatureId::from_string("f-fil"),
+            zylforge_kernel::model::FeatureKind::FilletEdges,
+        );
+        fillet.authored_index = 1;
+        fillet.parameters.insert(
+            "radius_mm".into(),
+            zylforge_kernel::model::ParameterValue::literal(5.0),
+        );
+        fillet.parameters.insert(
+            "edges".into(),
+            zylforge_kernel::model::ParameterValue::edge_set(
+                zylforge_kernel::model::EdgeSetValue::All,
+            ),
+        );
+        fillet.inputs.push(zylforge_kernel::model::FeatureInput {
+            source_feature: zylforge_kernel::model::FeatureId::from_string("f-ext"),
+            slot: "body".into(),
+        });
+
+        model.features = vec![ext, fillet];
+        model
+    }
+
+    fn cleanup_test(dir: &Path) {
+        let _ = fs::remove_dir_all(dir);
     }
 }

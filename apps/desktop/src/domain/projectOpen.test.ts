@@ -76,4 +76,32 @@ describe("ZylForge project open results", () => {
       sourceStatus: "changed",
     })).toBe(true);
   });
+
+  it("surfaces a native model fingerprint mismatch instead of trusting stored copies", () => {
+    const result = parseProjectOpenResult(JSON.stringify({
+      schema_version: 2,
+      project_path: "C:/models/tampered.zylforge.json",
+      source_path: "",
+      source_status: "mismatch",
+      saved_fingerprint: "b".repeat(64),
+      current_fingerprint: "c".repeat(64),
+    }));
+
+    expect(result.sourceStatus).toBe("mismatch");
+    expect(result.savedFingerprint).not.toBe(result.currentFingerprint);
+    expect(projectSourceNeedsConfirmation(result)).toBe(true);
+  });
+
+  it("parses a native open whose stored fingerprint is absent (legacy/unverified)", () => {
+    const result = parseProjectOpenResult(JSON.stringify({
+      schema_version: 2,
+      project_path: "C:/models/legacy.zylforge.json",
+      source_path: "",
+      source_status: "unverified",
+      saved_fingerprint: "a".repeat(64),
+    }));
+
+    expect(result.sourceStatus).toBe("unverified");
+    expect(result.currentFingerprint).toBeUndefined();
+  });
 });

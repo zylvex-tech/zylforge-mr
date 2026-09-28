@@ -425,10 +425,24 @@ fn every_feature_kind_maps_to_an_advertised_worker_operation() {
     let advertised = crate::geometry::protocol::supported_capabilities();
     for kind in FeatureKind::all() {
         match kind.session_op() {
-            // Import is a file read, not a session op — the one legitimate None.
+            // Import is a file read, not a session op. Work planes and work axes
+            // are reference geometry (no geometry produced). Draft angle is
+            // resolved by the kernel's own BRep path. A cut-extrude and its
+            // rotational counterpart the revolve-cut are COMPOUND kernel
+            // sequences — profile tool, then boolean against the named target —
+            // so they deliberately name no single worker RPC.
             None => assert!(
-                matches!(kind, FeatureKind::ImportStep { .. } | FeatureKind::DraftAngle | FeatureKind::WorkPlane | FeatureKind::WorkAxis),
-                "only import_step, draft_angle, work_plane, and work_axis may have no session operation, got {kind:?}"
+                matches!(
+                    kind,
+                    FeatureKind::ImportStep { .. }
+                        | FeatureKind::DraftAngle
+                        | FeatureKind::WorkPlane
+                        | FeatureKind::WorkAxis
+                        | FeatureKind::CutExtrude
+                        | FeatureKind::RevolveCutPath
+                ),
+                "only import_step, draft_angle, work_plane, work_axis, cut_extrude, and \
+                 revolve_cut_path may have no session operation, got {kind:?}"
             ),
             Some(op) => assert!(
                 advertised.iter().any(|c| c == op),
@@ -675,5 +689,283 @@ fn a_document_carrying_an_invalid_profile_is_rejected_on_open() {
     assert!(
         error.contains("PROFILE_POINT_COUNT"),
         "the error must name the profile defect: {error}"
+    );
+}
+
+// ===========================================================================
+// Regeneration orchestration tests (P1-A)
+// ===========================================================================
+
+use crate::approval::ApprovalAuthority;
+use crate::model::regenerate::regenerate_model;
+
+/// TEST A — native v3 dependent-operation regeneration.
+///
+/// Construct a model with CreateBox → TranslateActive, round-trip through v3
+/// serialization, and regenerate from scratch. Assert real measured geometry.
+#[test]
+fn regeneration_v3_box_translate_preserves_geometry() {
+    let mut model = Model::new(ModelId::from_string("m-regen-box"));
+
+    // Feature 1: CreateBox 100×50×30
+    let mut box_f = Feature::new(fid("f-box"), FeatureKind::PrimitiveBox);
+    box_f.authored_index = 0;
+    box_f
+        .parameters
+        .insert("dx_mm".into(), ParameterValue::literal(100.0));
+    box_f
+        .parameters
+        .insert("dy_mm".into(), ParameterValue::literal(50.0));
+    box_f
+        .parameters
+        .insert("dz_mm".into(), ParameterValue::literal(30.0));
+
+    // Feature 2: TranslateActive (0, 25, 0) — shifts center Y by +25
+    let mut tx = Feature::new(fid("f-tx"), FeatureKind::TranslateBody);
+    tx.authored_index = 1;
+    tx.parameters
+        .insert("dx_mm".into(), ParameterValue::literal(0.0));
+    tx.parameters
+        .insert("dy_mm".into(), ParameterValue::literal(25.0));
+    tx.parameters
+        .insert("dz_mm".into(), ParameterValue::literal(0.0));
+    tx.inputs.push(crate::model::FeatureInput {
+        source_feature: fid("f-box"),
+        slot: "body".into(),
+    });
+
+    model.features = vec![box_f, tx];
+
+    // Round-trip through v3 serialization.
+    let project = ProjectId::from_string("p-regen");
+    let doc_json = to_v3_document(&project, &model);
+    let json_str = serde_json::to_string(&doc_json).expect("serialize to JSON string");
+    let parsed = serde_json::from_str::<serde_json::Value>(&json_str).expect("parse JSON");
+    let reopened = from_v3_document(&parsed).expect("deserialize v3 document");
+
+    // Regenerate from the reopened model.
+    let authority = ApprovalAuthority::generate();
+    let result = regenerate_model(&reopened, &authority).expect("regeneration must succeed");
+
+    // Active body must exist.
+    let active = result
+        .document
+        .active_body()
+        .expect("regeneration must produce an active body");
+
+    // 100×50×30 box → 150000 mm³
+    assert!(
+        (active.shape.volume_mm3 - 150_000.0).abs() < 1.0,
+        "volume must be 150000 mm³, got {}",
+        active.shape.volume_mm3
+    );
+
+    // Geometry must be watertight.
+    assert!(
+        active.shape.is_watertight,
+        "regenerated body must be watertight"
+    );
+
+    // After translate (0, 25, 0): original center was (50, 25, 15),
+    // translated center must be (50, 50, 15).
+    assert!(
+        (active.shape.center_mm[0] - 50.0).abs() < 0.1,
+        "center X must be ~50, got {}",
+        active.shape.center_mm[0]
+    );
+    assert!(
+        (active.shape.center_mm[1] - 50.0).abs() < 0.1,
+        "center Y must be ~50, got {}",
+        active.shape.center_mm[1]
+    );
+    assert!(
+        (active.shape.center_mm[2] - 15.0).abs() < 0.1,
+        "center Z must be ~15, got {}",
+        active.shape.center_mm[2]
+    );
+
+    // Feature attribution must be preserved.
+    assert_eq!(
+        active.feature_id.as_deref(),
+        Some("f-tx"),
+        "the active body must be attributed to the translate feature"
+    );
+
+    // The translate operation replaces the box body (same document body ID),
+    // so there is no separate box body in the document. This is by design:
+    // stateful operations transform the active body in place.
+}
+
+/// TEST B — stateful modelling replay through v3 round-trip.
+///
+/// Uses ExtrudeProfile → FilletEdges to exercise the replay bridge through the
+/// full v3 serialize → deserialize → regenerate path with real OCCT geometry.
+/// The fillet modifies the active body's edges, proving the stateful session
+/// worker is invoked correctly.
+#[test]
+fn regeneration_v3_stateful_modelling_replay() {
+    let mut model = Model::new(ModelId::from_string("m-stateful"));
+
+    // Feature 1: ExtrudeProfile — extrude a 100×60 rectangle 10mm up.
+    let mut plate = Feature::new(fid("f-plate"), FeatureKind::ExtrudeProfile);
+    plate.authored_index = 0;
+    plate.parameters.insert(
+        "profile".into(),
+        ParameterValue::profile(ProfileValue::Polygon {
+            points_mm: vec![
+                [0.0, 0.0, 0.0],
+                [100.0, 0.0, 0.0],
+                [100.0, 60.0, 0.0],
+                [0.0, 60.0, 0.0],
+            ],
+        }),
+    );
+    plate
+        .parameters
+        .insert("dx_mm".into(), ParameterValue::literal(0.0));
+    plate
+        .parameters
+        .insert("dy_mm".into(), ParameterValue::literal(0.0));
+    plate
+        .parameters
+        .insert("dz_mm".into(), ParameterValue::literal(10.0));
+
+    // Feature 2: FilletEdges — round all edges with radius 2mm.
+    let mut fillet = Feature::new(fid("f-fillet"), FeatureKind::FilletEdges);
+    fillet.authored_index = 1;
+    fillet
+        .parameters
+        .insert("radius_mm".into(), ParameterValue::literal(2.0));
+    fillet
+        .parameters
+        .insert("edges".into(), ParameterValue::edge_set(EdgeSetValue::All));
+
+    model.features = vec![plate, fillet];
+
+    // Round-trip through v3.
+    let project = ProjectId::from_string("p-stateful");
+    let doc_json = to_v3_document(&project, &model);
+    let reopened = from_v3_document(&doc_json).expect("reopen v3 document");
+
+    // Regenerate.
+    let authority = ApprovalAuthority::generate();
+    let result =
+        regenerate_model(&reopened, &authority).expect("stateful regeneration must succeed");
+
+    let active = result
+        .document
+        .active_body()
+        .expect("regenerated model must have an active body");
+
+    // The plate is 100×60×10 = 60000 mm³. After a 2mm fillet on all edges,
+    // volume is slightly reduced (edges are rounded). Valid range: 58000–60000.
+    assert!(
+        active.shape.volume_mm3 > 58_000.0 && active.shape.volume_mm3 < 60_000.0,
+        "filleted plate volume must be in 58000–60000 mm³, got {}",
+        active.shape.volume_mm3
+    );
+
+    assert!(
+        active.shape.is_watertight,
+        "filleted plate must be watertight"
+    );
+
+    // The active body must be attributed to the fillet feature.
+    assert_eq!(
+        active.feature_id.as_deref(),
+        Some("f-fillet"),
+        "the active body must be attributed to the fillet feature"
+    );
+
+    // Both features must have produced bodies.
+    let feature_ids: Vec<Option<&str>> = result
+        .document
+        .bodies
+        .iter()
+        .map(|b| b.feature_id.as_deref())
+        .collect();
+    assert!(
+        feature_ids.contains(&Some("f-plate")),
+        "extrude body must exist"
+    );
+    assert!(
+        feature_ids.contains(&Some("f-fillet")),
+        "fillet body must exist"
+    );
+}
+
+/// TEST C — fail-closed on missing required import.
+///
+/// `regenerate_model` must return `Err` when a required STEP import cannot be
+/// read. Callers must never receive a partially regenerated document.
+#[test]
+fn regeneration_missing_import_fails_closed() {
+    let mut model = Model::new(ModelId::from_string("m-fail"));
+
+    let mut imp = Feature::new(
+        fid("f-import"),
+        FeatureKind::ImportStep {
+            path: "M:/nonexistent/path/definitely-not-here.step".into(),
+        },
+    );
+    imp.authored_index = 0;
+
+    model.features = vec![imp];
+
+    let authority = ApprovalAuthority::generate();
+    let err = regenerate_model(&model, &authority)
+        .expect_err("missing import must fail closed, not return partial result");
+
+    let msg = err.to_string();
+    assert!(
+        msg.contains("f-import"),
+        "error must name the failing feature: {msg}"
+    );
+    assert!(
+        msg.contains("cannot read"),
+        "error must mention the file read failure: {msg}"
+    );
+}
+
+/// TEST D — mid-chain fail-closed: valid geometry → required failing import.
+///
+/// A model with a working CreateBox followed by a missing ImportStep must return
+/// `Err`, proving that earlier successful geometry does not leak a partial
+/// `RegenerationResult` to the caller.
+#[test]
+fn regeneration_mid_chain_failure_fails_closed() {
+    let mut model = Model::new(ModelId::from_string("m-midchain"));
+
+    // Feature 1: valid CreateBox — geometry will succeed.
+    let mut box_f = Feature::new(fid("f-box"), FeatureKind::PrimitiveBox);
+    box_f.authored_index = 0;
+    box_f
+        .parameters
+        .insert("dx_mm".into(), ParameterValue::literal(50.0));
+    box_f
+        .parameters
+        .insert("dy_mm".into(), ParameterValue::literal(30.0));
+    box_f
+        .parameters
+        .insert("dz_mm".into(), ParameterValue::literal(20.0));
+
+    // Feature 2: missing import — will fail.
+    let mut imp = Feature::new(
+        fid("f-import"),
+        FeatureKind::ImportStep {
+            path: "M:/no/such/file.step".into(),
+        },
+    );
+    imp.authored_index = 1;
+
+    model.features = vec![box_f, imp];
+
+    let authority = ApprovalAuthority::generate();
+    let err = regenerate_model(&model, &authority).expect_err("mid-chain failure must fail closed");
+
+    let msg = err.to_string();
+    assert!(
+        msg.contains("f-import"),
+        "error must name the failing feature, not the successful one: {msg}"
     );
 }

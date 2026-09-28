@@ -83,6 +83,7 @@ const institutionRoutes = EDUCATION_SCREENS.filter((s) => s.group === "instituti
 import { AuthenticationProvider } from "./contexts/AuthenticationContext";
 import { IntentProvider } from "./contexts/IntentContext";
 import { WorkspaceProvider } from "./contexts/WorkspaceContext";
+import { SketchProvider } from "./contexts/SketchContext";
 import { ExperienceProvider } from "./contexts/ExperienceContext";
 import { CapabilityProvider } from "./contexts/CapabilityContext";
 import { RoleProvider } from "./contexts/RoleContext";
@@ -121,7 +122,8 @@ function App() {
         <AuthenticationProvider>
         <IntentProvider>
         <WorkspaceProvider>
-          <ExperienceProvider>
+          <SketchProvider>
+            <ExperienceProvider>
             <CapabilityProvider>
               <RoleProvider>
                 <GuestDataProvider>
@@ -281,6 +283,7 @@ function App() {
               </RoleProvider>
             </CapabilityProvider>
           </ExperienceProvider>
+          </SketchProvider>
         </WorkspaceProvider>
         </IntentProvider>
         </AuthenticationProvider>

@@ -241,6 +241,7 @@ fn pr10_replay_bridge_builds_a_part_through_the_document() {
                 ],
             },
             vector_mm: [0.0, 0.0, 10.0],
+            plane_feature: None,
         },
         "f-plate",
         &mut doc,

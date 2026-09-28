@@ -9,7 +9,9 @@ import { useWorkspace } from "../../contexts/WorkspaceContext";
 import { parseRecentProjects, type RecentProject } from "../../domain/recentProjects";
 import { parseShapeResult } from "../engineering/geometry-contract";
 import { parseAiCapabilities, type AiCapabilities } from "../../domain/aiCapabilities";
-import { useInstitutionAdmin, assignmentStatusLabel, type AssignmentStatus } from "../../domain/institutionAdmin";
+import { useInstitutionAdmin } from "../../domain/institutionAdmin";
+import InstitutionRosterPanel from "../institution/InstitutionRosterPanel";
+import AssignmentsBoardPanel from "../institution/AssignmentsBoardPanel";
 import { useTeamSpaces } from "../../domain/teamSpaces";
 import { useLoadedShape, publishLoadedShape } from "../../domain/loadedShapeStore";
 import { pushNotification } from "../../domain/notifications";
@@ -238,7 +240,7 @@ export function ProjectsScreen() {
             <p className="screen-domain">Engineering project explorer</p>
           </div>
         </div>
-        <button type="button" className="primary-cta" onClick={() => navigate("/app/engineering/workbench?zf_action=open-project")}>
+        <button type="button" className="primary-cta" onClick={() => navigate("/app/engineering/workbench?zf_action=new")}>
           + New project
         </button>
       </header>
@@ -250,7 +252,7 @@ export function ProjectsScreen() {
               A project is created in the workbench: load or build geometry, then save it as a
               local <code className="mono" style={{ color: "var(--ind-accent)" }}>.zylforge.json</code> file.
             </p>
-            <Link to="/app/engineering/workbench?zf_action=open-project" className="btn primary" style={{ marginTop: 10, display: "inline-block" }}>
+            <Link to="/app/engineering/workbench?zf_action=new" className="btn primary" style={{ marginTop: 10, display: "inline-block" }}>
               Start in the workbench
             </Link>
           </div>
@@ -311,39 +313,11 @@ export function EducationScreen() {
 }
 
 // ── Institution administration ────────────────────────────────────────────
+// Kept as a thin composition of the shared institution panels so this export
+// and the routed screens (EDU-010 / EDU-011 / Course Management) always edit
+// the same local store instead of drifting copies.
 export function InstitutionScreen() {
-  const { learners, assignments, addLearner, removeLearner, addAssignment, removeAssignment, setAssignmentStatus } = useInstitutionAdmin();
-  const [learnerName, setLearnerName] = useState("");
-  const [learnerEmail, setLearnerEmail] = useState("");
-  const [assignmentTitle, setAssignmentTitle] = useState("");
-  const [assignmentDue, setAssignmentDue] = useState(() => {
-    const date = new Date();
-    date.setDate(date.getDate() + 7);
-    return date.toISOString().slice(0, 10);
-  });
-
-  function onAddLearner(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    if (!learnerName.trim()) return;
-    addLearner(learnerName, learnerEmail);
-    setLearnerName("");
-    setLearnerEmail("");
-    pushNotification("info", `Learner added: ${learnerName.trim()}`, "Stored locally.");
-  }
-
-  function onAddAssignment(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    if (!assignmentTitle.trim()) return;
-    addAssignment(assignmentTitle, new Date(`${assignmentDue}T12:00:00`).getTime());
-    setAssignmentTitle("");
-    pushNotification("info", `Assignment created: ${assignmentTitle.trim()}`, "Assigned learners appear on the status board.");
-  }
-
-  function nextStatus(current: AssignmentStatus | undefined): AssignmentStatus {
-    if (current === undefined || current === "graded") return "assigned";
-    if (current === "assigned") return "submitted";
-    return "graded";
-  }
+  const { learners, assignments } = useInstitutionAdmin();
 
   return (
     <div className="screen">
@@ -362,8 +336,9 @@ export function InstitutionScreen() {
       </header>
 
       <p className="screen-intro">
-        Real local administration: add and remove learners, create assignments, and track
-        per-learner status. Everything is stored on this device — no server, no fabricated claims.
+        Real local administration: add and remove learners, assign roles, create assignments,
+        and track per-learner status. Everything is stored on this device — no server, no
+        fabricated claims.
       </p>
 
       <div className="kpi-grid">
@@ -386,105 +361,8 @@ export function InstitutionScreen() {
         </div>
       </div>
 
-      <section className="section-block">
-        <div className="section-block-head">
-          <h2 className="section-block-title">Learners</h2>
-        </div>
-        <div className="section-block-body">
-          <form className="inline-form" onSubmit={onAddLearner} style={{ marginBottom: 12 }}>
-            <input type="text" value={learnerName} onChange={(event) => setLearnerName(event.target.value)} placeholder="Learner name" aria-label="Learner name" />
-            <input type="text" value={learnerEmail} onChange={(event) => setLearnerEmail(event.target.value)} placeholder="email (local)" aria-label="Learner email" />
-            <button type="submit" className="btn primary" disabled={!learnerName.trim()}>Add learner</button>
-          </form>
-          {learners.length === 0 ? (
-            <div className="empty-state">
-              <strong>No learners yet</strong>
-              <span>Add a learner to build the local roster.</span>
-            </div>
-          ) : (
-            <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr><th>Name</th><th>Email</th><th>Added</th><th></th></tr>
-                </thead>
-                <tbody>
-                  {learners.map((learner) => (
-                    <tr key={learner.id}>
-                      <td className="row-title">{learner.name}</td>
-                      <td className="mono-cell">{learner.email}</td>
-                      <td className="mono-cell">{new Date(learner.addedAt).toLocaleDateString()}</td>
-                      <td>
-                        <div className="table-actions">
-                          <button type="button" className="table-action-btn" onClick={() => removeLearner(learner.id)}>Remove</button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </section>
-
-      <section className="section-block">
-        <div className="section-block-head">
-          <h2 className="section-block-title">Assignments</h2>
-        </div>
-        <div className="section-block-body">
-          <form className="inline-form" onSubmit={onAddAssignment} style={{ marginBottom: 12 }}>
-            <input type="text" value={assignmentTitle} onChange={(event) => setAssignmentTitle(event.target.value)} placeholder="Assignment title" aria-label="Assignment title" />
-            <input type="date" value={assignmentDue} onChange={(event) => setAssignmentDue(event.target.value)} aria-label="Due date" />
-            <button type="submit" className="btn primary" disabled={!assignmentTitle.trim()}>Create assignment</button>
-          </form>
-          {assignments.length === 0 ? (
-            <div className="empty-state">
-              <strong>No assignments yet</strong>
-              <span>Create an assignment, then click a status cell to advance it (assigned → submitted → graded).</span>
-            </div>
-          ) : (
-            assignments.map((assignment) => (
-              <div key={assignment.id} style={{ marginBottom: 16 }}>
-                <div className="section-block-head" style={{ padding: "8px 10px" }}>
-                  <h3 className="section-block-title">{assignment.title}</h3>
-                  <div className="table-actions">
-                    <span className="section-block-sub">due {new Date(assignment.dueUnixMs).toLocaleDateString()}</span>
-                    <button type="button" className="table-action-btn" onClick={() => removeAssignment(assignment.id)}>Remove</button>
-                  </div>
-                </div>
-                <div className="table-scroll">
-                  <table className="data-table">
-                    <thead>
-                      <tr><th>Learner</th><th>Status</th></tr>
-                    </thead>
-                    <tbody>
-                      {learners.map((learner) => {
-                        const status = assignment.statuses[learner.id];
-                        const pillClass = status === "graded" ? "ok" : status === "submitted" ? "info" : status === "assigned" ? "warn" : "";
-                        return (
-                          <tr key={learner.id}>
-                            <td className="row-title">{learner.name}</td>
-                            <td>
-                              <button
-                                type="button"
-                                className={`status-pill ${pillClass}`}
-                                onClick={() => setAssignmentStatus(assignment.id, learner.id, nextStatus(status))}
-                                title="Click to advance: assigned → submitted → graded"
-                              >
-                                {status ? assignmentStatusLabel(status) : "Not assigned — click to assign"}
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </section>
+      <InstitutionRosterPanel />
+      <AssignmentsBoardPanel />
     </div>
   );
 }

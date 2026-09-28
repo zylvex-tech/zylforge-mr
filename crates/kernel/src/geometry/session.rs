@@ -284,8 +284,70 @@ impl SessionState {
             "hole" => {
                 let p: super::protocol::HoleParams = parse_params(&req.params)?;
                 let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
-                let hole = OcctShape::make_cylinder(p.radius_mm, p.depth_mm)
+                // The approval promised a hole AT `position` ALONG `direction`; the
+                // tool cylinder is therefore built at the origin and placed by the
+                // same rigid transform the plan described. Skipping either half
+                // would drill somewhere the user never approved.
+                let dir_mag = (p.direction[0] * p.direction[0]
+                    + p.direction[1] * p.direction[1]
+                    + p.direction[2] * p.direction[2])
+                    .sqrt();
+                if !dir_mag.is_finite() || dir_mag < 1e-9 {
+                    return Err(WorkerError::OpInvalidParams {
+                        detail: "HOLE_DIRECTION_DEGENERATE: hole direction must be a non-zero finite vector"
+                            .into(),
+                    });
+                }
+                if !p.position.iter().all(|v| v.is_finite()) {
+                    return Err(WorkerError::OpInvalidParams {
+                        detail: "HOLE_POSITION_NOT_FINITE: hole position must be finite".into(),
+                    });
+                }
+                // Through-all derives its depth from the body's own bounding box:
+                // twice the diagonal exceeds any chord, so the tool always exits
+                // the far side regardless of where the entry point sits.
+                let depth = if p.through_all {
+                    let bb = shape.bounding_box_mm();
+                    let diag = ((bb[3] - bb[0]).powi(2)
+                        + (bb[4] - bb[1]).powi(2)
+                        + (bb[5] - bb[2]).powi(2))
+                        .sqrt();
+                    if !diag.is_finite() || diag <= 0.0 {
+                        return Err(WorkerError::OpInvalidParams {
+                            detail: "HOLE_THROUGH_ALL_DEGENERATE: target body has a degenerate bounding box"
+                                .into(),
+                        });
+                    }
+                    diag * 2.0
+                } else {
+                    p.depth_mm
+                };
+                let mut hole = OcctShape::make_cylinder(p.radius_mm, depth)
                     .map_err(map_execution_error)?;
+                // Minimal rotation carrying the tool's +Z onto the normalized
+                // direction: axis = +Z × d, angle = atan2(|+Z × d|, +Z · d).
+                let d = [
+                    p.direction[0] / dir_mag,
+                    p.direction[1] / dir_mag,
+                    p.direction[2] / dir_mag,
+                ];
+                let cross_mag = (d[0] * d[0] + d[1] * d[1]).sqrt();
+                if cross_mag > 1e-12 {
+                    let angle = cross_mag.atan2(d[2]);
+                    hole = hole
+                        .rotate_around([0.0, 0.0, 0.0], [-d[1] / cross_mag, d[0] / cross_mag, 0.0], angle)
+                        .map_err(map_execution_error)?;
+                } else if d[2] < 0.0 {
+                    // d ≈ −Z: a half turn about +X flips the tool.
+                    hole = hole
+                        .rotate_around(
+                            [0.0, 0.0, 0.0],
+                            [1.0, 0.0, 0.0],
+                            std::f64::consts::PI,
+                        )
+                        .map_err(map_execution_error)?;
+                }
+                let hole = hole.translate_by(p.position[0], p.position[1], p.position[2]);
                 let result = shape
                     .boolean_with(super::occt_ffi::BooleanOp::Subtract, &hole)
                     .map_err(map_execution_error)?;
@@ -686,13 +748,21 @@ impl SessionClient {
             })?,
         };
 
-        let mut child = Command::new(&binary)
+        let mut command = Command::new(&binary);
+        command
             .arg("--session")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(KernelError::Io)?;
+            .stderr(Stdio::piped());
+        // Headless worker: without this flag a Windows release build pops a
+        // console window for the session sidecar on every spawn (PH-08/G1-02
+        // hardening, paired with the spawn in `isolated_parser.rs`).
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let mut child = command.spawn().map_err(KernelError::Io)?;
 
         let mut stdin = child
             .stdin
@@ -971,18 +1041,21 @@ impl SessionClient {
     }
 
     /// Drill a cylindrical hole into the active body. Compound: creates a
-    /// cylinder and boolean-subtracts from the input slot.
+    /// cylinder, places it at `position` oriented along `direction`, and
+    /// boolean-subtracts it from the input slot. `through_all` derives the tool
+    /// depth from the target's bounding box on the worker side.
     pub fn hole(
         &mut self,
         position: [f64; 3],
         direction: [f64; 3],
         radius_mm: f64,
         depth_mm: f64,
+        through_all: bool,
         input_slot: Option<&str>,
     ) -> KernelResult<super::isolated_parser::ShapeData> {
         self.request_raw(
             "hole",
-            json!({ "position": position, "direction": direction, "radius_mm": radius_mm, "depth_mm": depth_mm, "input_slot": input_slot }),
+            json!({ "position": position, "direction": direction, "radius_mm": radius_mm, "depth_mm": depth_mm, "through_all": through_all, "input_slot": input_slot }),
         )
     }
 

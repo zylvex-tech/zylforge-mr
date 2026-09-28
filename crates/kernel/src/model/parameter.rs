@@ -144,3 +144,47 @@ pub fn resolve_feature_ref_role(
         other => Err(mismatch(feature_id, role, "feature_ref", other.kind_name())),
     }
 }
+
+/// Resolve a scalar role that may legitimately be absent — `None` when nothing
+/// is bound. Absence is the ONLY tolerated state: a bound-but-wrong-type role is
+/// still a typed error, so a corrupt role can never be read as "no value".
+///
+/// CAD-013 relies on this for roles whose presence changes a feature's meaning
+/// (`offset_mm`, `plane_feature`): old features simply do not bind them.
+pub fn resolve_optional_role(
+    model: &Model,
+    feature_id: &FeatureId,
+    parameters: &std::collections::BTreeMap<String, ParameterValue>,
+    role: &str,
+) -> ModelResult<Option<f64>> {
+    match parameters.get(role) {
+        None => Ok(None),
+        Some(_) => Ok(Some(resolve_parameter(
+            model,
+            binding(feature_id, parameters, role)?,
+        )?)),
+    }
+}
+
+/// Resolve an optional feature-reference role: `None` when nothing is bound,
+/// otherwise the reference — still checked against the model, because a dangling
+/// reference is an invalidated reference whether it is optional or not.
+pub fn resolve_optional_feature_ref_role(
+    model: &Model,
+    feature_id: &FeatureId,
+    parameters: &std::collections::BTreeMap<String, ParameterValue>,
+    role: &str,
+) -> ModelResult<Option<FeatureId>> {
+    match parameters.get(role) {
+        None => Ok(None),
+        Some(ParameterValue::FeatureRef { feature }) => {
+            if !model.features.iter().any(|f| &f.id == feature) {
+                return Err(ModelError::ReferenceInvalidated(format!(
+                    "feature {feature} referenced by role {role:?} does not exist in this model"
+                )));
+            }
+            Ok(Some(feature.clone()))
+        }
+        Some(other) => Err(mismatch(feature_id, role, "feature_ref", other.kind_name())),
+    }
+}

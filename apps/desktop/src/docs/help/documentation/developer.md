@@ -110,8 +110,3 @@ cargo tauri test
 - [Product Overview](/help/documentation/product)
 - [API Reference](/help/api/zylforge-api)
 - [Plugin Development](/help/documentation/plugin)
-
-## Media Placeholders
-
-- `developer-structure.png` — Code structure diagram
-- `developer-workflow.png` — Development workflow

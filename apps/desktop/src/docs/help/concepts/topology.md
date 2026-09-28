@@ -485,29 +485,45 @@ Fix: Clean the source geometry, or use the kernel's repair commands.
 
 ## API Reference
 
-### get_topology_summary
+There is no dedicated topology-summary IPC command. Topology data the app shows
+comes from two real sources:
 
-Returns the topology summary for the active body.
+### ShapeResult on import (renderer)
+
+Every STEP import returns a serialized `ShapeResult` with the live counts of the
+loaded body (see [Importing CAD](/help/tutorials/importing-cad)):
 
 ```typescript
-invokeCommand("get_topology_summary", {})
-// Returns: TopologySummary
+shapeResult.face_count;   // number
+shapeResult.edge_count;   // number
+shapeResult.is_valid;     // boolean
+shapeResult.is_watertight;// boolean
+shapeResult.topology;     // TopologyEvidence
 ```
 
-### TopologySummary
-
 ```typescript
-interface TopologySummary {
-  face_count: number;
-  edge_count: number;
-  vertex_count: number;
-  shell_count: number;
-  is_closed: boolean;
-  is_manifold: boolean;
+interface TopologyEvidence {
+  edge_incidence_checked: boolean;
   boundary_edge_count: number;
   non_manifold_edge_count: number;
+  invalid_reference_count: number;
+  closed_shell: boolean;
+  orientation_consistency: string;
 }
 ```
+
+### Kernel topology digest (Rust)
+
+For a persisted, machine-comparable digest, the kernel computes a summary over
+stable topology descriptors (reproducible across processes and machines):
+
+```rust
+// crates/kernel/src/geometry/mod.rs
+let summary = geometry::topology_summary(&shape_data); // DerivedTopologySummary
+let digest: String = summary.topology_digest;           // hex digest
+```
+
+See [Kernel Interfaces](/help/api/kernel-interfaces).
 
 ## Related Articles
 
@@ -518,14 +534,3 @@ interface TopologySummary {
 - [Inspecting Geometry](/help/tutorials/inspecting-geometry) — Topology inspection workflow
 - [Assembly Model](/help/concepts/assembly) — Multi-body topology management
 - [FEA Meshing](/help/concepts/fea-meshing) — Topology-to-mesh conversion
-
-## Media Placeholders
-
-- `topology-hierarchy.png` — The Shape→Solid→Shell→Face→Edge→Vertex hierarchy
-- `topology-box.png` — Box topology with labeled faces and edges
-- `topology-cylinder.png` — Cylinder topology showing the seam
-- `topology-fillet-before-after.png` — Topology change after fillet
-- `topology-boolean.png` — Topology change after boolean subtract
-- `topology-open-shell.png` — Example of an open shell with boundary edges
-- `topology-euler-characteristic.png` — Euler characteristic for sphere, torus, double torus
-- `topology-wire-orientation.png` — Wire direction (CCW outer, CW inner) illustration

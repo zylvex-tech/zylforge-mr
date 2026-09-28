@@ -43,8 +43,25 @@ export type BooleanKind = "union" | "subtract" | "intersect";
 
 /** The modelling operations, matching the Rust `PlannedOperation` variants. */
 export type ModellingOperation =
-  | { op: "extrude_profile"; profile: ProfileValue; vector_mm: Point3 }
+  /**
+   * `plane_feature` (CAD-013) names the work plane the profile was drawn on.
+   * When present the `profile` sent here is PLANE-LOCAL (2D sketch
+   * coordinates) and the kernel bakes it onto that plane when the operation is
+   * planned — the approved, executed and persisted geometry are then all in
+   * model space. Absent, the profile is already model coordinates, which is
+   * every operation written before CAD-013.
+   */
+  | { op: "extrude_profile"; profile: ProfileValue; vector_mm: Point3; plane_feature?: string }
   | { op: "boolean_active"; kind: BooleanKind; tool_feature: string }
+  /** A profile-bound material removal from one persisted target feature. */
+  | {
+      op: "cut_extrude";
+      target_feature: string;
+      profile: ProfileValue;
+      vector_mm: Point3;
+      /** CAD-013: see `extrude_profile.plane_feature`. */
+      plane_feature?: string;
+    }
   | { op: "fillet_active"; radius_mm: number; edges: EdgeSetValue }
   | { op: "chamfer_active"; distance_mm: number; edges: EdgeSetValue }
   | { op: "loft_active"; sections: ProfileValue[]; ruled: boolean }
@@ -56,13 +73,50 @@ export type ModellingOperation =
       axis_direction: Point3;
       angle_rad: number;
     }
+  /** The revolve counterpart of `cut_extrude`: revolve the profile, subtract from one named target. */
+  | {
+      op: "revolve_cut";
+      target_feature: string;
+      profile: ProfileValue;
+      axis_origin: Point3;
+      axis_direction: Point3;
+      angle_rad: number;
+    }
   // Tier 1 modelling operations
-  | { op: "hole_active"; position: Point3; direction: Point3; radius_mm: number; depth_mm: number }
+  | {
+      op: "hole_active";
+      position: Point3;
+      direction: Point3;
+      radius_mm: number;
+      depth_mm: number;
+      /** Ignore `depth_mm`; the kernel derives the tool depth from the target body so the hole exits the far side. */
+      through_all?: boolean;
+    }
   | { op: "shell_active"; thickness_mm: number; open_face_ids: number[] }
   | { op: "rect_pattern_active"; direction_1: Point3; count_1: number; spacing_1_mm: number; direction_2?: Point3; count_2?: number; spacing_2_mm?: number }
   | { op: "circ_pattern_active"; axis_origin: Point3; axis_direction: Point3; count: number; angle_rad: number }
-  | { op: "mirror_active"; plane_origin: Point3; plane_normal: Point3 }
-  | { op: "create_work_plane"; origin: Point3; normal: Point3 }
+  | {
+      op: "mirror_active";
+      plane_origin: Point3;
+      plane_normal: Point3;
+      /** CAD-013: when set, the plane coordinates were resolved from this work plane's frame. */
+      plane_feature?: string;
+    }
+  | {
+      /**
+       * CAD-013: an offset plane also carries the signed `offset_mm` it sits at
+       * and the `support_plane` it is measured from (absent = the base XY
+       * plane). Both are absent for a free-form plane, which is what every
+       * pre-CAD-013 operation holds. The kernel derives `origin`/`normal` from
+       * them and re-derives them on every regeneration, so what the user sees
+       * is checked rather than trusted.
+       */
+      op: "create_work_plane";
+      origin: Point3;
+      normal: Point3;
+      offset_mm?: number;
+      support_plane?: string;
+    }
   | { op: "create_work_axis"; origin: Point3; direction: Point3 }
   // Tier 2 modelling operations
   | { op: "create_sphere"; r_mm: number }
@@ -81,6 +135,50 @@ function isFiniteNumber(value: unknown): value is number {
 
 function isPoint3(value: unknown): value is Point3 {
   return Array.isArray(value) && value.length === 3 && value.every(isFiniteNumber);
+}
+
+/**
+ * The attachment half of CAD-013: a profile may name a work plane, and the
+ * kernel refuses an empty name the same way it refuses a dangling reference —
+ * an attachment that says nothing must not be written as if it said something.
+ */
+function validatePlaneAttachment(planeFeature: string | undefined): string[] {
+  if (planeFeature === undefined) return [];
+  if (typeof planeFeature !== "string" || planeFeature.trim() === "") {
+    return ["Choose a work plane to draw on, or clear the plane to draw in model space."];
+  }
+  return [];
+}
+
+/**
+ * The derivation half of CAD-013, mirroring the kernel's refusal rules so the
+ * panel can explain the problem before an IPC round-trip: an offset without a
+ * finite value, a support without an offset, or an offset with neither support
+ * recorded nor a base plane to fall back to.
+ */
+function validateOffsetDerivation(operation: {
+  offset_mm?: number;
+  support_plane?: string;
+}): string[] {
+  const problems: string[] = [];
+  const hasOffset = operation.offset_mm !== undefined;
+  const hasSupport = operation.support_plane !== undefined;
+
+  if (hasSupport && !hasOffset) {
+    problems.push(
+      "A work plane measured from another plane also needs the offset it sits at.",
+    );
+  }
+  if (hasOffset && !isFiniteNumber(operation.offset_mm)) {
+    problems.push("The offset must be a finite number of millimetres.");
+  }
+  if (hasSupport) {
+    const support = operation.support_plane;
+    if (typeof support !== "string" || support.trim() === "") {
+      problems.push("Choose the plane this offset is measured from.");
+    }
+  }
+  return problems;
 }
 
 /**
@@ -103,12 +201,29 @@ export function validateModellingOperation(operation: ModellingOperation): strin
           problems.push("The extrusion distance must be at least 0.01 mm.");
         }
       }
+      problems.push(...validatePlaneAttachment(operation.plane_feature));
       break;
     }
     case "boolean_active": {
       if (operation.tool_feature.trim() === "") {
         problems.push("Choose the feature whose body is used as the cutting tool.");
       }
+      break;
+    }
+    case "cut_extrude": {
+      if (operation.target_feature.trim() === "") {
+        problems.push("Choose the target feature whose body receives the cut.");
+      }
+      problems.push(...validateProfile(operation.profile));
+      if (!isPoint3(operation.vector_mm)) {
+        problems.push("The cut direction needs three finite numbers.");
+      } else {
+        const [x, y, z] = operation.vector_mm;
+        if (Math.sqrt(x * x + y * y + z * z) < 0.01) {
+          problems.push("The cut depth must be at least 0.01 mm.");
+        }
+      }
+      problems.push(...validatePlaneAttachment(operation.plane_feature));
       break;
     }
     case "fillet_active":
@@ -163,6 +278,28 @@ export function validateModellingOperation(operation: ModellingOperation): strin
       }
       break;
     }
+    case "revolve_cut": {
+      if (typeof operation.target_feature !== "string" || operation.target_feature.trim() === "") {
+        problems.push("A revolve-cut must name the target body feature it cuts.");
+      }
+      problems.push(...validateProfile(operation.profile));
+      if (!isPoint3(operation.axis_origin)) {
+        problems.push("The axis origin needs three finite coordinates.");
+      }
+      if (!isPoint3(operation.axis_direction)) {
+        problems.push("The axis direction needs three finite numbers.");
+      } else {
+        const [dx, dy, dz] = operation.axis_direction;
+        const length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (length < 0.01) {
+          problems.push("The axis direction must not be zero-length.");
+        }
+      }
+      if (!isFiniteNumber(operation.angle_rad) || operation.angle_rad <= 0) {
+        problems.push("The revolve-cut angle must be a positive number (in radians).");
+      }
+      break;
+    }
     // Tier 1 modelling operations validation
     case "hole_active": {
       if (!isPoint3(operation.position)) {
@@ -179,7 +316,9 @@ export function validateModellingOperation(operation: ModellingOperation): strin
       if (!isFiniteNumber(operation.radius_mm) || operation.radius_mm <= 0) {
         problems.push("The hole radius must be a positive number.");
       }
-      if (!isFiniteNumber(operation.depth_mm) || operation.depth_mm <= 0) {
+      // Depth is only consumed by a blind hole; through-all derives it from
+      // the target body on the kernel side.
+      if (!operation.through_all && (!isFiniteNumber(operation.depth_mm) || operation.depth_mm <= 0)) {
         problems.push("The hole depth must be a positive number.");
       }
       break;
@@ -255,6 +394,7 @@ export function validateModellingOperation(operation: ModellingOperation): strin
           problems.push("The mirror plane normal must not be zero-length.");
         }
       }
+      problems.push(...validatePlaneAttachment(operation.plane_feature));
       break;
     }
     case "create_work_plane": {
@@ -269,6 +409,7 @@ export function validateModellingOperation(operation: ModellingOperation): strin
           problems.push("The work plane normal must not be zero-length.");
         }
       }
+      problems.push(...validateOffsetDerivation(operation));
       break;
     }
     case "create_work_axis": {
@@ -500,6 +641,142 @@ export function splineProfile(
   return { profile: "spline", control_points_mm: controlPointsMm, degree };
 }
 
+/**
+ * The outcome of turning a sketch into an extrusion profile.
+ *
+ * Deliberately a result, not an exception: the modelling panel validates on
+ * every render, so a malformed sketch must surface as an honest problem string
+ * that disables the Plan button — never as a thrown error that crashes render.
+ */
+export type SketchProfileResult =
+  | { ok: true; profile: ProfileValue }
+  | { ok: false; problems: string[] };
+
+type SketchDocLike = import("../components/engineering/SketchCanvas").SketchDocument;
+
+/**
+ * Convert a SketchDocument into a ProfileValue the kernel can extrude.
+ *
+ * Contract (mirroring the kernel's own profile rules):
+ * - The sketch lies in the XY plane at Z=0; its metadata units are mm.
+ * - A line-only sketch must form ONE simple closed loop: every point it touches
+ *   has exactly two incident line segments — no open ends, no branches, no
+ *   second loop. The returned polygon does NOT repeat the first point: the
+ *   kernel closes the loop itself and `validateProfile` refuses an explicit
+ *   closure, so repeating it here would make every sketch extrusion fail.
+ * - A sketch that is exactly one circle becomes a circle profile.
+ * - Anything else (arcs, splines, line+circle mixes) is refused BY NAME rather
+ *   than silently dropped — an honest limitation, not a hidden truncation.
+ */
+export function sketchToProfile(doc: SketchDocLike | null | undefined): SketchProfileResult {
+  const fail = (...problems: string[]): SketchProfileResult => ({ ok: false, problems });
+
+  if (!doc) {
+    return fail("No sketch is loaded — draw one at /app/engineering/sketch first.");
+  }
+  if (!Array.isArray(doc.segments) || doc.segments.length === 0) {
+    return fail("The sketch is empty — draw a closed outline before extruding it.");
+  }
+
+  const pointById = new Map(doc.points.map((p) => [p.id, p]));
+  const lines = doc.segments.filter((s) => s.type === "line");
+  const nonLines = doc.segments.filter((s) => s.type !== "line");
+
+  if (nonLines.length > 0) {
+    // A lone circle is a first-class kernel profile; every other combination is named.
+    if (doc.segments.length === 1 && nonLines[0].type === "circle") {
+      const circle = nonLines[0];
+      const center = pointById.get(circle.center);
+      if (!center) return fail("The circle's centre point is missing from the sketch.");
+      if (!Number.isFinite(center.x) || !Number.isFinite(center.y)) {
+        return fail("The circle centre needs finite coordinates before it can reach the kernel.");
+      }
+      return {
+        ok: true,
+        profile: {
+          profile: "circle",
+          r_mm: circle.radius,
+          normal: [0, 0, 1],
+          center_mm: [center.x, center.y, 0],
+        },
+      };
+    }
+    const kinds = Array.from(new Set(nonLines.map((s) => s.type))).join(", ");
+    if (lines.length === 0) {
+      return fail(`This sketch holds only ${kinds} geometry — extrusion accepts a line-only closed loop or a single circle.`);
+    }
+    return fail(`This sketch mixes lines with ${kinds} geometry — only a line-only closed loop or a single circle can be extruded yet.`);
+  }
+
+  if (lines.length < MIN_PROFILE_POINTS) {
+    return fail(`A closed profile needs at least ${MIN_PROFILE_POINTS} line segments.`);
+  }
+
+  // Validate endpoints and build the point → incident-segments adjacency map.
+  const adjacency = new Map<string, string[]>();
+  const segById = new Map(lines.map((s) => [s.id, s]));
+  for (const seg of lines) {
+    if (seg.p1 === seg.p2) {
+      return fail(`Line segment ${seg.id} starts and ends at the same point.`);
+    }
+    for (const endpoint of [seg.p1, seg.p2]) {
+      const point = pointById.get(endpoint);
+      if (!point) return fail(`Line segment ${seg.id} references a point that is not in the sketch.`);
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+        return fail(`Point ${endpoint} needs finite coordinates before it can reach the kernel.`);
+      }
+      const incident = adjacency.get(endpoint);
+      if (incident) incident.push(seg.id);
+      else adjacency.set(endpoint, [seg.id]);
+    }
+  }
+
+  // A simple closed loop touches every point it uses exactly twice.
+  for (const [pointId, incident] of adjacency) {
+    if (incident.length === 1) {
+      return fail(`The outline is open at point ${pointId} — the line segments must form one closed loop.`);
+    }
+    if (incident.length > 2) {
+      return fail(`Line segments branch at point ${pointId} — extrusion needs a single closed loop.`);
+    }
+  }
+
+  // Walk the loop; the degree check above guarantees a step is always available
+  // until the walk returns to the start.
+  const start = lines[0].p1;
+  const loopIds: string[] = [start];
+  const usedSegments = new Set<string>();
+  let current = start;
+  while (usedSegments.size < lines.length) {
+    const nextSegmentId = adjacency.get(current)!.find((id) => !usedSegments.has(id));
+    if (nextSegmentId === undefined) break;
+    usedSegments.add(nextSegmentId);
+    const seg = segById.get(nextSegmentId)!;
+    current = seg.p1 === current ? seg.p2 : seg.p1;
+    if (current === start) break;
+    loopIds.push(current);
+  }
+
+  if (usedSegments.size !== lines.length) {
+    return fail("The sketch holds more than one separate loop — extrude one closed loop at a time.");
+  }
+  if (loopIds.length < MIN_PROFILE_POINTS) {
+    return fail(`A closed profile needs at least ${MIN_PROFILE_POINTS} distinct points.`);
+  }
+
+  return {
+    ok: true,
+    profile: {
+      profile: "polygon",
+      // The first point is deliberately NOT repeated: the kernel closes the loop.
+      points_mm: loopIds.map((id) => {
+        const p = pointById.get(id)!;
+        return [p.x, p.y, 0] as Point3;
+      }),
+    },
+  };
+}
+
 /** "The edges lying on this Z plane" — how a top or bottom face is selected. */
 export function edgesAtZ(zMm: number, tolMm = 1e-6): EdgeSetValue {
   return { edges: "at_z", z_mm: zMm, tol_mm: tolMm };
@@ -510,17 +787,20 @@ export function edgesAtZ(zMm: number, tolMm = 1e-6): EdgeSetValue {
  * IPC) to the `ModellingOperation["op"]` discriminator. Names the kernel doesn't
  * recognise are silently dropped — the list is a filter, not a validator.
  */
-const NAME_TO_OP: Record<string, ModellingOperation["op"]> = {
+/** Exported (D-07): the kernel's 26 `operation_name` strings → panel op ids. */
+export const NAME_TO_OP: Record<string, ModellingOperation["op"]> = {
   Box: "extrude_profile",
   Cylinder: "extrude_profile",
   Extrude: "extrude_profile",
   Translate: "translate_active" as ModellingOperation["op"],
   Boolean: "boolean_active",
+  "Cut Extrude": "cut_extrude",
   Fillet: "fillet_active",
   Chamfer: "chamfer_active",
   Loft: "loft_active",
   Sweep: "sweep_active",
   Revolve: "revolve_active",
+  "Revolve Cut": "revolve_cut",
   // Tier 1 modelling operations
   Hole: "hole_active",
   Shell: "shell_active",

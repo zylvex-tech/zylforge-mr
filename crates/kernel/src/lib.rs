@@ -25,10 +25,12 @@ pub mod plan;
 pub mod release;
 pub mod sketch;
 pub mod sync;
+pub mod telemetry;
 pub mod topopt;
 
 pub use decision::log::DecisionLog;
 pub use error::{KernelError, KernelResult};
+pub use telemetry::{Event, EventType};
 
 /// Initialize kernel with logging
 pub fn init() -> KernelResult<()> {

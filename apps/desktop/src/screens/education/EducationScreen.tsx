@@ -3,6 +3,12 @@ import { useLocation, Link } from "react-router-dom";
 import DomainScreen from "../../components/screens/DomainScreen";
 import { EDUCATION_SCREENS, EDUCATION_GROUPS } from "./educationScreens";
 import { LEARNING_MODULES } from "../../domain/learningModules";
+import MyProgressPanel from "../../components/education/MyProgressPanel";
+import CourseManagementPanel from "../../components/education/CourseManagementPanel";
+import LessonBuilderPanel from "../../components/education/LessonBuilderPanel";
+import StudentAssignmentsPanel from "../../components/education/StudentAssignmentsPanel";
+import FeaValidationReportPanel from "../../components/education/FeaValidationReportPanel";
+import AssignmentsBoardPanel from "../../components/institution/AssignmentsBoardPanel";
 import {
   BADGE_LABELS,
   summarizeCompletion,
@@ -14,6 +20,24 @@ import {
 // registered screen renders that screen; a group-hub route renders that group's
 // landing view. Every capability is honestly labelled (LIVE / COMING ONLINE /
 // PLANNED / FUTURE / NOT CONNECTED) and no backend is fabricated.
+//
+// Screens whose functionality is real render their working panel as children
+// of the registry-driven DomainScreen (below), so the capability label and the
+// surface behind it always agree.
+
+const SCREEN_CHILDREN: Record<string, React.ReactNode> = {
+  "EDU-003": <MyProgressPanel />,
+  "EDU-005": <StudentAssignmentsPanel />,
+  // Course Management hosts the lecturer's assignment board (create + status).
+  "EDU-008": (
+    <>
+      <CourseManagementPanel />
+      <AssignmentsBoardPanel />
+    </>
+  ),
+  "EDU-009": <LessonBuilderPanel />,
+  "EDU-016": <FeaValidationReportPanel />,
+};
 
 const GROUP_LANDING_ROUTES: Record<string, string> = {
   "education-home": "/app/education",
@@ -190,6 +214,7 @@ function EducationScreen() {
         connected={match.status === "live"}
         capabilities={match.capabilities.map((c) => ({ ...c }))}
       >
+        {SCREEN_CHILDREN[match.id]}
         <div className="screen-cluster-nav" aria-label="Related education screens">
           {EDUCATION_SCREENS.filter((s) => s.group === match.group).map((s) => (
             <Link

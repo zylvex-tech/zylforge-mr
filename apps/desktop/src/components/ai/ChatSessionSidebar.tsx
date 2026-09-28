@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSessionStore, type ChatSessionMeta } from "../../domain/ai/sessionStore";
+import { useChatStore } from "../../domain/ai/chatStore";
 
 interface ChatSessionSidebarProps {
   onExportSession?: (sessionId: string, format: "markdown" | "json") => void;
@@ -12,8 +13,33 @@ export default function ChatSessionSidebar({ onExportSession }: ChatSessionSideb
   const [editTitle, setEditTitle] = useState("");
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
 
+  // D-03: the index lives in localStorage; without this hydrate the sidebar
+  // always opened on "No chats yet" while a real thread was on screen.
+  // (loadSessions keeps a still-valid active id, so re-opening is safe.)
+  useEffect(() => {
+    useSessionStore.getState().loadSessions();
+  }, []);
+
+  /** Highlight the row AND switch the displayed thread — never one without the other. */
+  function openSession(id: string) {
+    setActiveSession(id);
+    useChatStore.getState().switchSession(id);
+  }
+
   function handleNewChat() {
-    createSession();
+    // Don't stack empty "New chat" rows: if the current session was never
+    // written to, reusing it keeps the list meaningful.
+    const sessionsState = useSessionStore.getState();
+    const current = sessionsState.activeSessionId
+      ? sessionsState.sessions.find((s) => s.id === sessionsState.activeSessionId)
+      : undefined;
+    const threadEmpty = useChatStore.getState().messages.length === 0;
+    if (current && current.messageCount === 0 && threadEmpty) {
+      openSession(current.id);
+      return;
+    }
+    const id = createSession();
+    openSession(id);
   }
 
   function handleRename(session: ChatSessionMeta) {
@@ -28,7 +54,22 @@ export default function ChatSessionSidebar({ onExportSession }: ChatSessionSideb
   }
 
   function handleDelete(id: string) {
+    const chat = useChatStore.getState();
+    const deletingDisplayedThread = chat.activeSessionId === id;
     deleteSession(id);
+    if (deletingDisplayedThread) {
+      // Keep list == highlight == thread: move to the next surviving session,
+      // or clear to an honest empty thread when none remain.
+      const remaining = useSessionStore.getState();
+      if (
+        remaining.activeSessionId &&
+        remaining.sessions.some((s) => s.id === remaining.activeSessionId)
+      ) {
+        chat.switchSession(remaining.activeSessionId);
+      } else {
+        chat.detachSession();
+      }
+    }
     setMenuOpen(null);
   }
 
@@ -83,12 +124,13 @@ export default function ChatSessionSidebar({ onExportSession }: ChatSessionSideb
           <li
             key={s.id}
             className={`session-item ${s.id === activeSessionId ? "active" : ""}`}
-            onClick={() => setActiveSession(s.id)}
+            onClick={() => openSession(s.id)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") setActiveSession(s.id);
+              if (e.key === "Enter") openSession(s.id);
             }}
             role="button"
             tabIndex={0}
+            aria-current={s.id === activeSessionId ? "true" : undefined}
           >
             <div className="session-item-main">
               {editingId === s.id ? (

@@ -39,9 +39,11 @@ In ZylForge, you can capture design intent in two ways:
 
 ### Project Notes
 
-Go to **File → Project Notes** and enter the design intent as free-form text. This
-text is stored in the project's `zylforge.toml` file and is included in the release
-certificate.
+The project file (`.zylforge.json`) has no free-form notes field today — its
+envelope is fixed (ids, timestamps, native model, viewport, history,
+measurements, validation). Keep design-intent prose in your own files next to
+the project, or capture it structurally with the AI assistant (below). The
+release certificate attests to geometry authenticity only.
 
 ### AI-Assisted Intent
 
@@ -320,17 +322,3 @@ that no one can modify the history without detection.
 - [Exporting Tutorial](/help/tutorials/exporting)
 - [AI Workflows](/help/tutorials/ai-workflows)
 - [Parametric Design](/help/tutorials/parametric)
-
-## Media Placeholders
-
-- `workflow-overview.png` — Workflow phases diagram
-- `workflow-design-intent.png` — Design intent capture dialog
-- `workflow-modelling-loop.png` — Modelling loop flowchart
-- `workflow-l-bracket-1.png` — L-bracket base plate
-- `workflow-l-bracket-2.png` — L-bracket with vertical arm
-- `workflow-l-bracket-3.png` — L-bracket after boolean union
-- `workflow-l-bracket-4.png` — L-bracket with fillet
-- `workflow-l-bracket-5.png` — L-bracket with mounting holes
-- `workflow-validation.png` — Validation results for L-bracket
-- `workflow-release.png` — Release certificate for L-bracket
-- `workflow-iteration.png` — Iteration workflow diagram

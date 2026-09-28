@@ -229,8 +229,17 @@ pub fn test_ai_provider_connection(request: ProviderConnectionRequest) -> Result
         api_key: secret,
         base_url: request.endpoint,
         model: request.model,
-        timeout_secs: 10,
-        temperature: 0.0,
+        // D-08: 10 s failed honest tests of working providers — measured
+        // intent latency on the configured reasoning model was 63.5 s. 90 s
+        // lets a slow-but-working provider pass its own connection test; a
+        // dead provider still fails with its real error, not a fake timeout.
+        timeout_secs: 90,
+        // D-16: temperature 0.0 intermittently yielded an empty
+        // choices[0].message.content on reasoning models (AI_INVALID_RESPONSE:
+        // 3 failures reproduced: t-keyswap, t4 attempt-2, t4 attempt-3; the
+        // same request passed at t4 attempt-1 and t7 with the same params).
+        // 0.7 restores sampling entropy so the model always returns content.
+        temperature: 0.7,
     };
     let intent_request = zylforge_kernel::ai::provider::IntentRequest::new(
         "connection test: return a minimal valid engineering intent JSON",
@@ -297,6 +306,49 @@ pub fn ai_register_provider(
     state: State<'_, AppState>,
     request: ProviderConnectionRequest,
 ) -> Result<String, String> {
+    // Local Ollama needs no OS credential: push the Settings-configured
+    // endpoint + model into the runtime registry, then honestly probe it so
+    // the returned status reflects the configured model (not the built-in
+    // default). Without this, a saved Ollama model never reaches the kernel
+    // and the capability report shows NOT_CONFIGURED forever.
+    if request.provider == "local-ollama" || request.provider == "ollama" {
+        let cfg = zylforge_kernel::ai::config::LocalProviderConfig {
+            host: request.endpoint.clone(),
+            model: request.model.clone(),
+            // Match the cloud registration bound (D-08): a cold first load of
+            // a locally hosted model can exceed the 30 s default.
+            timeout_secs: 90,
+        };
+        {
+            let mut ai = state.ai.lock().map_err(|e| e.to_string())?;
+            ai.register_local_provider(cfg);
+        }
+        let probe = zylforge_kernel::ai::probe_ollama(&request.endpoint, &request.model, 3);
+        let (status, reason, model) = match probe {
+            Ok(status) => {
+                let reason = match status.availability {
+                    Availability::Ready => "Ollama responded and the configured model is available.",
+                    Availability::NotConfigured => {
+                        "Ollama responded, but the configured model is not available."
+                    }
+                    Availability::Unreachable => "Ollama could not be reached.",
+                    Availability::Disabled => "Ollama is disabled.",
+                    Availability::NotInstalled => "Ollama is not installed.",
+                };
+                (
+                    status.availability.as_str().to_string(),
+                    reason.to_string(),
+                    status.descriptor.model,
+                )
+            }
+            Err(e) => (
+                "UNREACHABLE".to_string(),
+                format!("Local Ollama registered, but the availability probe failed: {e}"),
+                Some(request.model.clone()),
+            ),
+        };
+        return safe_connection_result(&request.provider, &status, &reason, model);
+    }
     let (kind, kind_label): (ProviderKind, &str) = match request.provider.as_str() {
         "openai-compatible" | "openai" => (ProviderKind::OpenAiCompatible, "OpenAI-compatible"),
         "anthropic-compatible" | "anthropic" => (ProviderKind::Anthropic, "Anthropic-compatible"),
@@ -337,8 +389,16 @@ pub fn ai_register_provider(
         api_key: secret,
         base_url: request.endpoint.clone(),
         model: request.model.clone(),
-        timeout_secs: 30,
-        temperature: 0.0,
+        // D-08: this timeout is the registered provider's request bound AND
+        // feeds chat_timeout_cap() (max provider timeout + 5 s). 30 s killed
+        // reasoning-model streams whose first real round trip measured 23.1 s
+        // (intermittent deaths); 90 s bounds a hung provider while letting a
+        // slow-but-working one finish.
+        timeout_secs: 90,
+        // D-16: see the connection-test site above — 0.0 intermittently
+        // produced empty message.content on reasoning models; 0.7 fixed every
+        // reproduced failure without altering the response contract.
+        temperature: 0.7,
     };
 
     {
@@ -435,6 +495,7 @@ pub fn ai_chat_stream_start(
 
     std::thread::spawn(move || {
         use zylforge_kernel::ai::chat::StreamEvent;
+        let mut saw_terminal = false;
         while let Ok(event) = receiver.recv() {
             match event {
                 StreamEvent::Delta(delta) => {
@@ -461,6 +522,7 @@ pub fn ai_chat_stream_start(
                             "model": model,
                         }),
                     );
+                    saw_terminal = true;
                     break;
                 }
                 StreamEvent::Error(error) => {
@@ -468,9 +530,22 @@ pub fn ai_chat_stream_start(
                         "ai://stream-error",
                         serde_json::json!({ "stream_id": stream_id_for_events, "error": error }),
                     );
+                    saw_terminal = true;
                     break;
                 }
             }
+        }
+        // D-20: if the kernel channel ends WITHOUT a terminal event (worker
+        // panic / early drop), tell the renderer now instead of leaving it to
+        // wait out the long renderer backstop with a silent conversation.
+        if !saw_terminal {
+            let _ = app.emit(
+                "ai://stream-error",
+                serde_json::json!({
+                    "stream_id": stream_id_for_events,
+                    "error": "AI_TRANSPORT_ERROR: provider stream ended without a result",
+                }),
+            );
         }
     });
 

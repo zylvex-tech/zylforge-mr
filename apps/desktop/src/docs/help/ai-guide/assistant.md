@@ -72,7 +72,7 @@ Press `Ctrl+Space` or click the AI icon in the bottom-right corner.
 
 ## Tool Calling
 
-The AI has 10 engineering tools. Each tool call requires your approval.
+The AI has 26 engineering tools. Each tool call requires your approval.
 
 ## Best Practices
 
@@ -88,9 +88,3 @@ The AI has 10 engineering tools. Each tool call requires your approval.
 - [AI Actions](/help/ai-guide/actions)
 - [AI Workflows](/help/ai-guide/workflows)
 - [AI Context](/help/ai-guide/context)
-
-## Media Placeholders
-
-- `ai-assistant-chat.png` — AI chat interface
-- `ai-assistant-tools.png` — Available tools
-- `ai-assistant-approval.png` — Approval workflow

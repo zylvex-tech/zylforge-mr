@@ -14,7 +14,9 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::ai::chat::{ChatProviderReply, ChatRequest};
+use crate::ai::chat::{
+    openai_messages_json, split_system_messages, ChatProviderReply, ChatRequest,
+};
 use crate::ai::config::CloudProviderConfig;
 use crate::ai::error::AiError;
 use crate::ai::provider::{
@@ -202,11 +204,9 @@ impl AiProvider for OpenAiCompatibleProvider {
         let body = json!({
             "model": model,
             "temperature": request.temperature,
-            "messages": request
-                .messages
-                .iter()
-                .map(|m| json!({ "role": m.role, "content": m.content }))
-                .collect::<Vec<_>>(),
+            // Per-turn wire form: plain string content for text-only turns,
+            // content parts with a data-URL image for turns carrying images.
+            "messages": openai_messages_json(request),
             "stream": false,
         })
         .to_string();
@@ -348,20 +348,8 @@ impl AiProvider for AnthropicProvider {
         let url = format!("{}/v1/messages", self.config.base_url.trim_end_matches('/'));
 
         // The Messages API rejects a "system" role inside `messages`; extract
-        // it to the top-level `system` field.
-        let system = request
-            .messages
-            .iter()
-            .filter(|m| m.role == "system")
-            .map(|m| m.content.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        let messages = request
-            .messages
-            .iter()
-            .filter(|m| m.role != "system")
-            .map(|m| json!({ "role": m.role, "content": m.content }))
-            .collect::<Vec<_>>();
+        // it to the top-level `system` field (shared with the streaming path).
+        let (system, messages) = split_system_messages(request);
 
         let mut body = json!({
             "model": model,

@@ -26,10 +26,15 @@ pub mod capability;
 pub mod geometry_value;
 pub mod graph;
 pub mod parameter;
+pub mod persistence;
 pub mod provenance;
 pub mod reference;
 pub mod regenerate;
 pub mod serde_v3;
+pub mod workplane;
+
+#[cfg(test)]
+mod workplane_tests;
 
 pub use authoring::{author_feature, parameters_of_operation, AuthoredParameters, OriginWitness};
 pub use canonical::{canonical_json, model_definition_canonical, model_fingerprint};
@@ -225,6 +230,9 @@ pub enum FeatureKind {
     /// Boolean between two bodies. `Subtract` is how holes, pockets and slots
     /// exist at all.
     BooleanBody,
+    /// A bounded profile extrusion subtracted from an explicitly referenced body.
+    /// Regeneration performs a real OCCT extrusion followed by subtraction.
+    CutExtrude,
     /// Round selected edges.
     FilletEdges,
     /// Bevel selected edges.
@@ -235,6 +243,11 @@ pub enum FeatureKind {
     SweepPath,
     /// Revolve a profile around an axis by a given angle.
     RevolvePath,
+    /// Revolve a closed profile around an axis and subtract the tool from an
+    /// explicitly referenced target body. The revolve counterpart of CutExtrude:
+    /// regeneration performs a real OCCT revolve followed by subtraction against
+    /// the body the target feature produced.
+    RevolveCutPath,
     /// Drill a cylindrical hole through or into a body. Implemented as a
     /// positioned cylinder boolean-subtracted from the active body.
     HoleBody,
@@ -292,11 +305,16 @@ impl FeatureKind {
             FeatureKind::TranslateBody => Some("transform"),
             FeatureKind::ExtrudeProfile => Some("extrude"),
             FeatureKind::BooleanBody => Some("boolean"),
+            // A cut-extrude is a compound session sequence (extrude + boolean),
+            // rather than one worker RPC name.
+            FeatureKind::CutExtrude => None,
             FeatureKind::FilletEdges => Some("fillet"),
             FeatureKind::ChamferEdges => Some("chamfer"),
             FeatureKind::LoftSections => Some("loft"),
             FeatureKind::SweepPath => Some("sweep"),
             FeatureKind::RevolvePath => Some("revolve"),
+            // A revolve-cut is likewise compound: revolve + boolean.
+            FeatureKind::RevolveCutPath => None,
             FeatureKind::HoleBody => Some("hole"),
             FeatureKind::ShellBody => Some("shell"),
             FeatureKind::DraftAngle => Some("draft_angle"),
@@ -327,11 +345,13 @@ impl FeatureKind {
             FeatureKind::TranslateBody,
             FeatureKind::ExtrudeProfile,
             FeatureKind::BooleanBody,
+            FeatureKind::CutExtrude,
             FeatureKind::FilletEdges,
             FeatureKind::ChamferEdges,
             FeatureKind::LoftSections,
             FeatureKind::SweepPath,
             FeatureKind::RevolvePath,
+            FeatureKind::RevolveCutPath,
             FeatureKind::HoleBody,
             FeatureKind::ShellBody,
             FeatureKind::DraftAngle,
@@ -530,5 +550,9 @@ impl Project {
     }
 }
 
+#[cfg(test)]
+pub mod regen_kinds_tests;
+#[cfg(test)]
+pub mod history_tests;
 #[cfg(test)]
 pub mod tests;
