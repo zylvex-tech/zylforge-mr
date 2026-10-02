@@ -9,6 +9,12 @@ vi.mock("react-router-dom", () => ({
 import ApplicationMenu from "./ApplicationMenu";
 import { onCommand, useCommandBus } from "../domain/commandBus";
 
+const saveCurrentProjectMock = vi.fn();
+vi.mock("../domain/projectSave", () => ({
+  saveCurrentProject: (...args: unknown[]) => saveCurrentProjectMock(...args),
+}));
+saveCurrentProjectMock.mockResolvedValue(undefined);
+
 function openMenu(label: string) {
   fireEvent.click(screen.getByRole("button", { name: label }));
 }
@@ -49,10 +55,14 @@ describe("ApplicationMenu — Command Palette item", () => {
 
     // Each item click closes the menu (it is not hover-locked), so the menu is
     // re-opened before every item — exactly how a user would drive it.
+    //
+    // D0 semantic change: Save is NO LONGER a navigation — File→Save and
+    // File→Save As… invoke the authoritative saveCurrentProject() directly
+    // (no routing, no DOM simulation). Save As is asserted in its own test
+    // below; here only the still-navigating workflows are checked.
     const fileWorkflows: Array<[RegExp, string]> = [
       [/^New Project/i, "/app/engineering/workbench?zf_action=new"],
       [/^Open Project/i, "/app/engineering/workbench?zf_action=open-project"],
-      [/^Save$/i, "/app/engineering/workbench?zf_action=save-project"],
       [/^Import/i, "/app/engineering/workbench?zf_action=import-step"],
       [/^Export/i, "/app/engineering/workbench?zf_action=export-step"],
     ];
@@ -65,10 +75,38 @@ describe("ApplicationMenu — Command Palette item", () => {
     expect(navigateMock.mock.calls).toEqual([
       ["/app/engineering/workbench?zf_action=new"],
       ["/app/engineering/workbench?zf_action=open-project"],
-      ["/app/engineering/workbench?zf_action=save-project"],
       ["/app/engineering/workbench?zf_action=import-step"],
       ["/app/engineering/workbench?zf_action=export-step"],
     ]);
+  });
+
+  it("invokes the authoritative save actions for Save and Save As…", () => {
+    // Save As is a command-kind item: it is DISABLED until a surface mounts a
+    // project:save-as handler (the workbench does). Simulate the mounted
+    // workbench exactly as the real app has it.
+    const off = onCommand("project:save-as", () => {});
+    render(<ApplicationMenu onOpenCommandPalette={() => {}} />);
+
+    openMenu("File");
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Save$/i }));
+    openMenu("File");
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Save As…/i }));
+
+    expect(saveCurrentProjectMock).toHaveBeenNthCalledWith(1, "current");
+    expect(saveCurrentProjectMock).toHaveBeenNthCalledWith(2, "saveAs");
+    // Save must never navigate — it acts, it does not move the user.
+    expect(navigateMock).not.toHaveBeenCalled();
+    off();
+  });
+
+  it("renders Save As… as disabled until a project:save-as handler is mounted (no silent no-op)", () => {
+    saveCurrentProjectMock.mockClear();
+    render(<ApplicationMenu onOpenCommandPalette={() => {}} />);
+    openMenu("File");
+    const item = screen.getByRole("menuitem", { name: /^Save As…/i });
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(item);
+    expect(saveCurrentProjectMock).not.toHaveBeenCalled();
   });
 });
 
