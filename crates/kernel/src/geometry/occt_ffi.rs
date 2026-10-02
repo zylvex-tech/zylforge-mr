@@ -2762,4 +2762,183 @@ mod tests {
         // Reaching this point proves the parent process survived.
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    // ---------------------------------------------------------------------------
+    // Wave C regression tests: fail-closed edge selection validation
+    // ---------------------------------------------------------------------------
+
+    /// Empty edge selection must fail with a clear error.
+    #[test]
+    fn empty_edge_selection_returns_error() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let error = cube
+            .fillet_edges(3.0, &EdgeSelection::Ids { ids: vec![] })
+            .expect_err("empty selection must fail")
+            .to_string();
+        assert!(error.contains("EDGE_SELECTION_EMPTY"), "got: {error}");
+    }
+
+    /// Nonexistent edge ids must fail with a clear error.
+    #[test]
+    fn nonexistent_edge_ids_returns_error() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let error = cube
+            .fillet_edges(
+                3.0,
+                &EdgeSelection::Ids {
+                    ids: vec![999999, 888888],
+                },
+            )
+            .expect_err("nonexistent ids must fail")
+            .to_string();
+        assert!(error.contains("EDGE_SELECTION_UNRESOLVED"), "got: {error}");
+    }
+
+    /// Valid + invalid mixed selection must fail with a clear error.
+    #[test]
+    fn mixed_valid_invalid_selection_returns_error() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let error = cube
+            .fillet_edges(
+                3.0,
+                &EdgeSelection::Ids {
+                    ids: vec![1, 2, 999999],
+                },
+            )
+            .expect_err("mixed selection must fail")
+            .to_string();
+        assert!(error.contains("EDGE_SELECTION_UNRESOLVED"), "got: {error}");
+    }
+
+    /// Geometrically impossible fillet (radius too large for geometry) must fail.
+    #[test]
+    fn impossible_fillet_radius_fails() {
+        let cube = OcctShape::make_box(10.0, 10.0, 10.0).expect("cube");
+        let error = cube
+            .fillet_edges(50.0, &EdgeSelection::All)
+            .expect_err("oversized radius must fail")
+            .to_string();
+        assert!(error.contains("BLEND_FAILED"), "got: {error}");
+        assert!(
+            error.contains("50"),
+            "the message must name the radius: {error}"
+        );
+    }
+
+    /// Zero radius must fail (not silently do nothing).
+    #[test]
+    fn zero_radius_fails() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let error = cube
+            .fillet_edges(0.0, &EdgeSelection::All)
+            .expect_err("zero radius must fail")
+            .to_string();
+        assert!(error.contains("BLEND_BELOW_MINIMUM"), "got: {error}");
+        assert!(
+            error.contains("0"),
+            "the message must name the offending radius: {error}"
+        );
+    }
+
+    /// Negative radius must fail.
+    #[test]
+    fn negative_radius_fails() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let error = cube
+            .fillet_edges(-1.0, &EdgeSelection::All)
+            .expect_err("negative radius must fail")
+            .to_string();
+        assert!(error.contains("BLEND_BELOW_MINIMUM"), "got: {error}");
+        assert!(
+            error.contains("-1"),
+            "the message must name the offending radius: {error}"
+        );
+    }
+
+    /// Excessive radius (beyond MAX_BLEND_MM) must fail.
+    #[test]
+    fn excessive_radius_fails() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let error = cube
+            .fillet_edges(MAX_BLEND_MM + 1.0, &EdgeSelection::All)
+            .expect_err("excessive radius must fail")
+            .to_string();
+        assert!(error.contains("BLEND_EXCEEDS_MAXIMUM"), "got: {error}");
+    }
+
+    /// Valid edge selection + valid radius must succeed.
+    #[test]
+    fn valid_edge_selection_succeeds() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let rounded = cube
+            .fillet_edges(3.0, &EdgeSelection::All)
+            .expect("valid selection must succeed");
+        assert!(
+            rounded.volume_mm3() < cube.volume_mm3(),
+            "rounding corners removes material: {} vs {}",
+            rounded.volume_mm3(),
+            cube.volume_mm3()
+        );
+        assert!(rounded.is_watertight());
+    }
+
+    /// AtZ selection with no matching edges must fail.
+    #[test]
+    fn atz_no_matching_edges_fails() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let error = cube
+            .fillet_edges(
+                3.0,
+                &EdgeSelection::AtZ {
+                    z_mm: 1000.0,
+                    tol_mm: 1e-6,
+                },
+            )
+            .expect_err("no matching edges must fail")
+            .to_string();
+        assert!(error.contains("EDGE_SELECTION_EMPTY"), "got: {error}");
+    }
+
+    /// Chamfer must also enforce fail-closed behavior.
+    #[test]
+    fn chamfer_empty_selection_fails() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let error = cube
+            .chamfer_edges(3.0, &EdgeSelection::Ids { ids: vec![] })
+            .expect_err("empty selection must fail")
+            .to_string();
+        assert!(error.contains("EDGE_SELECTION_EMPTY"), "got: {error}");
+    }
+
+    /// Chamfer with nonexistent ids must fail.
+    #[test]
+    fn chamfer_nonexistent_ids_fails() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let error = cube
+            .chamfer_edges(
+                3.0,
+                &EdgeSelection::Ids {
+                    ids: vec![999999, 888888],
+                },
+            )
+            .expect_err("nonexistent ids must fail")
+            .to_string();
+        assert!(error.contains("EDGE_SELECTION_UNRESOLVED"), "got: {error}");
+    }
+
+    /// Chamfer with valid selection must succeed.
+    #[test]
+    fn chamfer_valid_selection_succeeds() {
+        let cube = OcctShape::make_box(20.0, 20.0, 20.0).expect("cube");
+        let chamfered = cube
+            .chamfer_edges(3.0, &EdgeSelection::All)
+            .expect("valid selection must succeed");
+        assert!(
+            chamfered.volume_mm3() < cube.volume_mm3(),
+            "chamfering edges removes material: {} vs {}",
+            chamfered.volume_mm3(),
+            cube.volume_mm3()
+        );
+        assert!(chamfered.is_watertight());
+    }
 }

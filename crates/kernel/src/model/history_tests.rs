@@ -13,10 +13,10 @@
 //! regeneration), it never silently produces wrong geometry.
 
 use super::*;
+use crate::approval::ApprovalAuthority;
 use crate::model::parameter::resolve_role;
 use crate::model::regenerate::{build_plan, regenerate_model};
 use crate::model::serde_v3::{from_v3_document, to_v3_document};
-use crate::approval::ApprovalAuthority;
 
 fn lit(n: f64) -> ParameterValue {
     ParameterValue::literal(n)
@@ -103,10 +103,7 @@ fn history_model(plate_dz: f64) -> Model {
                 ("dx_mm", lit(0.0)),
                 ("dy_mm", lit(0.0)),
                 ("dz_mm", lit(5.0)),
-                (
-                    "plane_feature",
-                    ParameterValue::feature_ref(fid("f-plane")),
-                ),
+                ("plane_feature", ParameterValue::feature_ref(fid("f-plane"))),
             ],
         ),
         feature(
@@ -198,7 +195,10 @@ fn regeneration_is_deterministic_across_runs() {
     for axis in 0..3 {
         assert!((a.shape.center_mm[axis] - b.shape.center_mm[axis]).abs() < 1e-9);
     }
-    assert_eq!(a.topology_digest, b.topology_digest, "topology digest is stable");
+    assert_eq!(
+        a.topology_digest, b.topology_digest,
+        "topology digest is stable"
+    );
 }
 
 /// Suppressing the work plane BLOCKS the attached extrude — the dependency is
@@ -279,4 +279,139 @@ fn the_chain_survives_save_reopen_with_its_dependencies_intact() {
 
     // And the whole chain still plans after the reopen.
     build_plan(&reopened).expect("the reopened chain must plan");
+}
+
+// ---------------------------------------------------------------------------
+// Wave C torture tests: fan-out propagation and edit/regen cycle stability
+// ---------------------------------------------------------------------------
+
+fn pocket(id: &str, authored: usize, x0: f64, y0: f64, depth: f64) -> Feature {
+    feature(
+        id,
+        FeatureKind::CutExtrude,
+        authored,
+        &[
+            ("target", ParameterValue::feature_ref(fid("f-plate"))),
+            (
+                "profile",
+                ParameterValue::profile(crate::model::ProfileValue::Polygon {
+                    points_mm: vec![
+                        [x0, y0, 10.0],
+                        [x0 + 20.0, y0, 10.0],
+                        [x0 + 20.0, y0 + 20.0, 10.0],
+                        [x0, y0 + 20.0, 10.0],
+                    ],
+                }),
+            ),
+            ("dx_mm", lit(0.0)),
+            ("dy_mm", lit(0.0)),
+            ("dz_mm", lit(-depth)),
+        ],
+    )
+}
+
+/// A wide fan-out torture: FOUR cuts all target the same plate. Editing the
+/// plate height once must propagate to EVERY dependent — all five plate-derived
+/// bodies (the plate itself plus each cut result) grow by exactly the slab, and
+/// no cut may be blocked or silently skipped.
+#[test]
+fn a_wide_fan_of_dependents_all_replan_after_a_root_edit() {
+    let mut m = Model::new(ModelId::from_string("m-fan"));
+    m.features = vec![
+        feature(
+            "f-plate",
+            FeatureKind::ExtrudeProfile,
+            0,
+            &[
+                (
+                    "profile",
+                    ParameterValue::profile(crate::model::ProfileValue::Polygon {
+                        points_mm: vec![
+                            [0.0, 0.0, 0.0],
+                            [100.0, 0.0, 0.0],
+                            [100.0, 60.0, 0.0],
+                            [0.0, 60.0, 0.0],
+                        ],
+                    }),
+                ),
+                ("dx_mm", lit(0.0)),
+                ("dy_mm", lit(0.0)),
+                ("dz_mm", lit(10.0)),
+            ],
+        ),
+        pocket("f-cut-1", 1, 10.0, 10.0, 6.0),
+        pocket("f-cut-2", 2, 40.0, 10.0, 4.0),
+        pocket("f-cut-3", 3, 10.0, 35.0, 8.0),
+        pocket("f-cut-4", 4, 40.0, 35.0, 5.0),
+    ];
+
+    // Planner: the plate is first, every cut is present, nothing is blocked.
+    let plan = build_plan(&m).expect("the fan model must plan");
+    assert_eq!(
+        plan.order.first(),
+        Some(&fid("f-plate")),
+        "root must evaluate first"
+    );
+    assert!(
+        plan.blocked.is_empty(),
+        "fan-out must not block: {:?}",
+        plan.blocked
+    );
+    for cut in ["f-cut-1", "f-cut-2", "f-cut-3", "f-cut-4"] {
+        assert!(plan.order.contains(&fid(cut)), "{cut} must be in the order");
+    }
+
+    // Measured fan-out: total volume = 5 plate slabs − Σ pockets, and a root
+    // height edit of +10 mm adds FIVE slabs (1 plate + 4 cut results).
+    let before = regenerate(&m);
+    let plate10 = 100.0 * 60.0 * 10.0;
+    let pockets = 20.0 * 20.0 * (6.0 + 4.0 + 8.0 + 5.0);
+    assert!(
+        (total_volume(&before) - (5.0 * plate10 - pockets)).abs() < 1.0,
+        "fan-out total at plate height 10: got {}",
+        total_volume(&before)
+    );
+
+    let mut edited = m.clone();
+    for f in edited.features.iter_mut() {
+        if f.id.0 == "f-plate" {
+            f.parameters.insert("dz_mm".into(), lit(20.0));
+        }
+    }
+    let after = regenerate(&edited);
+    let delta = total_volume(&after) - total_volume(&before);
+    assert!(
+        (delta - 5.0 * 100.0 * 60.0 * 10.0).abs() < 1.0,
+        "a +10mm root edit must add exactly five slabs across the fan, got {delta}"
+    );
+}
+
+/// Interleaved edit/regen cycles must return EXACTLY to the fresh-model volume
+/// every time — no cumulative drift, no state leaking between regenerations.
+/// The repeated 10 mm measurement is taken twice, at the start and after two
+/// edit cycles away and back.
+#[test]
+fn repeated_edit_regen_cycles_return_exactly_to_the_fresh_volume() {
+    let plate = |dz: f64| 100.0 * 60.0 * dz;
+    let pad = 20.0 * 20.0 * 5.0;
+    let pocket_v = 20.0 * 20.0 * 6.0;
+    let expected = |dz: f64| plate(dz) + pad + (plate(dz) - pocket_v);
+
+    let first_at_10 = total_volume(&regenerate(&history_model(10.0)));
+    assert!((first_at_10 - expected(10.0)).abs() < 1.0);
+
+    for dz in [20.0, 15.0, 20.0, 10.0, 30.0, 10.0] {
+        let volume = total_volume(&regenerate(&history_model(dz)));
+        assert!(
+            (volume - expected(dz)).abs() < 1.0,
+            "regeneration at dz={dz} drifted: got {volume}, expected {}",
+            expected(dz)
+        );
+    }
+
+    let last_at_10 = total_volume(&regenerate(&history_model(10.0)));
+    assert!(
+        (first_at_10 - last_at_10).abs() < 1e-9,
+        "returning to dz=10 must reproduce the original volume exactly: {first_at_10} vs {last_at_10}"
+    );
 }
