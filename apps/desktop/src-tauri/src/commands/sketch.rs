@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
-use zylforge_kernel::sketch::{SketchCircle, SketchConstraint, SketchEdge, SketchPoint, SketchSolver};
+use zylforge_kernel::sketch::{
+    SketchCircle, SketchConstraint, SketchEdge, SketchPoint, SketchSolver,
+};
 
 /// Input for the sketch_solve IPC command.
 #[derive(Debug, Clone, Serialize, Deserialize)]

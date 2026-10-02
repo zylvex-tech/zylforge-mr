@@ -6,6 +6,9 @@ import { parseShapeResult, type ShapeResult } from "./engineering/geometry-contr
 import EngineeringViewport, { type ViewportHandle, type ViewportState } from "./engineering/EngineeringViewport";
 import ModellingPanel from "./engineering/ModellingPanel";
 import RecentProjects from "./RecentProjects";
+import FeatureHistoryPanel from "./engineering/FeatureHistoryPanel";
+import { notifyEngineeringStateChanged, useProjectStatusStore } from "../domain/projectStatus";
+import { registerProjectSaveHandler, saveCurrentProject } from "../domain/projectSave";
 import { onCommand } from "../domain/commandBus";
 import { buildNativeRecoverySnapshot, parseNativeRecoverySnapshots, type NativeRecoverySnapshot } from "../domain/nativeRecovery";
 import {
@@ -95,6 +98,8 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     const sampleBtn = $<HTMLButtonElement>("#sample-btn");
     const projectPathInput = $<HTMLInputElement>("#project-path");
     const saveProjectBtn = $<HTMLButtonElement>("#save-project-btn");
+    const saveAsProjectBtn = $<HTMLButtonElement>("#save-as-project-btn");
+    const saveStatusEl = $<HTMLSpanElement>("#save-status");
     const openProjectBtn = $<HTMLButtonElement>("#open-project-btn");
     const parseBtn = $<HTMLButtonElement>("#parse-btn");
     const uploadBtn = $<HTMLButtonElement>("#upload-btn");
@@ -159,7 +164,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       loadBtn.disabled = true;
       sampleBtn.disabled = true;
       sampleBtn.title = "The bundled sample can only be loaded from the ZylForge desktop app.";
-      saveProjectBtn.disabled = true;
+      saveProjectBtn.disabled = true; saveAsProjectBtn.disabled = true;
       openProjectBtn.disabled = true;
       saveProjectBtn.title = "Project files can only be saved from the ZylForge desktop app.";
       parseBtn.disabled = true;
@@ -186,6 +191,9 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     let currentProjectId: string | undefined;
     let currentProjectName: string | undefined;
     let currentProjectCreatedAt: string | undefined;
+    // D0: the path the project was last saved to / opened from. "Save Project"
+    // targets THIS path; "Save As" targets the path input, allowing a new file.
+    let currentProjectPath: string | null = null;
     let lastIntent: IntentResult | null = null;
     let pendingChangedSource: string | null = null;
     let pendingChangedProjectPath: string | null = null;
@@ -255,7 +263,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       }
       geometryBadges.replaceChildren();
       setBadge(geometryBadges, "Parsing…", "warn");
-      saveProjectBtn.disabled = true;
+      saveProjectBtn.disabled = true; saveAsProjectBtn.disabled = true;
       isNativeProject = false;
       opTiming.textContent = "";
       try {
@@ -266,7 +274,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         setLoadedShape(shape);
         publishLoadedShape(shape);
         projectPathInput.value = defaultProjectPath(path);
-        saveProjectBtn.disabled = false;
+        saveProjectBtn.disabled = false; saveAsProjectBtn.disabled = false;
         currentProjectId ??= crypto.randomUUID();
         currentProjectName ??= shape.source_file.replace(/\.(step|stp)$/i, "");
         currentProjectCreatedAt ??= new Date().toISOString();
@@ -312,7 +320,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         setViewportState(undefined);
         setCurrentSketch(null);
         setLoadedShape(null);
-        saveProjectBtn.disabled = true;
+        saveProjectBtn.disabled = true; saveAsProjectBtn.disabled = true;
         renderDfmEmpty();
         return false;
       }
@@ -331,7 +339,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       setCurrentSketch(null); // the bundled sample is not this session's sketch
       geometryBadges.replaceChildren();
       setBadge(geometryBadges, "Loading bundled sample…", "warn");
-      saveProjectBtn.disabled = true;
+      saveProjectBtn.disabled = true; saveAsProjectBtn.disabled = true;
       isNativeProject = false;
       opTiming.textContent = "";
       try {
@@ -360,7 +368,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         lastShape = null;
         lastSourcePath = null;
         setLoadedShape(null);
-        saveProjectBtn.disabled = true;
+        saveProjectBtn.disabled = true; saveAsProjectBtn.disabled = true;
         renderDfmEmpty();
         return false;
       }
@@ -388,7 +396,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       setCurrentSketch(null); // an upload starts a fresh, unsaved document
       geometryBadges.replaceChildren();
       setBadge(geometryBadges, `Uploading ${file.name}…`, "warn");
-      saveProjectBtn.disabled = true;
+      saveProjectBtn.disabled = true; saveAsProjectBtn.disabled = true;
       isNativeProject = false;
       opTiming.textContent = "";
       try {
@@ -419,34 +427,95 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         lastShape = null;
         lastSourcePath = null;
         setLoadedShape(null);
-        saveProjectBtn.disabled = true;
+        saveProjectBtn.disabled = true; saveAsProjectBtn.disabled = true;
         renderDfmEmpty();
         return false;
       }
     }
 
-    async function saveProject(): Promise<void> {
+    async function saveProject(saveAsMode = false): Promise<void> {
+      // D0: every terminal point reports to the VISIBLE save-status element —
+      // a failed save must never silently disappear.
+      const setSaveStatus = (text: string, level: "info" | "ok" | "warn" | "err" = "info"): void => {
+        if (saveStatusEl) {
+          saveStatusEl.textContent = text;
+          saveStatusEl.dataset.level = level;
+        }
+      };
       if (!isTauri) {
         log("save_project", "desktop runtime required; browser preview cannot write project files", "warn");
+        setSaveStatus("Save unavailable in browser preview", "warn");
         return;
       }
+      setSaveStatus("Saving…", "info");
+      log("save_project", `save invoked (mode=${saveAsMode ? "saveAs" : "current"})`, "info");
 
-      const projectPath = projectPathInput.value.trim();
+      // ── Native save decision ─────────────────────────────────────────────
+      // D0: a native model may exist even when the workbench's local flag is
+      // stale — e.g. features authored through the Modelling panel route set
+      // the BACKEND session model without touching workbench view state. The
+      // authoritative check is the backend's session model fingerprint.
+      let hasNativeSession = isNativeProject;
+      if (!hasNativeSession) {
+        try {
+          const fingerprint = await invoke<string | null>("get_session_model_fingerprint");
+          hasNativeSession = Boolean(fingerprint);
+        } catch {
+          hasNativeSession = false; // preview mode / kernel unavailable
+        }
+      }
+
+      // Save Project targets the CURRENT project path once one exists (the
+      // professional Ctrl+S semantic); Save As always uses the path input so
+      // the user can write a new file. With no current path, Save falls back
+      // to the input (first save = naming moment).
+      let projectPath = saveAsMode
+        ? projectPathInput.value.trim()
+        : (currentProjectPath ?? projectPathInput.value.trim());
+      if (!projectPath && !saveAsMode && hasNativeSession) {
+        // D0 professional first-save: a native project with no path yet saves
+        // to the user's Documents/ZylForge folder under its display name —
+        // Ctrl+S must not dead-end on an empty path field.
+        try {
+          const { documentDir } = await import("@tauri-apps/api/path");
+          const dir = await documentDir();
+          const slug =
+            (currentProjectName ?? "Untitled Project")
+              .replace(/[^a-zA-Z0-9-_ ]/g, "")
+              .trim()
+              .replace(/\s+/g, "-") || "Untitled-Project";
+          projectPath = `${dir}${dir.endsWith("\\") || dir.endsWith("/") ? "" : "\\"}ZylForge\\${slug}.zylforge.json`;
+          // The default folder may not exist yet (Documents is often
+          // OneDrive-redirected) — create it explicitly for the DERIVED path
+          // only; user-typed paths are never auto-created.
+          await invoke("ensure_directory", { path: `${dir}${dir.endsWith("\\") || dir.endsWith("/") ? "" : "\\"}ZylForge` });
+          projectPathInput.value = projectPath;
+          log("save_project", `no path set — saving to the default project folder`, "info");
+        } catch (pathError) {
+          log("save_project", `could not resolve the default project folder: ${String(pathError)}`, "err");
+          return;
+        }
+      }
       if (!projectPath) {
         log("save_project", "a project path is required", "warn");
+        setSaveStatus("Save failed: a project path is required", "err");
         return;
       }
 
-      if (isNativeProject) {
+      let nativeModelJson: string | null = null;
+      if (hasNativeSession) {
+        nativeModelJson = await invoke<string>("submission_model_document");
+      }
+
+      if (nativeModelJson) {
         // ── Native ZylForge model save ──────────────────────────────────
-        // Obtain the authoritative v3 model definition from the Rust kernel
-        // and embed it in the project envelope. No external STEP file is needed.
+        // Embed the authoritative v3 model definition in the project envelope.
+        // No external STEP file is needed.
         const oldText = saveProjectBtn.textContent;
-        saveProjectBtn.disabled = true;
+        saveProjectBtn.disabled = true; saveAsProjectBtn.disabled = true;
         saveProjectBtn.textContent = "Saving…";
         const t0 = performance.now();
         try {
-          const nativeModelJson = await invoke<string>("submission_model_document");
           const document = buildNativeProjectDocument({
             nativeModelJson,
             projectId: currentProjectId,
@@ -468,6 +537,12 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
           if (currentProjectId) await invoke("clear_recovery_snapshot", { projectId: currentProjectId });
           const ms = performance.now() - t0;
           log("save_project", `saved native project ${projectPath}`, "ok", ms);
+          currentProjectPath = projectPath;
+          setSaveStatus(`Saved ✓ ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`, "ok");
+          const statusStore = useProjectStatusStore.getState();
+          statusStore.setProjectName(currentProjectName ?? "Untitled Native Project");
+          void statusStore.refresh();
+          notifyEngineeringStateChanged();
           opTiming.textContent = `Native project saved in ${ms.toFixed(0)} ms`;
           lastOp.textContent = `Last operation: native project save · ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`;
           setRecentRefreshToken((value) => value + 1);
@@ -475,10 +550,11 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
           const ms = performance.now() - t0;
           const msg = String(e);
           log("save_project", msg, "err", ms);
+          setSaveStatus("Save failed: " + msg, "err");
           opTiming.textContent = "Project not saved — see Logs";
           activateTab("logs");
         } finally {
-          saveProjectBtn.disabled = false;
+          saveProjectBtn.disabled = false; saveAsProjectBtn.disabled = false;
           saveProjectBtn.textContent = oldText;
         }
         return;
@@ -514,7 +590,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       });
 
       const oldText = saveProjectBtn.textContent;
-      saveProjectBtn.disabled = true;
+      saveProjectBtn.disabled = true; saveAsProjectBtn.disabled = true;
       saveProjectBtn.textContent = "Saving...";
       const t0 = performance.now();
       try {
@@ -526,6 +602,13 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         if (currentProjectId) await invoke("clear_recovery_snapshot", { projectId: currentProjectId });
         const ms = performance.now() - t0;
         log("save_project", `saved ${projectPath}`, "ok", ms);
+        currentProjectPath = projectPath;
+        {
+          const statusStore = useProjectStatusStore.getState();
+          statusStore.setProjectName(currentProjectName ?? null);
+          void statusStore.refresh();
+          notifyEngineeringStateChanged();
+        }
         opTiming.textContent = `Project saved in ${ms.toFixed(0)} ms`;
         lastOp.textContent = `Last operation: project save · ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`;
         setRecentRefreshToken((value) => value + 1);
@@ -533,10 +616,11 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         const ms = performance.now() - t0;
         const msg = String(e);
         log("save_project", msg, "err", ms);
+        setSaveStatus("Save failed: " + msg, "err");
         opTiming.textContent = "Project not saved — see Logs";
         activateTab("logs");
       } finally {
-        saveProjectBtn.disabled = false;
+        saveProjectBtn.disabled = false; saveAsProjectBtn.disabled = false;
         saveProjectBtn.textContent = oldText;
       }
     }
@@ -588,7 +672,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
             );
           }
           setBadge(geometryBadges, "Regenerating native model…", "warn");
-          saveProjectBtn.disabled = true;
+          saveProjectBtn.disabled = true; saveAsProjectBtn.disabled = true;
           opTiming.textContent = "";
           try {
             const nativeModelJson = JSON.stringify(result.nativeModel);
@@ -611,9 +695,19 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
             if (doc?.sketch && !restoredSketch) {
               log("open_project", "the project's sketch document is malformed and was not restored", "warn");
             }
-            saveProjectBtn.disabled = false;
+            saveProjectBtn.disabled = false; saveAsProjectBtn.disabled = false;
             const ms = performance.now() - t0;
             renderShape(shape, ms);
+            // D0: reopen restores the SAVED engineering state — the dirty
+            // indicator must reflect that, and undo history resets with the
+            // session (reset done backend-side at open).
+            currentProjectPath = result.projectPath;
+            {
+              const statusStore = useProjectStatusStore.getState();
+              statusStore.setProjectName(restoredProjectName ?? null);
+              void statusStore.refresh();
+              notifyEngineeringStateChanged();
+            }
             setBadge(geometryBadges, "Native model regenerated — real OCCT geometry", "ok");
             log("open_project", `native model regenerated — V=${fmt(shape.volume_mm3)} mm³`, "ok", ms);
             opTiming.textContent = `Regenerated in ${ms.toFixed(0)} ms`;
@@ -635,7 +729,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
             setViewportState(undefined);
             setCurrentSketch(null);
             setLoadedShape(null);
-            saveProjectBtn.disabled = true;
+            saveProjectBtn.disabled = true; saveAsProjectBtn.disabled = true;
             renderDfmEmpty();
           }
           return;
@@ -1127,7 +1221,15 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         setLoadedShape(shape);
         publishLoadedShape(shape);
         pathInput.value = `kernel-created · ${shape.source_file}`;
-        saveProjectBtn.disabled = false; // native projects can always be saved
+        saveProjectBtn.disabled = false; saveAsProjectBtn.disabled = false; // native projects can always be saved
+        // D0: an approved build is an engineering mutation — refresh the undo
+        // stacks and the project dirty indicator.
+        {
+          const statusStore = useProjectStatusStore.getState();
+          if (!statusStore.projectName) statusStore.setProjectName("Untitled Project");
+          void statusStore.refresh();
+          notifyEngineeringStateChanged();
+        }
         const ms = performance.now() - t0;
         renderShape(shape, ms);
         setBadge(geometryBadges, "Created by kernel — real OCCT geometry, not a saved project", "warn");
@@ -1311,7 +1413,10 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       void parseIntent($<HTMLTextAreaElement>("#nl-prompt").value);
     }
     function onSaveProjectClick() {
-      void saveProject();
+      void saveProject(false);
+    }
+    function onSaveAsProjectClick() {
+      void saveProject(true);
     }
     function onOpenProjectClick() {
       void openProject();
@@ -1338,7 +1443,14 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         currentProjectId = undefined;
         currentProjectName = undefined;
         currentProjectCreatedAt = undefined;
+        currentProjectPath = null;
         lastIntent = null;
+        {
+          const statusStore = useProjectStatusStore.getState();
+          statusStore.setProjectName("Untitled Project");
+          void statusStore.refresh();
+          notifyEngineeringStateChanged();
+        }
 
         // Deferred project-change state belongs to the previous session.
         pendingChangedSource = null;
@@ -1358,7 +1470,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         // Clear project/source controls.
         pathInput.value = "";
         projectPathInput.value = "";
-        saveProjectBtn.disabled = true;
+        saveProjectBtn.disabled = true; saveAsProjectBtn.disabled = true;
 
         // Clear renderer and shared geometry state.
         viewportRef.current?.clearSelection();
@@ -1477,6 +1589,31 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     sampleBtn.addEventListener("click", onLoadSampleClick);
     uploadBtn.addEventListener("click", onUploadClick);
     fileInput.addEventListener("change", onFileChange);
+    saveAsProjectBtn.addEventListener("click", onSaveAsProjectClick);
+    // D0: this mounted surface IS the authoritative save implementation —
+    // File→Save, Ctrl+S and the Save button all resolve through
+    // saveCurrentProject() in domain/projectSave.ts. Save As asks for a
+    // destination through the native dialog, then transfers the active save
+    // target on success (subsequent Save writes to the NEW file).
+    registerProjectSaveHandler(async (mode) => {
+      if (mode === "saveAs") {
+        // D0 root-cause instrumentation: the dialog-plugin failure must be
+        // observable (Logs + notification), never silent.
+        log("save_as", "dialog save invocation starting", "info");
+        const dialog = isTauriRuntime() ? nativeProjectFileDialogService : unavailableProjectFileDialogService;
+        const result = await dialog.saveProjectAs();
+        log("save_as", `dialog save resolved: status=${result.status}${"message" in result ? ` reason=${result.message}` : ""}`, result.status === "SELECTED" ? "ok" : "warn");
+        if (result.status !== "SELECTED") {
+          const reason = "message" in result ? result.message : "Save As cancelled";
+          pushNotification("error", "Save As failed", reason);
+          log("save_as", reason, "warn");
+          return;
+        }
+        log("save_as", `dialog selected ${result.path}`, "ok");
+        projectPathInput.value = result.path;
+      }
+      await saveProject(mode === "saveAs");
+    });
     voiceBtn.addEventListener("click", onVoiceClick);
     liveBtn.addEventListener("click", onLiveClick);
     planOpBtn.addEventListener("click", onPlanOpClick);
@@ -1635,6 +1772,8 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       pathInput.removeEventListener("keydown", onPathKeydown);
       parseBtn.removeEventListener("click", onParseClick);
       saveProjectBtn.removeEventListener("click", onSaveProjectClick);
+      saveAsProjectBtn.removeEventListener("click", onSaveAsProjectClick);
+      registerProjectSaveHandler(null);
       openProjectBtn.removeEventListener("click", onOpenProjectClick);
       window.removeEventListener("zylforge:new-project", onNewProjectRequest);
       copyBtn.removeEventListener("click", onCopyClick);
@@ -1726,7 +1865,13 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     }
     const selector = action ? targets[action] : undefined;
     if (!selector) return;
-    window.requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
+    window.requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>(selector);
+      if (!target) return;
+      // D0: Save itself routes through saveCurrentProject() (registered by
+      // this surface) — the deep link only spotlights the control.
+      target.focus();
+    });
     navigate(location.pathname, { replace: true });
   }, [location.pathname, location.search, navigate]);
 
@@ -1777,19 +1922,15 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         window.dispatchEvent(new Event("zylforge:new-project"));
       }),
       onCommand("project:save", () => {
-        // If no project path is set, open Save As dialog
-        const projectPathInput = document.querySelector<HTMLInputElement>("#project-path");
-        if (isTauriRuntime() && projectPathInput && !projectPathInput.value.trim()) {
-          const dialog = nativeProjectFileDialogService;
-          void dialog.saveProjectAs().then((result) => {
-            if (result.status === "SELECTED") {
-              projectPathInput.value = result.path;
-              document.querySelector<HTMLButtonElement>("#save-project-btn")?.click();
-            }
-          });
-        } else {
-          document.querySelector<HTMLButtonElement>("#save-project-btn")?.focus();
-        }
+        // D0: route through the single authoritative save action.
+        void saveCurrentProject("current").catch((error: unknown) => {
+          pushNotification("error", "Save failed", String(error));
+        });
+      }),
+      onCommand("project:save-as", () => {
+        void saveCurrentProject("saveAs").catch((error: unknown) => {
+          pushNotification("error", "Save As failed", String(error));
+        });
       }),
       onCommand("project:import-step", () => {
         document.querySelector<HTMLButtonElement>("#upload-btn")?.focus();
@@ -1911,6 +2052,9 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
                      placeholder="C:/projects/bracket.zylforge.json" />
               <button id="open-project-btn" className="btn" disabled>Open Project</button>
               <button id="save-project-btn" className="btn" disabled>Save Project</button>
+              <button id="save-as-project-btn" className="btn" disabled
+                      title="Write the project to the path above as a new file; the current project stays intact">Save As…</button>
+              <span id="save-status" role="status" aria-live="polite" className="save-status" />
             </div>
             <p className="project-save-note">Saves a local <code>.zylforge.json</code> reference. Updating an existing project preserves its prior document as <code>.bak</code>.</p>
             <RecentProjects
@@ -1919,6 +2063,15 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
               onOpen={setRecentOpenPath}
             />
           </details>
+        </section>
+
+        <section className="panel ai-panel" aria-labelledby="feature-history-title">
+          <h2 id="feature-history-title">Feature History &amp; Editing</h2>
+          <FeatureHistoryPanel
+            onLog={(message, level) =>
+              pushNotification(level === "error" ? "error" : "info", "Feature history", message)
+            }
+          />
         </section>
 
         <section className="panel ai-panel" aria-labelledby="ai-title">

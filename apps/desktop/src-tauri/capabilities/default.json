@@ -5,6 +5,7 @@
   "windows": ["main"],
   "permissions": [
     "core:event:default",
+    "core:path:default",
     "core:webview:deny-internal-toggle-devtools",
     "dialog:default",
     "dialog:allow-open",

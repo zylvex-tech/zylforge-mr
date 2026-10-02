@@ -731,8 +731,19 @@ fn set_session_project_from_document(state: &AppState, document: &serde_json::Va
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned)
         .filter(|id| !id.is_empty());
+    // D0: the envelope's model_fingerprint (stamped by save_project_path from
+    // the authoritative native model, or carried by the opened document) is
+    // the SAVED engineering state the dirty indicator compares against.
+    let saved_fingerprint = document
+        .get("model_fingerprint")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .filter(|f| !f.is_empty());
     let mut session = state.session_project.lock().expect("session project lock");
-    *session = project_id.map(|project_id| SessionProjectContext { project_id });
+    *session = project_id.map(|project_id| SessionProjectContext {
+        project_id,
+        saved_fingerprint,
+    });
 }
 
 pub fn save_project_path(project_path: &Path, document: &str) -> Result<(), String> {

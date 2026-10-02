@@ -52,16 +52,28 @@ export function useUndoRedo() {
     }
   }, []);
 
-  // Poll summary on mount and after each undo/redo
+  // Poll summary on mount and after each undo/redo. D0: also re-sync whenever
+  // any engineering mutation/save/open fires the shared state-changed event —
+  // previously the buttons only re-polled after undo/redo, so they stayed
+  // disabled even while the kernel stack held undoable frames.
   useEffect(() => {
     void refresh();
+    const onChanged = (): void => {
+      void refresh();
+    };
+    window.addEventListener("zylforge:undo-state-changed", onChanged);
+    return () => window.removeEventListener("zylforge:undo-state-changed", onChanged);
   }, [refresh]);
 
   // Subscribe to edit:undo command
   useEffect(() => {
     const off = onCommand("edit:undo", () => {
       invoke("undo_operation")
-        .then(() => refresh())
+        .then(() => {
+          refresh();
+          // Undo changes the engineering state — the dirty indicator follows.
+          window.dispatchEvent(new Event("zylforge:undo-state-changed"));
+        })
         .catch((err: unknown) => {
           console.warn("undo failed:", err);
         });
@@ -73,7 +85,10 @@ export function useUndoRedo() {
   useEffect(() => {
     const off = onCommand("edit:redo", () => {
       invoke("redo_operation")
-        .then(() => refresh())
+        .then(() => {
+          refresh();
+          window.dispatchEvent(new Event("zylforge:undo-state-changed"));
+        })
         .catch((err: unknown) => {
           console.warn("redo failed:", err);
         });

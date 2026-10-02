@@ -24,7 +24,10 @@ pub fn flush_telemetry(_state: State<'_, crate::AppState>) -> Result<String, Str
 /// This is called by the project-load command so that every subsequently
 /// emitted telemetry event carries the correct project identifier.
 #[tauri::command]
-pub fn set_project_id(_state: State<'_, crate::AppState>, project_id: String) -> Result<String, String> {
+pub fn set_project_id(
+    _state: State<'_, crate::AppState>,
+    project_id: String,
+) -> Result<String, String> {
     *telemetry::PROJECT_ID.lock().unwrap() = Some(project_id);
     Ok("project_id set".to_string())
 }

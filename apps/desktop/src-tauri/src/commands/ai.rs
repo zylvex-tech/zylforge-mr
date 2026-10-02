@@ -327,7 +327,9 @@ pub fn ai_register_provider(
         let (status, reason, model) = match probe {
             Ok(status) => {
                 let reason = match status.availability {
-                    Availability::Ready => "Ollama responded and the configured model is available.",
+                    Availability::Ready => {
+                        "Ollama responded and the configured model is available."
+                    }
                     Availability::NotConfigured => {
                         "Ollama responded, but the configured model is not available."
                     }

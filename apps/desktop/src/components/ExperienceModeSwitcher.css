@@ -1,133 +1,111 @@
-.experience-mode-switcher {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 1rem;
-  background: #f8f9fa;
-  border-radius: 12px;
-  border: 1px solid #e0e0e0;
+/* Experience Mode switcher — single dropdown control, token-driven so every
+   theme renders it correctly. Never colors by literal value: all surfaces,
+   borders, and text resolve through the --zf-* tokens. */
+
+.experience-switcher {
+  position: relative;
 }
 
-.mode-switcher-label {
-  display: flex;
-  justify-content: space-between;
+.experience-switcher-btn {
+  display: inline-flex;
   align-items: center;
-  font-size: 0.9rem;
-  color: #666;
-  font-weight: 500;
-}
-
-.current-mode {
-  color: #667eea;
-  font-weight: 600;
-}
-
-.mode-switcher-options {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.mode-option {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.75rem 0.5rem;
-  background: white;
-  border: 2px solid #e0e0e0;
-  border-radius: 8px;
+  gap: 6px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--zf-text-secondary);
+  background: var(--zf-surface-panel);
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--zf-radius-sm, 6px);
   cursor: pointer;
-  transition: all 0.3s ease;
+  transition: border-color var(--zf-motion-fast, 120ms) ease, color var(--zf-motion-fast, 120ms) ease;
 }
 
-.mode-option:hover {
-  border-color: #667eea;
-  background: rgba(102, 126, 234, 0.05);
+.experience-switcher-btn:hover,
+.experience-switcher-btn:focus-visible {
+  border-color: var(--zf-accent);
+  color: var(--zf-text-primary);
+  outline: none;
 }
 
-.mode-option.active {
-  border-color: #667eea;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
+.experience-switcher-label {
+  color: var(--zf-text-muted);
 }
 
-.mode-option.active .mode-icon,
-.mode-option.active .mode-label {
-  color: white;
+.experience-switcher-value {
+  font-weight: 600;
+  color: var(--zf-text-primary);
 }
 
-.mode-icon {
-  font-size: 1.5rem;
-  color: #667eea;
-  transition: color 0.3s ease;
+.experience-switcher-chevron {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--zf-text-muted);
 }
 
-.mode-label {
-  font-size: 0.85rem;
-  font-weight: 500;
-  color: #333;
-  transition: color 0.3s ease;
+.experience-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--zf-surface-panel-raised);
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--zf-radius-md, 10px);
+  box-shadow: var(--zf-shadow-pop, 0 12px 32px rgba(0, 0, 0, 0.35));
 }
 
-/* Dark mode support */
-@media (prefers-color-scheme: dark) {
-  .experience-mode-switcher {
-    background: #2a2a4e;
-    border-color: #3a3a5e;
-  }
-
-  .mode-switcher-label {
-    color: #a0a0a0;
-  }
-
-  .current-mode {
-    color: #a0a0ff;
-  }
-
-  .mode-option {
-    background: #1a1a2e;
-    border-color: #3a3a5e;
-  }
-
-  .mode-option:hover {
-    border-color: #a0a0ff;
-    background: rgba(160, 160, 255, 0.05);
-  }
-
-  .mode-option.active {
-    border-color: #a0a0ff;
-    background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
-  }
-
-  .mode-icon {
-    color: #a0a0ff;
-  }
-
-  .mode-label {
-    color: #e0e0e0;
-  }
+.experience-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  font: inherit;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--zf-radius-sm, 6px);
+  cursor: pointer;
 }
 
-/* Responsive design */
-@media (max-width: 768px) {
-  .experience-mode-switcher {
-    padding: 0.75rem;
-  }
+.experience-option:hover,
+.experience-option:focus-visible {
+  background: var(--zf-surface-hover, rgba(128, 128, 128, 0.08));
+  border-color: var(--zf-border-default);
+  outline: none;
+}
 
-  .mode-switcher-label {
-    font-size: 0.85rem;
-  }
+.experience-option-selected {
+  border-color: var(--zf-accent);
+}
 
-  .mode-option {
-    padding: 0.5rem 0.375rem;
-  }
+.experience-option-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--zf-text-primary);
+}
 
-  .mode-icon {
-    font-size: 1.25rem;
-  }
+.experience-option-check {
+  color: var(--zf-accent);
+  font-weight: 700;
+}
 
-  .mode-label {
-    font-size: 0.75rem;
+.experience-option-desc {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--zf-text-secondary);
+}
+
+/* Compact header: at narrow widths the label word collapses to just the value. */
+@media (max-width: 1366px) {
+  .experience-switcher-label {
+    display: none;
   }
 }

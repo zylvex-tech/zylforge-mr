@@ -29,6 +29,11 @@ export const PRODUCT_COMMANDS: readonly ProductCommand[] = [
   { id: "file.new-project", label: "New Project", placement: "File", status: "LIVE", shortcut: "Ctrl+N", action: { kind: "navigate", to: "/app/engineering/workbench?zf_action=new" } },
   { id: "file.open-project", label: "Open Project", placement: "File", status: "LIVE", shortcut: "Ctrl+O", action: { kind: "navigate", to: "/app/engineering/workbench?zf_action=open-project" } },
   { id: "file.save", label: "Save", placement: "File", status: "LIVE", shortcut: "Ctrl+S", action: { kind: "navigate", to: "/app/engineering/workbench?zf_action=save-project" } },
+  // D0: Save As is a first-class File command (was buried in the collapsed
+  // "Load a model" section). No default accelerator — reachable via the menu
+  // and keyboard menu navigation; the action routes through the single
+  // authoritative saveCurrentProject("saveAs").
+  { id: "file.save-as", label: "Save As…", placement: "File", status: "LIVE", action: { kind: "command", event: { kind: "project:save-as" } } },
   { id: "file.import-step", label: "Import", placement: "File", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/workbench?zf_action=import-step" } },
   { id: "file.export-step", label: "Export", placement: "File", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/workbench?zf_action=export-step" } },
   { id: "file.exit", label: "Exit ZylForge", placement: "File", status: "LIVE", action: { kind: "command", event: { kind: "window:close" } } },
@@ -70,6 +75,9 @@ export const PRODUCT_COMMANDS: readonly ProductCommand[] = [
   { id: "go.integrations", label: "Go to Integrations", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/integrations" }, primaryNavigation: true },
   { id: "go.settings", label: "Go to Settings", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/settings" }, primaryNavigation: true },
   { id: "go.modelling", label: "Go to Modelling Workspace", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/modelling" } },
+  // The sketch screen (constraint solver with kernel DOF diagnostics) was routed
+  // but unreachable by any navigation (Wave C commissioning, 2026-09-29).
+  { id: "go.sketch", label: "Go to Sketch", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/sketch" } },
   { id: "go.release", label: "Go to Release Certificates", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/release" } },
   { id: "go.submission-review", label: "Go to Submission Review", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/education/lecturer/submission-review" } },
   // Education vertical: the /app/education landing renders the module library

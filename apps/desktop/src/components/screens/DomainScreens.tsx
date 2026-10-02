@@ -635,9 +635,17 @@ export function IntegrationsScreen() {
             <p className="screen-domain">AI providers · Ollama · MCP · connectors</p>
           </div>
         </div>
-        <span className="connection-badge connected">
+        {/* Vocabulary rule (professional UX pass 2026-09-29): the registry
+            chip reports CONFIGURED, not CONNECTED/READY — "ready" from
+            ai_capabilities means the provider is registered with an endpoint,
+            not that a live call has succeeded. Health verification lives in
+            Settings → AI Providers → Test connection. */}
+        <span
+          className="connection-badge connected"
+          title="Configured = registered in the live provider registry. Verify reachability with Test connection in Settings → AI Providers."
+        >
           <span className="dot" />
-          {providers.filter((p) => p.ready).length} provider{providers.filter((p) => p.ready).length === 1 ? "" : "s"} ready
+          {providers.filter((p) => p.ready).length} provider{providers.filter((p) => p.ready).length === 1 ? "" : "s"} configured
         </span>
       </header>
 

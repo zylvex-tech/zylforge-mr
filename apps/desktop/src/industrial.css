@@ -109,6 +109,13 @@ table.data-table td,
 .shell-header {
   display: flex;
   flex-direction: column;
+  /* styles.css sets align-items:center on .shell-header and industrial.css
+     never restated it, so the rows were laid out at max-content width and
+     centred — overflowing symmetrically at <=1440 (brand pushed to negative x,
+     account pushed past the right edge) while nav never got the chance to
+     shrink and scroll. Stretch makes both rows fill the viewport so the
+     middle nav tier absorbs the remaining width. */
+  align-items: stretch;
   gap: 0;
   padding: 0;
   background: var(--ind-glass-bg);
@@ -2560,7 +2567,8 @@ a.domain-card:hover {
 }
 
 @media (max-width: 1100px) {
-  .shell-actions .experience-mode-switcher { display: none; }
+  /* The compact Experience dropdown stays usable at narrow widths; only its
+     text label collapses (handled in ExperienceModeSwitcher.css at 1366px). */
   .materials-layout { grid-template-columns: 1fr; }
   .materials-detail { position: static; }
   .cc-shell { grid-template-columns: 180px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; }
@@ -2871,3 +2879,100 @@ a.domain-card:hover {
 .decision-advisory-current { color: var(--ind-ok); }
 .decision-advisory-stale { color: var(--ind-warn); }
 .decision-advisory-unknown { color: var(--ind-text-3); font-weight: 400; }
+
+/* ═══ Professional UX pass (2026-09-29): shell hardening ═════════════════
+   The header must never overlap itself: primary navigation scrolls instead
+   of pushing the action cluster out, the action cluster never shrinks, and
+   the Copilot rail reclaims content width when collapsed. */
+
+.main-navigation {
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.main-navigation::-webkit-scrollbar { display: none; }
+
+.shell-actions {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
+.shell-brand,
+.shell-row .application-menu,
+.shell-window-controls {
+  flex: 0 0 auto;
+}
+
+/* Content area: min-width 0 so grid/flex children (viewports, tables,
+   threads) can shrink instead of forcing page-level horizontal overflow. */
+.shell-content { min-width: 0; }
+.shell-content > * { min-width: 0; }
+
+/* Collapsed Copilot rail must collapse to a narrow affordance, not a column. */
+.ai-sidebar-collapsed {
+  width: 34px;
+  flex: 0 0 34px;
+}
+
+/* Dialogs/popovers (palette, menus) clamp inside the viewport. */
+.command-palette,
+.theme-menu,
+.experience-menu {
+  max-width: calc(100vw - 24px);
+}
+
+@media (max-width: 1366px) {
+  .shell-row { gap: 8px; }
+  .nav-link { padding: 0 8px; font-size: 11.5px; }
+  .shell-context-chips .context-chip:nth-child(3) { display: none; }
+}
+
+@media (max-width: 1100px) {
+  .shell-context-chips .context-chip:nth-child(1) { display: none; }
+  .shell-auth-btn { padding: 3px 8px; font-size: 11px; }
+}
+
+/* ═══ D0: Feature history & parameter editor ═════════════════════════════ */
+.feature-history-panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.feature-history-list { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.feature-history-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+  font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+  background: var(--ind-surface-1, transparent); color: var(--ind-text-1, inherit);
+  border: 1px solid var(--ind-line-subtle, transparent); border-radius: 6px;
+}
+.feature-history-row:hover, .feature-history-row:focus-visible { border-color: var(--zf-accent, #0aa); outline: none; }
+.feature-history-row-selected { border-color: var(--zf-accent, #0aa); background: var(--ind-surface-2, rgba(127,127,127,.08)); }
+.feature-history-index { flex: 0 0 18px; color: var(--ind-text-3, #888); font-variant-numeric: tabular-nums; }
+.feature-history-kind { font-weight: 600; }
+.feature-history-id { color: var(--ind-text-3, #888); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feature-history-badge { margin-left: auto; font-size: 10px; padding: 1px 6px; border-radius: 999px; }
+.feature-history-badge.warn { background: rgba(217,164,65,.15); color: var(--ind-warn, #d9a441); }
+.feature-history-badge.error { background: rgba(200,60,60,.15); color: var(--ind-err, #c83c3c); }
+.feature-history-empty { font-size: 12px; color: var(--ind-text-3, #888); margin: 0; }
+.feature-history-editor { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--ind-line-subtle, #333); border-radius: 8px; }
+.feature-history-editor-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.feature-history-editor-id { font-size: 11px; color: var(--ind-text-3, #888); }
+.feature-history-param { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.feature-history-param span { flex: 0 0 40%; color: var(--ind-text-2, #aaa); }
+.feature-history-param input {
+  flex: 1; min-width: 0; padding: 5px 8px; font: inherit; font-size: 12px;
+  background: var(--ind-surface-1, #111); color: var(--ind-text-1, #eee);
+  border: 1px solid var(--ind-line-subtle, #333); border-radius: 6px;
+}
+.feature-history-param input:focus-visible { border-color: var(--zf-accent, #0aa); outline: none; }
+.feature-history-editor button {
+  align-self: flex-start; padding: 6px 12px; font: inherit; font-size: 12px;
+  background: var(--zf-accent, #0aa); color: #04222a; font-weight: 600;
+  border: none; border-radius: 6px; cursor: pointer;
+}
+.feature-history-editor button:disabled { opacity: .6; cursor: default; }
+.feature-history-error { font-size: 11.5px; color: var(--ind-err, #c83c3c); margin: 0; word-break: break-word; }
+.shell-project-status { font-weight: 600; }
+
+/* ═══ D0: visible save state (Saving… / Saved ✓ / Save failed) ═══════════ */
+.save-status { font-size: 11.5px; color: var(--ind-text-2, #aaa); white-space: nowrap; }
+.save-status[data-level="ok"] { color: var(--ind-ok, #3fbf6f); }
+.save-status[data-level="warn"] { color: var(--ind-warn, #d9a441); }
+.save-status[data-level="err"] { color: var(--ind-err, #c83c3c); font-weight: 600; }

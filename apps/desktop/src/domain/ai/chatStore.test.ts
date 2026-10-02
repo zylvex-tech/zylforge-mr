@@ -193,7 +193,7 @@ describe("chatStore pure helpers", () => {
       "axis_direction",
       "angle_rad",
     ]);
-    expect(Object.keys(tool!.parameters.properties)).toEqual([
+    expect(Object.keys(tool!.parameters.properties as Record<string, unknown>)).toEqual([
       "target_feature",
       "profile",
       "axis_origin",
@@ -206,7 +206,7 @@ describe("chatStore pure helpers", () => {
   it("hole_active exposes through_all and keeps position/direction first-class", () => {
     const tool = ENGINEERING_TOOLS.find((t) => t.name === "hole_active")!;
     const props = tool.parameters.properties as Record<string, { description: string }>;
-    expect(Object.keys(tool.parameters.properties)).toEqual([
+    expect(Object.keys(tool.parameters.properties as Record<string, unknown>)).toEqual([
       "position",
       "direction",
       "radius_mm",
@@ -221,7 +221,7 @@ describe("chatStore pure helpers", () => {
   it("mirror_active preserves the CAD-013 plane_feature binding", () => {
     const tool = ENGINEERING_TOOLS.find((t) => t.name === "mirror_active")!;
     const props = tool.parameters.properties as Record<string, { description: string }>;
-    expect(Object.keys(tool.parameters.properties)).toEqual([
+    expect(Object.keys(tool.parameters.properties as Record<string, unknown>)).toEqual([
       "plane_origin",
       "plane_normal",
       "plane_feature",

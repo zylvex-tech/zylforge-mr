@@ -38,7 +38,6 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
-      .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
     render(
@@ -62,7 +61,6 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
-      .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
     render(
@@ -120,7 +118,6 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
-      .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
     render(
@@ -148,7 +145,6 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
-      .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockRejectedValueOnce(new Error("AUTHOR_REQUEST_INVALID"));
     render(
@@ -172,7 +168,6 @@ describe("ModellingPanel — provenance capture (N3)", () => {
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
-      .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
     render(
@@ -227,7 +222,6 @@ describe("ModellingPanel — approval gate", () => {
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
       .mockResolvedValueOnce(PLAN)
-      .mockResolvedValueOnce("42") // undo_snapshot returns frame ID
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValue(AUTHORING);
     render(
@@ -569,7 +563,6 @@ describe("ModellingPanel — defect fixes (D-06, D-07)", () => {
       .fn()
       .mockResolvedValueOnce('["Extrude","Fillet"]') // mount: restricted list
       .mockResolvedValueOnce(PLAN) // plan
-      .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT) // execute
       .mockResolvedValueOnce(AUTHORING) // author
       .mockResolvedValueOnce(FULL_OPS); // post-build: full 26-name list
@@ -632,7 +625,6 @@ describe("ModellingPanel — defect fixes (D-06, D-07)", () => {
       .fn()
       .mockResolvedValueOnce(FULL_OPS) // mount: capability fetch
       .mockResolvedValueOnce(PLAN) // plan
-      .mockResolvedValueOnce("42") // undo_snapshot
       .mockResolvedValueOnce(BUILT) // execute
       .mockResolvedValueOnce(AUTHORING) // author
       .mockResolvedValueOnce('["Extrude"]'); // post-build capability refetch

@@ -42,7 +42,16 @@
   padding: 5px 8px;
   border-bottom: 1px solid var(--zf-border-default);
   background: var(--zf-surface-panel-raised);
+  /* The toolbar scrolls as one strip instead of squeezing its buttons.
+     Previously overflow-x:auto existed only inside the <=640px media query,
+     so between 641px and the toolbar's intrinsic width the buttons absorbed
+     the shortfall and clipped their labels (e.g. "Right" at 1024px).
+     The scrollbar is suppressed because this strip is only 41px tall — a
+     15px scrollbar would itself squeeze the 28px buttons. */
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.viewport-toolbar::-webkit-scrollbar { display: none; }
 
 .viewport-toolbar button,
 .inspector-heading button {
@@ -56,6 +65,9 @@
   font: 600 11px var(--sans);
   cursor: pointer;
 }
+/* Toolbar buttons keep their intrinsic width and the strip scrolls;
+   without this they flex-shrink down to min-width and clip their text. */
+.viewport-toolbar button { flex: 0 0 auto; }
 
 .viewport-toolbar button:hover,
 .inspector-heading button:hover { background: var(--zf-hover); color: var(--zf-text-primary); border-color: var(--zf-border-default); }

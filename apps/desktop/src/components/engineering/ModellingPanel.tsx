@@ -1,6 +1,10 @@
 import { useState, useEffect, useMemo } from "react";
 import { useSketch } from "../../contexts/SketchContext";
 import {
+  notifyEngineeringStateChanged,
+  useProjectStatusStore,
+} from "../../domain/projectStatus";
+import {
   availableOpSet,
   circleProfile,
   edgesAtZ,
@@ -599,18 +603,16 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
       const plan = JSON.parse(planJson) as Record<string, unknown>;
       const operation = plan.operation;
 
-      // Snapshot current state for undo (Gate 5)
+      // Snapshot current state for undo (Gate 5). D0: the capture now happens
+      // server-side inside execute_geometry_operation (a single capture point
+      // for every approved operation), so no client-side undo_snapshot is
+      // issued here — a duplicate capture would push two undo frames per op.
       const opName = String((operation as Record<string, unknown>)?.op ?? "unknown");
       // CAD-013: reference geometry approves to a RECORD, not a build. The kernel
       // refuses to execute a work plane or axis — neither produces a body, by
       // design — so executing here would fail a perfectly valid approval, and
       // reporting a volume for one would be a measurement the kernel never took.
       const metadataOnly = opName === "create_work_plane" || opName === "create_work_axis";
-      try {
-        await invoke<string>("undo_snapshot", { description: opName });
-      } catch {
-        // Non-fatal: if undo snapshot fails, proceed with the operation anyway
-      }
 
       const raw = metadataOnly
         ? null
@@ -671,6 +673,10 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
       }
 
       setState({ phase: "built", ...readBuilt(raw ?? "") });
+      // D0: a built feature is an engineering mutation — sync the shell's undo
+      // buttons and dirty indicator.
+      notifyEngineeringStateChanged();
+      void useProjectStatusStore.getState().refresh();
       // Geometry changed → the capability graph changed. Refetch on next render
       // so newly-unlocked operations (e.g. Boolean needs two bodies) appear
       // without a reload.

@@ -27,6 +27,7 @@ export type CommandEvent =
   | { kind: "project:new" }
   | { kind: "project:open" }
   | { kind: "project:save" }
+  | { kind: "project:save-as" }
   | { kind: "project:import-step" }
   | { kind: "project:export-step" }
   // Geometry operation pipeline

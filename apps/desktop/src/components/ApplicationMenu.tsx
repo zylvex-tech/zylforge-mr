@@ -6,6 +6,8 @@ import {
   type ProductCommand,
 } from "../domain/productRegistry";
 import { dispatchCommand, useCommandBus } from "../domain/commandBus";
+import { saveCurrentProject } from "../domain/projectSave";
+import { pushNotification } from "../domain/notifications";
 
 export const MENU_ORDER: readonly MenuPlacement[] = ["File", "Edit", "Selection", "View", "Go", "Run", "Tools", "Window", "Help"];
 
@@ -54,6 +56,17 @@ function ApplicationMenu({ onOpenCommandPalette }: { onOpenCommandPalette: () =>
     setOpenMenu(null);
     if (item.action?.kind === "openCommandPalette") {
       onOpenCommandPalette();
+    } else if (item.id === "file.save") {
+      // D0: File→Save invokes the ONE authoritative save action directly —
+      // no navigation, no DOM simulation.
+      void saveCurrentProject("current").catch((error: unknown) => {
+        pushNotification("error", "Save failed", String(error));
+      });
+    } else if (item.id === "file.save-as") {
+      // D0: File→Save As… — same authoritative path, ask-for-destination mode.
+      void saveCurrentProject("saveAs").catch((error: unknown) => {
+        pushNotification("error", "Save As failed", String(error));
+      });
     } else if (item.action?.kind === "navigate") {
       navigate(item.action.to);
     } else if (item.action?.kind === "command") {

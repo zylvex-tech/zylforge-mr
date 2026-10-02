@@ -220,21 +220,32 @@ pub fn validate_learn_store(document: &str) -> Result<serde_json::Value, String>
             MAX_LEARN_STORE_BYTES / (1024 * 1024)
         ));
     }
-    let parsed: serde_json::Value = serde_json::from_str(document)
-        .map_err(|_| "learn store is not valid JSON".to_string())?;
+    let parsed: serde_json::Value =
+        serde_json::from_str(document).map_err(|_| "learn store is not valid JSON".to_string())?;
     if !parsed.is_object() {
         return Err("learn store must be a JSON object".to_string());
     }
-    if parsed.get("schema_version").and_then(serde_json::Value::as_u64) != Some(LEARN_STORE_SCHEMA)
+    if parsed
+        .get("schema_version")
+        .and_then(serde_json::Value::as_u64)
+        != Some(LEARN_STORE_SCHEMA)
     {
         return Err("unsupported learn store schema version".to_string());
     }
     for field in ["lessons", "assessments"] {
-        if !parsed.get(field).map(serde_json::Value::is_object).unwrap_or(false) {
+        if !parsed
+            .get(field)
+            .map(serde_json::Value::is_object)
+            .unwrap_or(false)
+        {
             return Err(format!("learn store field {field} must be an object"));
         }
     }
-    if !parsed.get("skills").map(serde_json::Value::is_array).unwrap_or(false) {
+    if !parsed
+        .get("skills")
+        .map(serde_json::Value::is_array)
+        .unwrap_or(false)
+    {
         return Err("learn store field skills must be an array".to_string());
     }
     Ok(parsed)

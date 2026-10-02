@@ -515,6 +515,20 @@ fn execute_geometry_operation_inner(
     // keeps crash isolation (each op spawns a new sidecar) while making the
     // scene persist across chat turns.
     let mut doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+    // D0: capture the pre-mutation engineering state for undo/redo. This is
+    // the single server-side capture point for EVERY approved operation, so
+    // the workbench and modelling flows stay consistent (previously only the
+    // modelling panel captured client-side and the workbench flow bypassed
+    // undo entirely). Same lock order as undo_operation: doc, model, stack.
+    {
+        let model = state.session_model.lock().map_err(|e| e.to_string())?;
+        let mut stack = state.undo_stack.lock().map_err(|e| e.to_string())?;
+        // Debug formatting keeps the description honest without adding a
+        // display surface to the kernel; truncated to stay readable in menus.
+        let description = format!("{:?}", approved.operation);
+        let description: String = description.chars().take(80).collect();
+        stack.before_mutation(&description, &doc, &Some(model.clone()));
+    }
     let data = zylforge_kernel::plan::execute_with_document(
         &approved,
         &state.approval_authority,
@@ -670,6 +684,226 @@ fn regenerate_native_model_state(state: &AppState, native_model: &str) -> Result
         *loaded = Some(ShapeHandle::from_shape_data(shape_data.clone()));
         serialize_shape_data(&shape_data)
     }
+}
+
+/// D0 — create a directory tree for the DERIVED default project folder.
+/// Only the default-path save flow calls this; user-typed paths are never
+/// auto-created (a typo must fail honestly, not fabricate a directory).
+#[tauri::command]
+fn ensure_directory(path: String) -> Result<(), String> {
+    std::fs::create_dir_all(&path).map_err(|e| format!("DIRECTORY_CREATE_FAILED: {e}"))
+}
+
+/// D0 — edit the numeric parameters of an existing feature in the session
+/// model, regenerate real geometry, and report the measured result.
+///
+/// Fail-closed contract: an unknown feature, a non-numeric value, or a plan
+/// that will not build leaves the session model UNCHANGED and returns a named
+/// error. The pre-edit state is captured for undo BEFORE the mutation, using
+/// the same stack and lock order as the approved-operation path.
+#[tauri::command]
+fn edit_feature_parameters(
+    state: State<'_, AppState>,
+    feature_id: String,
+    parameters: std::collections::BTreeMap<String, serde_json::Value>,
+) -> Result<String, String> {
+    edit_feature_parameters_state(state.inner(), &feature_id, &parameters)
+}
+
+fn edit_feature_parameters_state(
+    state: &AppState,
+    feature_id: &str,
+    parameters: &std::collections::BTreeMap<String, serde_json::Value>,
+) -> Result<String, String> {
+    use zylforge_kernel::model::{regenerate::build_plan, ParameterValue};
+
+    let mut model_guard = state.session_model.lock().map_err(|e| e.to_string())?;
+    if !model_guard.features.iter().any(|f| f.id.0 == feature_id) {
+        return Err(format!(
+            "FEATURE_NOT_FOUND: no feature '{}' in the session model",
+            feature_id
+        ));
+    }
+
+    // Parse and validate the incoming values BEFORE mutating anything. D0
+    // scope: numeric parameters only (profile editing is D1/D2 territory).
+    let mut parsed: Vec<(String, ParameterValue)> = Vec::new();
+    for (key, value) in parameters {
+        let number = value.as_f64().ok_or_else(|| {
+            format!(
+                "PARAMETER_INVALID: '{}' must be a number, got {}",
+                key, value
+            )
+        })?;
+        if !number.is_finite() {
+            return Err(format!("PARAMETER_INVALID: '{}' must be finite", key));
+        }
+        parsed.push((key.clone(), ParameterValue::literal(number)));
+    }
+    if parsed.is_empty() {
+        return Err("PARAMETER_INVALID: no parameters supplied".to_string());
+    }
+
+    // Validate the ENTIRE edit on a clone before touching live state: the
+    // edited model must plan AND regenerate. Only a fully proven edit is
+    // installed — a rejection leaves model, geometry, and undo stack untouched
+    // (atomic fail-closed; no half-edited state can ever be observed).
+    let mut edited = model_guard.clone();
+    {
+        let feature = edited
+            .features
+            .iter_mut()
+            .find(|f| f.id.0 == feature_id)
+            .expect("feature existence verified above");
+        for (key, value) in &parsed {
+            feature.parameters.insert(key.clone(), value.clone());
+        }
+    }
+    if let Err(plan_error) = build_plan(&edited) {
+        return Err(format!(
+            "PARAMETER_EDIT_REJECTED: the edited model will not plan: {}",
+            plan_error
+        ));
+    }
+    let authority = ApprovalAuthority::generate();
+    let result = zylforge_kernel::model::regenerate::regenerate_model(&edited, &authority)
+        .map_err(|e| format!("PARAMETER_EDIT_REGENERATION_FAILED: {e}"))?;
+
+    // The edit is fully proven — capture undo (pre-mutation state), then
+    // install the new model and its regenerated geometry.
+    {
+        let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+        let mut stack = state.undo_stack.lock().map_err(|e| e.to_string())?;
+        let names: Vec<&str> = parsed.iter().map(|(k, _)| k.as_str()).collect();
+        stack.before_mutation(
+            &format!("Edit {} {}", feature_id, names.join(",")),
+            &doc,
+            &Some(model_guard.clone()),
+        );
+    }
+    *model_guard = edited;
+    {
+        let mut doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+        *doc = result.document;
+    }
+    let measurement: (f64, bool, usize) = {
+        let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+        let active = doc
+            .active_body()
+            .ok_or_else(|| "PARAMETER_EDIT_REGENERATION_FAILED: no active body".to_string())?;
+        let shape = active.shape.clone();
+        (shape.volume_mm3, shape.is_watertight, shape.face_count)
+    };
+    {
+        let shape = {
+            let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+            doc.active_body()
+                .expect("active body just checked")
+                .shape
+                .clone()
+        };
+        let mut loaded = state.loaded_shape.lock().map_err(|e| e.to_string())?;
+        *loaded = Some(ShapeHandle::from_shape_data(shape));
+    }
+    let fingerprint = zylforge_kernel::model::model_fingerprint(&model_guard);
+    drop(model_guard);
+    Ok(serde_json::json!({
+        "feature_id": feature_id,
+        "fingerprint": fingerprint,
+        "volume_mm3": measurement.0,
+        "is_watertight": measurement.1,
+        "face_count": measurement.2,
+    })
+    .to_string())
+}
+
+/// D0 — the session model's feature history in deterministic order, for the
+/// feature-history panel. Every feature carries its kind, lifecycle state,
+/// suppressed flag, error, and authored parameters; nothing here is invented.
+#[tauri::command]
+fn get_feature_history(state: State<'_, AppState>) -> Result<String, String> {
+    get_feature_history_state(state.inner())
+}
+
+fn get_feature_history_state(state: &AppState) -> Result<String, String> {
+    use zylforge_kernel::model::parameter::resolve_parameter;
+    let model = state.session_model.lock().map_err(|e| e.to_string())?;
+    let mut features: Vec<&zylforge_kernel::model::Feature> = model.features.iter().collect();
+    features.sort_by_key(|f| f.authored_index);
+    let rows: Vec<serde_json::Value> = features
+        .iter()
+        .map(|f| {
+            // Parameters resolve to ENGINEERING VALUES (literals resolved,
+            // aliases chased) so the panel can edit real numbers directly.
+            // Non-numeric values (profiles, edge sets) serialize honestly as
+            // their type name — they are not D0-editable.
+            let parameters: serde_json::Map<String, serde_json::Value> = f
+                .parameters
+                .iter()
+                .map(|(key, value)| {
+                    let resolved = match resolve_parameter(&model, value) {
+                        Ok(number) => serde_json::json!(number),
+                        Err(_) => serde_json::json!(format!("{:?}", value)
+                            .chars()
+                            .take(40)
+                            .collect::<String>()),
+                    };
+                    (key.clone(), resolved)
+                })
+                .collect();
+            serde_json::json!({
+                "id": f.id.0,
+                "kind": format!("{:?}", f.kind),
+                "state": format!("{:?}", f.state),
+                "suppressed": f.suppressed,
+                "error": f.error.as_ref().map(|e| format!("{}: {}", e.code, e.message)),
+                "authored_index": f.authored_index,
+                "parameters": parameters,
+            })
+        })
+        .collect();
+    serde_json::to_string(&rows).map_err(|e| e.to_string())
+}
+
+/// D0 — project/document session status for the shell's dirty indicator.
+///
+/// Dirty semantics compare the CURRENT model fingerprint against the last
+/// saved one (not "an edit happened"): a project whose engineering state
+/// matches its saved fingerprint is clean even after undo. An unsaved new
+/// project with any authored feature is dirty; an empty session is clean.
+#[tauri::command]
+fn get_session_project_status(state: State<'_, AppState>) -> Result<String, String> {
+    get_session_project_status_state(state.inner())
+}
+
+fn get_session_project_status_state(state: &AppState) -> Result<String, String> {
+    let project = state.session_project.lock().map_err(|e| e.to_string())?;
+    let model = state.session_model.lock().map_err(|e| e.to_string())?;
+    let project_id = project.as_ref().map(|p| p.project_id.clone());
+    let has_model = !model.features.is_empty();
+    let current_fingerprint = if has_model {
+        Some(zylforge_kernel::model::model_fingerprint(&model))
+    } else {
+        None
+    };
+    // The saved fingerprint is stamped into the session project context when
+    // one is loaded/saved; absence means "never saved in this session".
+    let saved_fingerprint = project.as_ref().and_then(|p| p.saved_fingerprint.clone());
+    let dirty = match (&saved_fingerprint, &current_fingerprint) {
+        (None, None) => false,
+        (None, Some(_)) => true,
+        (Some(_), None) => true,
+        (Some(saved), Some(current)) => saved != current,
+    };
+    Ok(serde_json::json!({
+        "project_id": project_id,
+        "has_model": has_model,
+        "feature_count": model.features.len(),
+        "saved_fingerprint": saved_fingerprint,
+        "current_fingerprint": current_fingerprint,
+        "dirty": dirty,
+    })
+    .to_string())
 }
 
 /// Return which modelling operations are available given the current session model.
@@ -1984,6 +2218,10 @@ fn main() {
             regenerate_native_model,
             model_available_operations,
             get_session_model_fingerprint,
+            ensure_directory,
+            edit_feature_parameters,
+            get_feature_history,
+            get_session_project_status,
             ai_capabilities,
             debug_voice_log,
             credential_status,
@@ -2071,17 +2309,17 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    use super::commands::geometry::{redo_operation_state, undo_operation_state};
     use super::commands::institution::{
         empty_institution_store, institution_authorize_decision, load_institution_store_path,
         save_institution_store_path, MAX_INSTITUTION_STORE_BYTES,
     };
     use super::commands::measurement::solid_measurements;
     use super::commands::projects::{
-        atomic_create_project, classify_project_error, open_project_path,
-        read_recent_projects, read_recovery_entries, record_recent_project, save_project_path,
-        sha256_file, validate_recovery_snapshot, validated_existing_step_path,
-        write_recent_projects, write_recovery_snapshot_path, RecentProjectEntry,
-        MAX_RECOVERY_BYTES,
+        atomic_create_project, classify_project_error, open_project_path, read_recent_projects,
+        read_recovery_entries, record_recent_project, save_project_path, sha256_file,
+        validate_recovery_snapshot, validated_existing_step_path, write_recent_projects,
+        write_recovery_snapshot_path, RecentProjectEntry, MAX_RECOVERY_BYTES,
     };
     use super::commands::store::{
         load_education_store_path, load_learn_store_path, load_workspace_store_path,
@@ -2090,11 +2328,13 @@ mod tests {
     };
     use super::commands::window::validate_window_action;
     use super::{
-        ai_capability_report, decision_context_from_session, export_geometry_operation_inner,
-        materialize_sample, parse_approved_operation, regenerate_native_model_state,
-        reset_engineering_session_state, sanitize_upload_name, select_shape_entity,
-        serialize_shape, serialize_shape_data, stage_upload, validate_modelling_operation,
-        AppState, SessionProjectContext, MAX_UPLOAD_BYTES, SAMPLE_STEP,
+        ai_capability_report, decision_context_from_session, edit_feature_parameters_state,
+        execute_geometry_operation_inner, export_geometry_operation_inner,
+        get_feature_history_state, get_session_project_status_state, materialize_sample,
+        parse_approved_operation, regenerate_native_model_state, reset_engineering_session_state,
+        sanitize_upload_name, select_shape_entity, serialize_shape, serialize_shape_data,
+        stage_upload, validate_modelling_operation, AppState, SessionProjectContext,
+        MAX_UPLOAD_BYTES, SAMPLE_STEP,
     };
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -2181,7 +2421,10 @@ mod tests {
         let mut command_files: Vec<PathBuf> = fs::read_dir(src_dir.join("commands"))
             .expect("src/commands directory must be readable")
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .filter(|path| path.extension().map_or(false, |ext| ext.to_str() == Some("rs")))
+            .filter(|path| {
+                path.extension()
+                    .map_or(false, |ext| ext.to_str() == Some("rs"))
+            })
             .collect();
         command_files.sort();
         sources.extend(command_files);
@@ -3301,11 +3544,9 @@ mod tests {
         let backup: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(format!("{}.bak", path.display())).unwrap())
                 .unwrap();
-        assert!(
-            backup["lessons"]["intro-to-sketch"]["completed"]
-                .as_bool()
-                .unwrap()
-        );
+        assert!(backup["lessons"]["intro-to-sketch"]["completed"]
+            .as_bool()
+            .unwrap());
 
         // A corrupt store loads as None — never surfaced as valid.
         fs::write(&path, "not json").unwrap();
@@ -3403,6 +3644,7 @@ mod tests {
             let mut session = state.session_project.lock().unwrap();
             *session = Some(SessionProjectContext {
                 project_id: "project-1".to_string(),
+                saved_fingerprint: None,
             });
         }
         let context = decision_context_from_session(&state).unwrap().unwrap();
@@ -3558,29 +3800,30 @@ mod tests {
 
     #[test]
     fn validate_modelling_operation_requires_a_real_cut_extrude_target_and_depth() {
-        let missing_target: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
-            serde_json::json!({
+        let missing_target: zylforge_kernel::plan::PlannedOperation =
+            serde_json::from_value(serde_json::json!({
                 "op": "cut_extrude",
                 "target_feature": " ",
                 "profile": rect_profile_json(20.0, 20.0),
                 "vector_mm": [0.0, 0.0, 10.0]
-            }),
-        )
-        .unwrap();
+            }))
+            .unwrap();
         let error = validate_modelling_operation(&missing_target).unwrap_err();
         assert!(error.contains("CUT_EXTRUDE_TARGET_MISSING"), "got: {error}");
 
-        let zero_depth: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
-            serde_json::json!({
+        let zero_depth: zylforge_kernel::plan::PlannedOperation =
+            serde_json::from_value(serde_json::json!({
                 "op": "cut_extrude",
                 "target_feature": "f-target",
                 "profile": rect_profile_json(20.0, 20.0),
                 "vector_mm": [0.0, 0.0, 0.0]
-            }),
-        )
-        .unwrap();
+            }))
+            .unwrap();
         let error = validate_modelling_operation(&zero_depth).unwrap_err();
-        assert!(error.contains("CUT_EXTRUDE_DEGENERATE_DIRECTION"), "got: {error}");
+        assert!(
+            error.contains("CUT_EXTRUDE_DEGENERATE_DIRECTION"),
+            "got: {error}"
+        );
     }
 
     #[test]
@@ -4064,8 +4307,8 @@ mod tests {
             &native_box_translate_model(),
         );
         let model_json = serde_json::to_string(&model).unwrap();
-        let shape_json = regenerate_native_model_state(&state, &model_json)
-            .expect("regeneration must succeed");
+        let shape_json =
+            regenerate_native_model_state(&state, &model_json).expect("regeneration must succeed");
         assert!(!shape_json.is_empty(), "viewport payload must not be empty");
 
         {
@@ -4110,6 +4353,7 @@ mod tests {
         // CREATE: bind the session to a project and author the model state.
         *state.session_project.lock().unwrap() = Some(SessionProjectContext {
             project_id: "p-journey".to_string(),
+            saved_fingerprint: None,
         });
         *state.session_model.lock().unwrap() = native_box_translate_model();
         let model = zylforge_kernel::model::serde_v3::to_v3_document(
@@ -4273,6 +4517,255 @@ mod tests {
 
         model.features = vec![ext, fillet];
         model
+    }
+
+    /// D0 helper: 150×100 plate extruded to `dz` mm — the canonical
+    /// acceptance-journey part (150×100×12 → 180 000 mm³).
+    fn d0_extrude_plate_model(dz: f64) -> zylforge_kernel::model::Model {
+        let mut model = zylforge_kernel::model::Model::new(
+            zylforge_kernel::model::ModelId::from_string("m-d0-plate"),
+        );
+        let mut ext = zylforge_kernel::model::Feature::new(
+            zylforge_kernel::model::FeatureId::from_string("f-plate"),
+            zylforge_kernel::model::FeatureKind::ExtrudeProfile,
+        );
+        ext.authored_index = 0;
+        ext.parameters.insert(
+            "profile".into(),
+            zylforge_kernel::model::ParameterValue::profile(
+                zylforge_kernel::model::ProfileValue::Polygon {
+                    points_mm: vec![
+                        [0.0, 0.0, 0.0],
+                        [150.0, 0.0, 0.0],
+                        [150.0, 100.0, 0.0],
+                        [0.0, 100.0, 0.0],
+                    ],
+                },
+            ),
+        );
+        ext.parameters.insert(
+            "dx_mm".into(),
+            zylforge_kernel::model::ParameterValue::literal(0.0),
+        );
+        ext.parameters.insert(
+            "dy_mm".into(),
+            zylforge_kernel::model::ParameterValue::literal(0.0),
+        );
+        ext.parameters.insert(
+            "dz_mm".into(),
+            zylforge_kernel::model::ParameterValue::literal(dz),
+        );
+        model.features = vec![ext];
+        model
+    }
+
+    /// D0: editing a feature parameter regenerates real geometry, changes the
+    /// fingerprint, and records an undo frame. 12→20 on the 150×100 plate:
+    /// 180 000 → 300 000 mm³.
+    #[test]
+    fn edit_feature_parameters_regenerates_and_captures_undo() {
+        let state = test_app_state();
+        // Install the pre-edit model AND its regenerated geometry so the undo
+        // frame captures a real prior engineering state (as in the live app).
+        *state.session_model.lock().unwrap() = d0_extrude_plate_model(12.0);
+        let v3 = {
+            let model = state.session_model.lock().unwrap();
+            zylforge_kernel::model::serde_v3::to_v3_document(
+                &zylforge_kernel::model::ProjectId::from_string("p-d0"),
+                &model,
+            )
+            .to_string()
+            // NOTE: the guard drops here — the open path re-locks the model.
+        };
+        regenerate_native_model_state(&state, &v3).expect("initial regeneration must succeed");
+
+        let mut params = std::collections::BTreeMap::new();
+        params.insert("dz_mm".to_string(), serde_json::json!(20.0));
+        let raw = edit_feature_parameters_state(&state, "f-plate", &params)
+            .expect("valid parameter edit must succeed");
+        let result: serde_json::Value = serde_json::from_str(&raw).unwrap();
+
+        assert!(
+            (result["volume_mm3"].as_f64().unwrap() - 300_000.0).abs() < 1.0,
+            "edited plate volume must be 300000, got {}",
+            result["volume_mm3"]
+        );
+        assert_eq!(result["is_watertight"].as_bool(), Some(true));
+        let fingerprint_after = result["fingerprint"].as_str().unwrap().to_string();
+
+        // The undo stack holds the PRE-edit engineering state.
+        assert_eq!(state.undo_stack.lock().unwrap().undo_depth(), 1);
+        {
+            let model = state.session_model.lock().unwrap();
+            let stored = zylforge_kernel::model::parameter::resolve_parameter(
+                &model,
+                model.features[0].parameters.get("dz_mm").unwrap(),
+            )
+            .expect("literal resolves to its number");
+            assert!((stored - 20.0).abs() < 1e-9, "edited value must be stored");
+        }
+
+        // Undo restores the pre-edit model AND geometry.
+        undo_operation_state(&state).expect("undo must succeed");
+        {
+            let model = state.session_model.lock().unwrap();
+            let stored = zylforge_kernel::model::parameter::resolve_parameter(
+                &model,
+                model.features[0].parameters.get("dz_mm").unwrap(),
+            )
+            .expect("literal resolves to its number");
+            assert!((stored - 12.0).abs() < 1e-6);
+        }
+        {
+            let doc = state.geometry_document.lock().unwrap();
+            let active = doc.active_body().expect("active body after undo");
+            assert!((active.shape.volume_mm3 - 180_000.0).abs() < 1.0);
+        }
+        // Redo re-applies the edit.
+        redo_operation_state(&state).expect("redo must succeed");
+        {
+            let doc = state.geometry_document.lock().unwrap();
+            let active = doc.active_body().expect("active body after redo");
+            assert!((active.shape.volume_mm3 - 300_000.0).abs() < 1.0);
+        }
+        let _ = fingerprint_after;
+    }
+
+    /// D0: an edit the kernel cannot regenerate is rejected FAIL-CLOSED —
+    /// named error, session model untouched, no undo frame recorded.
+    #[test]
+    fn edit_feature_parameters_rejects_plan_breaking_edit_fail_closed() {
+        let state = test_app_state();
+        *state.session_model.lock().unwrap() = d0_extrude_plate_model(12.0);
+        let v3 = {
+            let model = state.session_model.lock().unwrap();
+            zylforge_kernel::model::serde_v3::to_v3_document(
+                &zylforge_kernel::model::ProjectId::from_string("p-d0"),
+                &model,
+            )
+            .to_string()
+            // NOTE: the guard drops here — the open path re-locks the model.
+        };
+        regenerate_native_model_state(&state, &v3).expect("initial regeneration must succeed");
+        let fingerprint_before =
+            zylforge_kernel::model::model_fingerprint(&state.session_model.lock().unwrap());
+
+        // A zero-height extrusion is degenerate: it plans, but real OCCT
+        // regeneration must refuse it.
+        let mut params = std::collections::BTreeMap::new();
+        params.insert("dz_mm".to_string(), serde_json::json!(0.0));
+        let error = edit_feature_parameters_state(&state, "f-plate", &params)
+            .expect_err("regeneration-breaking edit must fail closed");
+        assert!(
+            error.contains("PARAMETER_EDIT_REJECTED")
+                || error.contains("PARAMETER_EDIT_REGENERATION_FAILED"),
+            "got: {error}"
+        );
+
+        let fingerprint_after =
+            zylforge_kernel::model::model_fingerprint(&state.session_model.lock().unwrap());
+        assert_eq!(
+            fingerprint_before, fingerprint_after,
+            "session model must be untouched"
+        );
+        assert_eq!(state.undo_stack.lock().unwrap().undo_depth(), 0);
+        // Geometry is untouched too.
+        {
+            let doc = state.geometry_document.lock().unwrap();
+            let active = doc
+                .active_body()
+                .expect("geometry must survive a rejected edit");
+            assert!((active.shape.volume_mm3 - 180_000.0).abs() < 1.0);
+        }
+    }
+
+    /// D0: unknown feature and non-numeric values fail closed with named errors.
+    #[test]
+    fn edit_feature_parameters_rejects_unknown_feature_and_non_numeric() {
+        let state = test_app_state();
+        *state.session_model.lock().unwrap() = d0_extrude_plate_model(12.0);
+
+        let mut params = std::collections::BTreeMap::new();
+        params.insert("dz_mm".to_string(), serde_json::json!(20.0));
+        let error = edit_feature_parameters_state(&state, "f-ghost", &params)
+            .expect_err("unknown feature must fail");
+        assert!(error.contains("FEATURE_NOT_FOUND"), "got: {error}");
+
+        let mut params = std::collections::BTreeMap::new();
+        params.insert("dz_mm".to_string(), serde_json::json!("twenty"));
+        let error = edit_feature_parameters_state(&state, "f-plate", &params)
+            .expect_err("non-numeric value must fail");
+        assert!(error.contains("PARAMETER_INVALID"), "got: {error}");
+    }
+
+    /// D0: feature history is deterministic (authored order) and truthful.
+    #[test]
+    fn feature_history_lists_features_in_authored_order() {
+        let state = test_app_state();
+        *state.session_model.lock().unwrap() = native_box_translate_model();
+
+        let raw = get_feature_history_state(&state).expect("history must serialize");
+        let rows: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["id"], "f-box");
+        assert_eq!(rows[0]["kind"], "PrimitiveBox");
+        assert_eq!(rows[1]["id"], "f-tx");
+        assert_eq!(rows[1]["authored_index"], 1);
+        // Parameters travel with the row — the editor seeds from these.
+        assert!(rows[0]["parameters"]["dz_mm"].as_f64() == Some(30.0));
+    }
+
+    /// D0: dirty state compares CURRENT vs SAVED fingerprints — not "an edit
+    /// happened". Undo back to the saved state clears the flag.
+    #[test]
+    fn session_project_status_dirty_semantics_follow_fingerprints() {
+        let state = test_app_state();
+        // Empty session, never saved → clean (nothing to lose).
+        assert_eq!(
+            get_session_project_status_state(&state).unwrap(),
+            serde_json::json!({
+                "project_id": null, "has_model": false, "feature_count": 0,
+                "saved_fingerprint": null, "current_fingerprint": null, "dirty": false,
+            })
+            .to_string()
+        );
+
+        // Features authored, never saved → dirty.
+        *state.session_model.lock().unwrap() = d0_extrude_plate_model(12.0);
+        let unsaved: serde_json::Value =
+            serde_json::from_str(&get_session_project_status_state(&state).unwrap()).unwrap();
+        assert_eq!(unsaved["dirty"], serde_json::json!(true));
+        let saved_fingerprint = unsaved["current_fingerprint"].as_str().unwrap().to_string();
+
+        // Save (stamp the saved fingerprint) → clean.
+        {
+            let mut session = state.session_project.lock().unwrap();
+            session
+                .get_or_insert_with(|| SessionProjectContext {
+                    project_id: "p-d0".to_string(),
+                    saved_fingerprint: None,
+                })
+                .saved_fingerprint = Some(saved_fingerprint.clone());
+        }
+        let saved: serde_json::Value =
+            serde_json::from_str(&get_session_project_status_state(&state).unwrap()).unwrap();
+        assert_eq!(saved["dirty"], serde_json::json!(false));
+
+        // Edit → dirty again; undo back to the saved state → clean.
+        let mut params = std::collections::BTreeMap::new();
+        params.insert("dz_mm".to_string(), serde_json::json!(20.0));
+        edit_feature_parameters_state(&state, "f-plate", &params).expect("edit must succeed");
+        let edited: serde_json::Value =
+            serde_json::from_str(&get_session_project_status_state(&state).unwrap()).unwrap();
+        assert_eq!(edited["dirty"], serde_json::json!(true));
+        undo_operation_state(&state).expect("undo must succeed");
+        let undone: serde_json::Value =
+            serde_json::from_str(&get_session_project_status_state(&state).unwrap()).unwrap();
+        assert_eq!(
+            undone["dirty"],
+            serde_json::json!(false),
+            "undo back to the saved engineering state must clear the dirty flag"
+        );
     }
 
     fn cleanup_test(dir: &Path) {

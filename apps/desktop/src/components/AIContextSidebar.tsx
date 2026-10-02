@@ -208,7 +208,12 @@ export default function AIContextSidebar({ collapsed, onToggle }: Props) {
       </section>
 
       <section className="ai-context-section"><h3>Available actions</h3>
-        <div className="ai-action-grid"><button type="button" onClick={focusComposer}>Ask about this</button><button disabled title="Tool authorization is not connected">Inspect selection</button><button disabled title="Tool authorization is not connected">Generate report</button><button disabled title="Tool authorization is not connected">Plan workflow</button></div>
+        {/* Truth rule: only "Ask about this" is real today. The tool-driven
+            actions (inspect selection, generate report, plan workflow) stay
+            unlisted until tool authorization exists — dead buttons presented
+            as a grid read as capability that is not there. */}
+        <div className="ai-action-grid"><button type="button" onClick={focusComposer}>Ask about this</button></div>
+        <p className="ai-sidebar-empty">Tool-driven actions (inspect selection, reports, workflow planning) arrive with tool execution authorization.</p>
       </section>
 
       <section className="ai-context-section ai-composer-section"><h3>Ask ZylForge AI</h3>

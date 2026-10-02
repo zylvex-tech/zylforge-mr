@@ -19,9 +19,14 @@ use zylforge_kernel::{
 /// authoritative source-geometry fingerprint is computed natively from the
 /// loaded shape's source file at decision-record time — never supplied by the
 /// renderer.
+///
+/// D0: `saved_fingerprint` carries the engineering-model fingerprint of the
+/// last save/open so the shell's dirty indicator compares CURRENT state
+/// against SAVED state instead of merely "an edit happened".
 #[derive(Debug, Clone)]
 pub struct SessionProjectContext {
     pub project_id: String,
+    pub saved_fingerprint: Option<String>,
 }
 
 /// Everything the Tauri command surface shares.

@@ -17,6 +17,8 @@ import { commandByShortcut, shortcutFromKeyboardEvent } from "../domain/productR
 import { onCommand, dispatchCommand, shouldInterceptAction } from "../domain/commandBus";
 import { parseLocalSettings } from "../domain/settings";
 import { useUndoRedo } from "../hooks/useUndoRedo";
+import { useProjectStatusStore } from "../domain/projectStatus";
+import { saveCurrentProject } from "../domain/projectSave";
 import markUrl from "../assets/zylforge-mark.svg";
 import AIContextSidebar from "./AIContextSidebar";
 
@@ -46,7 +48,16 @@ export async function windowControl(action: WindowControlAction): Promise<void> 
 
 function ApplicationShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [aiSidebarCollapsed, setAiSidebarCollapsed] = useState(false);
+  // The AI context rail is persisted per user choice and defaults COLLAPSED:
+  // it must never occupy a permanent column on every unrelated surface. The
+  // user opens it deliberately (chevron, View menu, or Ctrl+Alt+A command).
+  const [aiSidebarCollapsed, setAiSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("zf-ai-sidebar-collapsed") !== "false";
+    } catch {
+      return true;
+    }
+  });
   const [statusBarVisible, setStatusBarVisible] = useState(true);
   const [kernelLabel, setKernelLabel] = useState<string>("Kernel: checking…");
   const navigate = useNavigate();
@@ -54,6 +65,24 @@ function ApplicationShell() {
   const { workspace } = useWorkspace();
   const toggleNotifications = useNotifications((state) => state.toggleOpen);
   const { canUndo, canRedo, undoDescription, redoDescription } = useUndoRedo();
+  // D0: project title + dirty indicator. The dirty verdict is the BACKEND's
+  // fingerprint comparison (current vs saved), surfaced through this store.
+  const projectStatus = useProjectStatusStore();
+  const projectStatusLabel = projectStatus.projectName
+    ? `${projectStatus.projectName}${projectStatus.dirty ? " *" : ""}`
+    : null;
+
+  useEffect(() => {
+    void useProjectStatusStore.getState().refresh();
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("zf-ai-sidebar-collapsed", aiSidebarCollapsed ? "true" : "false");
+    } catch {
+      // localStorage unavailable (preview): the choice is session-only.
+    }
+  }, [aiSidebarCollapsed]);
 
   const workspaceName =
     workspace.availableWorkspaces.find((w) => w.id === workspace.currentWorkspaceId)?.name ??
@@ -101,6 +130,13 @@ function ApplicationShell() {
       if (command.action?.kind === "openCommandPalette") {
         e.preventDefault();
         setPaletteOpen((open) => !open);
+      } else if (command.id === "file.save") {
+        // D0: Ctrl+S invokes the ONE authoritative save action directly —
+        // no navigation, no DOM simulation.
+        e.preventDefault();
+        saveCurrentProject("current").catch((error: unknown) => {
+          useNotifications.getState().push("error", "Save failed", String(error));
+        });
       } else if (command.action?.kind === "navigate") {
         e.preventDefault();
         navigate(command.action.to);
@@ -129,6 +165,18 @@ function ApplicationShell() {
           </Link>
 
           <ProjectSwitcher />
+          {projectStatusLabel && (
+            <span
+              className="context-chip shell-project-status"
+              title={
+                projectStatus.dirty
+                  ? "Unsaved engineering changes — the current state differs from the last save"
+                  : "Project matches the last saved engineering state"
+              }
+            >
+              {projectStatusLabel}
+            </span>
+          )}
           <MainNavigation />
 
           <div className="shell-actions">

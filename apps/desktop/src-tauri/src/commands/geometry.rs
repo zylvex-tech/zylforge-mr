@@ -3,8 +3,8 @@
 
 use tauri::State;
 use zylforge_kernel::geometry::{EdgeData, FaceData, ShapeHandle};
-use zylforge_kernel::{Event, EventType};
 use zylforge_kernel::telemetry;
+use zylforge_kernel::{Event, EventType};
 
 use crate::AppState;
 
@@ -468,6 +468,10 @@ pub fn undo_snapshot(state: State<'_, AppState>, description: String) -> Result<
 /// Returns the restored geometry document as JSON, or null if nothing to undo.
 #[tauri::command]
 pub fn undo_operation(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    undo_operation_state(state.inner())
+}
+
+pub fn undo_operation_state(state: &AppState) -> Result<serde_json::Value, String> {
     let mut doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
     let mut model = state.session_model.lock().map_err(|e| e.to_string())?;
     let mut stack = state.undo_stack.lock().map_err(|e| e.to_string())?;
@@ -495,6 +499,10 @@ pub fn undo_operation(state: State<'_, AppState>) -> Result<serde_json::Value, S
 /// Returns the restored geometry document as JSON, or null if nothing to redo.
 #[tauri::command]
 pub fn redo_operation(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    redo_operation_state(state.inner())
+}
+
+pub fn redo_operation_state(state: &AppState) -> Result<serde_json::Value, String> {
     let mut doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
     let mut model = state.session_model.lock().map_err(|e| e.to_string())?;
     let mut stack = state.undo_stack.lock().map_err(|e| e.to_string())?;
