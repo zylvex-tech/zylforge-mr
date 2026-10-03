@@ -3,7 +3,44 @@
 **Date:** 2026-10-03
 **Scope delivered:** D1.1 (Sketch Entities) — arc entity slice, authorized by owner.
 **Baseline commit:** `5871e06` (D0 ACCEPTED 2026-10-02)
-**Status:** STOPPED AT GATE — awaiting owner review. No further wave work started.
+**Implementation commit:** `bf1f3da` (parent `5871e06`) — **unchanged, not amended**
+**Status:** **ACCEPTED** by owner, 2026-10-03. No further wave work started.
+
+---
+
+## 0. Owner decisions of record (post-gate governance closure)
+
+Owner reviewed the gate report and issued rulings. This section is the authoritative
+record; each is traceable to the section of this report that carries the evidence.
+
+| # | Item | Ruling | Evidence |
+|---|---|---|---|
+| 1 | D1.1 as a whole | **ACCEPTED** | §1, §2, §6 |
+| 2 | `ccw` amendment to frozen Appendix B | **OWNER_RATIFIED** | §3 |
+| 3 | Appendix A slot numerical conflict | **SPEC_CONFLICT / NOT_ACCEPTANCE_ELIGIBLE** | §11.5 |
+| 4 | D1.6 numerical specimen acceptance | **BLOCKED_PENDING_SPEC_RESOLUTION** | §11.5 |
+| 5 | General gauge/DOF policy | **DEFERRED_TO_D1.3** | §4 |
+| 6 | SKETCH-006 registry status | **`TESTED` — preserved; NOT `RUNTIME_VERIFIED`** | §8 |
+| 7 | `sketchToProfile` snapshot semantics | **UNCHANGED** | §11.2 |
+| 8 | Multi-loop `ProfileValue` | **D1.6 PREREQUISITE** | §11.1 |
+| 9 | B-Rep subtraction | **CLAIMED** | §11.1 |
+| 10 | Three-point / tangent-arc authoring tools | **NOT DELIVERED IN D1.1** | §11.7 |
+| 11 | D1.2 | **NOT STARTED** | §15 |
+| 12 | D2 | **NOT STARTED** | §15 |
+| 13 | E-wave | **NOT STARTED** | §15 |
+
+Owner acceptance basis, as stated: the recorded verification run
+(`cargo test --workspace --locked` → **955 passed / 0 failed, EXITCODE=0**;
+kernel 842; desktop 78; frontend **903 passed / 104 files / 0 failed**;
+`npx tsc --noEmit` → exit 0), the +23 Rust test delta fully accounted for
+(+19 kernel, +4 desktop), no pre-existing test silently lost/skipped/removed, and
+committed files byte-identical to the source that produced that evidence. The one
+replaced pre-D1 unsupported-arc test was ruled a legitimate retarget, because the
+authorized capability changed.
+
+**No implementation file was changed in response to any ruling.** Every ruling was
+either an acceptance of delivered evidence, a governance-labelling change, or an
+explicit deferral.
 
 ---
 
@@ -91,24 +128,55 @@ pub struct SketchArc {
 - **`start == end` is refused**, never reinterpreted. A full circle remains
   `SketchCircle`.
 
-### Deliberate deviation from frozen Appendix B
+### Deliberate deviation from frozen Appendix B — **OWNER_RATIFIED**
 
-Appendix B froze the struct **without** a `ccw` field (comment: "counterclockwise
-sweep start→end", i.e. CCW-only). I added `ccw: bool`.
+The deviation was found during implementation, disclosed at the gate, and has since
+been ratified by the owner. It is recorded here in the order it actually happened.
 
-Rationale: the canvas document model — which was explicitly **not** to be reshaped —
-already carries `clockwise: boolean`. A CCW-only kernel arc would have to either drop
-the canvas's `clockwise` flag (losing user intent and silently flipping major arcs
-to minor on reload) or reshape the forbidden canvas type. An explicit `ccw` is the
-only option that preserves both. The canvas type is unchanged
-(`{ center, start, end, clockwise }`); the mapping `clockwise → !ccw` lives at one
-tested boundary.
+**1. ORIGINAL FROZEN CONTRACT.** Appendix B froze the struct **without** a `ccw`
+field. Its own comment read "counterclockwise sweep start→end" — i.e. CCW-only, sweep
+sense implicit and unrepresentable as data.
 
-**This is flagged for owner ratification** — it changes a frozen representation.
+**2. DISCOVERED LOSSY REPRESENTATION PROBLEM.** The canvas document model — which
+was explicitly **not** to be reshaped — already carries `clockwise: boolean`. A
+CCW-only kernel arc would have had to either drop the canvas's `clockwise` flag
+(losing user intent and silently flipping major arcs to minor on reload) or reshape
+the forbidden canvas type. A CCW-only representation is therefore **lossy** with
+respect to state the system already holds: the direction a user actually drew.
+
+**3. OWNER RATIFICATION.** The owner authorized the amendment and mandated the
+conversion rule `canvas.clockwise == !kernel.ccw`, on the grounds that removing
+directional state at the kernel boundary would be lossy and could change directed
+sweep semantics, including major/minor arc behaviour.
+
+**4. FINAL CANONICAL REPRESENTATION.**
+
+```rust
+pub struct SketchArc {
+    pub id: EdgeId,
+    pub center: PointId,
+    pub start: PointId,
+    pub end: PointId,
+    pub ccw: bool,
+}
+```
+
+Required conversion rule: **`canvas.clockwise == !kernel.ccw`**.
+
+Status: **OWNER_RATIFIED**.
+
+The canvas type is unchanged (`{ center, start, end, clockwise }`); the mapping
+`clockwise → !ccw` lives at one tested boundary (§6). Appendix B in the governing
+plan is deliberately **left unedited** — history is not rewritten to pretend the
+original contract contained `ccw`.
 
 ---
 
 ## 4. DOF evidence — raw vs anchored (owner directive)
+
+**Policy status: `DEFERRED_TO_D1.3`.** Owner ruling: preserve the findings below
+verbatim, change no global DOF semantics, and defer the general gauge/DOF policy to
+D1.3. This finding does **not** reopen D1.1.
 
 Per the gauge-freedom directive: anchor inside the frozen specimen; **do not** change
 global DOF-reporting semantics to force a zero. Both numbers are recorded.
@@ -135,7 +203,20 @@ plan defers to "computed at D1.1 arc implementation":
   well-formedness row), and a centre-pinned + radius-constrained arc reports
   **DOF = 2** (the two angular freedoms).
 
-Global DOF-reporting semantics were **not** modified. That policy stays deferred to D1.3.
+Global DOF-reporting semantics were **not** modified. That policy stays deferred to
+D1.3.
+
+**Preserved per owner ruling:** raw slot gauge DOF = **4**; the evidence that
+`EdgeHorizontal` and centre→rim `Distance` do **not** remove the relevant gauge
+freedom; and the regression showing that pinning the four relevant tangency/rim points
+reaches zero. These are protected by exact-equality regression tests, so a later
+change to the residual system cannot silently alter D1's reported gauge.
+
+**Explicitly NOT ratified here.** The governing plan's §6 reference-sketch target of
+"total sketch fully constrained, DOF = 0" (plan line 141) is a whole-sketch claim that
+D1.1 did **not** measure and this report does **not** endorse. The raw-DOF measurement
+above is scoped to the Appendix A slot specimen only. Whether a full sketch should
+report zero is a D1.3 policy question, not a D1.1 finding.
 
 ---
 
@@ -210,9 +291,14 @@ is unchanged. Covered by `assigns unique EdgeIds across lines, circles and arcs`
 with evidence under `.evidence/wave-c-*`. No installed-app observation was performed,
 so claiming it would violate the evidence gate.
 
+**Owner ruling: this status is preserved as-is.** SKETCH-006 stays `TESTED`.
+Installed/release-app runtime observation is still required before it can become
+`RUNTIME_VERIFIED`. No other capability row was changed without independent evidence.
+
 D1 tally across the 40 rows SKETCH-004..043:
 - **Before:** 25 `NOT_IMPLEMENTED` / 15 `UI_WIRED` / 0 `RUNTIME_VERIFIED`
-- **After:** 24 `NOT_IMPLEMENTED` / 15 `UI_WIRED` / **1 `TESTED`** / 0 `RUNTIME_VERIFIED`
+- **After / final (owner-confirmed):** **24 `NOT_IMPLEMENTED` / 15 `UI_WIRED` /
+  1 `TESTED` / 0 `RUNTIME_VERIFIED`**
 
 SKETCH-004, 005, 007–013 are unchanged. They were **not** claimed: this pass delivered
 the arc slice only.
@@ -279,13 +365,24 @@ not evidence that the frontend compiles. Fixed by typing the fixture helper as t
 
 1. **Arcs are not extrudable.** `sketchToProfile` produces a single outer loop
    (`ProfileValue::Polygon`) and has no multi-loop variant (verified). The slot's holes
-   remain sketch geometry with sketch-level assertions. **Multi-loop profile support is
-   a D1.6 prerequisite**, not a D1.1 deliverable. No B-Rep subtraction was faked.
+   remain sketch geometry with sketch-level assertions. **Multi-loop profile support:
+   `D1.6 PREREQUISITE`** — not a D1.1 deliverable. **B-Rep subtraction: `CLAIMED`** —
+   no B-Rep subtraction was faked, simulated, or asserted.
 2. **`sketchToProfile` snapshot semantics unchanged**, per decision. No live
    sketch→profile propagation in D1.1 (deferred to D1.6).
 3. **No installed-runtime verification.** Status is `TESTED`, not `RUNTIME_VERIFIED`.
-4. **`ccw` is a deviation from frozen Appendix B** — needs owner ratification (§3).
-5. **Frozen-specimen inconsistency, unresolved and flagged for owner decision.**
+   **Owner ruling: preserve `SKETCH-006 = TESTED`.** Promotion to `RUNTIME_VERIFIED`
+   still requires an installed/release-app observation pass, which is neither
+   authorized nor performed. `RUNTIME_VERIFIED` requires *observed in release app*
+   plus a `.evidence/wave-c-*` artefact; neither exists.
+4. **`ccw` amendment to frozen Appendix B — `OWNER_RATIFIED`** (§3). The amendment
+   and the mandated conversion rule `canvas.clockwise == !kernel.ccw` are authorized.
+   Appendix B is left unedited; the deviation narrative is recorded in §3.
+5. **Frozen-specimen numerical conflict — `SPEC_CONFLICT` /
+   `NOT_ACCEPTANCE_ELIGIBLE`.** Owner ruling: **do not guess.** The disputed
+   numerical acceptance is labelled, not resolved. The geometric arc/slot evidence
+   delivered by D1.1 **remains valid**; the conflict does **not** reopen D1.1.
+
    Appendix A's slot *coordinate* row is internally self-consistent: arc centres
    (50,65) and (70,65) are **20 mm** apart, and with r=6 that spans x 44..76 — which is
    exactly what the same row states.
@@ -302,18 +399,28 @@ not evidence that the frontend compiles. Fixed by typing the fixture helper as t
    (161 678.76 mm³) all inherit the 40 mm reading, and differ from the coordinate
    reading by exactly 240 mm² — the extra straight length.
 
+   **The conflict is internal to the specification and appears in two places**, not
+   merely as coordinates-vs-formula. The plan's own geometry row gives centres 20 mm
+   apart (plan line 188), while its *driving-dimensions* section separately asserts
+   "slot arc-center separation 40" (plan line 204) — the plan contradicts itself.
+
    D1.1 asserts the unambiguous **geometry** (centres, r=6, all four tangencies,
    y 59..71, x 44..76) and asserts **no area or volume**, because those are D1.6
-   extrusion figures and the inputs disagree. **An owner ruling is required before
-   D1.6**, since it determines the frozen acceptance values.
+   extrusion figures and the inputs disagree.
+
+   **Downstream status: `BLOCKED_PENDING_SPEC_RESOLUTION`.** D1.6 remains blocked on
+   this specimen's area/volume acceptance values until the specification is
+   explicitly corrected. **Owner must correct the specification; the implementer must
+   not choose between the two readings.**
 6. **Line↔arc tangency has a symmetry artifact.** The residual is
    `distance(centre, infinite line) − r`, which is satisfied by a tangent line but is
    insensitive to where along the line contact occurs. This is why the slot retains raw
    gauge DOF of 4 (§4). It is recorded, not hidden, and D1.3 owns the policy.
-7. **Three-point arcs and tangent-arc construction tools are not added.** Appendix B
-   describes "centre/3pt/tangent"; D1.1 delivered the **centre form** as the canonical
-   model. 3-point and tangent construction are interactive authoring features and were
-   not part of this slice's authorization.
+7. **Three-point arcs and tangent-arc construction tools are not added.**
+   **`NOT_DELIVERED_IN_D1.1`.** Appendix B describes "centre/3pt/tangent"; D1.1
+   delivered the **centre form** as the canonical model. 3-point and tangent
+   construction are interactive authoring features and were not part of this slice's
+   authorization.
 
 ## 12. Regression risk
 
@@ -333,7 +440,7 @@ re-derived from the document on open, not from stored ids.
 - **No** `reset`, `clean`, `restore`, or `stash` was executed at any point.
 - Transient verification logs are `.tmp-*` and matched by `.gitignore:29`, so no build
   artefact entered the tree.
-- The commit contains **only** the six D1.1 files plus this report.
+- The implementation commit contains **only** the six D1.1 files plus this report.
 
 ```
 CANONICAL_TOOL_REGISTRY.md                                                |    3 +-
@@ -346,15 +453,108 @@ docs/governance/ZYLFORGE_WAVE_D1_1_ENTITIES_GATE_REPORT_2026-10-03.md    |  333 
 7 files changed, 1871 insertions(+), 92 deletions(-)
 ```
 
-## 14. Recommended next gate (NOT started)
+## 14. Governing-plan provenance (resolved)
 
-**Owner review of this report.** Three decisions are required before further work:
+This report cites `docs/governance/ZYLFORGE_WAVE_D1_ADVANCED_SKETCHING_PLAN_2026-10-02.md`
+for Appendix A and Appendix B. That document was **untracked** at `bf1f3da`, so a
+fresh checkout could not resolve those references — a provenance defect. Owner
+directed that it be preserved, but **only after** it was proven to be the genuine
+governing D1 plan, and explicitly **not** folded into `bf1f3da`.
 
-1. Ratify or reject the `ccw` deviation from frozen Appendix B (§3).
-2. Rule on the Appendix A slot coordinate/area inconsistency (§11.5) — this blocks D1.6.
-3. Confirm SKETCH-006 at `TESTED` pending installed-app verification, or authorize an
-   installed-runtime verification pass to reach `RUNTIME_VERIFIED`.
+### Verification performed before staging
 
-Only after those should D1.2 (the remaining entity types) be authorized. Steps 3 (D2)
-and 4 (E-wave) remain **structurally blocked** by the roadmap's own sequencing rules —
-D1 and D2 must complete first. No D1.2, D2, or E-wave work has been started or staged.
+| # | Check required by owner | Result | Evidence |
+|---|---|---|---|
+| 1 | Is it the actual plan used to govern D1? | **PASS** | Line 3 self-declares `Status: GOVERNING PROPOSAL`; the Appendix A and Appendix B content this report cites resolves to plan lines 179 and 229 respectively |
+| 2 | Predates / independent of the D1.1 implementation? | **PASS** | Two independent proofs — see below |
+| 3 | Contains the cited Appendix A and Appendix B? | **PASS** | Appendix A (frozen acceptance specimen) at line 179; Appendix B (D1.1 arc solver design) at line 229. Slot coordinates, DOF table, gauge note, area/volume table, the frozen struct, integration points and tests-to-write are all present |
+| 4 | Contains no secrets? | **PASS** | 13 credential/token/PII patterns scanned across the whole file — 0 hits |
+| 5 | No accidental generated material? | **PASS** | Hand-written prose plus hand-drawn box-art dependency graph. 0 null bytes; strict UTF-8 decode succeeds; **0 U+FFFD replacement characters** (no double-encoding/mojibake); 257 LF endings, no CRLF mixing; 18 869 bytes / 257 lines |
+| 6 | No unsupported claims silently ratified? | **PASS — see below** | Two unsupported claims identified and explicitly **not** ratified |
+| 7 | Content not altered to match the implementation? | **PASS** | See below |
+
+### Independence, proven three ways
+
+1. **Stated baseline.** Plan line 3 records
+   `Baseline: 5871e06409a99a551a15e7dea328342091a0185c` — byte-for-byte the **parent**
+   commit of `bf1f3da`. The plan was written against the pre-D1.1 tree.
+2. **Filesystem timestamp.** Plan `LastWriteTime` = `2026-10-02 23:41:58`;
+   `bf1f3da` commit time = `2026-10-03 15:09:26 +0100`. The file has not been written
+   to since **before** the implementation was committed. Content-level and
+   filesystem-level evidence agree.
+3. **Self-declared phase.** Plan line 5: *"This pass is reconnaissance only. No
+   production implementation. No commits. STOP for owner review before
+   implementation."* Closing line: *"Implementation NOT started — STOP for owner
+   review."*
+
+### Not retrofitted to match the implementation
+
+Had the plan been edited to agree with the delivered code, these lines would differ.
+They do not:
+
+| Plan line | Frozen plan text (pre-implementation) | Delivered reality |
+|---|---|---|
+| 21 | `arcs/splines → unsupported[] (honest degradation)` | arcs now convert to real solver input |
+| 45 | `Arc │ NOT_IMPLEMENTED (kernel)` | arc kernel math now exists |
+| 234–239 | frozen struct with **no** `ccw` field | implementation added `ccw: bool` |
+
+The plan therefore remains an honest **pre-implementation** record, and the divergence
+between it and the shipped code is exactly the deviation disclosed in §3.
+
+### Unsupported claims found — NOT ratified
+
+Per owner instruction, these are surfaced rather than silently accepted:
+
+1. **Plan line 141 (§6.5)** asserts the *total* reference sketch is
+   *"fully constrained, DOF = 0"*. D1.1 did **not** measure the whole sketch; §4's
+   measurement is scoped to the Appendix A slot specimen (raw gauge DOF 4). This claim
+   is **not** endorsed here and is left open to **D1.3**. Committing the plan preserves
+   the claim as *the owner's plan text*, not as a verified D1.1 result.
+2. **Plan line 204** asserts *"slot arc-center separation 40"*, which contradicts the
+   plan's own geometry row at line 188 (centres 20 mm apart). This is the
+   `SPEC_CONFLICT` of §11.5, and it shows the conflict is **internal to the
+   specification in two places** — not merely coordinates-vs-formula.
+
+Neither was edited in the plan. The plan is committed **verbatim**, as the owner's
+own document, so that the conflict remains visible and auditable rather than being
+tidied away.
+
+### Commit separation
+
+`bf1f3da` is **not amended**. The governing plan and this report's ruling updates are
+recorded in a **separate governance commit**, so the implementation evidence and the
+governance labelling remain independently auditable.
+
+---
+
+## 15. Gate closed — status of subsequent work
+
+**Owner review of this report is complete. All three requested decisions were issued
+on 2026-10-03 and are recorded in §0.** D1.1 is `ACCEPTED`.
+
+| Item | Status |
+|---|---|
+| D1.1 (arc entities, `bf1f3da`) | **ACCEPTED** |
+| `ccw` amendment to Appendix B | **OWNER_RATIFIED** (§3) |
+| Appendix A slot numerical conflict | **SPEC_CONFLICT / NOT_ACCEPTANCE_ELIGIBLE** (§11.5) |
+| D1.6 numerical specimen acceptance | **BLOCKED_PENDING_SPEC_RESOLUTION** (§11.5) |
+| D1.6 multi-loop `ProfileValue` | **PREREQUISITE**, not delivered (§11.1) |
+| General gauge/DOF policy | **DEFERRED_TO_D1.3** (§4) |
+| SKETCH-006 | **`TESTED`** — not `RUNTIME_VERIFIED` (§8) |
+| D1.2 | **NOT STARTED** |
+| D2 | **NOT STARTED** |
+| E-wave | **NOT STARTED** |
+
+**Open items now owned by the owner, not by the implementer:**
+
+1. **Correct the Appendix A specification** — choose 20 mm or 40 mm centre separation
+   and reconcile lines 188, 204 and the area/volume table. D1.6 cannot be accepted
+   until this is done. The implementer must not guess.
+2. **Decide D1.3** gauge/DOF policy scope, informed by §4.
+3. **Authorize (or decline) an installed-runtime verification pass** if SKETCH-006 is
+   to reach `RUNTIME_VERIFIED`.
+4. **Authorize D1.2** (remaining entity types) if and when wanted.
+
+Steps 3 (D2) and 4 (E-wave) remain **structurally blocked** by the roadmap's own
+sequencing rules — D1 and D2 must complete first. **No D1.2, D2, or E-wave work has
+been started, staged, or committed**, and none will begin without new authorization.
