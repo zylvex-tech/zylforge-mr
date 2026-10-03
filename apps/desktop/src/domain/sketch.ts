@@ -9,6 +9,14 @@ import { invoke } from "@tauri-apps/api/core";
 export type SketchPointId = number;
 export type SketchEdgeId = number;
 
+/**
+ * Wave D1.1: below this centre-to-endpoint distance an arc cannot define a
+ * sweep and is treated as degenerate. Matches the kernel's `ARC_DEGENERATE_EPS`,
+ * so the frontend and the solver agree on what "degenerate" means rather than
+ * each applying its own tolerance.
+ */
+export const ARC_DEGENERATE_EPS = 1e-12;
+
 /** A 2D point in the sketch, matching the Rust `SketchPoint` struct. */
 export type SketchSolverPoint = {
   id: SketchPointId;
@@ -28,6 +36,25 @@ export type SketchSolverCircle = {
   id: SketchEdgeId;
   center: SketchPointId;
   rim_point: SketchPointId;
+};
+
+/**
+ * A circular arc, matching Rust `SketchArc` (Wave D1.1).
+ *
+ * Deliberately has NO `radius` field, mirroring the kernel: the radius is
+ * derived as `|start − center|` so geometry and dimension can never disagree.
+ * A `Radius` constraint on an arc is a geometric acceptance condition against
+ * that derived value, not a stored field. See `SketchSolverConstraint.Radius`.
+ *
+ * `ccw` is the sweep sense. For DISTINCT endpoints it alone determines the
+ * directed sweep, so a major (>180°) arc needs no extra persisted field.
+ */
+export type SketchSolverArc = {
+  id: SketchEdgeId;
+  center: SketchPointId;
+  start: SketchPointId;
+  end: SketchPointId;
+  ccw: boolean;
 };
 
 /** Geometric constraints matching the Rust `SketchConstraint` enum. */
@@ -52,6 +79,12 @@ export type SketchSolveRequest = {
   points: SketchSolverPoint[];
   edges: SketchSolverEdge[];
   circles: SketchSolverCircle[];
+  /**
+   * Wave D1.1 arcs. Always sent (possibly empty) so the wire shape is stable;
+   * the Rust side also carries `#[serde(default)]`, so a pre-D1 payload with no
+   * `arcs` key still deserializes rather than erroring.
+   */
+  arcs: SketchSolverArc[];
   constraints: SketchSolverConstraint[];
   max_iterations?: number;
   tolerance?: number;
@@ -77,15 +110,28 @@ export type SketchSolveResult = {
 };
 
 /**
- * A canvas entity the kernel solver cannot represent. The conversion bridge
+ * A canvas entity the kernel solver could not represent. The conversion bridge
  * reports these explicitly instead of silently dropping them, so a sketch
- * containing arcs or splines can never be presented as fully kernel-verified
- * merely because the supported subset solved.
+ * containing geometry the kernel cannot handle can never be presented as fully
+ * kernel-verified merely because the supported subset solved.
  */
 export type UnsupportedSketchEntity = {
   id: string;
   type: "arc" | "spline";
   reason: string;
+  /**
+   * Why this entity was excluded (Wave D1.1). Optional so pre-D1 callers that
+   * construct this type by hand stay valid.
+   *
+   * - `"unsupported"` — the kernel cannot represent this KIND of entity at all
+   *   (currently only splines).
+   * - `"degenerate"` — the kernel CAN represent this kind, but THIS instance is
+   *   geometrically unrepresentable: an arc with coincident endpoints (the sweep
+   *   is undetermined — full circle or zero sweep) or an arc collapsed onto its
+   *   centre (derived radius 0). These are refused, never reinterpreted; a full
+   *   circle remains a `circle` segment.
+   */
+  reasonCode?: "unsupported" | "degenerate";
 };
 
 /**
@@ -155,7 +201,8 @@ export async function solveSketch(request: SketchSolveRequest): Promise<SketchSo
  * solve request. This bridges the canvas's string-keyed entities to the
  * kernel's numeric PointId/EdgeId scheme.
  *
- * Entities the kernel cannot represent (arcs, splines) are reported in
+ * Entities the kernel cannot represent (splines), and round entities that are
+ * geometrically unrepresentable (a degenerate arc), are reported in
  * `unsupported` rather than silently omitted: a solve that excludes geometry
  * must say so, or the resulting status would overstate what was verified.
  */
@@ -172,8 +219,15 @@ export function canvasDocToSolveRequest(
   const edgeIdMap = new Map<string, number>();
   const edges: SketchSolverEdge[] = [];
   const circles: SketchSolverCircle[] = [];
+  const arcs: SketchSolverArc[] = [];
+  /**
+   * ONE shared counter across lines, circles and arcs. These three kinds all
+   * occupy the kernel's single `EdgeId` namespace (the kernel resolves `Radius`,
+   * `Tangent` and `InternalTangent` against circles and arcs through one
+   * lookup), so separate per-kind counters would let a line and a circle both
+   * claim `EdgeId(0)` and silently bind a constraint to the wrong entity.
+   */
   let edgeIdx = 0;
-  let circleIdx = 0;
 
   for (const seg of doc.segments) {
     if (seg.type === "line") {
@@ -199,24 +253,75 @@ export function canvasDocToSolveRequest(
           y: doc.points[center].y,
         });
         circles.push({
-          id: circleIdx,
+          id: edgeIdx,
           center,
           rim_point: rimPointIdx,
         });
-        edgeIdMap.set(seg.id, circleIdx);
-        circleIdx++;
+        edgeIdMap.set(seg.id, edgeIdx);
+        edgeIdx++;
       }
     } else if (seg.type === "arc") {
-      unsupported.push({
-        id: seg.id,
-        type: "arc",
-        reason: "the kernel solver represents lines and circles only; this arc did not participate in the solve",
+      const center = pointIdMap.get(seg.center);
+      const start = pointIdMap.get(seg.start);
+      const end = pointIdMap.get(seg.end);
+      if (center === undefined || start === undefined || end === undefined) {
+        unsupported.push({
+          id: seg.id,
+          type: "arc",
+          reasonCode: "degenerate",
+          reason:
+            "this arc references a point that is not in the sketch, so its centre and sweep are unknown; it did not participate in the solve",
+        });
+        continue;
+      }
+      // Refuse a degenerate arc rather than reinterpret it. `start == end`
+      // leaves the sweep undetermined (full circle, or zero sweep — two
+      // incompatible readings of the same data), and a start coincident with
+      // the centre derives radius 0. A full circle belongs to a `circle`
+      // segment; silently accepting either case would let a sketch claim kernel
+      // verification for geometry the solver never actually represented.
+      const c = doc.points[center]!;
+      const s = doc.points[start]!;
+      const e = doc.points[end]!;
+      const coincident = Math.hypot(s.x - e.x, s.y - e.y) <= ARC_DEGENERATE_EPS;
+      if (coincident) {
+        unsupported.push({
+          id: seg.id,
+          type: "arc",
+          reasonCode: "degenerate",
+          reason:
+            "this arc has coincident start and end points, which leaves its sweep undetermined (a full circle or a zero sweep are incompatible readings); it was refused rather than reinterpreted — use a circle segment for a full circle",
+        });
+        continue;
+      }
+      if (Math.hypot(s.x - c.x, s.y - c.y) <= ARC_DEGENERATE_EPS) {
+        unsupported.push({
+          id: seg.id,
+          type: "arc",
+          reasonCode: "degenerate",
+          reason:
+            "this arc's start point is coincident with its centre, which derives radius 0; it was refused rather than reinterpreted",
+        });
+        continue;
+      }
+      // The canvas arc type is unchanged by D1.1 (`clockwise`), so the mapping
+      // to the kernel's `ccw` lives here at a single tested boundary.
+      arcs.push({
+        id: edgeIdx,
+        center,
+        start,
+        end,
+        ccw: !seg.clockwise,
       });
+      edgeIdMap.set(seg.id, edgeIdx);
+      edgeIdx++;
     } else if (seg.type === "spline") {
       unsupported.push({
         id: seg.id,
         type: "spline",
-        reason: "the kernel solver represents lines and circles only; this spline did not participate in the solve",
+        reasonCode: "unsupported",
+        reason:
+          "the kernel solver represents lines, circles and arcs only; this spline did not participate in the solve",
       });
     }
   }
@@ -296,5 +401,5 @@ export function canvasDocToSolveRequest(
     }
   }
 
-  return { request: { points, edges, circles, constraints }, unsupported };
+  return { request: { points, edges, circles, arcs, constraints }, unsupported };
 }

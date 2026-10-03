@@ -6,7 +6,7 @@ import {
   SketchSolverConstraint,
   type KernelSketchDiagnostics,
 } from "./sketch";
-import { addCornerRectangle } from "../components/engineering/SketchCanvas";
+import { addCornerRectangle, type SketchDocument } from "../components/engineering/SketchCanvas";
 
 function meta() {
   return {
@@ -16,6 +16,163 @@ function meta() {
     gridSize: 10,
   };
 }
+
+// ── Wave D1.1: arc entities ───────────────────────────────────────────────
+
+describe("D1.1 arc conversion", () => {
+  /**
+   * A quarter arc centred on the origin, radius 10: start (10,0), end (0,10).
+   * Typed as the real `SketchDocument` so `tsc` checks these fixtures rather
+   * than letting an empty `constraints` literal widen to `never[]`.
+   */
+  function quarterArcDoc(clockwise: boolean): SketchDocument {
+    return {
+      points: [
+        { id: "c", x: 0, y: 0, fixed: false },
+        { id: "s", x: 10, y: 0, fixed: false },
+        { id: "e", x: 0, y: 10, fixed: false },
+      ],
+      segments: [
+        { id: "a1", type: "arc", center: "c", start: "s", end: "e", clockwise },
+      ],
+      constraints: [],
+      metadata: meta(),
+    };
+  }
+
+  it("maps canvas clockwise to kernel ccw at the conversion boundary", () => {
+    // The canvas arc type keeps `clockwise`; the kernel arc uses `ccw`. The
+    // inversion happens at exactly one place, and it is tested both ways.
+    const ccwArc = canvasDocToSolveRequest(quarterArcDoc(false) as any).request.arcs[0];
+    expect(ccwArc.ccw).toBe(true);
+    const cwArc = canvasDocToSolveRequest(quarterArcDoc(true) as any).request.arcs[0];
+    expect(cwArc.ccw).toBe(false);
+  });
+
+  it("converts the sweep sense two ways — canvas -> kernel and back", () => {
+    for (const clockwise of [false, true]) {
+      const arc = canvasDocToSolveRequest(quarterArcDoc(clockwise) as any).request.arcs[0]!;
+      // Kernel ccw -> canvas clockwise is the same inversion; round-tripping
+      // must be lossless, or a reopened document could flip a major arc to minor.
+      expect(!arc.ccw).toBe(clockwise);
+    }
+  });
+
+  it("carries NO radius on the canvas arc type or the kernel arc", () => {
+    // The radius is derived as |start - center|; a stored radius would be a
+    // second source of truth that could contradict the endpoints. Assert the
+    // ABSENCE of the key so a future "just add radius" cannot slip in.
+    const canvasArc = quarterArcDoc(false).segments[0] as Record<string, unknown>;
+    expect(canvasArc).not.toHaveProperty("radius");
+    const kernelArc = canvasDocToSolveRequest(quarterArcDoc(false) as any).request.arcs[0]!;
+    expect(kernelArc).not.toHaveProperty("radius");
+    expect(Object.keys(kernelArc).sort()).toEqual(["ccw", "center", "end", "id", "start"]);
+  });
+
+  it("expressions a Radius dimension as a constraint on the derived arc radius", () => {
+    // The Appendix A acceptance condition: radius 6 is a GEOMETRIC condition
+    // against the derived radius, not a field on the arc.
+    const doc = quarterArcDoc(false);
+    doc.constraints = [{ type: "radius", segmentId: "a1", radiusMm: 6 }];
+    const { request } = canvasDocToSolveRequest(doc as any);
+    expect(request.constraints).toEqual([{ Radius: [0, 6] }]);
+    // ...and the arc it binds to carries no radius of its own.
+    expect(request.arcs[0]).not.toHaveProperty("radius");
+  });
+
+  it("binds tangent and radius dimensions on an arc to the arc's own EdgeId", () => {
+    const doc = {
+      points: [
+        { id: "c", x: 0, y: 0, fixed: false },
+        { id: "s", x: 10, y: 0, fixed: false },
+        { id: "e", x: 0, y: 10, fixed: false },
+        { id: "l1", x: -20, y: 0, fixed: false },
+        { id: "l2", x: 20, y: 0, fixed: false },
+      ],
+      segments: [
+        { id: "ln", type: "line", p1: "l1", p2: "l2" },
+        { id: "a1", type: "arc", center: "c", start: "s", end: "e", clockwise: false },
+      ],
+      constraints: [
+        { type: "tangent", seg1: "ln", seg2: "a1" },
+        { type: "radius", segmentId: "a1", radiusMm: 20 },
+      ],
+      metadata: meta(),
+    };
+    const { request, unsupported } = canvasDocToSolveRequest(doc as any);
+    expect(unsupported).toEqual([]);
+    const lineId = request.edges[0]!.id;
+    const arcId = request.arcs[0]!.id;
+    // The two kinds must NOT collide, or the tangent would bind to the wrong
+    // entity entirely — lines, circles and arcs share one EdgeId namespace.
+    expect(arcId).not.toBe(lineId);
+    expect(request.constraints).toContainEqual({ Tangent: [lineId, arcId] });
+    expect(request.constraints).toContainEqual({ Radius: [arcId, 20] });
+  });
+
+  it("assigns unique EdgeIds across lines, circles and arcs in one sketch", () => {
+    // Pre-D1 lines and circles used SEPARATE counters starting at 0, so a line
+    // and a circle could both claim EdgeId(0) and silently mis-bind a
+    // constraint. D1.1 makes all three kinds share one namespace.
+    const doc = {
+      points: [
+        { id: "p0", x: 0, y: 0, fixed: false },
+        { id: "p1", x: 10, y: 0, fixed: false },
+        { id: "p2", x: 10, y: 10, fixed: false },
+        { id: "p3", x: 0, y: 10, fixed: false },
+        { id: "p4", x: 50, y: 50, fixed: false },
+        { id: "p5", x: 60, y: 50, fixed: false },
+        { id: "p6", x: 60, y: 60, fixed: false },
+      ],
+      segments: [
+        { id: "s1", type: "line", p1: "p0", p2: "p1" },
+        { id: "s2", type: "line", p1: "p1", p2: "p2" },
+        { id: "c1", type: "circle", center: "p4", radius: 5 },
+        { id: "a1", type: "arc", center: "p5", start: "p4", end: "p6", clockwise: false },
+      ],
+      constraints: [],
+      metadata: meta(),
+    };
+    const { request, unsupported } = canvasDocToSolveRequest(doc as any);
+    expect(unsupported).toEqual([]);
+    const ids = [
+      ...request.edges.map((e) => e.id),
+      ...request.circles.map((c) => c.id),
+      ...request.arcs.map((a) => a.id),
+    ];
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids).size).toBe(4);
+  });
+
+  it("always sends an arcs array, even when the sketch has no arcs", () => {
+    const doc = {
+      points: [{ id: "p0", x: 0, y: 0, fixed: false }],
+      segments: [{ id: "s1", type: "line", p1: "p0", p2: "p0" }],
+      constraints: [],
+      metadata: meta(),
+    };
+    const { request } = canvasDocToSolveRequest(doc as any);
+    expect(request.arcs).toEqual([]);
+  });
+
+  it("round-trips an arc through serialize -> reopen with geometry and sweep intact", () => {
+    const original = quarterArcDoc(false);
+    const { request } = canvasDocToSolveRequest(original as any);
+    // The kernel payload must survive JSON serialization (this is the exact
+    // shape the IPC bridge stringifies and sends).
+    const wire = JSON.parse(JSON.stringify(request));
+    expect(wire.arcs).toHaveLength(1);
+    expect(wire.arcs[0].ccw).toBe(true);
+    // Reopening the document and reconverting reproduces the identical arc —
+    // geometry AND sweep sense — so a major arc cannot flip to minor on reload.
+    const reopened = JSON.parse(JSON.stringify(original)) as typeof original;
+    const { request: after } = canvasDocToSolveRequest(reopened as any);
+    expect(after.arcs).toEqual(request.arcs);
+    expect(after.points.map((p) => [p.x, p.y])).toEqual(
+      request.points.map((p) => [p.x, p.y]),
+    );
+  });
+});
 
 describe("ZylForge sketch constraint conversion", () => {
   it("converts a corner rectangle into solver line edges and millimetre constraints", () => {
@@ -268,7 +425,11 @@ describe("ZylForge sketch constraint conversion", () => {
 // ── Phase 2: unsupported entities are REPORTED, never silently dropped ──────
 
 describe("unsupported kernel geometry is explicit", () => {
-  it("reports arcs as unsupported instead of silently ignoring them", () => {
+  // D1.1 superseded "arcs are unsupported". The honesty guarantee is unchanged
+  // but retargeted: a VALID arc now participates in the solve, and an arc the
+  // kernel cannot represent — a degenerate one — is still reported rather than
+  // silently dropped.
+  it("converts a valid arc into a real kernel arc instead of excluding it", () => {
     const doc = {
       points: [
         { id: "p1", x: 0, y: 0, fixed: false },
@@ -283,16 +444,82 @@ describe("unsupported kernel geometry is explicit", () => {
       metadata: meta(),
     };
     const { request, unsupported } = canvasDocToSolveRequest(doc as any);
+    expect(unsupported).toEqual([]);
+    // The arc is a first-class kernel entity, not an omission.
+    expect(request.arcs).toEqual([
+      { id: 1, center: 0, start: 1, end: 2, ccw: true },
+    ]);
+    expect(request.edges).toHaveLength(1);
+  });
+
+  it("refuses an arc with coincident endpoints instead of silently ignoring it", () => {
+    // start and end are the SAME point: the sweep is undetermined (a full
+    // circle or a zero sweep are incompatible readings). This must be a typed
+    // refusal, never a silent drop and never a reinterpreted full circle.
+    const doc = {
+      points: [
+        { id: "p1", x: 0, y: 0, fixed: false },
+        { id: "p2", x: 10, y: 0, fixed: false },
+      ],
+      segments: [
+        { id: "s1", type: "line", p1: "p1", p2: "p2" },
+        { id: "a1", type: "arc", center: "p1", start: "p2", end: "p2", clockwise: false },
+      ],
+      constraints: [],
+      metadata: meta(),
+    };
+    const { request, unsupported } = canvasDocToSolveRequest(doc as any);
     expect(unsupported).toEqual([
       {
         id: "a1",
         type: "arc",
-        reason: expect.stringContaining("did not participate"),
+        reasonCode: "degenerate",
+        reason: expect.stringContaining("coincident start and end"),
       },
     ]);
-    // The arc contributed no edge to the kernel request.
+    expect(request.arcs).toHaveLength(0);
     expect(request.edges).toHaveLength(1);
-    expect(request.circles).toHaveLength(0);
+  });
+
+  it("refuses an arc whose endpoints are distinct ids but coincident in space", () => {
+    // Different point ids, same coordinates: geometrically this is the same
+    // zero-sweep ambiguity and must be refused on geometry, not on id equality.
+    const doc = {
+      points: [
+        { id: "p1", x: 0, y: 0, fixed: false },
+        { id: "p2", x: 10, y: 0, fixed: false },
+        { id: "p3", x: 10, y: 0, fixed: false },
+      ],
+      segments: [
+        { id: "a1", type: "arc", center: "p1", start: "p2", end: "p3", clockwise: true },
+      ],
+      constraints: [],
+      metadata: meta(),
+    };
+    const { request, unsupported } = canvasDocToSolveRequest(doc as any);
+    expect(unsupported).toHaveLength(1);
+    expect(unsupported[0].reasonCode).toBe("degenerate");
+    expect(request.arcs).toHaveLength(0);
+  });
+
+  it("refuses an arc collapsed onto its centre, which derives radius 0", () => {
+    const doc = {
+      points: [
+        { id: "p1", x: 0, y: 0, fixed: false },
+        { id: "p2", x: 0, y: 0, fixed: false },
+        { id: "p3", x: 5, y: 5, fixed: false },
+      ],
+      segments: [
+        { id: "a1", type: "arc", center: "p1", start: "p2", end: "p3", clockwise: true },
+      ],
+      constraints: [],
+      metadata: meta(),
+    };
+    const { request, unsupported } = canvasDocToSolveRequest(doc as any);
+    expect(unsupported).toHaveLength(1);
+    expect(unsupported[0].reasonCode).toBe("degenerate");
+    expect(unsupported[0].reason).toContain("radius 0");
+    expect(request.arcs).toHaveLength(0);
   });
 
   it("reports splines as unsupported", () => {
@@ -310,6 +537,7 @@ describe("unsupported kernel geometry is explicit", () => {
     const { request, unsupported } = canvasDocToSolveRequest(doc as any);
     expect(unsupported).toHaveLength(1);
     expect(unsupported[0].type).toBe("spline");
+    expect(unsupported[0].reasonCode).toBe("unsupported");
     expect(unsupported[0].id).toBe("sp1");
     expect(request.edges).toHaveLength(0);
   });
@@ -321,6 +549,25 @@ describe("unsupported kernel geometry is explicit", () => {
       ],
       segments: [
         { id: "c1", type: "circle", center: "p1", radius: 10 },
+      ],
+      constraints: [],
+      metadata: meta(),
+    };
+    const { unsupported } = canvasDocToSolveRequest(doc as any);
+    expect(unsupported).toEqual([]);
+  });
+
+  it("reports no unsupported entities for a lines-circles-and-arcs sketch", () => {
+    const doc = {
+      points: [
+        { id: "p1", x: 0, y: 0, fixed: false },
+        { id: "p2", x: 10, y: 0, fixed: false },
+        { id: "p3", x: 10, y: 10, fixed: false },
+      ],
+      segments: [
+        { id: "s1", type: "line", p1: "p1", p2: "p2" },
+        { id: "c1", type: "circle", center: "p3", radius: 4 },
+        { id: "a1", type: "arc", center: "p3", start: "p1", end: "p2", clockwise: true },
       ],
       constraints: [],
       metadata: meta(),
