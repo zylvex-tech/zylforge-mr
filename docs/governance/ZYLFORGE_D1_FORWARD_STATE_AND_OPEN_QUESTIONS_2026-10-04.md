@@ -20,11 +20,13 @@ controlled work instead of contaminating an accepted baseline.
 | **D1.1 — Entities** | **CLOSED / ACCEPTED** (`bf1f3da`, ratified `be197d3`) |
 | **SKETCH-006** | **`TESTED`** — not `RUNTIME_VERIFIED` |
 | **`ccw` representation** | **OWNER_RATIFIED** (`canvas.clockwise == !kernel.ccw`) |
+| **Q2 — D1.x decomposition** | **`OWNER_RATIFIED`** 2026-10-04 — §2 + §4 govern; §5 superseded but retained (§4.1) |
+| **D1.2 — Constraints** | **AUTHORIZED, NOT STARTED** — scope = SKETCH-035..038 + SKETCH-041..043 (§5.1) |
 | **D1.3 DOF semantics** | **DEFERRED_TO_D1.3** — see Q1 |
 | **D1.6** | **BLOCKED_PENDING_SPEC_RESOLUTION** — see Q3 |
 | **Multi-loop `ProfileValue`** | **D1.6 PREREQUISITE** |
-| **D1.2 and later waves** | **UNTOUCHED** |
-| **`be197d3`** | **immutable** D1.1 governance closure point; local, not pushed |
+| **D1.2 and later waves** | **no implementation work begun** |
+| **`bf1f3da` / `be197d3` / `1d179e3`** | **immutable** governance chain; local, not pushed |
 
 `be197d3` closes governance **without changing the implementation that earned
 acceptance**. The six implementation blobs are byte-identical between `bf1f3da` and
@@ -94,21 +96,53 @@ changed in D1.1. Any change is D1.3 scope, under its own gate, with its own evid
 | ID | Question | Disposition | Owner of resolution | Blocks |
 |---|---|---|---|---|
 | **Q1** | Whole-sketch `DOF = 0` unsupported; raw gauge DOF = 4 on the slot. What is the correct gauge/DOF semantics? | `DEFERRED_TO_D1.3` — investigation, not defect | Owner, at D1.3 | D1.3 acceptance premise |
-| **Q2** | **D1.x group numbering is self-contradictory** (see §4). Which table is authoritative? | `SPEC_CONFLICT` — needs ratification | Owner | D1.3–D1.6 scoping; **see §5 for D1.2 impact** |
+| **Q2** | **D1.x group numbering is self-contradictory** (see §4). Which table is authoritative? | **`OWNER_RATIFIED`** 2026-10-04 — §2 + §4 govern; §5 superseded (§4.1) | **RESOLVED** | nothing — see §4.1 |
 | **Q3** | Appendix A slot: 20 mm centres → 353.097 mm² vs frozen `40·12 + π·6²` → 593.097 mm². Δ = 240 mm² | `SPEC_CONFLICT` / `NOT_ACCEPTANCE_ELIGIBLE` | Owner | D1.6 area/volume acceptance |
 
-**No question above may be resolved by the implementer choosing a value.** Each is a
+Q1 and Q3 remain open and are **not** resolved by any implementer. Each is a
 specification defect, and resolving one by fiat would manufacture acceptance criteria.
+Q2 is closed by explicit owner ruling (§4.1).
 
 ---
 
-## 4. Q2 — The governing plan contradicts itself on D1.x group numbering
+## 4. Q2 — `OWNER_RATIFIED` 2026-10-04
 
 **Found 2026-10-04, after D1.1 was accepted. Not a D1.1 concern; recorded here.**
 
-The governing plan contains **three** group-scoping statements that do not agree.
+> **RULING.** For Wave D1 decomposition and capability ownership, **§2 and §4** of the
+> frozen D1 plan govern wherever they conflict with **§5**. §5's conflicting D1.x
+> numbering, and its assignment of SKETCH-039..043, are a **superseded drafting
+> artefact** and are **retained as historical text rather than rewritten**.
+> **SKETCH-041..043 are assigned to D1.2.** **SKETCH-039 / solver-DOF responsibility is
+> assigned to D1.3.** Production Journey **must not** acquire those capabilities solely
+> from the conflicting §5 row.
 
-| Group | §2 census (lines 73–75) | §4 dependency graph (lines 107–119) | §5 groups table (lines 125–131) |
+**Provenance discipline, identical to the `ccw` amendment:** frozen historical contract
+→ discovered contradiction → owner ruling → canonical interpretation. **The plan is not
+edited.** §5 keeps its original text and original internal inconsistency, so the defect
+stays auditable rather than being tidied away. This register is the canonical mapping.
+
+### 4.1 Canonical D1 decomposition (authoritative)
+
+| Wave | Canonical scope | Capability IDs / responsibility |
+|---|---|---|
+| **D1.1** | Entities | Existing accepted D1.1 scope — **CLOSED** (`bf1f3da`, ratified `be197d3`) |
+| **D1.2** | Constraints | **SKETCH-035..038 + SKETCH-041..043**, as assigned by §2/§4 |
+| **D1.3** | Solver / DOF | Includes **SKETCH-039** and the Q1 DOF investigation; **SKETCH-040** (Solver status). Exact remaining IDs follow §2/§4 |
+| **D1.4** | Subsequent §4 group | Governed by §4 — Editing (trim/extend/split/offset/mirror/transforms/patterns/sketch fillet) |
+| **D1.5** | Production Journey | Production/integration journey only; **must not claim SKETCH-039..043** merely because of the conflicting §5 row |
+| **D1.6** | Downstream profile / extrusion work | **BLOCKED_PENDING_SPEC_RESOLUTION** (Q3) + multi-loop `ProfileValue` prerequisite |
+
+**SKETCH-041..043 are D1.2 acceptance obligations.** They must **not** simultaneously
+remain acceptance obligations of D1.5. D1.5 owns the production/integration journey and
+the reference-sketch walkthrough — not the solver/diagnostics capabilities.
+
+### 4.2 Evidence retained (why §2 + §4 governs)
+
+The governing plan contains **three** group-scoping statements that do not agree.
+§5's numbers below are **historical text**, retained deliberately.
+
+| Group | §2 census (lines 73–75) | §4 dependency graph (lines 107–119) | §5 groups table (lines 125–131) — *superseded* |
 |---|---|---|---|
 | D1.1 | Entities | Entities | Entities |
 | D1.2 | conflict ID / inference / prevention | Constraints | SKETCH-035..038 + conflict naming, inference, prevention |
@@ -117,7 +151,7 @@ The governing plan contains **three** group-scoping statements that do not agree
 | D1.5 | — | **References** | **Production journey** — SKETCH-039..043, PART-044/045 |
 | D1.6 | — | **Production acceptance journey** | ***does not exist*** |
 
-Two distinct defects:
+Two distinct defects were found:
 
 **(a) Numbering shift.** From D1.3 onward, §5 is shifted one position relative to §4, and
 §5 has **no D1.6 row at all**.
@@ -125,18 +159,18 @@ Two distinct defects:
 **(b) Registry-ID mis-assignment — the material part.** §5's last row assigns
 **SKETCH-039..043** to "Production journey". Those IDs are, per the capability registry:
 
-| ID | Capability | §2 census says | §4 implies | §5 row says |
-|---|---|---|---|---|
-| SKETCH-039 | DOF computation | — | D1.3 Solver/DOF | D1.5 Production journey |
-| SKETCH-040 | Solver status | — | D1.3 Solver/DOF | D1.5 Production journey |
-| SKETCH-041 | Conflict identification | **D1.2** | D1.2 | D1.5 Production journey |
-| SKETCH-042 | Constraint inference | **D1.2** | D1.2 | D1.5 Production journey |
-| SKETCH-043 | Conflict prevention UI | **D1.2** | D1.2 | D1.5 Production journey |
+| ID | Capability | §2 census says | §4 implies | §5 row says *(superseded)* | **Ratified** |
+|---|---|---|---|---|---|
+| SKETCH-039 | DOF computation | — | D1.3 Solver/DOF | D1.5 Production journey | **D1.3** |
+| SKETCH-040 | Solver status | — | D1.3 Solver/DOF | D1.5 Production journey | **D1.3** |
+| SKETCH-041 | Conflict identification | **D1.2** | D1.2 | D1.5 Production journey | **D1.2** |
+| SKETCH-042 | Constraint inference | **D1.2** | D1.2 | D1.5 Production journey | **D1.2** |
+| SKETCH-043 | Conflict prevention UI | **D1.2** | D1.2 | D1.5 Production journey | **D1.2** |
 
 §5 also contains **no Solver/DOF group**, and internally double-assigns SKETCH-041..043
 to both D1.2 and D1.5.
 
-### Evidence weight favours §2 + §4
+### Assessment (basis for the ruling)
 
 - **§2 census** assigns SKETCH-041/042/043 → D1.2.
 - **§4** is the dependency graph, and is the target of every downstream cross-reference
@@ -150,55 +184,83 @@ to both D1.2 and D1.5.
 
 **Assessment:** §5 appears to be a drafting artefact from an earlier five-group
 decomposition, written before Solver/DOF was split out as its own group. §2 and §4 are
-mutually consistent; §5 is the outlier on both numbering and IDs.
-
-**This is still an owner ratification, not an implementer decision.** §5 is the table
-carrying registry IDs and gates — the most operationally actionable artefact in the
-plan — so which table governs is a specification call. The plan is **not** edited here.
+mutually consistent; §5 is the outlier on both numbering and IDs. The owner accepted
+this evidence and ruled accordingly (§4).
 
 ---
 
-## 5. D1.2 readiness (the owner's proposed next move)
+## 5. D1.2 — ratified scope, authorized, not yet started
 
-**D1.2 is substantially safe to scope, with one boundary decision outstanding.**
+**Q2 is `OWNER_RATIFIED`, so the D1.2 boundary decision is resolved: SKETCH-041,
+SKETCH-042 and SKETCH-043 belong to D1.2** (§4.1), and must not simultaneously remain
+acceptance obligations of D1.5.
 
-Unambiguous and verified against the capability registry:
+### 5.1 Canonical D1.2 scope
 
-- 4 new constraints — **SKETCH-035 Concentric, SKETCH-036 Collinear, SKETCH-037
-  Midpoint, SKETCH-038 Symmetric**, all `NOT_IMPLEMENTED`.
-- Both §4 and §5 agree D1.2 = Constraints. D1.1 and D1.2 are **not** affected by Q2.
-- §4 line 121 blocker (a) — *"arcs/splines unsolvable today — blocks D1.2 tangency work
-  on arcs"* — is **partially discharged**: D1.1 made **arcs** solvable (SKETCH-006
-  `TESTED`), and `Tangent`/`InternalTangent` already resolve to arcs via derived
-  radius. **Splines remain unsolvable**, so any spline-dependent tangency work stays
-  blocked.
+| ID | Capability | Current status | Notes |
+|---|---|---|---|
+| SKETCH-035 | Concentric | `NOT_IMPLEMENTED` | 1 of the 4 new constraints |
+| SKETCH-036 | Collinear | `NOT_IMPLEMENTED` | 1 of the 4 new constraints |
+| SKETCH-037 | Midpoint | `NOT_IMPLEMENTED` | 1 of the 4 new constraints |
+| SKETCH-038 | Symmetric | `NOT_IMPLEMENTED` | 1 of the 4 new constraints |
+| SKETCH-041 | Conflict identification | `NOT_IMPLEMENTED` | ratified into D1.2 by Q2 ruling |
+| SKETCH-042 | Constraint inference | `NOT_IMPLEMENTED` | ratified into D1.2 by Q2 ruling |
+| SKETCH-043 | Conflict prevention UI | `NOT_IMPLEMENTED` | ratified into D1.2 by Q2 ruling |
 
-**Outstanding boundary decision — SKETCH-041/042/043.** Conflict identification,
-constraint inference, and conflict prevention UI are claimed by **both** D1.2 (§2
-census, §4, and §5's own D1.2 gate text) **and** D1.5 (§5's last row). An agent
-scoping D1.2 from §5 alone would omit them; an agent scoping from §2 or §4 would
-include them.
+All seven are `NOT_IMPLEMENTED` today. D1.2 gate text per §4/§2: *"conflict pair named;
+auto-constraint on rectangle"*, plus preservation of the D1.1 arc/derived-radius paths.
 
-**Owner must state, in the D1.2 mandate, whether SKETCH-041/042/043 are in D1.2's
-scope.** This register does not choose.
+**Explicitly NOT D1.2** (per Q2 ratification): SKETCH-039 (DOF computation) and
+SKETCH-040 (Solver status) → **D1.3**. SKETCH-014..021 (trim/extend/split/offset/
+mirror/transform/fillet/pattern) → **D1.4**, not D1.3. SKETCH-039..043 are **not**
+acquired by D1.5 Production Journey.
 
-**Also required in any D1.2 mandate, to keep the baseline clean:**
+### 5.2 Standing constraints on any D1.2 implementation
 
-1. **Do not** resolve Q3 (Appendix A) as part of D1.2.
-2. **Do not** let D1.2 or D1.3 inherit whole-sketch `DOF = 0` as an acceptance premise
-   (Q1).
-3. New gate; evidence-first; no unrelated work absorbed.
+**Solver-semantics honesty.** SKETCH-041..043 being in D1.2 does **not** grant permission
+to invent solver semantics to make them pass. If Conflict Identification / Constraint
+Inference / Conflict Prevention UI require **unresolved D1.3 solver semantics**, D1.2 must
+establish that **from evidence** and classify the affected acceptance item as
+**`BLOCKED_PENDING_D1.3`** — rather than smuggling D1.3 implementation into D1.2.
+
+This is the same rule that governed `ccw` and Appendix A: a discovered dependency is
+**labelled and escalated**, never resolved by fiat.
+
+**Arc vs spline tangency — the blocker is split, not resolved.** §4 line 121 blocker (a)
+read *"arcs/splines unsolvable today — blocks D1.2 tangency work on arcs"*. That blanket
+blocker must **not** be treated as either completely active or completely discharged:
+
+| Path | Status after D1.1 | D1.2 obligation |
+|---|---|---|
+| **Arc-dependent tangency** | **Discharged.** D1.1 supplied the arc representation and solver path (SKETCH-006 `TESTED`); `Tangent` / `InternalTangent` already resolve to arcs via derived radius | Workable. Must still be **verified**, not assumed |
+| **Spline-dependent tangency** | **Still blocked.** Splines remain unsolvable — **SKETCH-009 Spline** `NOT_IMPLEMENTED` (and **SKETCH-007 Ellipse** `NOT_IMPLEMENTED`) | D1.2 must **distinguish** the two paths. Any item genuinely requiring conic/spline solvability is `BLOCKED_PENDING_SKETCH_009`, not silently dropped and not silently faked |
+
+D1.2 must **distinguish these paths explicitly** in its reconnaissance, and must not
+inherit the old blanket blocker as uniformly active or uniformly cleared.
+
+### 5.3 Boundaries preserved for D1.2
+
+- **Do not** resolve Q3 (Appendix A numerical conflict) as part of D1.2.
+- **Do not** let D1.2 or D1.3 inherit whole-sketch `DOF = 0` as an acceptance premise (Q1).
+- **No D1.3 implementation**, no D1.6 work, no unrelated cleanup.
+- **Do not** touch `stash@{0}` or the unrelated owner-work entries.
+- New gate; evidence-first; reconnaissance before implementation.
 
 ---
 
 ## 6. Hygiene
 
-- `bf1f3da` and `be197d3` are **immutable**. This register is a **new, separate** commit.
-- The D1.1 gate report and the governing D1 plan are **not modified** by this document.
+- `bf1f3da`, `be197d3` and `1d179e3` are **immutable**. This register is amended only by
+  **new, separate** commits; none of those three is ever amended.
+- **The governing D1 plan is not edited.** §5 keeps its original superseded text, per the
+  Q2 ruling. The D1.1 gate report is **not modified** either.
+- No capability row changed. The capability registry is **untouched** — Q2 is a
+  *decomposition* ruling, not a status change.
 - `stash@{0}` preserved untouched at `23b8074`.
 - Unrelated owner work (website / harness) untouched and unstaged.
 - No `reset`, `clean`, `restore`, or `stash` executed. No push.
 
 ---
 
-*Questions, not findings. Registered 2026-10-04 for owner resolution at D1.2/D1.3 gates.*
+*Questions, not findings. Registered 2026-10-04. Q2 `OWNER_RATIFIED` 2026-10-04.
+Q1 and Q3 remain open for owner resolution at the D1.3 and D1.6 gates.*
