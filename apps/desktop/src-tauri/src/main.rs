@@ -2095,6 +2095,20 @@ fn sketch_solve(input_json: String) -> Result<String, String> {
     serde_json::to_string(&output).map_err(|e| e.to_string())
 }
 
+/// Wave D1.2 / SKETCH-043: ask the kernel whether a candidate constraint may be
+/// added to a sketch, BEFORE it is added.
+///
+/// Read-only and solve-free: it runs no solver and reports no DOF, so it cannot
+/// block an edit based on a global over/under-constrained judgement that belongs
+/// to D1.3. It reports only what can be PROVED from the constraints themselves.
+#[tauri::command]
+fn sketch_probe_constraint(input_json: String) -> Result<String, String> {
+    let input: commands::sketch::SketchProbeInput =
+        serde_json::from_str(&input_json).map_err(|e| format!("Invalid sketch probe input: {e}"))?;
+    let output = commands::sketch::probe_sketch_constraint(input)?;
+    serde_json::to_string(&output).map_err(|e| e.to_string())
+}
+
 /// Export the loaded shape's mesh to a standard interchange format.
 #[tauri::command]
 fn interop_export(
@@ -2292,6 +2306,7 @@ fn main() {
             redo_operation,
             undo_redo_summary,
             sketch_solve,
+            sketch_probe_constraint,
             interop_export,
             interop_export_iges,
             interop_export_iges_file,

@@ -14,7 +14,13 @@
 
 import React, { useRef, useState, useCallback, useEffect } from "react";
 import type { KernelSketchDiagnostics } from "../../domain/sketch";
-import { kernelStatusLabel, kernelStatusDetail } from "../../domain/sketch";
+import { kernelStatusLabel, kernelStatusDetail, kernelConflictSummary } from "../../domain/sketch";
+import {
+  DEFAULT_INFERENCE_TOLERANCE_MM,
+  inferOrientation,
+  measureLengthMm,
+} from "../../domain/sketchInference";
+import type { ConstraintApplicationOutcome } from "../../domain/sketchConflictPrevention";
 
 // ---- Types ----------------------------------------------------------------
 
@@ -43,7 +49,18 @@ export type SketchConstraint =
   | { type: "fix_point"; pointId: string; x: number; y: number }
   | { type: "angle"; seg1: string; seg2: string; angleDeg: number }
   | { type: "radius"; segmentId: string; radiusMm: number }
-  | { type: "diameter"; segmentId: string; diameterMm: number };
+  | { type: "diameter"; segmentId: string; diameterMm: number }
+  // ── Wave D1.2 (SKETCH-035..038) ───────────────────────────────────────────
+  // Stored as plain data so they round-trip through persistence exactly like
+  // every other constraint; the geometry is NOT mutated to make them true, the
+  // solver does that. `concentric`/`collinear` take two segment ids (round
+  // entities for the former, line entities for the latter); `midpoint` takes a
+  // point and the line segment it should bisect; `symmetric` takes two points
+  // and the LINE SEGMENT whose infinite line is the axis of reflection.
+  | { type: "concentric"; seg1: string; seg2: string }
+  | { type: "collinear"; seg1: string; seg2: string }
+  | { type: "midpoint"; pointId: string; segmentId: string }
+  | { type: "symmetric"; p1: string; p2: string; axisSegmentId: string };
 
 export type SketchDocument = {
   points: SketchPoint[];
@@ -88,6 +105,28 @@ export type SketchCanvasProps = {
    * the local heuristic diagnostics below can never overwrite it.
    */
   kernelDiagnostics?: KernelSketchDiagnostics | null;
+  /**
+   * Wave D1.2 / SKETCH-043: the outcome of a real conflict-prevention check, for
+   * display. The canvas renders whatever it is given and NEVER synthesises one —
+   * no outcome means no message, rather than a reassuring default.
+   *
+   * Set this only from an actual `applyConstraintWithPrevention` call, which
+   * performs a real `sketch_probe_constraint` IPC round trip. A locally computed
+   * verdict would not be kernel evidence, and a fabricated "no conflicts" banner
+   * is worse than no banner at all.
+   */
+  constraintPrevention?: ConstraintApplicationOutcome | null;
+  /**
+   * Wave D1.2 / SKETCH-043: called when a constraint should be added, so the
+   * owner can run the kernel probe and feed the outcome back through
+   * `constraintPrevention`. The canvas does not probe on its own — it has no
+   * kernel handle and must not pretend to.
+   *
+   * Returning a refused or indeterminate outcome leaves the document unchanged.
+   */
+  onApplyConstraint?: (
+    constraint: SketchConstraint,
+  ) => Promise<ConstraintApplicationOutcome | null>;
   width?: number;
   height?: number;
   gridSnap?: boolean;
@@ -130,18 +169,33 @@ function snapToGrid(value: number, gridSize: number): number {
  * The rectangle is ordinary line geometry rather than a visual primitive, so
  * the existing persistence and kernel constraint bridge can consume it. A
  * degenerate drag leaves the document unchanged.
+ *
+ * Wave D1.2 / SKETCH-042: the constraints are no longer WRITTEN OUT as literals.
+ * They are INFERRED from the geometry that was just created — each edge is
+ * measured and the measurement decides — and the two spanning dimensions take
+ * their values from the measured edge lengths. The previous version appended
+ * `{type:"horizontal"}`, `{type:"vertical"}` and two `{type:"distance"}`
+ * constraints unconditionally, which is the hard-coded pattern this wave exists
+ * to remove: it asserted a rectangle was complete without ever looking at the
+ * shape, and it would have "succeeded" on a shape that was not a rectangle.
+ *
+ * The evidence is returned so a caller, a test, or a user can check the
+ * measurement that produced each constraint instead of trusting it.
  */
-export function addCornerRectangle(
+export function addCornerRectangleWithEvidence(
   doc: SketchDocument,
   startX: number,
   startY: number,
   endX: number,
   endY: number,
-): SketchDocument {
+): {
+  doc: SketchDocument;
+  inference: import("../../domain/sketchInference").DocumentInference;
+} {
   const widthMm = Math.abs(endX - startX);
   const heightMm = Math.abs(endY - startY);
   if (!Number.isFinite(widthMm) || !Number.isFinite(heightMm) || widthMm < 1e-6 || heightMm < 1e-6) {
-    return doc;
+    return { doc, inference: { inferred: [], declined: [], tolerance: 0, doc } };
   }
 
   const p1 = newId();
@@ -152,7 +206,7 @@ export function addCornerRectangle(
   const right = newId();
   const top = newId();
   const left = newId();
-  return {
+  const geometry: SketchDocument = {
     ...doc,
     points: [
       ...doc.points,
@@ -168,17 +222,90 @@ export function addCornerRectangle(
       { id: top, type: "line", p1: p3, p2: p4 },
       { id: left, type: "line", p1: p4, p2: p1 },
     ],
-    constraints: [
-      ...doc.constraints,
-      { type: "horizontal", segmentId: bottom },
-      { type: "vertical", segmentId: right },
-      { type: "horizontal", segmentId: top },
-      { type: "vertical", segmentId: left },
-      { type: "distance", p1, p2, distanceMm: widthMm },
-      { type: "distance", p1: p2, p2: p3, distanceMm: heightMm },
-    ],
+    // Start from an empty constraint list for the new edges: inference must
+    // DECIDE, and pre-seeding it with the answer would make the decision a
+    // formality.
+    constraints: doc.constraints,
     metadata: { ...doc.metadata, modified: new Date().toISOString() },
   };
+
+  // Measure each of the four edges and let that decide horizontal vs vertical.
+  const inferred: import("../../domain/sketchInference").InferredConstraint[] = [];
+  const declined: import("../../domain/sketchInference").DeclinedInference[] = [];
+  for (const segmentId of [bottom, right, top, left]) {
+    const outcome = inferOrientation(geometry, segmentId);
+    inferred.push(...outcome.inferred);
+    declined.push(...outcome.declined);
+  }
+
+  // The two dimensions take their values from the measured lengths. A drag that
+  // produces a 50.0000001 mm edge therefore gets 50.0000001 mm recorded, not a
+  // rounded 50 that the geometry would immediately contradict.
+  //
+  // Each dimension goes into `inferred` — the single list the document is built
+  // from — so the constraint that lands in the document and the evidence
+  // describing it cannot drift apart. An earlier version kept a parallel
+  // `dimensions` array and emitted both, and an existing test caught the
+  // duplicate immediately, which is the argument for having one list.
+  const measuredWidth = measureLengthMm(geometry, bottom);
+  const measuredHeight = measureLengthMm(geometry, right);
+  if (measuredWidth) {
+    inferred.push({
+      constraint: { type: "distance", p1, p2, distanceMm: measuredWidth.valueMm },
+      evidence: {
+        constraintType: "distance",
+        measured: measuredWidth.valueMm,
+        tolerance: 0,
+        unit: "mm",
+        basis: `${measuredWidth.evidence.basis} — the spanning edge's measured length became the dimension value`,
+        entities: measuredWidth.evidence.entities,
+      },
+    });
+  }
+  if (measuredHeight) {
+    inferred.push({
+      constraint: { type: "distance", p1: p2, p2: p3, distanceMm: measuredHeight.valueMm },
+      evidence: {
+        constraintType: "distance",
+        measured: measuredHeight.valueMm,
+        tolerance: 0,
+        unit: "mm",
+        basis: `${measuredHeight.evidence.basis} — the spanning edge's measured length became the dimension value`,
+        entities: measuredHeight.evidence.entities,
+      },
+    });
+  }
+
+  const constraints = [...geometry.constraints, ...inferred.map((i) => i.constraint)];
+  return {
+    doc: {
+      ...geometry,
+      constraints,
+      metadata: { ...geometry.metadata, modified: new Date().toISOString() },
+    },
+    inference: {
+      inferred,
+      declined,
+      tolerance: DEFAULT_INFERENCE_TOLERANCE_MM,
+      doc: geometry,
+    },
+  };
+}
+
+/**
+ * The document-only form of {@link addCornerRectangleWithEvidence}, kept as the
+ * stable signature for existing callers. Everything it contains is inferred from
+ * the geometry, so this is a thin projection rather than a second implementation
+ * — there is no path here that can produce a constraint without a measurement.
+ */
+export function addCornerRectangle(
+  doc: SketchDocument,
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+): SketchDocument {
+  return addCornerRectangleWithEvidence(doc, startX, startY, endX, endY).doc;
 }
 
 // ---- SVG Export ------------------------------------------------------------
@@ -1058,6 +1185,8 @@ export function SketchCanvas({
   onExportSVG,
   onSolveRequest,
   kernelDiagnostics,
+  constraintPrevention,
+  onApplyConstraint,
   width = 800,
   height = 600,
   gridSnap = true,
@@ -1075,6 +1204,15 @@ export function SketchCanvas({
   // there causes a cross-component render update warning and is not reliable
   // under concurrent rendering.
   const lastEmittedDocument = useRef<SketchDocument>(doc);
+  /**
+   * Wave D1.2 / SKETCH-043: the probe-gated constraint applier, published so a
+   * constraint tool inside the canvas cannot reach the document any other way.
+   * A ref rather than state because the tools need the CURRENT applier during a
+   * gesture, not a value captured at render.
+   */
+  const sketchConstraintApplier = useRef<
+    ((constraint: SketchConstraint) => Promise<ConstraintApplicationOutcome | null>) | null
+  >(null);
 
   useEffect(() => {
     if (lastEmittedDocument.current !== doc) {
@@ -1346,6 +1484,49 @@ export function SketchCanvas({
     }
   }, [doc, onSolveRequest, updateDoc]);
 
+  /**
+   * Wave D1.2 / SKETCH-043: add a constraint ONLY if the kernel says it may be
+   * added.
+   *
+   * The document is mutated in the `applied` branch and NOWHERE ELSE. A refused
+   * or indeterminate outcome leaves the document byte-identical, so there is no
+   * path here that discards a constraint quietly or records one the kernel
+   * rejected — the caller sees the outcome and the canvas shows it, and the
+   * sketch never claims to hold something it does not.
+   */
+  const applyConstraint = useCallback(
+    async (constraint: SketchConstraint): Promise<ConstraintApplicationOutcome | null> => {
+      if (!onApplyConstraint) {
+        // No probe path configured. Say so rather than applying unprobed: an
+        // unprobed constraint is not a safe one, it is an unexamined one.
+        return {
+          kind: "indeterminate",
+          constraint,
+          message:
+            "Not applied: no conflict-prevention handler is configured, so the kernel was never asked and nothing was changed.",
+        };
+      }
+      const outcome = await onApplyConstraint(constraint);
+      if (outcome?.kind === "applied") {
+        updateDoc((prev) => ({
+          ...prev,
+          constraints: [...prev.constraints, constraint],
+          metadata: { ...prev.metadata, modified: new Date().toISOString() },
+        }));
+      }
+      return outcome;
+    },
+    [onApplyConstraint, updateDoc],
+  );
+
+  // Exposed for the constraint tools and for owner surfaces that drive an
+  // application through the kernel probe rather than editing the document
+  // directly. A direct `doc.constraints.push` bypasses the probe entirely, which
+  // is precisely the path SKETCH-043 closes.
+  useEffect(() => {
+    sketchConstraintApplier.current = applyConstraint;
+  }, [applyConstraint]);
+
   // ---- Toolbar ---------------------------------------------------------------
 
   const tools: { id: SketchTool; label: string; icon: string }[] = [
@@ -1463,6 +1644,97 @@ export function SketchCanvas({
         {selectedEntity && <span>Selected: {selectedEntity}</span>}
       </div>
 
+      {/* Wave D1.2 / SKETCH-043 — CONFLICT PREVENTION.
+          Rendered only from a real `applyConstraintWithPrevention` outcome, which
+          is a real `sketch_probe_constraint` IPC round trip. There is no local
+          fallback and no default: with no outcome there is no banner, because a
+          reassuring "no conflicts" that nobody checked is the one failure mode
+          this feature must not have.
+
+          Three visually distinct states, matching the three outcome kinds. In
+          particular `indeterminate` is styled as a WARNING, never as success —
+          the probe failed, which means the kernel gave no evidence, and that is
+          not the same as the kernel finding nothing. */}
+      {constraintPrevention && (
+        <div
+          data-testid="constraint-prevention"
+          data-outcome={constraintPrevention.kind}
+          style={{
+            padding: 8,
+            background: "#0d1520",
+            border: `1px solid ${
+              constraintPrevention.kind === "applied"
+                ? "#00d4c880"
+                : constraintPrevention.kind === "refused"
+                  ? "#ff6b6b80"
+                  : "#f0a03080"
+            }`,
+            borderRadius: 4,
+            fontSize: 11,
+            fontFamily: "monospace",
+            color: "#aabccb",
+            marginBottom: 4,
+          }}
+        >
+          <div
+            data-testid="constraint-prevention-message"
+            style={{
+              fontWeight: "bold",
+              color:
+                constraintPrevention.kind === "applied"
+                  ? "#00d4c8"
+                  : constraintPrevention.kind === "refused"
+                    ? "#ff6b6b"
+                    : "#f0a030",
+            }}
+          >
+            {constraintPrevention.kind === "applied"
+              ? "Constraint applied."
+              : constraintPrevention.kind === "refused"
+                ? "Constraint refused."
+                : "Constraint not applied — no kernel verdict."}
+          </div>
+
+          {constraintPrevention.kind === "refused" && (
+            <div data-testid="constraint-prevention-refusal">
+              {constraintPrevention.refusal.message}
+              {constraintPrevention.refusal.preExistingConflicts.length > 0 && (
+                <div style={{ color: "#f0a030" }}>
+                  ⚠ This sketch already contained{" "}
+                  {constraintPrevention.refusal.preExistingConflicts.length} conflict(s) before
+                  this edit:{" "}
+                  {constraintPrevention.refusal.preExistingConflicts
+                    .map(
+                      (c) =>
+                        `#${c.existing} ${c.existing_type} vs #${c.candidate} ${c.candidate_type} (${c.kind})`,
+                    )
+                    .join("; ")}
+                </div>
+              )}
+            </div>
+          )}
+
+          {constraintPrevention.kind === "indeterminate" && (
+            <div data-testid="constraint-prevention-indeterminate">
+              {constraintPrevention.message}
+            </div>
+          )}
+
+          {constraintPrevention.kind === "applied" &&
+            constraintPrevention.warnings.map((w, i) => (
+              <div key={i} data-testid="constraint-prevention-warning" style={{ color: "#f0a030" }}>
+                ⚠ {w.message}
+              </div>
+            ))}
+
+          {constraintPrevention.kind === "applied" && constraintPrevention.verdict === "redundant" && (
+            <div data-testid="constraint-prevention-verdict" style={{ color: "#8899aa" }}>
+              Kernel verdict: redundant (applicable, but repeats an existing constraint).
+            </div>
+          )}
+        </div>
+      )}
+
       {/* AUTHORITATIVE kernel evidence — present ONLY when a real
           sketch_solve IPC round trip has run for the current document. The
           owner clears it on edits and on failure; the canvas never invents
@@ -1494,6 +1766,17 @@ export function SketchCanvas({
             </span>
             <span data-testid="kernel-status-detail">{kernelStatusDetail(kernelDiagnostics)}</span>
           </div>
+          {/* Wave D1.2 / SKETCH-041: the kernel's PROVEN conflict pairs, named by
+              index and variant. `kernelConflictSummary` returns null when there is
+              no evidence at all, which renders nothing here — the absence of this
+              line means "the kernel reported no conflicts", NOT "the sketch is
+              sound". Whole-sketch classification is D1.3 and is deliberately not
+              implied by the absence of a warning here. */}
+          {kernelConflictSummary(kernelDiagnostics) && (
+            <div data-testid="kernel-conflict-summary" style={{ color: "#ff6b6b" }}>
+              ⚠ {kernelConflictSummary(kernelDiagnostics)}
+            </div>
+          )}
           {kernelDiagnostics.unsupported.length > 0 && (
             <div data-testid="kernel-unsupported-list" style={{ color: "#f0a030" }}>
               {kernelDiagnostics.unsupported.map((u) => (

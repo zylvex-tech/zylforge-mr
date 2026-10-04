@@ -72,7 +72,151 @@ export type SketchSolverConstraint =
   | { EdgeVertical: SketchEdgeId }
   | { Angle: [SketchEdgeId, SketchEdgeId, number] }
   | { Radius: [SketchEdgeId, number] }
-  | { Diameter: [SketchEdgeId, number] };
+  | { Diameter: [SketchEdgeId, number] }
+  // ── Wave D1.2 ────────────────────────────────────────────────────────────
+  // These four are two-equation conditions (two residual rows each), not one.
+  // The kernel enforces both; the frontend only has to name them correctly.
+  | { Concentric: [SketchEdgeId, SketchEdgeId] }
+  | { Collinear: [SketchEdgeId, SketchEdgeId] }
+  | { Midpoint: [SketchPointId, SketchEdgeId] }
+  | { Symmetric: [SketchPointId, SketchPointId, SketchEdgeId] };
+
+// ── Wave D1.2 / SKETCH-041: conflict identification ───────────────────────
+//
+// Everything below mirrors kernel types. It carries NO degrees of freedom and
+// makes NO whole-sketch health claim: naming a provable contradiction between
+// two specific constraints is the whole of what D1.2 claims, and global
+// over/under-constrained classification is D1.3 (SKETCH-039/040).
+
+/**
+ * How two constraints relate, when the kernel can PROVE the relation from the
+ * constraints themselves. Every value except `duplicate` is a contradiction: no
+ * arrangement of points satisfies both at once.
+ */
+export type SketchConflictKind =
+  /** Two `FixPoint` constraints on one point at different coordinates. */
+  | "conflicting_fix"
+  /**
+   * The same measured quantity on the same entities with different values —
+   * `Distance`, `Radius`, `Diameter` or `Angle`. Also covers the cross-kind case
+   * `Radius(e, r)` against `Diameter(e, d)` where `d !== 2r`, which a
+   * same-variant comparison would miss.
+   */
+  | "conflicting_dimension"
+  /** Mutually exclusive orientations: one edge both horizontal and vertical, or one pair both parallel and perpendicular. */
+  | "conflicting_orientation"
+  /**
+   * The identical constraint twice. Satisfiable, just redundant — kept separate
+   * so a UI that refuses "any finding" does not block a harmless repeat.
+   */
+  | "duplicate";
+
+/**
+ * A provable relationship between two constraints.
+ *
+ * `existing` and `candidate` are INDICES into the submitted `constraints` array.
+ * Indices rather than a constraint id: the kernel's constraint schema has no id
+ * field, and inventing one would be a schema change belonging to another wave.
+ * `existingType` / `candidateType` are stable variant names (`"distance"`,
+ * `"concentric"`, …) so a caller can label the pair without parsing display text.
+ */
+export type SketchConflict = {
+  existing: number;
+  candidate: number;
+  kind: SketchConflictKind;
+  existing_type: string;
+  candidate_type: string;
+};
+
+/**
+ * Why a constraint cannot be applied at all. Mirrors the kernel's
+ * `ConstraintViolation`.
+ *
+ * A typed union rather than a message string, so a UI can react per cause: a
+ * dangling reference is a user-selection problem, whereas `non_finite_value` is
+ * an input-parse problem. Neither is "the solver failed".
+ */
+export type SketchConstraintViolation =
+  | { kind: "unknown_point"; point: SketchPointId }
+  | { kind: "unknown_edge"; edge: SketchEdgeId }
+  /** A line segment that referenced its start or end but the segment itself is not present. */
+  | { kind: "dangling_edge"; edge: SketchEdgeId }
+  /** Applied to an entity that is not a straight line (e.g. a circle). */
+  | { kind: "not_a_line_entity"; edge: SketchEdgeId }
+  /** Applied to an entity that is not round (e.g. a line). */
+  | { kind: "not_a_round_entity"; edge: SketchEdgeId }
+  /** A NaN or infinite value reached the kernel. */
+  | { kind: "non_finite_value"; value: string }
+  /** The constraint would be trivially satisfied by a degenerate reference (e.g. a zero-length symmetry axis). */
+  | { kind: "degenerate_scope"; detail: string };
+
+/** The single action the UI should take for a candidate constraint. */
+export type SketchConflictVerdict =
+  /** Applicable and provably consistent with everything already present. */
+  | "allow"
+  /** Applicable and satisfiable, but it repeats something already there. Allowed; worth telling the user. */
+  | "redundant"
+  /** Must not be applied: it cannot be applied at all, or it provably contradicts an existing constraint. */
+  | "blocked";
+
+/** Request for the pre-commit conflict probe (Wave D1.2 / SKETCH-043). */
+export type SketchProbeRequest = SketchSolveRequest & {
+  /** The constraint the caller intends to add. */
+  candidate: SketchSolverConstraint;
+};
+
+/** Result of the pre-commit conflict probe. */
+export type SketchProbeResult = {
+  verdict: SketchConflictVerdict;
+  /** Why the constraint cannot be applied at all, when it cannot. */
+  violation: SketchConstraintViolation | null;
+  /** Relationships between the candidate and existing constraints, including satisfiable duplicates. */
+  findings: SketchConflict[];
+  /** Provable conflicts already present in the sketch, independent of the candidate. */
+  existing_conflicts: SketchConflict[];
+};
+
+/**
+ * Stable prefix on an IPC error string that carries a TYPED constraint rejection
+ * rather than prose. Mirrors the Rust `CONSTRAINT_REJECTED_PREFIX`; the whole
+ * IPC error channel is a string, so a structured refusal travels as JSON inside
+ * it. Kept in one exported constant so the canvas never hand-writes the token.
+ */
+export const CONSTRAINT_REJECTED_PREFIX = "SKETCH_CONSTRAINT_REJECTED:";
+
+/** A typed constraint rejection decoded from an IPC error string. */
+export type SketchConstraintRejection = {
+  constraint_index: number;
+  constraint_type: string;
+  violation: SketchConstraintViolation;
+};
+
+/**
+ * Decode a typed constraint rejection from an IPC error message.
+ *
+ * Returns `null` for ANY other error. That asymmetry is deliberate: an unrelated
+ * failure must be shown as itself, never reinterpreted as "your constraint is
+ * wrong", which would send the user hunting for a problem they do not have.
+ */
+export function parseConstraintRejection(message: string): SketchConstraintRejection | null {
+  if (!message.startsWith(CONSTRAINT_REJECTED_PREFIX)) return null;
+  try {
+    const parsed = JSON.parse(message.slice(CONSTRAINT_REJECTED_PREFIX.length)) as Partial<SketchConstraintRejection>;
+    // Require the discriminating fields: a JSON blob that merely parses is not
+    // proof it is a rejection.
+    if (
+      typeof parsed.constraint_index !== "number" ||
+      typeof parsed.constraint_type !== "string" ||
+      !parsed.violation ||
+      typeof parsed.violation.kind !== "string"
+    ) {
+      return null;
+    }
+    return parsed as SketchConstraintRejection;
+  } catch {
+    return null;
+  }
+}
 
 /** Input payload for the kernel sketch solver. */
 export type SketchSolveRequest = {
@@ -107,6 +251,15 @@ export type SketchSolveResult = {
   status: SketchSolverStatus;
   /** Updated point positions after solving (same order as input). */
   points: SketchSolverPoint[];
+  /**
+   * Wave D1.2 / SKETCH-041: provable conflict/redundancy pairs found in the
+   * submitted constraint set. Always populated, not only on failure, so a UI can
+   * warn about a redundant dimension before the user meets it elsewhere.
+   *
+   * NOT a whole-sketch health claim and carries no DOF. A `duplicate` entry is
+   * satisfiable; the other kinds are contradictions.
+   */
+  conflicts: SketchConflict[];
 };
 
 /**
@@ -149,7 +302,43 @@ export type KernelSketchDiagnostics = {
   max_residual: number;
   /** Entities the kernel could not represent; they did NOT participate in the solve. */
   unsupported: UnsupportedSketchEntity[];
+  /**
+   * Wave D1.2: provable conflict pairs from the kernel. Optional so
+   * pre-D1.2 callers that build this type by hand stay valid — a missing field
+   * means "no evidence", which is NOT the same as "none found", so consumers
+   * must read this through `kernelConflictSummary` rather than assuming.
+   */
+  conflicts?: SketchConflict[];
 };
+
+/**
+ * One-line summary of provable constraint conflicts, for the status bar.
+ *
+ * Returns `null` when there is no conflict evidence at all, so a caller can
+ * distinguish "the kernel proved nothing" from "the kernel found nothing" and
+ * must not print a confident all-clear for the former.
+ */
+export function kernelConflictSummary(kd: KernelSketchDiagnostics): string | null {
+  if (!kd.conflicts) return null;
+  const contradictions = kd.conflicts.filter((c) => c.kind !== "duplicate");
+  const duplicates = kd.conflicts.length - contradictions.length;
+  if (contradictions.length === 0 && duplicates === 0) return null;
+
+  const parts: string[] = [];
+  if (contradictions.length > 0) {
+    // Name the first pair by index AND variant, so the report identifies a
+    // specific constraint pair rather than a count the user cannot act on.
+    const first = contradictions[0]!;
+    parts.push(
+      `${contradictions.length} conflicting constraint pair(s); first: ` +
+        `#${first.existing} ${first.existing_type} vs #${first.candidate} ${first.candidate_type}`,
+    );
+  }
+  if (duplicates > 0) {
+    parts.push(`${duplicates} redundant duplicate(s)`);
+  }
+  return parts.join("; ");
+}
 
 /**
  * The display label for kernel evidence. Unsupported geometry demotes the
@@ -197,6 +386,25 @@ export async function solveSketch(request: SketchSolveRequest): Promise<SketchSo
 }
 
 /**
+ * Wave D1.2 / SKETCH-043: ask the kernel whether a candidate constraint may be
+ * added, BEFORE it is added.
+ *
+ * Runs no solve and computes no DOF. The verdict comes from the constraints
+ * themselves, so it is reproducible evidence rather than a numeric artefact of
+ * wherever the geometry currently sits — which is what makes it safe to gate an
+ * edit on. Callers must treat `blocked` as a refusal and `redundant` as a
+ * warning; neither is a substitute for solving.
+ */
+export async function probeSketchConstraint(
+  request: SketchProbeRequest,
+): Promise<SketchProbeResult> {
+  const resultJson = await invoke<string>("sketch_probe_constraint", {
+    inputJson: JSON.stringify(request),
+  });
+  return JSON.parse(resultJson) as SketchProbeResult;
+}
+
+/**
  * Convert the interactive SketchCanvas document to a kernel-compatible
  * solve request. This bridges the canvas's string-keyed entities to the
  * kernel's numeric PointId/EdgeId scheme.
@@ -208,7 +416,23 @@ export async function solveSketch(request: SketchSolveRequest): Promise<SketchSo
  */
 export function canvasDocToSolveRequest(
   doc: import("../components/engineering/SketchCanvas").SketchDocument,
-): { request: SketchSolveRequest; unsupported: UnsupportedSketchEntity[] } {
+): {
+  request: SketchSolveRequest;
+  unsupported: UnsupportedSketchEntity[];
+  /**
+   * Wave D1.2: canvas id → kernel id maps, as built by THIS walk.
+   *
+   * Exposed so a caller that needs to name a kernel constraint — the SKETCH-043
+   * probe, which must submit a candidate in the kernel's id space — cannot be
+   * tempted to re-derive the numbering. Re-deriving it is not merely duplicated
+   * work: the counters skip SPLINES entirely and skip DEGENERATE arcs without
+   * consuming an id, so a second implementation silently disagrees with this one
+   * the moment a sketch contains either, and the disagreement shows up as a
+   * constraint bound to the wrong entity.
+   */
+  pointIds: Map<string, SketchPointId>;
+  edgeIds: Map<string, SketchEdgeId>;
+} {
   const unsupported: UnsupportedSketchEntity[] = [];
   const pointIdMap = new Map<string, number>();
   const points: SketchSolverPoint[] = doc.points.map((p, i) => {
@@ -398,8 +622,45 @@ export function canvasDocToSolveRequest(
         if (eId !== undefined) constraints.push({ Diameter: [eId, c.diameterMm] });
         break;
       }
+      // ── Wave D1.2 ──────────────────────────────────────────────────────────
+      // Same lookup discipline as the variants above: an unresolvable id means
+      // the entity is not in this solve, so the constraint is not sent. It is
+      // NOT sent as a dangling reference either — that would be a silent lie
+      // about what the solver checked. `probeSketchConstraint` is where a
+      // dangling reference gets reported.
+      case "concentric": {
+        const e1 = edgeIdMap.get(c.seg1);
+        const e2 = edgeIdMap.get(c.seg2);
+        if (e1 !== undefined && e2 !== undefined) constraints.push({ Concentric: [e1, e2] });
+        break;
+      }
+      case "collinear": {
+        const e1 = edgeIdMap.get(c.seg1);
+        const e2 = edgeIdMap.get(c.seg2);
+        if (e1 !== undefined && e2 !== undefined) constraints.push({ Collinear: [e1, e2] });
+        break;
+      }
+      case "midpoint": {
+        const pId = pointIdMap.get(c.pointId);
+        const eId = edgeIdMap.get(c.segmentId);
+        if (pId !== undefined && eId !== undefined) constraints.push({ Midpoint: [pId, eId] });
+        break;
+      }
+      case "symmetric": {
+        const p1 = pointIdMap.get(c.p1);
+        const p2 = pointIdMap.get(c.p2);
+        const axis = edgeIdMap.get(c.axisSegmentId);
+        if (p1 !== undefined && p2 !== undefined && axis !== undefined)
+          constraints.push({ Symmetric: [p1, p2, axis] });
+        break;
+      }
     }
   }
 
-  return { request: { points, edges, circles, arcs, constraints }, unsupported };
+  return {
+    request: { points, edges, circles, arcs, constraints },
+    unsupported,
+    pointIds: pointIdMap,
+    edgeIds: edgeIdMap,
+  };
 }

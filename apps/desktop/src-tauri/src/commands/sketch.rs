@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use zylforge_kernel::sketch::{
-    SketchArc, SketchCircle, SketchConstraint, SketchEdge, SketchPoint, SketchSolver,
+    ConstraintViolation, ConflictKind, SketchArc, SketchCircle, SketchConstraint, SketchEdge,
+    SketchPoint, SketchSolver,
 };
 
 /// Input for the sketch_solve IPC command.
@@ -42,11 +43,110 @@ pub struct SketchSolveOutput {
     pub status: SketchSolverStatus,
     /// Updated point positions after solving (same order as input).
     pub points: Vec<SketchPoint>,
+    /// Provable conflict/redundancy pairs found in the submitted constraint set
+    /// (Wave D1.2 / SKETCH-041). Always populated, not only on failure, so a UI
+    /// can warn about a redundant dimension before the user is surprised by it.
+    ///
+    /// Entries whose `kind` is `duplicate` are satisfiable; the other kinds are
+    /// genuine contradictions. This is deliberately NOT a whole-sketch health
+    /// claim and carries no DOF: naming the pair is all D1.2 claims, and global
+    /// classification belongs to D1.3.
+    pub conflicts: Vec<SketchConflict>,
+}
+
+/// Mirrors the kernel's `SketchConflict` for IPC. Re-exported rather than
+/// duplicated so the wire shape has one definition.
+pub use zylforge_kernel::sketch::SketchConflict;
+
+/// Stable prefix on an error string that carries a TYPED constraint rejection
+/// rather than prose.
+///
+/// The whole IPC error channel is `Result<_, String>` and changing that would
+/// ripple through every caller, so a structured refusal travels as JSON inside
+/// the string behind this prefix. A frontend can parse it into a
+/// [`ConstraintViolation`] and react per cause; anything without the prefix is
+/// an opaque message and should be surfaced as one. Stable because the frontend
+/// matches on it.
+pub const CONSTRAINT_REJECTED_PREFIX: &str = "SKETCH_CONSTRAINT_REJECTED:";
+
+/// A constraint the kernel refused to apply, with the evidence for why.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SketchConstraintRejection {
+    /// Index into `SketchSolveInput::constraints`.
+    pub constraint_index: usize,
+    /// Stable variant name of the offending constraint.
+    pub constraint_type: String,
+    /// The typed reason it cannot be applied.
+    pub violation: ConstraintViolation,
+}
+
+impl SketchConstraintRejection {
+    /// Render as the error string the IPC channel carries, so the typed payload
+    /// survives the `Result<_, String>` boundary intact.
+    pub fn to_error_string(&self) -> String {
+        let json = serde_json::to_string(self).unwrap_or_else(|e| {
+            // Serializing three owned fields cannot realistically fail; if it
+            // somehow does, degrade to a readable prefix rather than panicking
+            // inside a command handler.
+            format!("{{\"constraint_type\":\"{}\",\"violation\":\"serialization_failed: {e}\"}}", self.constraint_type)
+        });
+        format!("{CONSTRAINT_REJECTED_PREFIX}{json}")
+    }
+
+    /// Parse a string produced by [`Self::to_error_string`]. `None` for any
+    /// other error, so an unrelated failure is never mistaken for a typed
+    /// rejection.
+    pub fn from_error_string(message: &str) -> Option<Self> {
+        let json = message.strip_prefix(CONSTRAINT_REJECTED_PREFIX)?;
+        serde_json::from_str(json).ok()
+    }
+}
+
+/// TRUE for the four constraints Wave D1.2 introduced.
+fn is_d12_constraint(c: &SketchConstraint) -> bool {
+    matches!(
+        c,
+        SketchConstraint::Concentric(..)
+            | SketchConstraint::Collinear(..)
+            | SketchConstraint::Midpoint(..)
+            | SketchConstraint::Symmetric(..)
+    )
+}
+
+/// Refuse the first D1.2 constraint that cannot be applied to this sketch.
+///
+/// SCOPE, STATED PLAINLY: only the four D1.2 variants are validated here.
+///
+/// Pre-D1.2 constraints are NOT validated on this path, and that is a deliberate
+/// boundary rather than an oversight. The kernel's residual functions have always
+/// treated a dangling reference as an inactive 0.0 row, and saved projects written
+/// before D1.2 may rely on that. Adding refusal for the old variants would
+/// retroactively reject already-accepted documents — reopening D1.1 behaviour from
+/// outside D1.1. The full check IS available, for constraints the user is about to
+/// add, through [`probe_sketch_constraint`] below; that is where truthful rejection
+/// actually matters, because that is where the user is present to be told.
+fn reject_invalid_d12_constraints(solver: &SketchSolver) -> Result<(), String> {
+    for (index, c) in solver.constraints.iter().enumerate() {
+        if !is_d12_constraint(c) {
+            continue;
+        }
+        if let Err(violation) = solver.validate_constraint(c) {
+            return Err(SketchConstraintRejection {
+                constraint_index: index,
+                constraint_type: zylforge_kernel::sketch::constraint_type_name(c).to_string(),
+                violation,
+            }
+            .to_error_string());
+        }
+    }
+    Ok(())
 }
 
 /// Mirrors the kernel's `SolverStatus` for IPC. Internally tagged so the JSON
 /// the frontend reads is `{ "status": "under_constrained", "dof": 3 }`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+// `PartialEq`/`Eq` are added in D1.2 so a caller can assert the solver status
+// against a named conflict without string-matching the JSON.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum SketchSolverStatus {
     FullyConstrained,
@@ -69,7 +169,16 @@ pub fn solve_sketch(input: SketchSolveInput) -> Result<SketchSolveOutput, String
         solver.add_arc(arc);
     }
 
+    // Wave D1.2: a D1.2 constraint that references geometry this sketch does not
+    // have is REFUSED with typed evidence, not silently applied as an inactive
+    // row. See `reject_invalid_d12_constraints` for the scope boundary.
+    reject_invalid_d12_constraints(&solver)?;
+
     let result = solver.solve(input.max_iterations, input.tolerance);
+
+    // Wave D1.2: name the conflicting pair(s) so a caller never has to infer them
+    // from an opaque `conflicting` status.
+    let conflicts = solver.probe_all();
 
     Ok(SketchSolveOutput {
         converged: result.converged,
@@ -89,6 +198,107 @@ pub fn solve_sketch(input: SketchSolveInput) -> Result<SketchSolveOutput, String
             zylforge_kernel::sketch::SolverStatus::Conflicting => SketchSolverStatus::Conflicting,
         },
         points: solver.points,
+        conflicts,
+    })
+}
+
+// ── Wave D1.2 / SKETCH-043: conflict prevention ─────────────────────────
+//
+// `probe_sketch_constraint` is the pre-commit check the conflict-prevention UI
+// calls BEFORE it adds a constraint. It runs NO solve and computes NO DOF: it asks
+// the kernel whether the constraint can be applied at all, and whether it provably
+// contradicts something already there. Both answers come from the constraints
+// themselves, so they are stable evidence rather than a numeric artefact of
+// wherever the geometry happened to be.
+
+/// Input for `sketch_probe_constraint`: the sketch as it stands, plus the
+/// constraint the caller intends to add.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SketchProbeInput {
+    /// Flattened so the probe and solve wire shapes cannot drift apart — a field
+    /// added to `SketchSolveInput` is automatically a field on this.
+    #[serde(flatten)]
+    pub sketch: SketchSolveInput,
+    /// The candidate constraint.
+    pub candidate: SketchConstraint,
+}
+
+/// The single action the UI should take for a candidate constraint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictVerdict {
+    /// Applicable, and provably consistent with everything already present.
+    Allow,
+    /// Applicable and satisfiable, but it repeats a constraint that already
+    /// exists. Allowed — a redundant dimension is not an error — and worth
+    /// telling the user about.
+    Redundant,
+    /// Must not be applied: either it references geometry that does not exist,
+    /// or it provably contradicts an existing constraint.
+    Blocked,
+}
+
+/// Output from `sketch_probe_constraint`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SketchProbeOutput {
+    pub verdict: ConflictVerdict,
+    /// Why the constraint cannot be applied at all, when it cannot.
+    pub violation: Option<ConstraintViolation>,
+    /// Relationships between the candidate and existing constraints. Includes
+    /// `duplicate` entries, which are satisfiable.
+    pub findings: Vec<SketchConflict>,
+    /// Provable conflicts already present in the sketch, independent of the
+    /// candidate — so the UI can show that a pre-existing problem was not caused
+    /// by this edit.
+    pub existing_conflicts: Vec<SketchConflict>,
+}
+
+pub fn probe_sketch_constraint(input: SketchProbeInput) -> Result<SketchProbeOutput, String> {
+    let SketchProbeInput { sketch, candidate } = input;
+    let mut solver = SketchSolver::new(
+        sketch.points,
+        sketch.edges,
+        sketch.constraints.clone(),
+    );
+    for circle in sketch.circles {
+        solver.add_circle(circle);
+    }
+    for arc in sketch.arcs {
+        solver.add_arc(arc);
+    }
+
+    // Unlike `solve_sketch`, this path validates the candidate regardless of
+    // which wave introduced it. That is the point: this is where the user is
+    // about to act, so an unapplicable constraint must be refused whatever its
+    // age. It is read-only and therefore cannot affect any saved document.
+    let violation = solver.validate_constraint(&candidate).err();
+
+    let findings = solver.probe_constraint(&candidate);
+    let existing_conflicts: Vec<SketchConflict> = solver
+        .probe_all()
+        .into_iter()
+        .filter(|f| !matches!(f.kind, ConflictKind::Duplicate))
+        .collect();
+
+    let contradictory = findings
+        .iter()
+        .any(|f| !matches!(f.kind, ConflictKind::Duplicate));
+
+    let verdict = if violation.is_some() || contradictory {
+        // A duplicate that is ALSO contradictory cannot happen, but if it ever
+        // did, `contradictory` wins -- refusing is the safe direction.
+        ConflictVerdict::Blocked
+    } else if findings.is_empty() {
+        ConflictVerdict::Allow
+    } else {
+        ConflictVerdict::Redundant
+    };
+
+    Ok(SketchProbeOutput {
+        verdict,
+        violation,
+        findings,
+        existing_conflicts,
     })
 }
 
@@ -238,5 +448,282 @@ mod tests {
             (derived - 6.0).abs() < 1e-4,
             "the derived arc radius must satisfy Radius 6, got {derived}"
         );
+    }
+
+    // ── Wave D1.2: the four new constraints must reach the kernel over IPC ──
+
+    /// The four D1.2 constraint shapes must survive the wire EXACTLY. A bridge
+    /// that silently dropped or reshaped one would typecheck and still "solve" —
+    /// it would just ignore the constraint, which is the precise failure this
+    /// test exists to catch.
+    #[test]
+    fn every_d12_constraint_round_trips_through_the_ipc_boundary() {
+        let cases = vec![
+            SketchConstraint::Concentric(EdgeId(2), EdgeId(5)),
+            SketchConstraint::Collinear(EdgeId(1), EdgeId(4)),
+            SketchConstraint::Midpoint(PointId(7), EdgeId(3)),
+            SketchConstraint::Symmetric(PointId(1), PointId(2), EdgeId(9)),
+        ];
+        for c in cases {
+            let input = SketchSolveInput {
+                constraints: vec![c.clone()],
+                ..arc_solve_input()
+            };
+            let json = serde_json::to_string(&input).expect("serializes");
+            let back: SketchSolveInput = serde_json::from_str(&json).expect("deserializes");
+            assert_eq!(back.constraints, vec![c.clone()], "{json} must round-trip");
+        }
+    }
+
+    /// A D1.2 constraint referencing geometry the sketch does not have must be
+    /// REFUSED with typed evidence. Before this, the kernel treated a dangling
+    /// reference as an inactive row, so `solve_sketch` would have reported a
+    /// clean result for a constraint that had done nothing at all.
+    #[test]
+    fn a_d12_constraint_with_a_dangling_reference_is_refused_with_typed_evidence() {
+        let input = SketchSolveInput {
+            points: vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0)],
+            edges: vec![],
+            circles: vec![],
+            arcs: vec![],
+            // EdgeId(9) does not exist in this sketch.
+            constraints: vec![SketchConstraint::Midpoint(PointId(0), EdgeId(9))],
+            max_iterations: 200,
+            tolerance: 1e-9,
+        };
+        let err = solve_sketch(input).expect_err("a dangling D1.2 reference must be refused");
+        let rejection =
+            SketchConstraintRejection::from_error_string(&err).expect("the error must carry typed evidence");
+        assert_eq!(rejection.constraint_index, 0);
+        assert_eq!(rejection.constraint_type, "midpoint");
+        assert_eq!(rejection.violation, ConstraintViolation::UnknownEdge { edge: 9 });
+    }
+
+    /// An error string WITHOUT the prefix must not parse as a typed rejection.
+    /// Otherwise an unrelated failure would be misreported to the user as a
+    /// constraint problem.
+    #[test]
+    fn an_unrelated_error_string_is_not_mistaken_for_a_typed_rejection() {
+        assert!(SketchConstraintRejection::from_error_string("disk on fire").is_none());
+        assert!(SketchConstraintRejection::from_error_string("").is_none());
+        assert!(SketchConstraintRejection::from_error_string("SKETCH_CONSTRAINT_REJECTED:{bad").is_none());
+    }
+
+    /// Concentric requires two ROUND entities. A line must be refused by type —
+    /// not quietly accepted as an inactive row.
+    #[test]
+    fn concentric_on_a_line_is_refused_over_ipc() {
+        let input = SketchSolveInput {
+            points: vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 0.0, 10.0)],
+            edges: vec![
+                zylforge_kernel::sketch::SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) },
+                zylforge_kernel::sketch::SketchEdge { id: EdgeId(1), start: PointId(0), end: PointId(2) },
+            ],
+            circles: vec![],
+            arcs: vec![],
+            constraints: vec![SketchConstraint::Concentric(EdgeId(0), EdgeId(1))],
+            max_iterations: 200,
+            tolerance: 1e-9,
+        };
+        let err = solve_sketch(input).expect_err("a line is not a round entity");
+        let rejection = SketchConstraintRejection::from_error_string(&err).expect("typed");
+        assert_eq!(rejection.constraint_type, "concentric");
+        assert_eq!(
+            rejection.violation,
+            ConstraintViolation::NotARoundEntity { edge: 0 },
+            "the refusal must name the offending entity, not merely fail"
+        );
+    }
+
+    /// Collinear requires two LINE entities, and must say so symmetrically: a
+    /// circle handed to it is as wrong as a line handed to Concentric.
+    #[test]
+    fn collinear_on_a_circle_is_refused_over_ipc() {
+        let input = SketchSolveInput {
+            points: vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0)],
+            edges: vec![zylforge_kernel::sketch::SketchEdge {
+                id: EdgeId(0),
+                start: PointId(0),
+                end: PointId(1),
+            }],
+            circles: vec![zylforge_kernel::sketch::SketchCircle {
+                id: EdgeId(1),
+                center: PointId(0),
+                rim_point: PointId(1),
+            }],
+            arcs: vec![],
+            constraints: vec![SketchConstraint::Collinear(EdgeId(0), EdgeId(1))],
+            max_iterations: 200,
+            tolerance: 1e-9,
+        };
+        let err = solve_sketch(input).expect_err("a circle is not a line entity");
+        let rejection = SketchConstraintRejection::from_error_string(&err).expect("typed");
+        assert_eq!(rejection.violation, ConstraintViolation::NotALineEntity { edge: 1 });
+    }
+
+    /// The solve output must NAME the conflicting pair. The gate requirement is a
+    /// named pair, not a generic `conflicting` status the caller has to interpret.
+    #[test]
+    fn the_solve_output_names_the_conflicting_pair() {
+        let input = SketchSolveInput {
+            points: vec![pt(0, 0.0, 0.0), pt(1, 3.0, 0.0)],
+            edges: vec![],
+            circles: vec![],
+            arcs: vec![],
+            constraints: vec![
+                SketchConstraint::Distance(PointId(0), PointId(1), 5.0),
+                SketchConstraint::Distance(PointId(0), PointId(1), 9.0),
+            ],
+            max_iterations: 200,
+            tolerance: 1e-9,
+        };
+        let out = solve_sketch(input).expect("a conflicting set still returns a result");
+        assert!(!out.converged, "two contradictory distances cannot converge");
+        let contradictions: Vec<&SketchConflict> = out
+            .conflicts
+            .iter()
+            .filter(|f| !matches!(f.kind, ConflictKind::Duplicate))
+            .collect();
+        assert_eq!(contradictions.len(), 1, "one pair must be named: {:?}", out.conflicts);
+        assert_eq!(contradictions[0].existing, 0);
+        assert_eq!(contradictions[0].candidate, 1);
+        assert_eq!(contradictions[0].existing_type, "distance");
+        assert_eq!(
+            out.status,
+            SketchSolverStatus::Conflicting,
+            "the solver status must agree with the named conflict"
+        );
+    }
+
+    // ── Wave D1.2 / SKETCH-043: the pre-commit probe ──
+
+    fn probe(over: impl FnOnce(SketchSolveInput) -> SketchSolveInput, candidate: SketchConstraint) -> SketchProbeOutput {
+        let sketch = over(SketchSolveInput {
+            points: vec![pt(0, 0.0, 0.0), pt(1, 3.0, 0.0)],
+            edges: vec![],
+            circles: vec![],
+            arcs: vec![],
+            constraints: vec![SketchConstraint::Distance(PointId(0), PointId(1), 5.0)],
+            max_iterations: 200,
+            tolerance: 1e-9,
+        });
+        probe_sketch_constraint(SketchProbeInput { sketch, candidate }).expect("probe returns")
+    }
+
+    /// A candidate that is applicable and provably consistent must be ALLOWED.
+    /// Silence has to mean "go ahead", or the prevention UI would block every
+    /// edit and be switched off.
+    #[test]
+    fn a_clean_candidate_is_allowed() {
+        let out = probe(
+            |s| s,
+            SketchConstraint::Horizontal(PointId(0)),
+        );
+        assert_eq!(out.verdict, ConflictVerdict::Allow);
+        assert!(out.violation.is_none());
+        assert!(out.findings.is_empty());
+        assert!(out.existing_conflicts.is_empty());
+    }
+
+    /// The gate requirement: a conflicting candidate must be BLOCKED and the
+    /// offending pair NAMED, with stable indices and variant names.
+    #[test]
+    fn a_conflicting_candidate_is_blocked_and_names_its_pair() {
+        let out = probe(
+            |s| s,
+            SketchConstraint::Distance(PointId(0), PointId(1), 8.0),
+        );
+        assert_eq!(out.verdict, ConflictVerdict::Blocked);
+        assert_eq!(out.findings.len(), 1);
+        assert_eq!(out.findings[0].kind, ConflictKind::ConflictingDimension);
+        assert_eq!(out.findings[0].existing, 0, "names the existing constraint's index");
+        assert_eq!(out.findings[0].candidate, 1, "names the candidate's would-be index");
+        assert_eq!(out.findings[0].candidate_type, "distance");
+    }
+
+    /// A duplicate is satisfiable, so it must WARN rather than block. Refusing a
+    /// harmless repeat would make the feature unusable.
+    #[test]
+    fn a_duplicate_candidate_is_redundant_not_blocked() {
+        let out = probe(
+            |s| s,
+            SketchConstraint::Distance(PointId(0), PointId(1), 5.0),
+        );
+        assert_eq!(out.verdict, ConflictVerdict::Redundant);
+        assert_eq!(out.findings.len(), 1);
+        assert_eq!(out.findings[0].kind, ConflictKind::Duplicate);
+        assert!(out.violation.is_none(), "a duplicate is applicable, just pointless");
+    }
+
+    /// A candidate that cannot be applied at all must be BLOCKED with the typed
+    /// reason — and that check covers EVERY constraint variant, not only the D1.2
+    /// four, because this is the pre-commit path where the user is present.
+    #[test]
+    fn an_unapplicable_candidate_is_blocked_with_its_typed_reason() {
+        let out = probe(|s| s, SketchConstraint::Midpoint(PointId(0), EdgeId(77)));
+        assert_eq!(out.verdict, ConflictVerdict::Blocked);
+        assert_eq!(
+            out.violation,
+            Some(ConstraintViolation::UnknownEdge { edge: 77 }),
+            "the UI needs the reason, not just a refusal"
+        );
+
+        // A PRE-D1.2 variant gets the same treatment here, unlike on the solve path.
+        let out = probe(|s| s, SketchConstraint::Radius(EdgeId(4), 3.0));
+        assert_eq!(out.verdict, ConflictVerdict::Blocked);
+        assert_eq!(out.violation, Some(ConstraintViolation::UnknownEdge { edge: 4 }));
+    }
+
+    /// A pre-existing problem must be reported separately from one the candidate
+    /// caused, so the UI cannot blame the user's latest edit for it.
+    #[test]
+    fn pre_existing_conflicts_are_reported_separately_from_the_candidates() {
+        let out = probe(
+            |s| SketchSolveInput {
+                constraints: vec![
+                    SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                    SketchConstraint::FixPoint(PointId(0), 8.0, 0.0),
+                    SketchConstraint::Distance(PointId(0), PointId(1), 5.0),
+                ],
+                ..s
+            },
+            SketchConstraint::Horizontal(PointId(1)),
+        );
+        assert_eq!(out.verdict, ConflictVerdict::Allow, "the candidate itself is fine");
+        assert!(out.findings.is_empty(), "the candidate conflicts with nothing");
+        assert_eq!(out.existing_conflicts.len(), 1, "but a pre-existing conflict is reported");
+        assert_eq!(out.existing_conflicts[0].kind, ConflictKind::ConflictingFix);
+    }
+
+    /// The probe must never report a duplicate as a pre-existing conflict — the
+    /// `existing_conflicts` list is for contradictions only.
+    #[test]
+    fn pre_existing_conflicts_exclude_duplicates() {
+        let out = probe(
+            |s| SketchSolveInput {
+                constraints: vec![
+                    SketchConstraint::Distance(PointId(0), PointId(1), 5.0),
+                    SketchConstraint::Distance(PointId(0), PointId(1), 5.0),
+                ],
+                ..s
+            },
+            SketchConstraint::Horizontal(PointId(0)),
+        );
+        assert!(out.existing_conflicts.is_empty(), "a repeated dimension is not a conflict");
+        assert_eq!(out.verdict, ConflictVerdict::Allow);
+    }
+
+    /// The probe must NOT compute or report DOF. SKETCH-039 belongs to D1.3 and
+    /// the conflict-prevention UI is explicitly forbidden from depending on a fake
+    /// DOF value; the type itself makes that impossible.
+    #[test]
+    fn the_probe_reports_no_degrees_of_freedom() {
+        let out = probe(|s| s, SketchConstraint::Horizontal(PointId(0)));
+        let json = serde_json::to_string(&out).expect("serializes");
+        assert!(
+            !json.contains("dof"),
+            "the probe must not expose DOF, which is D1.3 semantics: {json}"
+        );
+        assert!(!json.contains("under_constrained"), "and no solver status either: {json}");
     }
 }
