@@ -125,7 +125,12 @@ impl SketchArc {
 }
 
 /// Geometric constraints that can be applied to sketch geometry.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// `PartialEq` is derived so D1.2 conflict detection can spot an EXACT duplicate
+/// structurally (`candidate == existing`) instead of hand-matching all twenty
+/// variants — which also means adding a variant later cannot silently escape
+/// duplicate detection, because the compiler will point at this `match`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum SketchConstraint {
     /// Point lies on the X axis (y = 0).
     Horizontal(PointId),
@@ -165,6 +170,54 @@ pub enum SketchConstraint {
     Radius(EdgeId, f64),
     /// A circle/arc edge has a fixed diameter.
     Diameter(EdgeId, f64),
+
+    // ---- Wave D1.2: the four new geometric constraints ----
+    //
+    // Every D1.2 constraint below is genuinely a TWO-equation condition, and is
+    // expanded into two residual rows (see `constraint_row_count`). That is why
+    // they do not use the older "dominant component" trick that
+    // [`SketchConstraint::Coincident`] uses: enforcing only one of two equations
+    // would make the constraint a partial lie about its own semantics. A midpoint
+    // that pins only x is not a midpoint constraint, it is a coincidence
+    // constraint on one axis, and reporting it as `Midpoint` would overstate what
+    // the solver actually guarantees.
+
+    /// Two circular entities (circle OR arc) share one centre. Requires BOTH
+    /// entities to be round; resolved through the same
+    /// [`round_geometry`] lookup as `Radius`/`Diameter`/`Tangent`, so a
+    /// circle↔arc pair is legitimate and an arc's D1.1 derived radius is
+    /// untouched by this constraint.
+    ///
+    /// Equations: `cx_a − cx_b = 0`, `cy_a − cy_b = 0`.
+    Concentric(EdgeId, EdgeId),
+
+    /// Two line segments lie on one straight line (the INFINITE line through the
+    /// first segment's endpoints; the endpoints need not touch). Requires both
+    /// entities to be lines.
+    ///
+    /// Equations: signed distance of the second segment's start endpoint to the
+    /// first segment's line, and the same for its end endpoint. Signed rather
+    /// than absolute, so the residual is smooth through zero and Newton's step
+    /// does not hit the kink an `abs()` introduces.
+    Collinear(EdgeId, EdgeId),
+
+    /// A point coincides with the MIDPOINT of a line segment. Endpoint order is
+    /// irrelevant: `(s+e)/2` is symmetric under swapping `s` and `e`, so a
+    /// reversed segment yields the identical equation rather than a mirrored one.
+    ///
+    /// Equations: `px − (sx+ex)/2 = 0`, `py − (sy+ey)/2 = 0`.
+    Midpoint(PointId, EdgeId),
+
+    /// Two points are symmetric about the INFINITE line through a segment's
+    /// endpoints. This is a POINT-ABOUT-A-LINE symmetry, deliberately not a
+    /// general mirror/reflect feature: SKETCH-018 (Mirror) belongs to D1.4 and is
+    /// not implemented here.
+    ///
+    /// Equations: the two points must share their coordinate ALONG the axis
+    /// (`dot(A−m, f) − dot(B−m, f) = 0`, `m` = axis midpoint, `f` = axis
+    /// direction) and sit at equal-and-opposite offsets ACROSS it
+    /// (`dot(A−m, n) + dot(B−m, n) = 0`, `n` = `f` rotated 90°).
+    Symmetric(PointId, PointId, EdgeId),
 }
 
 /// The constraint solver.
@@ -202,6 +255,255 @@ impl SketchSolver {
         self.arcs.push(arc);
     }
 
+    /// Add a constraint to the sketch (Wave D1.2).
+    ///
+    /// Deliberately dumb: it appends without validating and without probing for
+    /// conflicts, so building a sketch in code stays as permissive as it always
+    /// was. Callers that need refusal get it from
+    /// [`SketchSolver::validate_constraint`] (unapplicable references) and
+    /// [`SketchSolver::probe_constraint`] (contradictions). Keeping the two
+    /// separate means a caller can legitimately construct an intermediate,
+    /// knowingly-conflicting state — for example to prove a solver failure — and
+    /// still be refused at the boundary that matters.
+    pub fn add_constraint(&mut self, constraint: SketchConstraint) {
+        self.constraints.push(constraint);
+    }
+
+    /// TRUE when `eid` names a CIRCULAR entity — a `SketchCircle` or a
+    /// `SketchArc`. Both live in the one `EdgeId` namespace, so "round" is the
+    /// only honest precondition for a centre-based constraint.
+    pub fn is_round_entity(&self, eid: EdgeId) -> bool {
+        self.circles.iter().any(|c| c.id == eid) || self.arcs.iter().any(|a| a.id == eid)
+    }
+
+    /// TRUE when `eid` names a LINE segment.
+    pub fn is_line_entity(&self, eid: EdgeId) -> bool {
+        self.edges.iter().any(|e| e.id == eid)
+    }
+
+    /// Reject a constraint that cannot be meaningfully applied to this sketch.
+    ///
+    /// This exists because the residual functions have always returned `0.0` for a
+    /// dangling reference — a row that is silently INACTIVE. That is a fine
+    /// internal default (it keeps the least-squares system finite) but it is a
+    /// terrible user-facing answer: "Midpoint applied!" when the midpoint's
+    /// segment does not exist is a lie. Callers must run this first and refuse
+    /// the constraint, so an invalid reference **fails truthfully** instead of
+    /// vanishing.
+    ///
+    /// It is deliberately a separate call from [`SketchSolver::solve`] rather
+    /// than something solve does internally: pre-D1.2 callers relied on
+    /// dangling-reference tolerance, and changing `solve` would retroactively
+    /// alter already-accepted behaviour. Callers opt in.
+    pub fn validate_constraint(
+        &self,
+        c: &SketchConstraint,
+    ) -> Result<(), ConstraintViolation> {
+        let has_point = |p: PointId| self.points.iter().any(|q| q.id == p);
+        // An edge reference is only resolvable if BOTH of its points exist, so
+        // that a "valid" line cannot later vanish from the solver's edge map.
+        let has_edge = |e: EdgeId| {
+            self.edges
+                .iter()
+                .find(|x| x.id == e)
+                .map(|x| has_point(x.start) && has_point(x.end))
+                .unwrap_or(false)
+        };
+        let need_point = |p: PointId| -> Result<(), ConstraintViolation> {
+            if has_point(p) {
+                Ok(())
+            } else {
+                Err(ConstraintViolation::UnknownPoint { point: p.0 })
+            }
+        };
+        let need_line = |e: EdgeId| -> Result<(), ConstraintViolation> {
+            if has_edge(e) {
+                Ok(())
+            } else if self.is_round_entity(e) {
+                Err(ConstraintViolation::NotALineEntity { edge: e.0 })
+            } else if self.edges.iter().any(|x| x.id == e) {
+                Err(ConstraintViolation::DanglingEdge { edge: e.0 })
+            } else {
+                Err(ConstraintViolation::UnknownEdge { edge: e.0 })
+            }
+        };
+        let need_round = |e: EdgeId| -> Result<(), ConstraintViolation> {
+            if self.is_round_entity(e) {
+                Ok(())
+            } else if has_edge(e) {
+                Err(ConstraintViolation::NotARoundEntity { edge: e.0 })
+            } else {
+                Err(ConstraintViolation::UnknownEdge { edge: e.0 })
+            }
+        };
+        let need_finite = |field: &str, v: f64| -> Result<(), ConstraintViolation> {
+            if v.is_finite() {
+                Ok(())
+            } else {
+                Err(ConstraintViolation::NonFiniteValue {
+                    field: field.to_string(),
+                })
+            }
+        };
+
+        match c {
+            SketchConstraint::Horizontal(p) | SketchConstraint::Vertical(p) => need_point(*p),
+            SketchConstraint::Coincident(a, b) => {
+                need_point(*a)?;
+                need_point(*b)?;
+                self.require_distinct_points(*a, *b)
+            }
+            SketchConstraint::Tangent(a, b) | SketchConstraint::InternalTangent(a, b) => {
+                self.require_distinct_edges(*a, *b)
+            }
+            SketchConstraint::Parallel(a, b)
+            | SketchConstraint::Perpendicular(a, b)
+            | SketchConstraint::EqualLength(a, b)
+            | SketchConstraint::Collinear(a, b) => {
+                need_line(*a)?;
+                need_line(*b)?;
+                self.require_distinct_edges(*a, *b)
+            }
+            SketchConstraint::Angle(a, b, angle) => {
+                need_line(*a)?;
+                need_line(*b)?;
+                need_finite("angle", *angle)?;
+                self.require_distinct_edges(*a, *b)
+            }
+            SketchConstraint::Distance(a, b, d) => {
+                need_point(*a)?;
+                need_point(*b)?;
+                need_finite("distance", *d)?;
+                self.require_distinct_points(*a, *b)
+            }
+            SketchConstraint::FixPoint(p, x, y) => {
+                need_point(*p)?;
+                need_finite("x", *x)?;
+                need_finite("y", *y)
+            }
+            SketchConstraint::EdgeHorizontal(e) | SketchConstraint::EdgeVertical(e) => need_line(*e),
+            SketchConstraint::Radius(e, r) => {
+                need_round(*e)?;
+                need_finite("radius", *r)
+            }
+            SketchConstraint::Diameter(e, d) => {
+                need_round(*e)?;
+                need_finite("diameter", *d)
+            }
+
+            // ---- Wave D1.2 ----
+            // Concentric is the only D1.2 constraint that legitimately spans BOTH
+            // entity kinds (circle↔circle, arc↔arc, circle↔arc) — it needs two
+            // ROUND entities, not two lines.
+            SketchConstraint::Concentric(a, b) => {
+                need_round(*a)?;
+                need_round(*b)?;
+                self.require_distinct_edges(*a, *b)
+            }
+            SketchConstraint::Midpoint(p, e) => {
+                need_point(*p)?;
+                need_line(*e)
+            }
+            SketchConstraint::Symmetric(a, b, axis) => {
+                need_point(*a)?;
+                need_point(*b)?;
+                // The axis is a line; it is a DIFFERENT namespace from the two
+                // points, so there is no cross-namespace "distinct" check to make.
+                need_line(*axis)?;
+                self.require_distinct_points(*a, *b)
+            }
+        }
+    }
+
+    fn require_distinct_points(
+        &self,
+        a: PointId,
+        b: PointId,
+    ) -> Result<(), ConstraintViolation> {
+        if a == b {
+            Err(ConstraintViolation::DegenerateScope {
+                detail: "a point cannot constrain itself".to_string(),
+            })
+        } else {
+            Ok(())
+        }
+    }
+
+    fn require_distinct_edges(&self, a: EdgeId, b: EdgeId) -> Result<(), ConstraintViolation> {
+        if a == b {
+            Err(ConstraintViolation::DegenerateScope {
+                detail: "an edge cannot constrain itself".to_string(),
+            })
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Probe whether adding `candidate` to this sketch provably CONTRADICTS an
+    /// existing constraint, or merely duplicates one.
+    ///
+    /// **Every finding here is a PROOF, not a heuristic.** Nothing here consults
+    /// the Jacobian, the residual, or the DOF: each rule below is a case where
+    /// no point in the plane satisfies both constraints at once, so the pair is
+    /// named from the constraints alone and is reproducible on any machine. That
+    /// is the whole point — a conflict report that depended on solver internals
+    /// would not be stable evidence, and diagnosing it would need the very DOF
+    /// semantics that Wave D1.3 owns and this wave must not invent.
+    ///
+    /// The limitation is deliberate and recorded: a conflict that only shows up
+    /// when a whole *set* of constraints interacts (three-way inconsistency,
+    /// tangent-plus-radius fights) is NOT detected here, because proving it needs
+    /// the global constraint-classification semantics deferred to D1.3. Those
+    /// cases are reported as `BLOCKED_PENDING_D1.3` in the D1.2 gate report.
+    ///
+    /// `candidate` is compared as if it were appended at index
+    /// `self.constraints.len()`; that index is what the returned
+    /// [`SketchConflict::candidate`] field carries, so a caller can name the pair
+    /// without knowing how many constraints exist.
+    pub fn probe_constraint(&self, candidate: &SketchConstraint) -> Vec<SketchConflict> {
+        let candidate_index = self.constraints.len();
+        self.constraints
+            .iter()
+            .enumerate()
+            .filter_map(|(i, existing)| {
+                conflict_between(existing, candidate, i, candidate_index).map(|kind| SketchConflict {
+                    existing: i,
+                    candidate: candidate_index,
+                    kind,
+                    existing_type: constraint_type_name(existing).to_string(),
+                    candidate_type: constraint_type_name(candidate).to_string(),
+                })
+            })
+            .collect()
+    }
+
+    /// Every conflict/redundancy pair ALREADY present in this sketch, over all
+    /// constraint pairs. Used to report the offending pair when a solve comes back
+    /// `Conflicting` without needing the caller to know which constraint it just
+    /// added.
+    ///
+    /// O(n²) over constraints, which is fine at sketch scale (tens of
+    /// constraints) and keeps the rule set in exactly one place.
+    pub fn probe_all(&self) -> Vec<SketchConflict> {
+        let mut out = Vec::new();
+        for i in 0..self.constraints.len() {
+            for j in (i + 1)..self.constraints.len() {
+                if let Some(kind) =
+                    conflict_between(&self.constraints[i], &self.constraints[j], i, j)
+                {
+                    out.push(SketchConflict {
+                        existing: i,
+                        candidate: j,
+                        kind,
+                        existing_type: constraint_type_name(&self.constraints[i]).to_string(),
+                        candidate_type: constraint_type_name(&self.constraints[j]).to_string(),
+                    });
+                }
+            }
+        }
+        out
+    }
+
     /// Solve the constraint system using Newton-Raphson with Levenberg-Marquardt damping.
     pub fn solve(&mut self, max_iterations: usize, tolerance: f64) -> SolveResult {
         let n = self.points.len();
@@ -235,8 +537,11 @@ impl SketchSolver {
             .collect();
 
         let dof = 2 * n; // x, y per point
-                         // Rows = user constraints + one well-formedness row per arc (D1.1).
-        let m = self.constraints.len() + self.arcs.len();
+                         // Rows = one per constraint EQUATION + one well-formedness row
+                         // per arc (D1.1). Pre-D1.2 every constraint contributes exactly
+                         // one equation, so this is unchanged for pre-D1.2 sketches; the
+                         // four D1.2 constraints contribute two each.
+        let m = total_row_count(&self.constraints, &self.arcs);
 
         // Levenberg-Marquardt damping factor.
         let mut lambda = 1e-3;
@@ -291,15 +596,20 @@ impl SketchSolver {
             .map(|(i, a)| (a.id, i))
             .collect();
 
-        // The residual system is a list of ROWS. User constraints come first, in
-        // authored order; then one implicit well-formedness row per arc. Keeping
-        // arcs in the same vector (rather than bolting them on inside the solver)
-        // is what makes the Jacobian and the rank see them, so an arc's radius
-        // equation removes exactly one degree of freedom — the honest count.
+        // The residual system is a list of ROWS. User constraint EQUATIONS come
+        // first, in authored order — a two-equation constraint contributes two
+        // consecutive `ConstraintPart` rows, so the rank sees both; then one
+        // implicit well-formedness row per arc. Keeping arcs in the same vector
+        // (rather than bolting them on inside the solver) is what makes the
+        // Jacobian and the rank see them, so an arc's radius equation removes
+        // exactly one degree of freedom — the honest count.
         let rows: Vec<ResidualRow> = self
             .constraints
             .iter()
-            .map(ResidualRow::Constraint)
+            .flat_map(|c| match constraint_row_count(c) {
+                1 => vec![ResidualRow::Constraint(c)],
+                n => (0..n as u8).map(|part| ResidualRow::ConstraintPart(c, part)).collect(),
+            })
             .chain(self.arcs.iter().map(ResidualRow::ArcWellFormed))
             .collect();
 
@@ -869,7 +1179,38 @@ fn solve_dense(a: &mut [Vec<f64>], b: &mut [f64]) -> Vec<f64> {
 #[derive(Debug, Clone, Copy)]
 enum ResidualRow<'a> {
     Constraint(&'a SketchConstraint),
+    /// One scalar equation of a MULTI-EQUATION constraint (Wave D1.2). `part` is
+    /// the equation index: `0` = the x/along-axis equation, `1` = the
+    /// y/across-axis equation.
+    ///
+    /// A constraint contributes `constraint_row_count(c)` consecutive rows, so the
+    /// Jacobian and the rank see every equation separately. Every PRE-D1.2
+    /// constraint has a row count of 1, which is why this addition leaves every
+    /// existing test's residual vector, rank and DOF untouched — it only ever adds
+    /// equations for the four new D1.2 variants.
+    ConstraintPart(&'a SketchConstraint, u8),
     ArcWellFormed(&'a SketchArc),
+}
+
+/// Number of independent scalar equations a constraint contributes.
+///
+/// Pre-D1.2 constraints are all single-equation and return 1, so the row vector
+/// for any sketch authored before D1.2 is byte-for-byte what it always was. The
+/// four D1.2 constraints are genuine two-equation conditions and return 2.
+fn constraint_row_count(c: &SketchConstraint) -> usize {
+    match c {
+        SketchConstraint::Concentric(..)
+        | SketchConstraint::Collinear(..)
+        | SketchConstraint::Midpoint(..)
+        | SketchConstraint::Symmetric(..) => 2,
+        _ => 1,
+    }
+}
+
+/// Total rows in the residual system: one per equation, plus the always-on arc
+/// well-formedness rows. This is the `m` the least-squares system is sized from.
+fn total_row_count(constraints: &[SketchConstraint], arcs: &[SketchArc]) -> usize {
+    constraints.iter().map(constraint_row_count).sum::<usize>() + arcs.len()
 }
 
 /// The always-on well-formedness residual for one arc:
@@ -907,6 +1248,9 @@ fn eval_row(
     match row {
         ResidualRow::Constraint(c) => eval_constraint(
             c, points, circles, arcs, id_to_idx, edge_map, circle_map, arc_map,
+        ),
+        ResidualRow::ConstraintPart(c, part) => eval_constraint_part(
+            c, *part, points, circles, arcs, id_to_idx, edge_map, circle_map, arc_map,
         ),
         ResidualRow::ArcWellFormed(a) => arc_well_formedness_residual(a, points, id_to_idx),
     }
@@ -1061,6 +1405,408 @@ fn eval_constraint(
                 None => 0.0,
             }
         }
+        // The four D1.2 constraints are two-equation and are routed through
+        // `eval_constraint_part`, never through this single-scalar function.
+        SketchConstraint::Concentric(..)
+        | SketchConstraint::Collinear(..)
+        | SketchConstraint::Midpoint(..)
+        | SketchConstraint::Symmetric(..) => 0.0,
+    }
+}
+
+/// Evaluate ONE equation of a multi-equation (Wave D1.2) constraint.
+///
+/// `part` selects the equation: `0` = the x / along-axis equation, `1` = the
+/// y / across-axis equation. See [`SketchConstraint`] for the per-constraint
+/// equations.
+///
+/// **Unresolvable references return 0.0 (an inactive row), never a NaN.** That is
+/// the same contract every pre-D1.2 constraint in [`eval_constraint`] already
+/// uses. It is safe only because [`SketchSolver::validate_constraint`] rejects
+/// unresolvable references BEFORE a solve is allowed to run, so a 0.0 here can
+/// only ever mean "this row is genuinely satisfied" or "the caller bypassed
+/// validation". It never means "the geometry silently did nothing".
+fn eval_constraint_part(
+    constraint: &SketchConstraint,
+    part: u8,
+    points: &[SketchPoint],
+    circles: &[SketchCircle],
+    arcs: &[SketchArc],
+    id_to_idx: &std::collections::HashMap<PointId, usize>,
+    edge_map: &std::collections::HashMap<EdgeId, (usize, usize)>,
+    circle_map: &std::collections::HashMap<EdgeId, usize>,
+    arc_map: &std::collections::HashMap<EdgeId, usize>,
+) -> f64 {
+    match constraint {
+        // Concentric: both sides must be ROUND. Resolved through `round_geometry`,
+        // so a circle↔arc pair works and neither side's derived radius is read or
+        // written — concentric is purely about the two centres coinciding.
+        SketchConstraint::Concentric(ea, eb) => {
+            let (Some((ia, _)), Some((ib, _))) = (
+                round_geometry(*ea, circles, arcs, points, id_to_idx, circle_map, arc_map),
+                round_geometry(*eb, circles, arcs, points, id_to_idx, circle_map, arc_map),
+            ) else {
+                return 0.0;
+            };
+            if part == 0 {
+                points[ib].x - points[ia].x
+            } else {
+                points[ib].y - points[ia].y
+            }
+        }
+
+        // Collinear: signed distance of the second segment's two endpoints to the
+        // first segment's INFINITE line. Signed (not `abs`) so the residual is
+        // differentiable at zero; an absolute value would put a kink exactly
+        // where Newton needs a gradient.
+        SketchConstraint::Collinear(ea, eb) => {
+            let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) =
+                (edge_map.get(ea), edge_map.get(eb))
+            else {
+                return 0.0;
+            };
+            let fx = points[ea_idx].x - points[sa].x;
+            let fy = points[ea_idx].y - points[sa].y;
+            let len = (fx * fx + fy * fy).sqrt();
+            if len < 1e-12 {
+                // Degenerate axis: collinearity against a zero-length direction is
+                // undefined. Return an inactive row rather than divide-by-zero.
+                return 0.0;
+            }
+            let probe = if part == 0 { sb } else { eb_idx };
+            let qx = points[probe].x - points[sa].x;
+            let qy = points[probe].y - points[sa].y;
+            (fx * qy - fy * qx) / len
+        }
+
+        // Midpoint: `(s + e) / 2` is commutative, so a segment whose endpoints were
+        // authored or reversed yields the identical equation — endpoint order
+        // cannot change the mathematical result.
+        SketchConstraint::Midpoint(p, e) => {
+            let (Some(&pi), Some(&(s, ei))) = (id_to_idx.get(p), edge_map.get(e)) else {
+                return 0.0;
+            };
+            let mx = 0.5 * (points[s].x + points[ei].x);
+            let my = 0.5 * (points[s].y + points[ei].y);
+            if part == 0 {
+                points[pi].x - mx
+            } else {
+                points[pi].y - my
+            }
+        }
+
+        // Symmetric about a LINE. Normalised so the residual is in document length
+        // units and compares directly against `Distance` residuals; a zero-length
+        // axis leaves the reflection undefined, so that row goes inactive instead
+        // of producing a NaN.
+        SketchConstraint::Symmetric(pa, pb, axis) => {
+            let (Some(&ia), Some(&ib), Some(&(s, ei))) = (
+                id_to_idx.get(pa),
+                id_to_idx.get(pb),
+                edge_map.get(axis),
+            ) else {
+                return 0.0;
+            };
+            let fx = points[ei].x - points[s].x;
+            let fy = points[ei].y - points[s].y;
+            let len = (fx * fx + fy * fy).sqrt();
+            if len < 1e-12 {
+                return 0.0;
+            }
+            let (ux, uy) = (fx / len, fy / len);
+            let (nx, ny) = (-uy, ux);
+            let mx = 0.5 * (points[s].x + points[ei].x);
+            let my = 0.5 * (points[s].y + points[ei].y);
+            let (adx, ady) = (points[ia].x - mx, points[ia].y - my);
+            let (bdx, bdy) = (points[ib].x - mx, points[ib].y - my);
+            if part == 0 {
+                // Equal coordinate ALONG the axis.
+                (adx * ux + ady * uy) - (bdx * ux + bdy * uy)
+            } else {
+                // Equal-and-opposite offset ACROSS the axis.
+                (adx * nx + ady * ny) + (bdx * nx + bdy * ny)
+            }
+        }
+
+        // Unreachable in practice: the row builder only emits `ConstraintPart` for
+        // the four D1.2 variants. Present so the function is total.
+        _ => 0.0,
+    }
+}
+
+/// Tolerance for treating two dimension VALUES as the same value when deciding
+/// whether a pair of constraints duplicates or contradicts. Not a solver
+/// tolerance — it is purely the "is this the same number the user typed" band for
+/// conflict reasoning, so it is loose enough to absorb float round-tripping
+/// through JSON and tight enough that 5 mm vs 6 mm is always a real conflict.
+const DIMENSION_VALUE_EPS: f64 = 1e-9;
+
+/// A machine-usable reason why one constraint cannot be applied to this sketch
+/// (Wave D1.2). Typed rather than a message string, so a caller can react per
+/// cause — highlight the entity, refuse the command, or ask for a different
+/// selection — without pattern-matching prose that may be reworded.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub enum ConstraintViolation {
+    /// A referenced point id is not in the sketch.
+    UnknownPoint { point: usize },
+    /// A referenced edge id is not in the sketch.
+    UnknownEdge { edge: usize },
+    /// The edge exists but one of its endpoints does not, so it cannot be solved.
+    DanglingEdge { edge: usize },
+    /// A line-based constraint was applied to a circular entity (or vice versa).
+    NotALineEntity { edge: usize },
+    NotARoundEntity { edge: usize },
+    /// A dimension carried a NaN or infinity.
+    NonFiniteValue { field: String },
+    /// The constraint applied to itself (a point with itself, an edge with itself).
+    DegenerateScope { detail: String },
+}
+
+/// The KIND of relationship between two constraints (Wave D1.2 / SKETCH-041).
+///
+/// Every value is a proof. `Duplicate` is NOT a conflict — it is satisfiable —
+/// and is reported separately so a caller can warn about a redundant dimension
+/// without blocking the user's edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictKind {
+    /// Two constraints fix the same point to different coordinates. No position
+    /// satisfies both.
+    ConflictingFix,
+    /// Two constraints measure the SAME quantity on the SAME entities and demand
+    /// different values (e.g. `Distance(p,q,5)` with `Distance(p,q,7)`, or
+    /// `Radius(e,3)` with `Diameter(e,7)`).
+    ConflictingDimension,
+    /// Two constraints demand mutually exclusive orientations of the same
+    /// geometry (an edge both horizontal and vertical; a pair of edges both
+    /// parallel and perpendicular). Provable because a non-degenerate edge or
+    /// direction cannot be both at once.
+    ConflictingOrientation,
+    /// The two constraints are the same constraint stated twice — redundant, and
+    /// satisfiable.
+    Duplicate,
+}
+
+/// A named, machine-usable pair of constraints that cannot both hold, or that
+/// say the same thing twice (Wave D1.2 / SKETCH-041).
+///
+/// `existing` and `candidate` are INDICES into `SketchSolver::constraints` — the
+/// position the candidate would occupy is `constraints.len()`. Indices are the
+/// stable machine-usable handle here: the sketch model has no constraint id of
+/// its own, and inventing one would be a schema change belonging to another wave.
+/// `existing_type` / `candidate_type` carry the variant names so a consumer can
+/// render the pair without re-reading the constraint vector.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SketchConflict {
+    pub existing: usize,
+    pub candidate: usize,
+    pub kind: ConflictKind,
+    pub existing_type: String,
+    pub candidate_type: String,
+}
+
+/// Stable, machine-usable variant name for a constraint. Used in conflict
+/// evidence so a UI or a report can identify a constraint's TYPE without parsing
+/// a display string.
+pub fn constraint_type_name(c: &SketchConstraint) -> &'static str {
+    match c {
+        SketchConstraint::Horizontal(..) => "horizontal",
+        SketchConstraint::Vertical(..) => "vertical",
+        SketchConstraint::Coincident(..) => "coincident",
+        SketchConstraint::Tangent(..) => "tangent",
+        SketchConstraint::InternalTangent(..) => "internal_tangent",
+        SketchConstraint::Parallel(..) => "parallel",
+        SketchConstraint::Perpendicular(..) => "perpendicular",
+        SketchConstraint::Distance(..) => "distance",
+        SketchConstraint::EqualLength(..) => "equal_length",
+        SketchConstraint::FixPoint(..) => "fix_point",
+        SketchConstraint::EdgeHorizontal(..) => "edge_horizontal",
+        SketchConstraint::EdgeVertical(..) => "edge_vertical",
+        SketchConstraint::Angle(..) => "angle",
+        SketchConstraint::Radius(..) => "radius",
+        SketchConstraint::Diameter(..) => "diameter",
+        SketchConstraint::Concentric(..) => "concentric",
+        SketchConstraint::Collinear(..) => "collinear",
+        SketchConstraint::Midpoint(..) => "midpoint",
+        SketchConstraint::Symmetric(..) => "symmetric",
+    }
+}
+
+/// Sort two ids into canonical order so `Distance(p,q,d)` and `Distance(q,p,d)`
+/// are recognised as the same measured quantity.
+fn canon_point_pair(a: PointId, b: PointId) -> (PointId, PointId) {
+    if a.0 <= b.0 {
+        (a, b)
+    } else {
+        (b, a)
+    }
+}
+
+/// Sort two edge ids into canonical order, for the same reason.
+fn canon_edge_pair(a: EdgeId, b: EdgeId) -> (EdgeId, EdgeId) {
+    if a.0 <= b.0 {
+        (a, b)
+    } else {
+        (b, a)
+    }
+}
+
+/// What a VALUE-DEMANDING constraint measures, stripped of the value. Two
+/// constraints with an equal scope measure the same quantity on the same
+/// geometry, which is the precondition for "these two contradict".
+#[derive(Debug, Clone, PartialEq)]
+enum ValueScope {
+    Distance(PointId, PointId),
+    Radius(EdgeId),
+    Diameter(EdgeId),
+    Angle(EdgeId, EdgeId),
+}
+
+/// What an ORIENTATION constraint demands, including which orientation, so that
+/// "horizontal" and "vertical" of the same edge are distinguishable.
+#[derive(Debug, Clone, PartialEq)]
+enum OrientScope {
+    EdgeHorizontal(EdgeId),
+    EdgeVertical(EdgeId),
+    Parallel(EdgeId, EdgeId),
+    Perpendicular(EdgeId, EdgeId),
+}
+
+/// Classify a constraint for conflict reasoning, or `None` for boolean/relational
+/// constraints that demand no value and no orientation (these can only ever be
+/// duplicates, never contradictory in a way this wave can prove).
+fn value_scope(c: &SketchConstraint) -> Option<(ValueScope, f64)> {
+    match c {
+        SketchConstraint::Distance(a, b, d) => {
+            let (p, q) = canon_point_pair(*a, *b);
+            Some((ValueScope::Distance(p, q), *d))
+        }
+        SketchConstraint::Radius(e, r) => Some((ValueScope::Radius(*e), *r)),
+        SketchConstraint::Diameter(e, d) => Some((ValueScope::Diameter(*e), *d)),
+        SketchConstraint::Angle(a, b, angle) => {
+            let (p, q) = canon_edge_pair(*a, *b);
+            Some((ValueScope::Angle(p, q), *angle))
+        }
+        _ => None,
+    }
+}
+
+fn orient_scope(c: &SketchConstraint) -> Option<OrientScope> {
+    match c {
+        SketchConstraint::EdgeHorizontal(e) => Some(OrientScope::EdgeHorizontal(*e)),
+        SketchConstraint::EdgeVertical(e) => Some(OrientScope::EdgeVertical(*e)),
+        SketchConstraint::Parallel(a, b) => {
+            let (p, q) = canon_edge_pair(*a, *b);
+            Some(OrientScope::Parallel(p, q))
+        }
+        SketchConstraint::Perpendicular(a, b) => {
+            let (p, q) = canon_edge_pair(*a, *b);
+            Some(OrientScope::Perpendicular(p, q))
+        }
+        _ => None,
+    }
+}
+
+/// Values that cannot be meaningfully compared must never be reported as a
+/// conflict: a NaN would make every comparison false and manufacture a finding.
+fn comparable(x: f64) -> bool {
+    x.is_finite()
+}
+
+/// THE conflict rule set. One function, so "what counts as a provable conflict"
+/// has exactly one definition in the codebase.
+///
+/// Returns the kind of relationship, or `None` when the two constraints have no
+/// provable relationship (they may coexist, or the question needs semantics this
+/// wave deliberately does not have).
+fn conflict_between(
+    existing: &SketchConstraint,
+    candidate: &SketchConstraint,
+    existing_index: usize,
+    candidate_index: usize,
+) -> Option<ConflictKind> {
+    let _ = (existing_index, candidate_index);
+
+    // (1) Exact duplicate. Structural equality on the whole enum — including the
+    // demanded value — so "the same constraint twice" is caught for every
+    // variant, including the four new D1.2 ones, without a per-variant table.
+    if existing == candidate {
+        return Some(ConflictKind::Duplicate);
+    }
+
+    // (2) Two fixes on the same point with different coordinates.
+    if let (SketchConstraint::FixPoint(pa, ax, ay), SketchConstraint::FixPoint(pb, bx, by)) =
+        (existing, candidate)
+    {
+        if pa == pb && comparable(*ax) && comparable(*bx) && comparable(*ay) && comparable(*by) {
+            let differs = (ax - bx).abs() > DIMENSION_VALUE_EPS || (ay - by).abs() > DIMENSION_VALUE_EPS;
+            if differs {
+                return Some(ConflictKind::ConflictingFix);
+            }
+        }
+        // Same point, same coordinates: caught by the duplicate check above.
+        return None;
+    }
+
+    // (3) Two constraints measuring the SAME quantity with different values.
+    if let (Some((va, xv)), Some((vb, xv2))) = (value_scope(existing), value_scope(candidate)) {
+        if comparable(xv) && comparable(xv2) {
+            let same_entities = match (&va, &vb) {
+                // Radius vs Diameter on the SAME round entity: the demanded
+                // diameter must be exactly twice the demanded radius.
+                (ValueScope::Radius(e), ValueScope::Diameter(e2)) | (ValueScope::Diameter(e2), ValueScope::Radius(e)) => {
+                    if e == e2 {
+                        let (r, d) = if matches!(va, ValueScope::Radius(_)) {
+                            (xv, xv2)
+                        } else {
+                            (xv2, xv)
+                        };
+                        return if (d - 2.0 * r).abs() > DIMENSION_VALUE_EPS {
+                            Some(ConflictKind::ConflictingDimension)
+                        } else {
+                            None
+                        };
+                    }
+                    false
+                }
+                _ => va == vb,
+            };
+            if same_entities {
+                return if (xv - xv2).abs() > DIMENSION_VALUE_EPS {
+                    Some(ConflictKind::ConflictingDimension)
+                } else {
+                    // Same quantity, same value, but a different variant (e.g.
+                    // Radius(e,3) vs Diameter(e,6)) — consistent, not conflicting.
+                    None
+                };
+            }
+        }
+        return None;
+    }
+
+    // (4) Mutually exclusive orientations of the same geometry.
+    if let (Some(oa), Some(ob)) = (orient_scope(existing), orient_scope(candidate)) {
+        if orientations_exclusive(&oa, &ob) {
+            return Some(ConflictKind::ConflictingOrientation);
+        }
+    }
+
+    None
+}
+
+/// Two orientation demands on the same geometry that no non-degenerate shape can
+/// satisfy at once: one edge both horizontal AND vertical (which forces it to
+/// zero length), or one edge pair both parallel AND perpendicular.
+fn orientations_exclusive(a: &OrientScope, b: &OrientScope) -> bool {
+    match (a, b) {
+        (OrientScope::EdgeHorizontal(e1), OrientScope::EdgeVertical(e2))
+        | (OrientScope::EdgeVertical(e1), OrientScope::EdgeHorizontal(e2)) => e1 == e2,
+        (OrientScope::Parallel(p1, p2), OrientScope::Perpendicular(q1, q2))
+        | (OrientScope::Perpendicular(p1, p2), OrientScope::Parallel(q1, q2)) => {
+            p1 == q1 && p2 == q2
+        }
+        _ => false,
     }
 }
 
@@ -1711,6 +2457,729 @@ mod tests {
         assert!(
             result.converged,
             "identically-zero residual converges at once"
+        );
+    }
+
+    // ── Wave D1.2: Concentric / Collinear / Midpoint / Symmetric ────────────
+    //
+    // The four new constraints each contribute TWO equations. These tests pin
+    // that they really do: a midpoint that pins only x would still pass a
+    // "residual is small" check on one axis, so each success test asserts BOTH
+    // axes independently.
+
+    fn round(id: usize, center: usize, rim: usize) -> SketchCircle {
+        SketchCircle {
+            id: EdgeId(id),
+            center: PointId(center),
+            rim_point: PointId(rim),
+        }
+    }
+
+    fn point_xy(solver: &SketchSolver, id: usize) -> (f64, f64) {
+        let p = solver.points.iter().find(|p| p.id == PointId(id)).expect("point");
+        (p.x, p.y)
+    }
+
+    // ---- Concentric (SKETCH-035) ----
+
+    /// Two circles 30 mm apart must be pulled onto ONE shared centre, on both
+    /// axes.
+    ///
+    /// The second centre starts FREE and deliberately far away (40, 30). It must
+    /// NOT be `FixPoint`-ed: `FixPoint` freezes a point's DOFs outright, so a
+    /// fixed centre could never be dragged onto the other one — a constraint that
+    /// silently can never fire is not a working constraint, and pinning it would
+    /// have hidden that. Both axes are exercised because the start is off-axis in
+    /// x AND y.
+    #[test]
+    fn concentric_pulls_two_circle_centres_onto_one_point() {
+        let points = vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 40.0, 30.0), pt(3, 50.0, 30.0)];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+            SketchConstraint::FixPoint(PointId(1), 10.0, 0.0),
+            // Gives the second circle a size so the sketch is not vacuous.
+            SketchConstraint::Radius(EdgeId(1), 10.0),
+        ];
+        let mut solver = SketchSolver::new(points, vec![], constraints);
+        solver.add_circle(round(0, 0, 1));
+        solver.add_circle(round(1, 2, 3));
+        solver.add_constraint(SketchConstraint::Concentric(EdgeId(0), EdgeId(1)));
+
+        let result = solver.solve(900, 1e-9);
+        assert!(result.converged, "concentric must converge: {result:?}");
+        let (cx, cy) = point_xy(&solver, 2);
+        assert!(cx.abs() < 1e-6, "centre x must reach the shared centre, got {cx}");
+        assert!(cy.abs() < 1e-6, "centre y must reach the shared centre, got {cy}");
+    }
+
+    /// Concentric must be legitimate for every ROUND pairing, including
+    /// circle↔arc — the D1.1 arc shares the `EdgeId` namespace precisely so this
+    /// works. The arc's DERIVED radius must survive untouched.
+    #[test]
+    fn concentric_spans_circle_and_arc_without_disturbing_the_derived_radius() {
+        // pt(2) is the ARC's centre and must stay free so Concentric can move it.
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 4.0, 0.0),
+            pt(2, 25.0, 6.0),
+            pt(3, 31.0, 6.0),
+            pt(4, 31.0, 14.0),
+        ];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+            SketchConstraint::FixPoint(PointId(1), 4.0, 0.0),
+            SketchConstraint::Radius(EdgeId(1), 4.0),
+        ];
+        let mut solver = SketchSolver::new(points, vec![], constraints);
+        solver.add_circle(round(0, 0, 1));
+        // A genuine arc: distinct start/end, so the sweep is well defined. Its
+        // end point starts far off-radius, which the arc's own well-formedness row
+        // must pull back.
+        solver.add_arc(SketchArc {
+            id: EdgeId(1),
+            center: PointId(2),
+            start: PointId(3),
+            end: PointId(4),
+            ccw: true,
+        });
+        solver.add_constraint(SketchConstraint::Concentric(EdgeId(0), EdgeId(1)));
+
+        let result = solver.solve(1200, 1e-9);
+        assert!(result.converged, "circle↔arc concentric must converge: {result:?}");
+        let (cx, cy) = point_xy(&solver, 2);
+        assert!(cx.abs() < 1e-6 && cy.abs() < 1e-6, "arc centre must share the circle's centre, got ({cx}, {cy})");
+        let (sx, sy) = point_xy(&solver, 3);
+        let derived = (sx * sx + sy * sy).sqrt();
+        assert!(
+            (derived - 4.0).abs() < 1e-5,
+            "the arc's DERIVED radius must stay at 4 after centring, got {derived}"
+        );
+    }
+
+    /// Concentric needs TWO ROUND entities. A line is not round, and a missing id
+    /// is not round. Both must be rejected by type, not silently accepted as a
+    /// no-op row.
+    #[test]
+    fn concentric_rejects_a_line_and_an_unknown_edge() {
+        let points = vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 0.0, 10.0)];
+        let mut solver = SketchSolver::new(points, vec![edge(0, 0, 1)], vec![]);
+        solver.add_circle(round(1, 1, 2));
+
+        assert_eq!(
+            solver.validate_constraint(&SketchConstraint::Concentric(EdgeId(1), EdgeId(0))),
+            Err(ConstraintViolation::NotARoundEntity { edge: 0 }),
+            "a line is not a round entity"
+        );
+        assert_eq!(
+            solver.validate_constraint(&SketchConstraint::Concentric(EdgeId(1), EdgeId(99))),
+            Err(ConstraintViolation::UnknownEdge { edge: 99 }),
+            "an absent id must be unknown, not round"
+        );
+        assert_eq!(
+            solver.validate_constraint(&SketchConstraint::Concentric(EdgeId(1), EdgeId(1))),
+            Err(ConstraintViolation::DegenerateScope { detail: "an edge cannot constrain itself".to_string() }),
+            "an entity cannot be concentric with itself"
+        );
+    }
+
+    // ---- Collinear (SKETCH-036) ----
+
+    /// The second segment's BOTH endpoints must be pulled onto the first
+    /// segment's infinite line. Only pinning start would pass a one-equation
+    /// implementation, so end is checked too.
+    #[test]
+    fn collinear_pulls_both_endpoints_onto_the_first_segments_line() {
+        let points = vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 3.0, 8.0), pt(3, 9.0, 5.0)];
+        let mut solver = SketchSolver::new(
+            points,
+            vec![edge(0, 0, 1), edge(1, 2, 3)],
+            vec![SketchConstraint::FixPoint(PointId(0), 0.0, 0.0), SketchConstraint::FixPoint(PointId(1), 10.0, 0.0)],
+        );
+        solver.add_constraint(SketchConstraint::Collinear(EdgeId(0), EdgeId(1)));
+
+        let result = solver.solve(800, 1e-9);
+        assert!(result.converged, "collinear must converge: {result:?}");
+        let (_, y_start) = point_xy(&solver, 2);
+        let (_, y_end) = point_xy(&solver, 3);
+        assert!(y_start.abs() < 1e-6, "second segment's start must reach y=0, got {y_start}");
+        assert!(y_end.abs() < 1e-6, "second segment's end must reach y=0, got {y_end}");
+    }
+
+    /// Collinear is a LINE-to-LINE relation. Applying it to a circle must be
+    /// refused by type — a circle has no endpoints to put on a line.
+    #[test]
+    fn collinear_rejects_a_circle_and_an_unknown_edge() {
+        let points = vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 20.0, 0.0), pt(3, 30.0, 0.0)];
+        let mut solver = SketchSolver::new(points, vec![edge(0, 0, 1)], vec![]);
+        solver.add_circle(round(1, 2, 3));
+        assert_eq!(
+            solver.validate_constraint(&SketchConstraint::Collinear(EdgeId(0), EdgeId(1))),
+            Err(ConstraintViolation::NotALineEntity { edge: 1 }),
+            "a circle is not a line"
+        );
+        assert_eq!(
+            solver.validate_constraint(&SketchConstraint::Collinear(EdgeId(0), EdgeId(77))),
+            Err(ConstraintViolation::UnknownEdge { edge: 77 })
+        );
+    }
+
+    /// A vertical first segment is the orientation where a naive cross-product
+    /// residual degenerates (the cross product of a vertical direction with an
+    /// offset is fine, but an implementation that divides by the x-extent would
+    /// blow up). It must solve exactly like the horizontal case.
+    #[test]
+    fn collinear_handles_a_vertical_reference_segment() {
+        let points = vec![pt(0, 0.0, 0.0), pt(1, 0.0, 10.0), pt(2, 7.0, 2.0), pt(3, 4.0, 8.0)];
+        let mut solver = SketchSolver::new(
+            points,
+            vec![edge(0, 0, 1), edge(1, 2, 3)],
+            vec![SketchConstraint::FixPoint(PointId(0), 0.0, 0.0), SketchConstraint::FixPoint(PointId(1), 0.0, 10.0)],
+        );
+        solver.add_constraint(SketchConstraint::Collinear(EdgeId(0), EdgeId(1)));
+        let result = solver.solve(800, 1e-9);
+        assert!(result.converged, "vertical collinear must converge: {result:?}");
+        let (x_start, _) = point_xy(&solver, 2);
+        let (x_end, _) = point_xy(&solver, 3);
+        assert!(x_start.abs() < 1e-6 && x_end.abs() < 1e-6, "both endpoints must reach x=0, got ({x_start}, {x_end})");
+    }
+
+    /// Solving the same sketch twice must land on the same answer. LM damping is
+    /// deterministic, so this is a real regression guard on solver behaviour, not
+    /// a tautology.
+    #[test]
+    fn collinear_is_deterministic_across_repeated_solves() {
+        let build = || {
+            let mut s = SketchSolver::new(
+                vec![pt(0, 0.0, 0.0), pt(1, 12.0, 0.0), pt(2, 5.0, 9.0), pt(3, 7.0, -4.0)],
+                vec![edge(0, 0, 1), edge(1, 2, 3)],
+                vec![SketchConstraint::FixPoint(PointId(0), 0.0, 0.0), SketchConstraint::FixPoint(PointId(1), 12.0, 0.0)],
+            );
+            s.add_constraint(SketchConstraint::Collinear(EdgeId(0), EdgeId(1)));
+            s
+        };
+        let mut a = build();
+        a.solve(800, 1e-9);
+        let mut b = build();
+        b.solve(800, 1e-9);
+        for id in 0..4usize {
+            let (ax, ay) = point_xy(&a, id);
+            let (bx, by) = point_xy(&b, id);
+            assert!((ax - bx).abs() < 1e-12 && (ay - by).abs() < 1e-12, "point {id} must be bit-identical across solves");
+        }
+    }
+
+    // ---- Midpoint (SKETCH-037) ----
+
+    /// A point off the segment must be pulled onto its true midpoint — on BOTH
+    /// axes, which is the whole point of a two-equation midpoint.
+    #[test]
+    fn midpoint_pulls_a_point_onto_the_segments_centre() {
+        let points = vec![pt(0, 0.0, 0.0), pt(1, 10.0, 6.0), pt(2, 1.0, 1.0)];
+        let mut solver = SketchSolver::new(
+            points,
+            vec![edge(0, 0, 1)],
+            vec![
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::FixPoint(PointId(1), 10.0, 6.0),
+            ],
+        );
+        solver.add_constraint(SketchConstraint::Midpoint(PointId(2), EdgeId(0)));
+        let result = solver.solve(500, 1e-9);
+        assert!(result.converged, "midpoint must converge: {result:?}");
+        let (mx, my) = point_xy(&solver, 2);
+        assert!((mx - 5.0).abs() < 1e-6 && (my - 3.0).abs() < 1e-6, "point must land on (5, 3), got ({mx}, {my})");
+    }
+
+    /// Endpoint order must not change the mathematics. The same segment authored
+    /// `(2 → 0)` must produce the identical equation and land on the identical
+    /// midpoint — a reversed edge is not a mirrored one.
+    #[test]
+    fn midpoint_is_invariant_to_reversing_the_segment_endpoints() {
+        let run = |start: usize, end: usize| {
+            let mut s = SketchSolver::new(
+                vec![pt(0, 0.0, 0.0), pt(1, 10.0, 6.0), pt(2, 1.0, 1.0)],
+                vec![edge(0, start, end)],
+                vec![
+                    SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                    SketchConstraint::FixPoint(PointId(1), 10.0, 6.0),
+                ],
+            );
+            s.add_constraint(SketchConstraint::Midpoint(PointId(2), EdgeId(0)));
+            s.solve(500, 1e-9);
+            point_xy(&s, 2)
+        };
+        let forward = run(0, 1);
+        let reversed = run(1, 0);
+        assert!(
+            (forward.0 - reversed.0).abs() < 1e-9 && (forward.1 - reversed.1).abs() < 1e-9,
+            "reversing the segment must not move the midpoint: {forward:?} vs {reversed:?}"
+        );
+        assert!((forward.0 - 5.0).abs() < 1e-6 && (forward.1 - 3.0).abs() < 1e-6, "and it must still be (5, 3), got {forward:?}");
+    }
+
+    /// Midpoint takes a POINT and a LINE. An unknown point, an unknown edge, and
+    /// a circle "segment" must each fail with their own typed reason.
+    #[test]
+    fn midpoint_rejects_invalid_references() {
+        let points = vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 20.0, 0.0), pt(3, 30.0, 0.0)];
+        let mut solver = SketchSolver::new(points, vec![edge(0, 0, 1)], vec![]);
+        solver.add_circle(round(1, 2, 3));
+        assert_eq!(
+            solver.validate_constraint(&SketchConstraint::Midpoint(PointId(42), EdgeId(0))),
+            Err(ConstraintViolation::UnknownPoint { point: 42 })
+        );
+        assert_eq!(
+            solver.validate_constraint(&SketchConstraint::Midpoint(PointId(0), EdgeId(42))),
+            Err(ConstraintViolation::UnknownEdge { edge: 42 })
+        );
+        assert_eq!(
+            solver.validate_constraint(&SketchConstraint::Midpoint(PointId(0), EdgeId(1))),
+            Err(ConstraintViolation::NotALineEntity { edge: 1 }),
+            "a circle has no midpoint of its endpoints"
+        );
+    }
+
+    /// A segment whose endpoint point is missing cannot be solved, so a midpoint
+    /// onto it must be refused as DANGLING rather than as merely "unknown".
+    #[test]
+    fn midpoint_rejects_a_segment_with_a_missing_endpoint() {
+        let mut solver = SketchSolver::new(vec![pt(0, 0.0, 0.0), pt(2, 4.0, 0.0)], vec![edge(0, 0, 9)], vec![]);
+        assert_eq!(
+            solver.validate_constraint(&SketchConstraint::Midpoint(PointId(2), EdgeId(0))),
+            Err(ConstraintViolation::DanglingEdge { edge: 0 }),
+            "an edge whose endpoint is absent cannot define a midpoint"
+        );
+    }
+
+    // ---- Symmetric (SKETCH-038) ----
+
+    /// Two points must end up reflected across the axis line: equal coordinate
+    /// ALONG the axis, equal-and-opposite offset ACROSS it. Only the "across"
+    /// half is checked by a naive implementation, so both are asserted.
+    #[test]
+    fn symmetric_reflects_two_points_across_the_axis_line() {
+        // Axis along y = 0 from (0,0) to (10,0).
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 10.0, 0.0),
+            pt(2, 3.0, 4.0),
+            pt(3, 7.0, 9.0),
+        ];
+        let mut solver = SketchSolver::new(
+            points,
+            vec![edge(0, 0, 1)],
+            vec![
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::FixPoint(PointId(1), 10.0, 0.0),
+            ],
+        );
+        solver.add_constraint(SketchConstraint::Symmetric(PointId(2), PointId(3), EdgeId(0)));
+        let result = solver.solve(900, 1e-9);
+        assert!(result.converged, "symmetric must converge: {result:?}");
+        let (ax, ay) = point_xy(&solver, 2);
+        let (bx, by) = point_xy(&solver, 3);
+        assert!((ay + by).abs() < 1e-6, "offsets across y=0 must be equal and opposite, got ay={ay} by={by}");
+        assert!(
+            (ax - bx).abs() < 1e-6,
+            "both points must share their coordinate along the axis, got ax={ax} bx={bx}"
+        );
+    }
+
+    /// A DIAGONAL axis is the case a horizontal/vertical shortcut cannot handle.
+    /// Reflection must be about the true line through the segment's endpoints.
+    ///
+    /// For the axis y = x the reflection maps (x, y) to (y, x), so the assertion
+    /// is that the two points ARE each other's reflection. Note this does NOT
+    /// mean both points end up ON the axis: a symmetric pair is a one-parameter
+    /// family, and from these start values the least-squares solution is the
+    /// midpoint of the two candidate stations. Asserting "on the axis" would be
+    /// asserting a stronger, different, and wrong property.
+    #[test]
+    fn symmetric_reflects_about_a_diagonal_axis() {
+        let points = vec![pt(0, 0.0, 0.0), pt(1, 10.0, 10.0), pt(2, 2.0, 9.0), pt(3, 5.0, 6.0)];
+        let mut solver = SketchSolver::new(
+            points,
+            vec![edge(0, 0, 1)],
+            vec![
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::FixPoint(PointId(1), 10.0, 10.0),
+            ],
+        );
+        solver.add_constraint(SketchConstraint::Symmetric(PointId(2), PointId(3), EdgeId(0)));
+        let result = solver.solve(1200, 1e-9);
+        assert!(result.converged, "diagonal symmetric must converge: {result:?}");
+        let (ax, ay) = point_xy(&solver, 2);
+        let (bx, by) = point_xy(&solver, 3);
+        // Reflection about y=x is the coordinate swap: p3 must be (ay, ax).
+        assert!(
+            (bx - ay).abs() < 1e-5 && (by - ax).abs() < 1e-5,
+            "p3 must be p2 reflected about y=x, got p2=({ax}, {ay}) p3=({bx}, {by})"
+        );
+        // And the pair must have actually MOVED off its unconstrained start,
+        // proving the solver drove it rather than the start already satisfying it.
+        assert!(
+            (ax - 2.0).abs() > 1e-3 || (ay - 9.0).abs() > 1e-3,
+            "the solve must actually move the points, got ({ax}, {ay})"
+        );
+    }
+
+    /// Symmetric needs two DISTINCT points on a LINE axis. A circle axis, an
+    /// unknown axis, and a point symmetric with itself must each fail with their
+    /// own typed reason.
+    #[test]
+    fn symmetric_rejects_invalid_combinations() {
+        let points = vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 20.0, 0.0), pt(3, 30.0, 0.0)];
+        let mut solver = SketchSolver::new(points, vec![edge(0, 0, 1)], vec![]);
+        solver.add_circle(round(1, 2, 3));
+        assert_eq!(
+            solver.validate_constraint(&SketchConstraint::Symmetric(PointId(0), PointId(1), EdgeId(1))),
+            Err(ConstraintViolation::NotALineEntity { edge: 1 }),
+            "the symmetry axis must be a line, not a circle"
+        );
+        assert_eq!(
+            solver.validate_constraint(&SketchConstraint::Symmetric(PointId(0), PointId(1), EdgeId(55))),
+            Err(ConstraintViolation::UnknownEdge { edge: 55 })
+        );
+        assert_eq!(
+            solver.validate_constraint(&SketchConstraint::Symmetric(PointId(0), PointId(0), EdgeId(0))),
+            Err(ConstraintViolation::DegenerateScope { detail: "a point cannot constrain itself".to_string() }),
+            "a point cannot be symmetric with itself"
+        );
+    }
+
+    /// SKETCH-038 is a point-about-a-line symmetry, NOT the general Mirror
+    /// feature (SKETCH-018, Wave D1.4). There is deliberately no `Mirror` variant
+    /// to reach for, and this test pins that the four D1.2 additions are the only
+    /// new constraint surface.
+    #[test]
+    fn d12_added_exactly_four_constraints_and_no_mirror_feature() {
+        let names: Vec<&str> = [
+            SketchConstraint::Concentric(EdgeId(0), EdgeId(1)),
+            SketchConstraint::Collinear(EdgeId(0), EdgeId(1)),
+            SketchConstraint::Midpoint(PointId(0), EdgeId(0)),
+            SketchConstraint::Symmetric(PointId(0), PointId(1), EdgeId(0)),
+        ]
+        .iter()
+        .map(constraint_type_name)
+        .collect();
+        assert_eq!(names, vec!["concentric", "collinear", "midpoint", "symmetric"]);
+    }
+
+    // ── Wave D1.2 / SKETCH-041: conflict identification ─────────────────────
+
+    /// The gate requires a NAMED conflict pair. Two distances on the SAME point
+    /// pair with different values are a proof of contradiction, and the finding
+    /// must be machine-usable: indices, variant names, and a typed kind.
+    #[test]
+    fn two_contradictory_distances_name_the_conflicting_pair() {
+        let solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 3.0, 0.0)],
+            vec![],
+            vec![SketchConstraint::Distance(PointId(0), PointId(1), 5.0)],
+        );
+        let findings = solver.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), 7.0));
+        assert_eq!(findings.len(), 1, "exactly one provable conflict");
+        let f = &findings[0];
+        assert_eq!(f.kind, ConflictKind::ConflictingDimension);
+        assert_eq!(f.existing, 0, "names the pre-existing constraint's index");
+        assert_eq!(f.candidate, 1, "names the candidate's would-be index");
+        assert_eq!(f.existing_type, "distance");
+        assert_eq!(f.candidate_type, "distance");
+    }
+
+    /// Reversing the two point ids measures the SAME quantity, so the pair must
+    /// still be recognised as contradictory rather than treated as a different,
+    /// coexisting dimension.
+    #[test]
+    fn conflicting_dimensions_are_recognised_across_point_order() {
+        let solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 3.0, 0.0)],
+            vec![],
+            vec![SketchConstraint::Distance(PointId(0), PointId(1), 5.0)],
+        );
+        let findings = solver.probe_constraint(&SketchConstraint::Distance(PointId(1), PointId(0), 7.0));
+        assert_eq!(findings.len(), 1, "swapped endpoints measure the same distance");
+        assert_eq!(findings[0].kind, ConflictKind::ConflictingDimension);
+    }
+
+    /// `Radius(e, 3)` and `Diameter(e, 7)` cannot both hold — 7 != 2*3. This is a
+    /// cross-kind contradiction on one entity, which a same-variant table would
+    /// miss entirely.
+    #[test]
+    fn radius_and_diameter_that_disagree_are_a_provable_conflict() {
+        let solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 5.0, 0.0)],
+            vec![],
+            vec![SketchConstraint::Radius(EdgeId(0), 3.0)],
+        );
+        let bad = solver.probe_constraint(&SketchConstraint::Diameter(EdgeId(0), 7.0));
+        assert_eq!(bad.len(), 1);
+        assert_eq!(bad[0].kind, ConflictKind::ConflictingDimension);
+
+        // ...and agreeing values must NOT be reported as a conflict.
+        let ok = solver.probe_constraint(&SketchConstraint::Diameter(EdgeId(0), 6.0));
+        assert!(ok.is_empty(), "radius 3 and diameter 6 agree, so no conflict: {ok:?}");
+    }
+
+    /// Two fixes on one point at different coordinates is the simplest possible
+    /// contradiction, and it must be provable without any solve.
+    #[test]
+    fn two_fixes_on_one_point_at_different_coordinates_conflict() {
+        let solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0)],
+            vec![],
+            vec![SketchConstraint::FixPoint(PointId(0), 1.0, 2.0)],
+        );
+        let findings = solver.probe_constraint(&SketchConstraint::FixPoint(PointId(0), 8.0, 2.0));
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].kind, ConflictKind::ConflictingFix);
+        assert_eq!(findings[0].existing_type, "fix_point");
+    }
+
+    /// An edge both horizontal and vertical must have zero length, which is not a
+    /// valid edge — a provable orientation contradiction. Same for a pair that is
+    /// both parallel and perpendicular.
+    #[test]
+    fn mutually_exclusive_orientations_are_provable_conflicts() {
+        let solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 5.0, 0.0)],
+            vec![edge(0, 0, 1)],
+            vec![SketchConstraint::EdgeHorizontal(EdgeId(0))],
+        );
+        let findings = solver.probe_constraint(&SketchConstraint::EdgeVertical(EdgeId(0)));
+        assert_eq!(findings.len(), 1, "horizontal + vertical on one edge");
+        assert_eq!(findings[0].kind, ConflictKind::ConflictingOrientation);
+
+        let pair = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 5.0, 0.0), pt(2, 0.0, 5.0), pt(3, 5.0, 5.0)],
+            vec![edge(0, 0, 1), edge(1, 2, 3)],
+            vec![SketchConstraint::Parallel(EdgeId(0), EdgeId(1))],
+        );
+        let findings = pair.probe_constraint(&SketchConstraint::Perpendicular(EdgeId(0), EdgeId(1)));
+        assert_eq!(findings.len(), 1, "parallel + perpendicular on one pair");
+        assert_eq!(findings[0].kind, ConflictKind::ConflictingOrientation);
+    }
+
+    /// A duplicate is satisfiable, so it must be reported with its OWN kind and
+    /// must never be lumped in with a contradiction — otherwise a caller that
+    /// blocks on "any finding" would refuse a harmless repeat.
+    #[test]
+    fn a_duplicate_is_reported_as_redundant_not_as_a_conflict() {
+        let solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 3.0, 0.0)],
+            vec![],
+            vec![SketchConstraint::Distance(PointId(0), PointId(1), 5.0)],
+        );
+        let findings = solver.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), 5.0));
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].kind, ConflictKind::Duplicate);
+        assert!(
+            !matches!(findings[0].kind, ConflictKind::ConflictingDimension | ConflictKind::ConflictingFix | ConflictKind::ConflictingOrientation),
+            "a duplicate must not masquerade as a contradiction"
+        );
+    }
+
+    /// Two constraints that simply coexist must produce NO findings. Silence here
+    /// is load-bearing: a probe that cries wolf would make the conflict-prevention
+    /// UI unusable.
+    #[test]
+    fn unrelated_and_coexisting_constraints_report_nothing() {
+        let solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 3.0, 0.0), pt(2, 0.0, 4.0)],
+            vec![],
+            vec![
+                SketchConstraint::Distance(PointId(0), PointId(1), 5.0),
+                SketchConstraint::Distance(PointId(1), PointId(2), 6.0),
+            ],
+        );
+        assert!(solver.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(2), 7.0)).is_empty());
+        assert!(solver.probe_constraint(&SketchConstraint::Coincident(PointId(0), PointId(2))).is_empty());
+        assert!(solver.probe_constraint(&SketchConstraint::Horizontal(PointId(0))).is_empty());
+    }
+
+    /// A NaN dimension must never be reported as a conflict: NaN compares false
+    /// against everything, which would manufacture findings out of nothing.
+    #[test]
+    fn non_finite_values_never_produce_a_conflict_finding() {
+        let solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 3.0, 0.0)],
+            vec![],
+            vec![SketchConstraint::Distance(PointId(0), PointId(1), 5.0)],
+        );
+        assert!(solver.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), f64::NAN)).is_empty());
+        assert!(solver.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), f64::INFINITY)).is_empty());
+        assert_eq!(
+            solver.validate_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), f64::NAN)),
+            Err(ConstraintViolation::NonFiniteValue { field: "distance".to_string() }),
+            "a NaN dimension must be refused up front"
+        );
+    }
+
+    /// The post-hoc probe must find a conflict already inside the sketch, naming
+    /// the pair, without the caller knowing which constraint it just added.
+    #[test]
+    fn probe_all_finds_a_conflict_already_in_the_sketch() {
+        let solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 3.0, 0.0)],
+            vec![],
+            vec![
+                SketchConstraint::Distance(PointId(0), PointId(1), 5.0),
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::Distance(PointId(0), PointId(1), 9.0),
+            ],
+        );
+        let findings = solver.probe_all();
+        let conflicting: Vec<&SketchConflict> = findings
+            .iter()
+            .filter(|f| !matches!(f.kind, ConflictKind::Duplicate))
+            .collect();
+        assert_eq!(conflicting.len(), 1, "one contradictory pair: {findings:?}");
+        assert_eq!(conflicting[0].kind, ConflictKind::ConflictingDimension);
+        assert_eq!(conflicting[0].existing, 0);
+        assert_eq!(conflicting[0].candidate, 2);
+    }
+
+    /// The probe is a pure function of the CONSTRAINTS, so it must reach the same
+    /// verdict before and after a solve moved the geometry around. If it depended
+    /// on solver state the "conflict" would be a numerical artefact rather than a
+    /// proof.
+    #[test]
+    fn conflict_verdicts_are_independent_of_geometry() {
+        let build = |x1: f64| {
+            SketchSolver::new(
+                vec![pt(0, 0.0, 0.0), pt(1, x1, 0.0)],
+                vec![],
+                vec![SketchConstraint::Distance(PointId(0), PointId(1), 5.0)],
+            )
+        };
+        let near = build(4.99);
+        let far = build(1.0);
+        for s in [&near, &far] {
+            let findings = s.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), 7.0));
+            assert_eq!(findings.len(), 1, "the contradiction is in the numbers, not the geometry");
+            assert_eq!(findings[0].kind, ConflictKind::ConflictingDimension);
+        }
+    }
+
+    /// All four D1.2 constraints are serializable and round-trip through the wire
+    /// shape, so a saved project keeps them. This is the persistence requirement,
+    /// asserted on the kernel's own serde.
+    #[test]
+    fn d12_constraints_round_trip_through_serde() {
+        let cases = vec![
+            SketchConstraint::Concentric(EdgeId(2), EdgeId(5)),
+            SketchConstraint::Collinear(EdgeId(1), EdgeId(4)),
+            SketchConstraint::Midpoint(PointId(7), EdgeId(3)),
+            SketchConstraint::Symmetric(PointId(1), PointId(2), EdgeId(9)),
+        ];
+        for c in cases {
+            let json = serde_json::to_string(&c).expect("serializes");
+            let back: SketchConstraint = serde_json::from_str(&json).expect("deserializes");
+            assert_eq!(c, back, "{json} must round-trip");
+        }
+    }
+
+    /// A conflict and its typed kinds must survive the wire too, because the
+    /// conflict-prevention UI reads them from the IPC boundary.
+    #[test]
+    fn conflict_evidence_round_trips_through_serde() {
+        let conflict = SketchConflict {
+            existing: 0,
+            candidate: 3,
+            kind: ConflictKind::ConflictingDimension,
+            existing_type: "distance".to_string(),
+            candidate_type: "diameter".to_string(),
+        };
+        let json = serde_json::to_string(&conflict).expect("serializes");
+        let back: SketchConflict = serde_json::from_str(&json).expect("deserializes");
+        assert_eq!(conflict, back);
+        assert!(json.contains("\"conflicting_dimension\""), "the kind must be a stable token, got {json}");
+    }
+
+    // ── Wave D1.2 regression: D1.1 must be untouched ──────────────────────
+
+    /// Adding four two-equation constraints must NOT change the DOF accounting of
+    /// any pre-D1.2 sketch. This is the regression that proves the row expansion
+    /// is additive: a sketch with no D1.2 constraint still produces the row vector
+    /// it always did.
+    #[test]
+    fn pre_d12_dof_accounting_is_unchanged() {
+        let mut solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 10.0, 5.0)],
+            vec![edge(0, 0, 1), edge(1, 1, 2)],
+            vec![
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::EdgeHorizontal(EdgeId(0)),
+                SketchConstraint::EdgeVertical(EdgeId(1)),
+                SketchConstraint::Coincident(PointId(1), PointId(1)),
+            ],
+        );
+        let result = solver.solve(400, 1e-9);
+        assert!(result.converged, "the legacy sketch still solves: {result:?}");
+        // 6 point DOF; FixPoint pins 2 columns, leaving 4 free. EdgeHorizontal and
+        // EdgeVertical are two independent equations, so 4 − 2 = 2 remain. The
+        // self-coincident contributes no rank. If D1.2 had leaked a row into this
+        // path, the rank would have moved and this number would be wrong.
+        assert_eq!(result.dof, 2, "legacy DOF accounting must be untouched by D1.2");
+    }
+
+    /// A two-equation D1.2 constraint must remove TWO degrees of freedom — the
+    /// proof that both equations really are wired into the rank, not just
+    /// computed and discarded.
+    #[test]
+    fn a_two_equation_d12_constraint_removes_two_degrees_of_freedom() {
+        let base = || {
+            SketchSolver::new(
+                vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 3.0, 4.0)],
+                vec![edge(0, 0, 1)],
+                vec![SketchConstraint::FixPoint(PointId(0), 0.0, 0.0), SketchConstraint::FixPoint(PointId(1), 10.0, 0.0)],
+            )
+        };
+        let mut unconstrained = base();
+        let before = unconstrained.solve(200, 1e-9);
+        assert_eq!(before.dof, 2, "one free point = 2 DOF");
+
+        let mut constrained = base();
+        constrained.add_constraint(SketchConstraint::Midpoint(PointId(2), EdgeId(0)));
+        let after = constrained.solve(200, 1e-9);
+        assert_eq!(after.dof, 0, "a midpoint must remove BOTH of the point's 2 DOF");
+    }
+
+    /// D1.1's derived-radius path must still hold with a D1.2 constraint present.
+    /// This is the specific "arc regression" the mandate asks for: the arc's
+    /// geometry is untouched by Concentric, and `ccw` is untouched by everything.
+    ///
+    /// The arc's START point stays free so the `Radius` dimension can pull the
+    /// radius in to 6 mm. Pinning it at 20 mm and then asking for radius 6 would
+    /// be authoring a genuinely unsatisfiable system — `FixPoint` freezes DOFs
+    /// outright, so the two could never both hold.
+    #[test]
+    fn d11_arc_behaviour_survives_alongside_d12_constraints() {
+        let mut solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 20.0, 0.0), pt(2, 0.0, 20.0), pt(3, 6.0, 8.0)],
+            vec![],
+            vec![SketchConstraint::FixPoint(PointId(0), 0.0, 0.0)],
+        );
+        solver.add_circle(round(0, 0, 3));
+        solver.add_arc(SketchArc {
+            id: EdgeId(1),
+            center: PointId(0),
+            start: PointId(1),
+            end: PointId(2),
+            ccw: true,
+        });
+        solver.add_constraint(SketchConstraint::Radius(EdgeId(1), 6.0));
+        // And a D1.2 constraint alongside, to prove the two coexist.
+        solver.add_constraint(SketchConstraint::Concentric(EdgeId(0), EdgeId(1)));
+        let result = solver.solve(1200, 1e-9);
+        assert!(result.converged, "the D1.1 arc path must still converge: {result:?}");
+        // The kernel derives an arc's radius from its START point: |start − centre|.
+        let (sx, sy) = point_xy(&solver, 1);
+        let derived = (sx * sx + sy * sy).sqrt();
+        assert!((derived - 6.0).abs() < 1e-5, "the arc's derived radius must still be honoured, got {derived}");
+        assert!(
+            solver.arcs[0].ccw && solver.arcs[0].id == EdgeId(1),
+            "adding a constraint must not mutate the arc's ccw sweep or id"
         );
     }
 
