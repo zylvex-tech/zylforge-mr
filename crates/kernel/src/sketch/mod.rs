@@ -2743,7 +2743,7 @@ mod tests {
     /// onto it must be refused as DANGLING rather than as merely "unknown".
     #[test]
     fn midpoint_rejects_a_segment_with_a_missing_endpoint() {
-        let mut solver = SketchSolver::new(vec![pt(0, 0.0, 0.0), pt(2, 4.0, 0.0)], vec![edge(0, 0, 9)], vec![]);
+        let solver = SketchSolver::new(vec![pt(0, 0.0, 0.0), pt(2, 4.0, 0.0)], vec![edge(0, 0, 9)], vec![]);
         assert_eq!(
             solver.validate_constraint(&SketchConstraint::Midpoint(PointId(2), EdgeId(0))),
             Err(ConstraintViolation::DanglingEdge { edge: 0 }),

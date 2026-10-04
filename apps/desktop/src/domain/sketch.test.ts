@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   canvasDocToSolveRequest,
+  kernelConflictSummary,
   kernelStatusLabel,
+  parseConstraintRejection,
+  CONSTRAINT_REJECTED_PREFIX,
   SketchSolveRequest,
   SketchSolverConstraint,
   type KernelSketchDiagnostics,
@@ -620,5 +623,186 @@ describe("unsupported kernel geometry is explicit", () => {
         converged: false,
       }),
     ).toBe("CONFLICTING CONSTRAINTS");
+  });
+});
+
+// ── Wave D1.2: the four new constraints + conflict evidence ───────────────
+
+describe("D1.2 constraint conversion", () => {
+  /**
+   * Two concentric circles sharing a centre, plus two collinear segments, a
+   * midpoint and a symmetry axis. Every D1.2 constraint resolves to a real
+   * kernel id in one document, so one fixture can prove the whole mapping and
+   * the shared EdgeId counter at the same time.
+   */
+  function d12Doc(): SketchDocument {
+    return {
+      points: [
+        { id: "c1", x: 0, y: 0, fixed: false },
+        { id: "c2", x: 0, y: 0, fixed: false },
+        { id: "a1", x: 0, y: 0, fixed: false },
+        { id: "a2", x: 10, y: 0, fixed: false },
+        { id: "b1", x: 30, y: 0, fixed: false },
+        { id: "b2", x: 40, y: 0, fixed: false },
+        { id: "mid", x: 5, y: 0, fixed: false },
+        { id: "axis1", x: 0, y: -50, fixed: false },
+        { id: "axis2", x: 100, y: -50, fixed: false },
+        { id: "s1", x: 60, y: 10, fixed: false },
+        { id: "s2", x: 60, y: -10, fixed: false },
+      ],
+      segments: [
+        { id: "outer", type: "circle", center: "c1", radius: 20 },
+        { id: "inner", type: "circle", center: "c2", radius: 5 },
+        { id: "segA", type: "line", p1: "a1", p2: "a2" },
+        { id: "segB", type: "line", p1: "b1", p2: "b2" },
+        { id: "axis", type: "line", p1: "axis1", p2: "axis2" },
+      ],
+      constraints: [
+        { type: "concentric", seg1: "outer", seg2: "inner" },
+        { type: "collinear", seg1: "segA", seg2: "segB" },
+        { type: "midpoint", pointId: "mid", segmentId: "segA" },
+        { type: "symmetric", p1: "s1", p2: "s2", axisSegmentId: "axis" },
+      ],
+      metadata: meta(),
+    };
+  }
+
+  it("converts all four D1.2 constraints into their kernel shapes", () => {
+    const { request } = canvasDocToSolveRequest(d12Doc());
+    // ONE shared EdgeId counter across circles and lines: outer=0, inner=1,
+    // segA=2, segB=3, axis=4. A per-kind counter would restart at 0 and bind
+    // Concentric to the wrong entities.
+    expect(request.constraints).toContainEqual({ Concentric: [0, 1] });
+    expect(request.constraints).toContainEqual({ Collinear: [2, 3] });
+    expect(request.constraints).toContainEqual({ Midpoint: [6, 2] });
+    expect(request.constraints).toContainEqual({ Symmetric: [9, 10, 4] });
+  });
+
+  it("publishes the id maps the conflict probe reuses", () => {
+    const { pointIds, edgeIds } = canvasDocToSolveRequest(d12Doc());
+    expect(pointIds.get("s1")).toBe(9);
+    expect(edgeIds.get("outer")).toBe(0);
+    expect(edgeIds.get("axis")).toBe(4);
+  });
+
+  it("omits a D1.2 constraint whose entity is absent rather than sending a dangling id", () => {
+    const d = d12Doc();
+    d.constraints.push({ type: "midpoint", pointId: "ghost", segmentId: "segA" });
+    const { request } = canvasDocToSolveRequest(d);
+    // Six constraints sent, not seven: the unresolvable one is not represented
+    // at all. It is NOT sent as a dangling reference, which would be a silent
+    // lie about what the solver checked — the probe is where that gets reported.
+    expect(request.constraints).toHaveLength(4);
+    expect(request.constraints).not.toContainEqual({ Midpoint: [99, 2] });
+  });
+
+  it("round-trips every D1.2 constraint through JSON unchanged", () => {
+    const { request } = canvasDocToSolveRequest(d12Doc());
+    const back = JSON.parse(JSON.stringify(request)) as typeof request;
+    expect(back.constraints).toEqual(request.constraints);
+  });
+
+  it("keeps D1.1 arc ccw mapping intact alongside a D1.2 concentric constraint", () => {
+    // The D1.1 regression this wave must not break: `canvas.clockwise == !kernel.ccw`,
+    // and an arc is a round entity the kernel can make concentric with a circle.
+    const d: SketchDocument = {
+      points: [
+        { id: "c1", x: 0, y: 0, fixed: false },
+        { id: "c2", x: 0, y: 0, fixed: false },
+        { id: "as", x: 15, y: 0, fixed: false },
+        { id: "ae", x: 0, y: 15, fixed: false },
+      ],
+      segments: [
+        { id: "circ", type: "circle", center: "c1", radius: 10 },
+        { id: "arc", type: "arc", center: "c2", start: "as", end: "ae", clockwise: false },
+      ],
+      constraints: [{ type: "concentric", seg1: "circ", seg2: "arc" }],
+      metadata: meta(),
+    };
+    const { request } = canvasDocToSolveRequest(d);
+    expect(request.arcs).toHaveLength(1);
+    // Point ids follow document order: c1=0, c2=1, as=2, ae=3.
+    expect(request.arcs[0]).toMatchObject({ id: 1, center: 1, start: 2, end: 3, ccw: true });
+    // The arc occupies the shared EdgeId namespace, so Concentric spans
+    // circle 0 and arc 1.
+    expect(request.constraints).toContainEqual({ Concentric: [0, 1] });
+
+    // …and clockwise inverts it.
+    const cw = canvasDocToSolveRequest({
+      ...d,
+      segments: [
+        d.segments[0]!,
+        { id: "arc", type: "arc", center: "c2", start: "as", end: "ae", clockwise: true },
+      ],
+    });
+    expect(cw.request.arcs[0]!.ccw).toBe(false);
+  });
+
+  it("reads a typed constraint rejection but never mistraps another error", () => {
+    const rejection = parseConstraintRejection(
+      `${CONSTRAINT_REJECTED_PREFIX}${JSON.stringify({
+        constraint_index: 2,
+        constraint_type: "concentric",
+        violation: { kind: "not_a_round_entity", edge: 7 },
+      })}`,
+    );
+    expect(rejection).toEqual({
+      constraint_index: 2,
+      constraint_type: "concentric",
+      violation: { kind: "not_a_round_entity", edge: 7 },
+    });
+
+    // Anything else stays opaque. Reporting an unrelated failure as a constraint
+    // problem would send the user hunting for a mistake they did not make.
+    expect(parseConstraintRejection("disk on fire")).toBeNull();
+    expect(parseConstraintRejection("")).toBeNull();
+    expect(parseConstraintRejection(`${CONSTRAINT_REJECTED_PREFIX}{broken`)).toBeNull();
+    // Parses as JSON but is not a rejection — the discriminating fields are required.
+    expect(parseConstraintRejection(`${CONSTRAINT_REJECTED_PREFIX}{"a":1}`)).toBeNull();
+    expect(
+      parseConstraintRejection(`${CONSTRAINT_REJECTED_PREFIX}{"constraint_index":0,"constraint_type":"x"}`),
+    ).toBeNull();
+  });
+});
+
+describe("D1.2 conflict evidence on the kernel diagnostics", () => {
+  const base = {
+    converged: false,
+    dof: 0,
+    status: { status: "conflicting" } as const,
+    iterations: 12,
+    max_residual: 4.2,
+    unsupported: [],
+  };
+
+  it("names the first conflicting pair by index and variant", () => {
+    const summary = kernelConflictSummary({
+      ...base,
+      conflicts: [
+        { existing: 0, candidate: 3, kind: "conflicting_dimension", existing_type: "distance", candidate_type: "radius" },
+      ],
+    });
+    expect(summary).toContain("#0 distance");
+    expect(summary).toContain("#3 radius");
+    expect(summary).toContain("1 conflicting constraint pair(s)");
+  });
+
+  it("separates duplicates from contradictions", () => {
+    const summary = kernelConflictSummary({
+      ...base,
+      conflicts: [
+        { existing: 0, candidate: 1, kind: "duplicate", existing_type: "midpoint", candidate_type: "midpoint" },
+        { existing: 2, candidate: 4, kind: "conflicting_fix", existing_type: "fix_point", candidate_type: "fix_point" },
+      ],
+    });
+    expect(summary).toContain("1 conflicting");
+    expect(summary).toContain("1 redundant duplicate");
+  });
+
+  it("returns null for no conflicts and for NO EVIDENCE, so a caller can tell them apart", () => {
+    expect(kernelConflictSummary({ ...base, conflicts: [] })).toBeNull();
+    // Absent field means the backend reported nothing, which is not "found
+    // nothing" — the distinction a caller must be able to make.
+    expect(kernelConflictSummary(base)).toBeNull();
   });
 });
