@@ -75,6 +75,13 @@ pub struct SketchArc {
 /// (`point_line_distance` uses the same 1e-12 floor).
 pub const ARC_DEGENERATE_EPS: f64 = 1e-12;
 
+/// Ceiling of the Levenberg–Marquardt damping (Wave D1.3). When `lambda` sits
+/// here the damped step has collapsed — every direction has been rejected — so
+/// the solver is STUCK at a non-solution. That is the evidence separating
+/// [`SolverStatus::Conflicting`] (stuck) from [`SolverStatus::NonConverged`]
+/// (ran out of iterations while still progressing).
+const LM_LAMBDA_CEILING: f64 = 1e12;
+
 impl SketchArc {
     /// True when the arc cannot describe a sweep: coincident endpoints, or a
     /// collapsed radius. Such an arc is refused rather than reinterpreted —
@@ -508,12 +515,19 @@ impl SketchSolver {
     pub fn solve(&mut self, max_iterations: usize, tolerance: f64) -> SolveResult {
         let n = self.points.len();
         if n == 0 {
+            // The trivial system: zero variables, zero equations. Vacuously
+            // consistent and fully determined (0 = 0), which is what
+            // `FullyConstrained` means here — not a health claim about a
+            // sketch nobody authored.
             return SolveResult {
                 converged: true,
                 iterations: 0,
                 max_residual: 0.0,
                 dof: 0,
                 status: SolverStatus::FullyConstrained,
+                rank: 0,
+                redundant_rows: 0,
+                unsatisfied_constraints: vec![],
             };
         }
 
@@ -547,7 +561,6 @@ impl SketchSolver {
         let mut lambda = 1e-3;
         let lambda_up = 10.0;
         let lambda_down = 10.0;
-
         // Pack current positions into a flat vector.
         let pack = |points: &[SketchPoint]| -> Vec<f64> {
             let mut v = Vec::with_capacity(2 * points.len());
@@ -578,6 +591,26 @@ impl SketchSolver {
                     fixed[2 * idx + 1] = true;
                 }
             }
+        }
+
+        // Wave D1.3: non-finite coordinates make every comparison false, which
+        // would otherwise let a garbage input fall through the whole loop and
+        // exit as `Conflicting` — a mathematical verdict manufactured from
+        // nothing. Refuse before any iteration. (NaN FixPoint targets are
+        // caught by the residual guard below, since pinning to NaN poisons the
+        // packed vector the same way.)
+        if self.points.iter().any(|p| !p.x.is_finite() || !p.y.is_finite()) {
+            let free: usize = fixed.iter().filter(|f| !**f).count();
+            return SolveResult {
+                converged: false,
+                iterations: 0,
+                max_residual: f64::NAN,
+                dof: free as i64,
+                status: SolverStatus::Indeterminate,
+                rank: 0,
+                redundant_rows: 0,
+                unsatisfied_constraints: vec![],
+            };
         }
 
         // Build circle id → index map.
@@ -649,8 +682,24 @@ impl SketchSolver {
             );
 
             let max_residual = residuals.iter().map(|r| r.abs()).fold(0.0f64, f64::max);
+            if !residuals.iter().all(|r| r.is_finite()) {
+                // Non-finite residual: a NaN dimension (e.g. `Radius(e, NaN)`)
+                // or an overflow. No verdict is possible — see the
+                // `Indeterminate` contract on [`SolverStatus`].
+                let free: usize = fixed.iter().filter(|f| !**f).count();
+                return SolveResult {
+                    converged: false,
+                    iterations: _iter + 1,
+                    max_residual: f64::NAN,
+                    dof: free as i64,
+                    status: SolverStatus::Indeterminate,
+                    rank: 0,
+                    redundant_rows: 0,
+                    unsatisfied_constraints: vec![],
+                };
+            }
             if max_residual < tolerance {
-                let (rank, free) = self.jacobian_rank(
+                let ev = self.jacobian_evidence(
                     &x,
                     &residuals,
                     &fixed,
@@ -660,7 +709,7 @@ impl SketchSolver {
                     &circle_map,
                     &arc_map,
                 );
-                let dof = (free as i64 - rank as i64).max(0);
+                let dof = (ev.free as i64 - ev.rank_free as i64).max(0);
                 let status = if dof == 0 {
                     SolverStatus::FullyConstrained
                 } else {
@@ -672,6 +721,13 @@ impl SketchSolver {
                     max_residual,
                     dof,
                     status,
+                    rank: ev.rank_free,
+                    redundant_rows: ev.active_rows.saturating_sub(ev.rank_all),
+                    unsatisfied_constraints: unsatisfied_constraint_indices(
+                        &self.constraints,
+                        &residuals,
+                        tolerance,
+                    ),
                 };
             }
 
@@ -798,8 +854,8 @@ impl SketchSolver {
             } else {
                 // Reject step, increase damping.
                 lambda *= lambda_up;
-                if lambda > 1e12 {
-                    lambda = 1e12;
+                if lambda > LM_LAMBDA_CEILING {
+                    lambda = LM_LAMBDA_CEILING;
                 }
                 // Restore positions.
                 unpack(&mut self.points, &x);
@@ -821,7 +877,23 @@ impl SketchSolver {
         let max_residual = residuals.iter().map(|r| r.abs()).fold(0.0f64, f64::max);
         let converged = max_residual < tolerance;
 
-        let (rank, free) = self.jacobian_rank(
+        if !residuals.iter().all(|r| r.is_finite()) {
+            // Overflow or a poisoned dimension surfaced mid-solve: no verdict
+            // is possible (Wave D1.3, `Indeterminate`).
+            let free: usize = fixed.iter().filter(|f| !**f).count();
+            return SolveResult {
+                converged: false,
+                iterations: max_iterations,
+                max_residual: f64::NAN,
+                dof: free as i64,
+                status: SolverStatus::Indeterminate,
+                rank: 0,
+                redundant_rows: 0,
+                unsatisfied_constraints: vec![],
+            };
+        }
+
+        let ev = self.jacobian_evidence(
             &x,
             &residuals,
             &fixed,
@@ -831,39 +903,71 @@ impl SketchSolver {
             &circle_map,
             &arc_map,
         );
+        let dof = (ev.free as i64 - ev.rank_free as i64).max(0);
+        // The damping hit its ceiling: every direction the damped system can
+        // still try was rejected, so this point is as good as the solver can
+        // reach — a non-solution it cannot leave. That is the STUCK evidence
+        // separating `Conflicting` from `NonConverged`.
+        let stalled = lambda >= LM_LAMBDA_CEILING;
+
         let status = if converged {
-            let dof = (free as i64 - rank as i64).max(0);
             if dof == 0 {
                 SolverStatus::FullyConstrained
             } else {
                 SolverStatus::UnderConstrained { dof }
             }
-        } else if rank > free {
+        } else if ev.rank_all > ev.free {
+            // NOT converged with more independent equations than free
+            // variables: the constraint set imposes conditions the free
+            // variables plus the freeze cannot absorb — e.g. a `Distance`
+            // between two pinned points that the pinned geometry violates.
+            // The infeasibility is carried by `converged == false`; the
+            // status names the STRUCTURAL cause. (A CONVERGED solve with
+            // `rank_all > free` stays Fully/UnderConstrained: rows that only
+            // condition frozen coordinates are satisfied and absorbed by the
+            // freeze, and relabelling every anchored sketch as
+            // over-constrained would break the accepted Wave-B/D1.1 contract
+            // — see the D1.3 plan, §3.)
             SolverStatus::OverConstrained
-        } else {
+        } else if stalled {
             SolverStatus::Conflicting
+        } else {
+            SolverStatus::NonConverged
         };
 
         SolveResult {
             converged,
             iterations: max_iterations,
             max_residual,
-            dof: (free as i64 - rank as i64).max(0),
+            dof,
             status,
+            rank: ev.rank_free,
+            redundant_rows: ev.active_rows.saturating_sub(ev.rank_all),
+            unsatisfied_constraints: unsatisfied_constraint_indices(
+                &self.constraints,
+                &residuals,
+                tolerance,
+            ),
         }
     }
 
-    /// Rank of the constraint Jacobian at `x`, by Gaussian elimination with a
-    /// relative pivot tolerance, over the SAME finite-difference Jacobian the
-    /// Newton steps are built from. Returns `(rank, free_variables)` where
-    /// `free_variables` excludes the DOFs pinned by FixPoint constraints.
+    /// Jacobian rank evidence at `x`, by Gaussian elimination with a relative
+    /// pivot tolerance over the SAME finite-difference Jacobian the Newton
+    /// steps are built from (Wave D1.3 / SKETCH-039).
     ///
-    /// This is the "fully constrained from solver evidence" half of the Wave-B
-    /// sketch gate: the number displayed comes from the rank of the actual
-    /// linearised system, so redundant constraints (two constraints imposing
-    /// the same equation) reduce the rank and keep the DOF honest instead of
-    /// pretending each constraint removes a degree of freedom.
-    fn jacobian_rank(
+    /// Supersedes the Wave-B `jacobian_rank` in three ways, each closing a
+    /// truthfulness gap that the earlier free-columns-only rank could not see:
+    ///
+    /// 1. it ALSO ranks over ALL columns, so a constraint set with more
+    ///    independent equations than free variables is detected and
+    ///    `SolverStatus::OverConstrained` becomes reachable;
+    /// 2. it counts ACTIVE rows (rows with any Jacobian entry above the
+    ///    tolerance), so `active − rank_all` names the redundant equations and
+    ///    REDUNDANT becomes visible evidence rather than silence;
+    /// 3. the free-column rank it reports is unchanged in meaning: `dof =
+    ///    free − rank_free`, with duplicates and other dependent rows counted
+    ///    once.
+    fn jacobian_evidence(
         &self,
         x: &[f64],
         residuals: &[f64],
@@ -873,18 +977,25 @@ impl SketchSolver {
         edge_map: &std::collections::HashMap<EdgeId, (usize, usize)>,
         circle_map: &std::collections::HashMap<EdgeId, usize>,
         arc_map: &std::collections::HashMap<EdgeId, usize>,
-    ) -> (usize, usize) {
+    ) -> JacobianEvidence {
         let dof = 2 * self.points.len();
         let free: usize = fixed.iter().filter(|f| !**f).count();
-        if rows.is_empty() || free == 0 {
-            return (0, free);
+        if rows.is_empty() {
+            return JacobianEvidence {
+                rank_free: 0,
+                rank_all: 0,
+                active_rows: 0,
+                free,
+            };
         }
         let epsilon = 1e-7;
         let mut jacobian = vec![vec![0.0f64; dof]; rows.len()];
         for j in 0..dof {
-            if fixed[j] {
-                continue;
-            }
+            // ALL columns, including FixPoint-frozen ones. An equation's
+            // sensitivity to a pinned variable is exactly how over-constraint
+            // manifests: a `Distance` between two pinned points is a real
+            // equation over zero free variables. Skipping frozen columns (as
+            // the Wave-B rank did) is why `OverConstrained` could never fire.
             let saved = x[j];
             let mut x_perturbed = x.to_vec();
             x_perturbed[j] = saved + epsilon;
@@ -907,51 +1018,127 @@ impl SketchSolver {
                 jacobian[i][j] = (r_perturbed - residuals[i]) / epsilon;
             }
         }
-        // Drop fixed columns so pinned DOFs cannot inflate the rank.
-        let mut rows: Vec<Vec<f64>> = jacobian
-            .into_iter()
-            .map(|row| {
-                row.into_iter()
-                    .enumerate()
-                    .filter(|(j, _)| !fixed[*j])
-                    .map(|(_, v)| v)
-                    .collect()
-            })
-            .collect();
         // Scale tolerance to the matrix so unit changes in constraint scaling
         // cannot fake rank: a pivot counts while it exceeds the finite-
         // difference noise floor (the same eps used to build J). Rows that are
         // analytically dependent — e.g. a tangent and the distance constraint
         // imposing the same centre distance — differ only by FD noise (~eps),
         // so the tolerance must sit ABOVE that noise to count them once.
-        let scale = rows
+        let scale = jacobian
             .iter()
             .flat_map(|r| r.iter().map(|v| v.abs()))
             .fold(0.0f64, f64::max)
             .max(1.0);
         let tol = scale * 1e-7 * (rows.len().max(1) as f64).sqrt();
-        let cols = free;
-        let mut rank = 0usize;
-        for col in 0..cols {
-            let pivot = (rank..rows.len()).find(|&r| rows[r][col].abs() > tol);
-            let Some(pivot_row) = pivot else { continue };
-            rows.swap(rank, pivot_row);
-            let inv = 1.0 / rows[rank][col];
-            for r in (rank + 1)..rows.len() {
-                let factor = rows[r][col] * inv;
-                if factor != 0.0 {
-                    for c in col..cols {
-                        rows[r][c] -= factor * rows[rank][c];
-                    }
+
+        // A row is ACTIVE when it has at least one Jacobian entry above the
+        // tolerance: it actually constrains something. Inactive rows (dangling
+        // references, degenerate axes) constrain nothing and are excluded from
+        // the redundancy count — they are neither independent nor dependent.
+        let active_rows = jacobian
+            .iter()
+            .filter(|r| r.iter().any(|v| v.abs() > tol))
+            .count();
+
+        let rank_all = rank_by_elimination(jacobian.clone(), dof, tol);
+
+        // Drop fixed columns so pinned DOFs cannot inflate the FREE rank: dof
+        // counts the freedom the solver can actually move.
+        let free_matrix: Vec<Vec<f64>> = jacobian
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .enumerate()
+                    .filter(|(j, _)| !fixed[*j])
+                    .map(|(_, v)| *v)
+                    .collect()
+            })
+            .collect();
+        let rank_free = if free == 0 {
+            0
+        } else {
+            rank_by_elimination(free_matrix, free, tol)
+        };
+
+        JacobianEvidence {
+            rank_free,
+            rank_all,
+            active_rows,
+            free,
+        }
+    }
+}
+
+/// Rank evidence extracted from the finite-difference Jacobian at the exit
+/// point (Wave D1.3 / SKETCH-039).
+struct JacobianEvidence {
+    /// Rank over the FREE columns (FixPoint-frozen variables dropped).
+    /// `dof = free − rank_free`.
+    rank_free: usize,
+    /// Rank over ALL columns. When this exceeds `free`, the constraint set
+    /// contributes more independent equations than there are variables free
+    /// to satisfy them: OVER-CONSTRAINED.
+    rank_all: usize,
+    /// Rows with at least one Jacobian entry above the rank tolerance — the
+    /// equations that actually constrain something. `active_rows − rank_all`
+    /// is the number of DEPENDENT (redundant) equations.
+    active_rows: usize,
+    /// Number of variables not frozen by a FixPoint.
+    free: usize,
+}
+
+/// Gaussian-elimination rank of a row-reduced-by-nothing matrix over `cols`
+/// columns, with the same relative pivot tolerance the Wave-B rank used.
+fn rank_by_elimination(mut rows: Vec<Vec<f64>>, cols: usize, tol: f64) -> usize {
+    let mut rank = 0usize;
+    for col in 0..cols {
+        let pivot = (rank..rows.len()).find(|&r| rows[r][col].abs() > tol);
+        let Some(pivot_row) = pivot else { continue };
+        rows.swap(rank, pivot_row);
+        let inv = 1.0 / rows[rank][col];
+        for r in (rank + 1)..rows.len() {
+            let factor = rows[r][col] * inv;
+            if factor != 0.0 {
+                for c in col..cols {
+                    rows[r][c] -= factor * rows[rank][c];
                 }
             }
-            rank += 1;
-            if rank == rows.len() {
-                break;
-            }
         }
-        (rank, free)
+        rank += 1;
+        if rank == rows.len() {
+            break;
+        }
     }
+    rank
+}
+
+/// Wave D1.3 / SKETCH-041 remainder: which constraints are UNSATISFIED at the
+/// exit point — the residual magnitude of at least one of their equations
+/// exceeds the solve tolerance. Rows are authored in constraint order (see the
+/// residual-row builder), so the row→constraint walk is a running offset; the
+/// trailing arc well-formedness rows belong to no user constraint and are not
+/// reported. This is SET-level evidence: returned alongside an EMPTY D1.2
+/// pairwise probe, it means the inconsistency involves the set, and no single
+/// pair is to blame. Minimality is NOT claimed.
+fn unsatisfied_constraint_indices(
+    constraints: &[SketchConstraint],
+    residuals: &[f64],
+    tolerance: f64,
+) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut row = 0usize;
+    for (i, c) in constraints.iter().enumerate() {
+        let width = constraint_row_count(c);
+        let max_abs = (0..width)
+            .filter_map(|k| residuals.get(row + k))
+            .map(|r| r.abs())
+            .fold(0.0f64, f64::max);
+        if max_abs > tolerance {
+            out.push(i);
+        }
+        row += width;
+    }
+    out
 }
 
 /// Radius and centre-point index of a circle edge, or `None` if the edge is a
@@ -1820,32 +2007,100 @@ pub struct SolveResult {
     /// rank of the constraint Jacobian evaluated there. This is solver
     /// EVIDENCE — a numeric rank over the same finite-difference Jacobian the
     /// Newton steps use — not a count of constraint types.
+    ///
+    /// Wave D1.3: includes rigid-body/gauge freedoms (see [`SolverStatus`] and
+    /// the D1.3 plan). Carries NO evidence when the status is
+    /// [`SolverStatus::Indeterminate`].
     pub dof: i64,
-    /// Solver-state classification derived from `converged`, `max_residual`
-    /// and the Jacobian rank. See [`SolverStatus`].
+    /// Solver-state classification derived from `converged`, `max_residual`,
+    /// the Jacobian rank over free columns, and the rank over ALL columns. See
+    /// [`SolverStatus`].
     pub status: SolverStatus,
+    /// Wave D1.3 / SKETCH-039: rank of the constraint Jacobian over the FREE
+    /// variables (FixPoint-frozen columns dropped) at the exit point. `dof =
+    /// free − rank` is built from this. Zero when the status is
+    /// [`SolverStatus::Indeterminate`] (a NaN Jacobian has no rank).
+    pub rank: usize,
+    /// Wave D1.3 / SKETCH-040: number of ACTIVE residual rows minus the rank
+    /// over ALL columns — i.e. how many equations are dependent on the others.
+    /// A positive count means the constraint set is REDUNDANT. Redundancy is
+    /// evidence attached to a status, never a status of its own: it coexists
+    /// with fully-constrained AND under-constrained systems. REDUNDANT is not
+    /// CONFLICTING: a redundant set converges, a conflicting one does not.
+    pub redundant_rows: usize,
+    /// Wave D1.3 / SKETCH-041 remainder: indices (into `constraints`, authored
+    /// order) of constraints whose residual magnitude exceeds the solve
+    /// tolerance at the exit point. This is SET-level evidence: a non-empty
+    /// list alongside an EMPTY D1.2 pairwise probe means the inconsistency
+    /// involves the SET, and no single pair is to blame. Minimality of the set
+    /// is NOT claimed.
+    pub unsatisfied_constraints: Vec<usize>,
 }
 
 /// The solver's state at the end of a solve, derived from numeric evidence:
 /// whether the residual was driven to tolerance, and what the Jacobian rank
 /// says about how many independent equations the constraint set contributes
 /// relative to the free variables.
+///
+/// Wave D1.3 taxonomy. The states are deliberately NOT collapsible:
+///
+/// * `REDUNDANT ≠ CONFLICTING` — redundancy is [`SolveResult::redundant_rows`]
+///   evidence on a CONVERGED solve; `Conflicting` requires the solver to be
+///   provably stuck above tolerance.
+/// * `SOLVER FAILURE ≠ OVER-CONSTRAINED` — [`SolverStatus::NonConverged`]
+///   exists so exhausted iterations are never dressed up as a property of the
+///   constraint set.
+/// * `NO EVIDENCE ≠ FULLY CONSTRAINED` — [`SolverStatus::Indeterminate`] means
+///   no verdict was computable; it is never a health claim.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SolverStatus {
-    /// Residual satisfied and the Jacobian has full column rank over the free
-    /// variables: nothing left to move.
+    /// Residual satisfied, the Jacobian has full column rank over the free
+    /// variables, and the rank over ALL columns does not exceed the free count:
+    /// nothing left to move, nothing overspecified. Redundant rows, if any,
+    /// travel as [`SolveResult::redundant_rows`] evidence.
     FullyConstrained,
     /// Residual satisfied but the Jacobian rank leaves DOF to move.
+    ///
+    /// The count INCLUDES rigid-body/gauge freedoms. This solver's
+    /// parametrization has no privileged frame: the only constraint that
+    /// anchors a sketch to the coordinate frame is `FixPoint`, so an
+    /// unanchored but fully dimensioned rectangle reports `dof = 3`
+    /// (two translations, one rotation). That is the honest mechanical count —
+    /// it is never "corrected" to hide gauge freedoms.
     UnderConstrained { dof: i64 },
-    /// The Jacobian contributes MORE independent equations than there are free
-    /// variables — the system is over-determined. If it also failed to converge,
-    /// the constraints genuinely fight each other.
+    /// NOT converged, and the rank of the Jacobian over ALL columns exceeds
+    /// the number of free variables: more independent equations than the free
+    /// variables plus the freeze can absorb, and the solve could not
+    /// reconcile them — the structural cause is overspecification, the
+    /// infeasibility is carried by `converged == false`.
+    ///
+    /// Before D1.3 this state was UNREACHABLE — the rank was only ever taken
+    /// over free columns, so `rank > free` could not fire and every
+    /// overspecified solve was mislabelled `Conflicting`.
+    ///
+    /// A CONVERGED solve whose `rank_all` exceeds `free` deliberately stays
+    /// Fully/UnderConstrained: rows conditioning only frozen coordinates are
+    /// absorbed by the freeze, and relabelling every anchored sketch (the
+    /// accepted Wave-B pinned-rectangle idiom) as over-constrained would
+    /// break an accepted contract. See the D1.3 plan §3.
     OverConstrained,
-    /// Not converged with at most full-rank equations: the constraints are
-    /// individually well-formed but cannot be satisfied simultaneously
-    /// (e.g. two distances that contradict each other).
+    /// Not converged AND the Levenberg–Marquardt damping hit its ceiling: the
+    /// solver is STUCK at a non-solution. Pairwise causes are named by the
+    /// D1.2 probe; when the probe finds no pair, the inconsistency involves
+    /// the SET (see [`SolveResult::unsatisfied_constraints`]).
     Conflicting,
+    /// Iterations exhausted while the solver was still making progress (the
+    /// damping had NOT hit its ceiling). This is a SOLVER FAILURE — a property
+    /// of the run, not of the constraints — and must never be read as
+    /// over-constrained or conflicting. Retrying with more iterations or a
+    /// better start is meaningful.
+    NonConverged,
+    /// Non-finite coordinates or residuals: no mathematical verdict is
+    /// possible. NaN comparisons are all false, so without this state a
+    /// garbage input would silently fall through to `Conflicting` — a verdict
+    /// manufactured from nothing. NO EVIDENCE is not FULLY CONSTRAINED.
+    Indeterminate,
 }
 
 #[cfg(test)]
@@ -3879,5 +4134,653 @@ mod tests {
         let xmax = get(PointId(5)).x + 6.0;
         assert!((xmin - 44.0).abs() < 1e-6, "slot left x=44, got {xmin}");
         assert!((xmax - 76.0).abs() < 1e-6, "slot right x=76, got {xmax}");
+    }
+
+    // ── Wave D1.3: DOF / status semantics (SKETCH-039, SKETCH-040) and the
+    //    SKETCH-041 set-level remainder. Each test names its regression-matrix
+    //    item; the contract lives in the D1.3 plan. ──────────────────────────
+
+    use SolverStatus as St;
+
+    /// (A) The empty sketch: zero variables, zero equations — vacuously
+    /// consistent and fully determined, with nothing to report.
+    #[test]
+    fn d13_empty_sketch_is_vacuously_fully_constrained() {
+        let mut solver = SketchSolver::new(vec![], vec![], vec![]);
+        let r = solver.solve(10, 1e-6);
+        assert!(r.converged);
+        assert_eq!(r.status, St::FullyConstrained);
+        assert_eq!(r.dof, 0);
+        assert_eq!(r.rank, 0);
+        assert_eq!(r.redundant_rows, 0);
+        assert!(r.unsatisfied_constraints.is_empty());
+    }
+
+    /// (D) A free line: two points, one edge, no constraints — 4 DOF, rank 0.
+    #[test]
+    fn d13_free_line_reports_four_dof() {
+        let mut solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 30.0, 40.0)],
+            vec![edge(0, 0, 1)],
+            vec![],
+        );
+        let r = solver.solve(50, 1e-6);
+        assert!(r.converged);
+        assert_eq!(r.status, St::UnderConstrained { dof: 4 });
+        assert_eq!(r.rank, 0);
+        assert_eq!(r.redundant_rows, 0);
+    }
+
+    /// (E) A line with one endpoint fixed: the free endpoint keeps 2 DOF.
+    #[test]
+    fn d13_line_with_one_fixed_endpoint_reports_two_dof() {
+        let mut solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 30.0, 40.0)],
+            vec![edge(0, 0, 1)],
+            vec![SketchConstraint::FixPoint(PointId(0), 0.0, 0.0)],
+        );
+        let r = solver.solve(50, 1e-6);
+        assert!(r.converged);
+        assert_eq!(r.status, St::UnderConstrained { dof: 2 });
+        assert_eq!(r.rank, 0);
+    }
+
+    /// (F) One EdgeHorizontal on a free line removes exactly one DOF.
+    #[test]
+    fn d13_horizontal_on_a_free_line_removes_one_dof() {
+        let mut solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 30.0, 40.0)],
+            vec![edge(0, 0, 1)],
+            vec![SketchConstraint::EdgeHorizontal(EdgeId(0))],
+        );
+        let r = solver.solve(200, 1e-6);
+        assert!(r.converged);
+        assert_eq!(r.status, St::UnderConstrained { dof: 3 });
+        assert_eq!(r.rank, 1);
+    }
+
+    /// (H) The pinned rectangle minus one independent constraint is
+    /// under-constrained by exactly one DOF.
+    #[test]
+    fn d13_rectangle_missing_one_independent_constraint_is_one_dof_short() {
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 10.5, 0.3),
+            pt(2, 10.2, 5.7),
+            pt(3, -0.1, 5.2),
+        ];
+        let edges = vec![edge(0, 0, 1), edge(1, 1, 2), edge(2, 2, 3), edge(3, 3, 0)];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+            SketchConstraint::FixPoint(PointId(1), 10.0, 0.0),
+            SketchConstraint::FixPoint(PointId(3), 0.0, 5.0),
+            SketchConstraint::EdgeHorizontal(EdgeId(0)),
+            // EdgeVertical(EdgeId(1)) deliberately missing: it is the row
+            // that determines the free corner's x, so removing it leaves
+            // exactly one degree of freedom.
+            SketchConstraint::EdgeHorizontal(EdgeId(2)),
+            SketchConstraint::EdgeVertical(EdgeId(3)),
+        ];
+        let mut solver = SketchSolver::new(points, edges, constraints);
+        let r = solver.solve(500, 1e-6);
+        assert!(r.converged);
+        assert_eq!(r.status, St::UnderConstrained { dof: 1 });
+        assert_eq!(r.rank, 1);
+    }
+
+    /// (I) REDUNDANT is not CONFLICTING, part 1: a duplicate constraint on an
+    /// already fully constrained sketch stays FullyConstrained and CONVERGED,
+    /// with the redundancy VISIBLE as evidence instead of silently swallowed.
+    #[test]
+    fn d13_duplicate_on_a_fully_constrained_sketch_is_redundant_not_conflicting() {
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 10.5, 0.3),
+            pt(2, 10.2, 5.7),
+            pt(3, -0.1, 5.2),
+        ];
+        let edges = vec![edge(0, 0, 1), edge(1, 1, 2), edge(2, 2, 3), edge(3, 3, 0)];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+            SketchConstraint::FixPoint(PointId(1), 10.0, 0.0),
+            SketchConstraint::FixPoint(PointId(3), 0.0, 5.0),
+            SketchConstraint::EdgeHorizontal(EdgeId(0)),
+            SketchConstraint::EdgeVertical(EdgeId(1)),
+            SketchConstraint::EdgeHorizontal(EdgeId(2)),
+            SketchConstraint::EdgeVertical(EdgeId(3)),
+            // The duplicate:
+            SketchConstraint::EdgeHorizontal(EdgeId(0)),
+        ];
+        let mut solver = SketchSolver::new(points, edges, constraints);
+        let r = solver.solve(500, 1e-6);
+        assert!(r.converged, "a redundant duplicate must not break the solve");
+        assert_eq!(r.status, St::FullyConstrained);
+        assert_eq!(r.dof, 0);
+        assert_eq!(
+            r.redundant_rows, 1,
+            "the duplicate must be counted as one dependent row"
+        );
+        assert!(r.unsatisfied_constraints.is_empty());
+    }
+
+    /// (J) REDUNDANT is not CONFLICTING, part 2: contradictory dimensions are
+    /// BOTH dependent rows AND a conflict — the status is Conflicting and BOTH
+    /// facts appear in the evidence, with the offending indices named.
+    #[test]
+    fn d13_contradictory_dimensions_are_conflicting_with_both_facts_in_evidence() {
+        let mut solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 5.0, 0.0)],
+            vec![],
+            vec![
+                SketchConstraint::Distance(PointId(0), PointId(1), 10.0),
+                SketchConstraint::Distance(PointId(0), PointId(1), 3.0),
+            ],
+        );
+        let r = solver.solve(500, 1e-6);
+        assert!(!r.converged);
+        assert_eq!(r.status, St::Conflicting);
+        assert_eq!(
+            r.redundant_rows, 1,
+            "two rows over the same quantity are one independent equation"
+        );
+        assert_eq!(
+            r.unsatisfied_constraints,
+            vec![0, 1],
+            "both contradictory dimensions are unsatisfied at the stuck point"
+        );
+    }
+
+    /// (K) THE SKETCH-041 REMAINDER, CLOSED: three constraints that are
+    /// individually satisfiable, pairwise satisfiable, and jointly
+    /// impossible (the triangle inequality 10 + 10 < 30). The system must
+    /// report a conflict WITHOUT blaming an arbitrary pair: the D1.2 pairwise
+    /// probe finds nothing, and the unsatisfied set is the set-level evidence.
+    #[test]
+    fn d13_set_level_inconsistency_detected_where_pairwise_probe_finds_nothing() {
+        let constraints = vec![
+            SketchConstraint::Distance(PointId(0), PointId(1), 10.0),
+            SketchConstraint::Distance(PointId(1), PointId(2), 10.0),
+            SketchConstraint::Distance(PointId(0), PointId(2), 30.0),
+        ];
+        // Every PAIR is satisfiable — the pairwise proof system must say so.
+        for (i, j) in [(0usize, 1usize), (0, 2), (1, 2)] {
+            let pair: Vec<SketchConstraint> = constraints
+                .iter()
+                .enumerate()
+                .filter(|(k, _)| *k == i || *k == j)
+                .map(|(_, c)| c.clone())
+                .collect();
+            let mut solver = SketchSolver::new(
+                vec![pt(0, 0.0, 0.0), pt(1, 6.0, 1.0), pt(2, 12.0, 0.0)],
+                vec![],
+                pair,
+            );
+            let r = solver.solve(500, 1e-6);
+            assert!(r.converged, "pair ({i},{j}) must be satisfiable");
+        }
+        let mut solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 6.0, 1.0), pt(2, 12.0, 0.0)],
+            vec![],
+            constraints,
+        );
+        let r = solver.solve(1000, 1e-9);
+        assert!(!r.converged, "10 + 10 < 30 can never close");
+        assert_eq!(r.status, St::Conflicting);
+        let pairwise = solver.probe_all();
+        assert!(
+            pairwise
+                .iter()
+                .all(|f| matches!(f.kind, ConflictKind::Duplicate)),
+            "no pair may be blamed for a set-level inconsistency, got {pairwise:?}"
+        );
+        assert!(
+            r.unsatisfied_constraints.len() >= 2,
+            "the unsatisfied SET is the evidence, got {:?}",
+            r.unsatisfied_constraints
+        );
+    }
+
+    /// (L) DOF accounting for Concentric: with one centre PINNED and the
+    /// other free, the two-equation constraint removes exactly two DOF.
+    #[test]
+    fn d13_concentric_removes_exactly_two_dof() {
+        let points = vec![
+            pt(0, 0.0, 0.0),   // centre of circle 0 (pinned)
+            pt(1, 20.0, 0.0),  // rim of circle 0
+            pt(2, 3.0, 1.0),   // centre of circle 1 (free)
+            pt(3, 8.0, 1.0),   // rim of circle 1
+        ];
+        let circles = vec![
+            SketchCircle { id: EdgeId(0), center: PointId(0), rim_point: PointId(1) },
+            SketchCircle { id: EdgeId(1), center: PointId(2), rim_point: PointId(3) },
+        ];
+        // Without Concentric: 6 free variables (centre 1 + both rims), rank 0.
+        let mut solver = SketchSolver::new(
+            points.clone(),
+            vec![],
+            vec![SketchConstraint::FixPoint(PointId(0), 0.0, 0.0)],
+        );
+        solver.circles = circles.clone();
+        let r = solver.solve(200, 1e-9);
+        assert_eq!(r.status, St::UnderConstrained { dof: 6 });
+        // With Concentric: rank 2, dof 4.
+        let mut solver = SketchSolver::new(
+            points,
+            vec![],
+            vec![
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::Concentric(EdgeId(0), EdgeId(1)),
+            ],
+        );
+        solver.circles = circles;
+        let r = solver.solve(200, 1e-9);
+        assert!(r.converged);
+        assert_eq!(r.status, St::UnderConstrained { dof: 4 });
+        assert_eq!(r.rank, 2);
+    }
+
+    /// (M) DOF accounting for Collinear: with the reference segment's
+    /// endpoints pinned, the two-equation constraint removes exactly two DOF
+    /// from the free segment.
+    #[test]
+    fn d13_collinear_removes_exactly_two_dof() {
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 40.0, 0.0),
+            pt(2, 5.0, 3.0),
+            pt(3, 35.0, 5.0),
+        ];
+        let edges = vec![edge(0, 0, 1), edge(1, 2, 3)];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+            SketchConstraint::FixPoint(PointId(1), 40.0, 0.0),
+            SketchConstraint::Collinear(EdgeId(0), EdgeId(1)),
+        ];
+        let mut solver = SketchSolver::new(points, edges, constraints);
+        let r = solver.solve(500, 1e-9);
+        assert!(r.converged);
+        assert_eq!(r.status, St::UnderConstrained { dof: 2 });
+        assert_eq!(r.rank, 2);
+    }
+
+    /// (N) DOF accounting for Midpoint: a pinned segment plus the midpoint
+    /// constraint fully determines the pinned point — dof 0.
+    #[test]
+    fn d13_midpoint_fully_determines_the_point_on_a_pinned_segment() {
+        let points = vec![pt(0, 0.0, 0.0), pt(1, 40.0, 0.0), pt(2, 30.0, 12.0)];
+        let edges = vec![edge(0, 0, 1)];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+            SketchConstraint::FixPoint(PointId(1), 40.0, 0.0),
+            SketchConstraint::Midpoint(PointId(2), EdgeId(0)),
+        ];
+        let mut solver = SketchSolver::new(points, edges, constraints);
+        let r = solver.solve(500, 1e-9);
+        assert!(r.converged);
+        assert_eq!(r.status, St::FullyConstrained);
+        assert_eq!(r.dof, 0);
+        assert_eq!(r.rank, 2);
+        // Least squares to 1e-9 leaves a residual-scale error, so compare
+        // approximately: the midpoint of (0,0)-(40,0) is (20,0).
+        assert!((solver.points[2].x - 20.0).abs() < 1e-6);
+        assert!(solver.points[2].y.abs() < 1e-6);
+    }
+
+    /// (O) DOF accounting for Symmetric: a pinned axis leaves the symmetric
+    /// pair two DOF (the pair can slide along and scale off the axis is
+    /// fixed by the two equations — sliding along the axis is the one
+    /// remaining freedom per point pair minus the along-axis equality, so
+    /// 4 free variables − 2 equations = 2).
+    #[test]
+    fn d13_symmetric_leaves_two_dof_with_a_pinned_axis() {
+        let points = vec![
+            pt(0, 0.0, -50.0),
+            pt(1, 100.0, -50.0),
+            pt(2, 60.0, 10.0),
+            pt(3, 40.0, -110.0),
+        ];
+        let edges = vec![edge(0, 0, 1)];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, -50.0),
+            SketchConstraint::FixPoint(PointId(1), 100.0, -50.0),
+            SketchConstraint::Symmetric(PointId(2), PointId(3), EdgeId(0)),
+        ];
+        let mut solver = SketchSolver::new(points, edges, constraints);
+        let r = solver.solve(500, 1e-9);
+        assert!(r.converged);
+        assert_eq!(r.status, St::UnderConstrained { dof: 2 });
+        assert_eq!(r.rank, 2);
+    }
+
+    /// (P) A circle with a pinned centre and a radius dimension keeps the rim
+    /// angle free: exactly one DOF remains, from rank evidence.
+    #[test]
+    fn d13_circle_with_pinned_centre_and_radius_keeps_the_rim_angle_free() {
+        let points = vec![pt(0, 0.0, 0.0), pt(1, 100.0, 0.0)];
+        let circles = vec![SketchCircle {
+            id: EdgeId(0),
+            center: PointId(0),
+            rim_point: PointId(1),
+        }];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+            SketchConstraint::Radius(EdgeId(0), 50.0),
+        ];
+        let mut solver = SketchSolver::new(points, vec![], constraints);
+        solver.circles = circles;
+        let r = solver.solve(200, 1e-9);
+        assert!(r.converged);
+        assert_eq!(r.status, St::UnderConstrained { dof: 1 });
+        assert_eq!(r.rank, 1);
+    }
+
+    /// (Q) The arc's derived-radius invariant removes EXACTLY one DOF: with
+    /// centre and start pinned, the free end has two variables and the
+    /// always-on well-formedness row is the single equation constraining it.
+    #[test]
+    fn d13_arc_well_formedness_removes_exactly_one_dof() {
+        let (points, arc) = arc(0, 0, (0.0, 0.0), 30.0, 0.0, 90.0, true);
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+            SketchConstraint::FixPoint(PointId(1), 30.0, 0.0),
+        ];
+        let mut solver = SketchSolver::new(points, vec![], constraints);
+        solver.add_arc(arc);
+        let r = solver.solve(200, 1e-9);
+        assert!(r.converged);
+        assert_eq!(r.status, St::UnderConstrained { dof: 1 });
+        assert_eq!(r.rank, 1);
+    }
+
+    /// (S) Degenerate geometry is handled deliberately: a zero-length
+    /// symmetry axis yields INACTIVE rows (never NaN), so the sketch reports
+    /// exactly the evidence it would report without the constraint — and an
+    /// inactive row is not counted as redundant, because it constrains
+    /// nothing at all.
+    #[test]
+    fn d13_degenerate_axis_rows_are_inactive_not_redundant() {
+        let points = vec![
+            pt(0, 5.0, 5.0),
+            pt(1, 5.0, 5.0), // zero-length axis
+            pt(2, 60.0, 10.0),
+            pt(3, 40.0, 20.0),
+        ];
+        let edges = vec![edge(0, 0, 1)];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 5.0, 5.0),
+            SketchConstraint::FixPoint(PointId(1), 5.0, 5.0),
+            SketchConstraint::Symmetric(PointId(2), PointId(3), EdgeId(0)),
+        ];
+        let mut solver = SketchSolver::new(points, edges, constraints);
+        let r = solver.solve(200, 1e-9);
+        assert!(r.converged);
+        assert_eq!(r.status, St::UnderConstrained { dof: 4 });
+        assert_eq!(r.rank, 0, "the degenerate axis constrains nothing");
+        assert_eq!(r.redundant_rows, 0, "inactive is not redundant");
+    }
+
+    /// (T) A dangling pre-D1.2 reference is an inactive row: it does not
+    /// change the DOF, the rank, or the redundancy count. (D1.2 variants are
+    /// refused outright — covered by the D1.2 validation tests.)
+    #[test]
+    fn d13_dangling_reference_is_an_inactive_row_and_changes_nothing() {
+        let solve_clean = || {
+            SketchSolver::new(vec![pt(0, 1.0, 2.0)], vec![], vec![]).solve(50, 1e-6)
+        };
+        let solve_dangling = || {
+            SketchSolver::new(
+                vec![pt(0, 1.0, 2.0)],
+                vec![],
+                vec![SketchConstraint::Horizontal(PointId(99))],
+            )
+            .solve(50, 1e-6)
+        };
+        let r0 = solve_clean();
+        let r1 = solve_dangling();
+        assert_eq!(r0.status, St::UnderConstrained { dof: 2 });
+        assert_eq!(r1.status, St::UnderConstrained { dof: 2 });
+        assert_eq!(r0.rank, r1.rank);
+        assert_eq!(r1.redundant_rows, 0);
+        assert_eq!(r0.redundant_rows, 0);
+    }
+
+    /// (U) Non-finite input must never manufacture a verdict: a NaN
+    /// coordinate reports `Indeterminate`, NOT `Conflicting` — before D1.3
+    /// the NaN comparisons fell through to a manufactured conflict.
+    #[test]
+    fn d13_nan_geometry_is_indeterminate_never_conflicting() {
+        let mut solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, f64::NAN, 0.0)],
+            vec![],
+            vec![SketchConstraint::FixPoint(PointId(0), 0.0, 0.0)],
+        );
+        let r = solver.solve(200, 1e-6);
+        assert!(!r.converged);
+        assert_eq!(r.status, St::Indeterminate);
+    }
+
+    /// (U) A non-finite DIMENSION (NaN radius target) is equally
+    /// indeterminate: the residual is NaN, so no verdict is possible.
+    #[test]
+    fn d13_nan_dimension_is_indeterminate() {
+        let points = vec![pt(0, 0.0, 0.0), pt(1, 50.0, 0.0)];
+        let circles = vec![SketchCircle {
+            id: EdgeId(0),
+            center: PointId(0),
+            rim_point: PointId(1),
+        }];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+            SketchConstraint::Radius(EdgeId(0), f64::NAN),
+        ];
+        let mut solver = SketchSolver::new(points, vec![], constraints);
+        solver.circles = circles;
+        let r = solver.solve(200, 1e-6);
+        assert!(!r.converged);
+        assert_eq!(r.status, St::Indeterminate);
+    }
+
+    /// (V) Analysis is deterministic: the same sketch analysed twice yields
+    /// byte-identical evidence — the property that makes rank-based status
+    /// usable as a registry-grade proof.
+    #[test]
+    fn d13_repeated_analysis_is_deterministic() {
+        let build = || {
+            let mut solver = SketchSolver::new(
+                vec![pt(0, 0.0, 0.0), pt(1, 6.0, 1.0), pt(2, 12.0, 0.0)],
+                vec![],
+                vec![
+                    SketchConstraint::Distance(PointId(0), PointId(1), 10.0),
+                    SketchConstraint::Distance(PointId(1), PointId(2), 10.0),
+                    SketchConstraint::Distance(PointId(0), PointId(2), 30.0),
+                ],
+            );
+            solver.solve(1000, 1e-9)
+        };
+        let a = build();
+        let b = build();
+        assert_eq!(a.status, b.status);
+        assert_eq!(a.dof, b.dof);
+        assert_eq!(a.rank, b.rank);
+        assert_eq!(a.redundant_rows, b.redundant_rows);
+        assert_eq!(a.unsatisfied_constraints, b.unsatisfied_constraints);
+        assert_eq!(a.converged, b.converged);
+        assert_eq!(a.iterations, b.iterations);
+        assert_eq!(a.max_residual, b.max_residual);
+    }
+
+    /// (W) All six solver statuses survive serde round-tripping — the wire
+    /// contract the IPC layer and the frontend both depend on.
+    #[test]
+    fn d13_all_six_statuses_round_trip_through_serde() {
+        let cases = vec![
+            St::FullyConstrained,
+            St::UnderConstrained { dof: 7 },
+            St::OverConstrained,
+            St::Conflicting,
+            St::NonConverged,
+            St::Indeterminate,
+        ];
+        for status in cases {
+            let json = serde_json::to_string(&status).expect("serialize");
+            let back: SolverStatus = serde_json::from_str(&json).expect("deserialize");
+            assert_eq!(back, status, "round trip failed for {json}");
+        }
+        // And the wire tags are the stable snake_case names the frontend maps.
+        assert_eq!(serde_json::to_string(&St::NonConverged).unwrap(), "\"non_converged\"");
+        assert_eq!(serde_json::to_string(&St::Indeterminate).unwrap(), "\"indeterminate\"");
+    }
+
+    /// OVER-CONSTRAINED, reachable at last: a `Distance` between two PINNED
+    /// points is an equation over zero free variables. When it contradicts
+    /// the pinned geometry the solve cannot reconcile it — the structural
+    /// cause is overspecification, and the status says so instead of
+    /// `Conflicting`.
+    #[test]
+    fn d13_distance_between_pinned_points_violating_them_is_over_constrained() {
+        let mut solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 5.0, 0.0)],
+            vec![],
+            vec![
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::FixPoint(PointId(1), 5.0, 0.0),
+                SketchConstraint::Distance(PointId(0), PointId(1), 7.0),
+            ],
+        );
+        let r = solver.solve(200, 1e-6);
+        assert!(!r.converged);
+        assert_eq!(r.status, St::OverConstrained);
+        assert_eq!(r.rank, 0);
+        assert_eq!(r.unsatisfied_constraints, vec![2]);
+    }
+
+    /// The CONSISTENT twin of the over-constrained case: the same structure
+    /// with a matching dimension CONVERGES and stays FullyConstrained —
+    /// overspecification that the freeze absorbs is not a failure. This pair
+    /// of tests is the SOLVER-FAILS ≠ OVER-CONSTRAINED and
+    /// REDUNDANT ≠ CONFLICTING boundary made concrete.
+    #[test]
+    fn d13_matching_distance_between_pinned_points_converges_fully_constrained() {
+        let mut solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 5.0, 0.0)],
+            vec![],
+            vec![
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::FixPoint(PointId(1), 5.0, 0.0),
+                SketchConstraint::Distance(PointId(0), PointId(1), 5.0),
+            ],
+        );
+        let r = solver.solve(200, 1e-6);
+        assert!(r.converged);
+        assert_eq!(r.status, St::FullyConstrained);
+        assert_eq!(r.dof, 0);
+    }
+
+    /// SOLVER FAILURE is its own state, not a property of the constraints:
+    /// one iteration cannot drive a far-off distance to 1e-15, and the
+    /// damping had NOT hit its ceiling (the solver was still progressing) —
+    /// so the honest verdict is `NonConverged`, never `Conflicting` and never
+    /// `OverConstrained`.
+    #[test]
+    fn d13_exhausted_iterations_while_progressing_is_non_converged() {
+        let mut solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 1000.0, 1000.0)],
+            vec![],
+            vec![
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::Distance(PointId(0), PointId(1), 50.0),
+            ],
+        );
+        let r = solver.solve(1, 1e-15);
+        assert!(!r.converged);
+        assert_eq!(r.status, St::NonConverged);
+    }
+
+    /// GAUGE freedoms are real and reported: a rectangle whose SHAPE is fully
+    /// dimensioned (four H/V edges plus two dimensions) but which is not
+    /// anchored to the frame keeps exactly its translational freedoms. H/V
+    /// constraints are frame-relative, so rotation is already pinned by them.
+    #[test]
+    fn d13_unanchored_but_fully_dimensioned_rectangle_keeps_its_gauge_dof() {
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 10.5, 0.3),
+            pt(2, 10.2, 5.7),
+            pt(3, -0.1, 5.2),
+        ];
+        let edges = vec![edge(0, 0, 1), edge(1, 1, 2), edge(2, 2, 3), edge(3, 3, 0)];
+        let constraints = vec![
+            SketchConstraint::EdgeHorizontal(EdgeId(0)),
+            SketchConstraint::EdgeVertical(EdgeId(1)),
+            SketchConstraint::EdgeHorizontal(EdgeId(2)),
+            SketchConstraint::EdgeVertical(EdgeId(3)),
+            SketchConstraint::Distance(PointId(0), PointId(1), 10.0),
+            SketchConstraint::Distance(PointId(1), PointId(2), 5.0),
+        ];
+        let mut solver = SketchSolver::new(points, edges, constraints);
+        let r = solver.solve(500, 1e-9);
+        assert!(r.converged);
+        assert_eq!(
+            r.status,
+            St::UnderConstrained { dof: 2 },
+            "the two translations are the honest remaining freedom"
+        );
+        assert_eq!(r.rank, 6);
+        // Anchoring the rectangle consumes the gauge: one FixPoint per
+        // coordinate pair.
+        let mut anchored = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 10.0, 5.0), pt(3, 0.0, 5.0)],
+            vec![edge(0, 0, 1), edge(1, 1, 2), edge(2, 2, 3), edge(3, 3, 0)],
+            vec![
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::FixPoint(PointId(1), 10.0, 0.0),
+                SketchConstraint::FixPoint(PointId(2), 10.0, 5.0),
+                SketchConstraint::FixPoint(PointId(3), 0.0, 5.0),
+                SketchConstraint::EdgeHorizontal(EdgeId(0)),
+                SketchConstraint::EdgeVertical(EdgeId(1)),
+                SketchConstraint::EdgeHorizontal(EdgeId(2)),
+                SketchConstraint::EdgeVertical(EdgeId(3)),
+                SketchConstraint::Distance(PointId(0), PointId(1), 10.0),
+                SketchConstraint::Distance(PointId(1), PointId(2), 5.0),
+            ],
+        );
+        let r2 = anchored.solve(500, 1e-9);
+        assert!(r2.converged);
+        assert_eq!(r2.status, St::FullyConstrained);
+        assert_eq!(r2.dof, 0);
+    }
+
+    /// Freeze-absorbed overspecification stays FullyConstrained (the
+    /// classification boundary): the accepted Wave-B pinned rectangle has
+    /// `rank_all = 4 > free = 2` because its H/V rows condition frozen
+    /// coordinates, yet it converges and is fully determined. Relabelling it
+    /// would break the accepted Wave-B/D1.1 contract — see the D1.3 plan §3.
+    #[test]
+    fn d13_frozen_condition_rows_are_absorbed_not_over_constrained() {
+        // The accepted Wave-B pinned rectangle: 3 FixPoints + 4 H/V. The H/V
+        // rows on fully-pinned edges condition frozen coordinates; the solve
+        // converges and the sketch is fully determined. This is the contract
+        // the D1.3 classification preserves.
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 10.5, 0.3),
+            pt(2, 10.2, 5.7),
+            pt(3, -0.1, 5.2),
+        ];
+        let edges = vec![edge(0, 0, 1), edge(1, 1, 2), edge(2, 2, 3), edge(3, 3, 0)];
+        let constraints = vec![
+            SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+            SketchConstraint::FixPoint(PointId(1), 10.0, 0.0),
+            SketchConstraint::FixPoint(PointId(3), 0.0, 5.0),
+            SketchConstraint::EdgeHorizontal(EdgeId(0)),
+            SketchConstraint::EdgeVertical(EdgeId(1)),
+            SketchConstraint::EdgeHorizontal(EdgeId(2)),
+            SketchConstraint::EdgeVertical(EdgeId(3)),
+        ];
+        let mut solver = SketchSolver::new(points, edges, constraints);
+        let r = solver.solve(500, 1e-6);
+        assert!(r.converged);
+        assert_eq!(r.status, St::FullyConstrained);
+        assert_eq!(r.dof, 0);
     }
 }
