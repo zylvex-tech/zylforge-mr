@@ -505,6 +505,11 @@ export function canvasDocToSolveRequest(
    */
   pointIds: Map<string, SketchPointId>;
   edgeIds: Map<string, SketchEdgeId>;
+  /**
+   * Wave D1.4: canvas constraint index per kernel constraint index, aligned
+   * with `request.constraints`. See the return-value note below.
+   */
+  constraintRefs: number[];
 } {
   const unsupported: UnsupportedSketchEntity[] = [];
   const pointIdMap = new Map<string, number>();
@@ -624,7 +629,10 @@ export function canvasDocToSolveRequest(
   }
 
   const constraints: SketchSolverConstraint[] = [];
+  const constraintRefs: number[] = [];
+  let constraintIdx = 0;
   for (const c of doc.constraints) {
+    const before = constraints.length;
     switch (c.type) {
       case "horizontal": {
         const eId = edgeIdMap.get(c.segmentId);
@@ -728,6 +736,10 @@ export function canvasDocToSolveRequest(
         break;
       }
     }
+    if (constraints.length > before) {
+      constraintRefs.push(constraintIdx);
+    }
+    constraintIdx++;
   }
 
   return {
@@ -735,5 +747,14 @@ export function canvasDocToSolveRequest(
     unsupported,
     pointIds: pointIdMap,
     edgeIds: edgeIdMap,
+    /**
+     * Wave D1.4: canvas constraint index per KERNEL constraint, aligned with
+     * `request.constraints` (kernel index → canvas index). Constraints whose
+     * targets did not resolve are skipped by the bridge, so the two index
+     * spaces diverge — this map is the only truthful path between a kernel
+     * constraint index (e.g. a deletion cascade's `removed_constraints`) and
+     * the canvas constraint it names.
+     */
+    constraintRefs: constraintRefs,
   };
 }

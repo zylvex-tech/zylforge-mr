@@ -15,6 +15,7 @@
 import React, { useRef, useState, useCallback, useEffect } from "react";
 import type { KernelSketchDiagnostics } from "../../domain/sketch";
 import { kernelStatusLabel, kernelStatusDetail, kernelConflictSummary } from "../../domain/sketch";
+import { SketchUndoStack } from "../../domain/sketchUndo";
 import {
   DEFAULT_INFERENCE_TOLERANCE_MM,
   inferOrientation,
@@ -127,6 +128,18 @@ export type SketchCanvasProps = {
   onApplyConstraint?: (
     constraint: SketchConstraint,
   ) => Promise<ConstraintApplicationOutcome | null>;
+  /**
+   * Wave D1.4: called when the user performs an EDITING action (move, delete,
+   * trim, extend, …) so the owner can run it through the kernel's
+   * `sketch_edit` path. The canvas never mutates geometry on its own for
+   * these tools: a refused kernel edit leaves the document untouched, and a
+   * missing handler means the edit does not happen (no local fallback — a
+   * frontend-only edit would be exactly the fake the D1.4 mandate forbids).
+   */
+  onEditRequest?: (
+    doc: SketchDocument,
+    op: import("../../domain/sketchEdit").SketchEditOp,
+  ) => Promise<import("../../domain/sketchEdit").EditApplicationResult>;
   width?: number;
   height?: number;
   gridSnap?: boolean;
@@ -859,80 +872,6 @@ function trimSegment(
   return { ...doc, points, metadata: { ...doc.metadata, modified: new Date().toISOString() } };
 }
 
-/**
- * Extend: lengthen a line segment to meet the nearest intersection with
- * another segment. If no intersection is found, extend by a fixed amount
- * in the direction away from the click.
- */
-function extendSegment(
-  doc: SketchDocument,
-  targetSegId: string,
-  clickX: number,
-  clickY: number,
-): SketchDocument {
-  const pointMap = new Map<string, SketchPoint>();
-  for (const p of doc.points) pointMap.set(p.id, p);
-
-  const target = doc.segments.find((s) => s.id === targetSegId);
-  if (!target || target.type !== "line") return doc;
-
-  const p1 = pointMap.get(target.p1);
-  const p2 = pointMap.get(target.p2);
-  if (!p1 || !p2) return doc;
-
-  // Determine which endpoint is closest to the click — that's the one to extend.
-  const d1 = Math.sqrt((p1.x - clickX) ** 2 + (p1.y - clickY) ** 2);
-  const d2 = Math.sqrt((p2.x - clickX) ** 2 + (p2.y - clickY) ** 2);
-  const extendP1 = d1 < d2;
-
-  // Find the nearest intersection with another line.
-  let bestIx: { x: number; y: number } | null = null;
-  let bestDist = Infinity;
-
-  for (const seg of doc.segments) {
-    if (seg.id === targetSegId || seg.type !== "line") continue;
-    const a = pointMap.get(seg.p1);
-    const b = pointMap.get(seg.p2);
-    if (!a || !b) continue;
-    const ix = lineLineIntersection(p1, p2, a, b);
-    if (ix) {
-      // Only consider intersections in the extend direction.
-      const toIx = extendP1
-        ? Math.sqrt((ix.x - p1.x) ** 2 + (ix.y - p1.y) ** 2)
-        : Math.sqrt((ix.x - p2.x) ** 2 + (ix.y - p2.y) ** 2);
-      // Verify the intersection is in the correct direction (not behind the endpoint).
-      const dirX = extendP1 ? p1.x - p2.x : p2.x - p1.x;
-      const dirY = extendP1 ? p1.y - p2.y : p2.y - p1.y;
-      const toIxX = ix.x - (extendP1 ? p1.x : p2.x);
-      const toIxY = ix.y - (extendP1 ? p1.y : p2.y);
-      if (dirX * toIxX + dirY * toIxY > 0 && toIx < bestDist) {
-        bestDist = toIx;
-        bestIx = ix;
-      }
-    }
-  }
-
-  if (!bestIx) {
-    // No intersection found — extend by 50 units in the direction away from click.
-    const dirX = extendP1 ? p1.x - p2.x : p2.x - p1.x;
-    const dirY = extendP1 ? p1.y - p2.y : p2.y - p1.y;
-    const len = Math.sqrt(dirX * dirX + dirY * dirY);
-    if (len < 1e-10) return doc;
-    bestIx = {
-      x: (extendP1 ? p1.x : p2.x) + (dirX / len) * 50,
-      y: (extendP1 ? p1.y : p2.y) + (dirY / len) * 50,
-    };
-  }
-
-  const points = doc.points.map((p) => {
-    if (p.id === (extendP1 ? target.p1 : target.p2)) {
-      return { ...p, x: bestIx!.x, y: bestIx!.y };
-    }
-    return p;
-  });
-
-  return { ...doc, points, metadata: { ...doc.metadata, modified: new Date().toISOString() } };
-}
 
 // ---- Constraint Solver (simplified Newton-Raphson) -------------------------
 
@@ -1187,6 +1126,7 @@ export function SketchCanvas({
   kernelDiagnostics,
   constraintPrevention,
   onApplyConstraint,
+  onEditRequest,
   width = 800,
   height = 600,
   gridSnap = true,
@@ -1198,6 +1138,102 @@ export function SketchCanvas({
   const [drawing, setDrawing] = useState<{ startX: number; startY: number } | null>(null);
   const [hoverPoint, setHoverPoint] = useState<string | null>(null);
   const [selectedEntity, setSelectedEntity] = useState<string | null>(null);
+
+  // ── Wave D1.4: kernel-owned editing + sketch undo ──────────────────────
+  // The undo stack is the D0 two-stack pattern (domain/sketchUndo.ts) over
+  // THE document — a separate stack from D0's geometry undo (R4). Diagnostics
+  // are never snapshotted: a restored document is a NEW object, so the
+  // owner's evidence-invalidation clears stale D1.3 diagnostics.
+  const undoStackRef = useRef(new SketchUndoStack<SketchDocument>(50));
+  const [undoStatus, setUndoStatus] = useState(
+    () => ({ canUndo: false, canRedo: false, undoDepth: 0, redoDepth: 0 })
+  );
+  // The kernel edit message (refusals), rendered under the toolbar. No
+  // message means nothing happened — never a reassuring default.
+  const [editMessage, setEditMessage] = useState<string | null>(null);
+  // An in-flight drag of a point. The drag's LIVE preview mutates the local
+  // document (explicitly heuristic, like the local diagnostics preview); the
+  // FINAL position goes through the kernel edit path on mouse-up, so the
+  // committed geometry is always the solver's answer, never the raw intent.
+  const [dragPoint, setDragPoint] = useState<string | null>(null);
+
+  const syncUndoStatus = useCallback(() => {
+    setUndoStatus(undoStackRef.current.status());
+  }, []);
+
+  /**
+   * Run one kernel edit as ONE undo transaction: snapshot before, apply the
+   * kernel outcome after. A refused edit leaves the document unchanged and
+   * surfaces the typed reason.
+   */
+  const runEdit = useCallback(
+    async (op: import("../../domain/sketchEdit").SketchEditOp, description: string, snapshot = true) => {
+      if (!onEditRequest) {
+        setEditMessage("kernel editing is unavailable (no edit bridge wired)");
+        return;
+      }
+      if (snapshot) {
+        undoStackRef.current.beforeMutation(doc, description);
+      }
+      const result = await onEditRequest(doc, op);
+      if (result.ok) {
+        setEditMessage(null);
+        setDoc(result.doc);
+        setDiagnostics(evaluateDiagnostics(result.doc));
+      } else {
+        // Undo the snapshot: a refused edit is NOT a transaction.
+        undoStackRef.current.undo(doc);
+        setEditMessage(
+          result.message +
+            (result.error ? ` — ${JSON.stringify(result.error)}` : ""),
+        );
+      }
+      syncUndoStatus();
+    },
+    [doc, onEditRequest, syncUndoStatus]
+  );
+
+  const handleUndo = useCallback(() => {
+    const r = undoStackRef.current.undo(doc);
+    if (!r) return;
+    setDoc(r.doc);
+    setDiagnostics(evaluateDiagnostics(r.doc));
+    setUndoStatus(undoStackRef.current.status());
+  }, [doc]);
+
+  const handleRedo = useCallback(() => {
+    const r = undoStackRef.current.redo(doc);
+    if (!r) return;
+    setDoc(r.doc);
+    setDiagnostics(evaluateDiagnostics(r.doc));
+    setUndoStatus(undoStackRef.current.status());
+  }, [doc]);
+
+  const handleDeleteSelected = useCallback(() => {
+    if (!selectedEntity) return;
+    const isPoint = doc.points.some((p) => p.id === selectedEntity);
+    void runEdit(
+      { op: "delete_entity", entity: { kind: isPoint ? "point" : "edge", id: selectedEntity } },
+      "delete selected",
+    );
+    setSelectedEntity(null);
+  }, [selectedEntity, doc.points, runEdit]);
+
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        handleDeleteSelected();
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        handleUndo();
+      } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
+        e.preventDefault();
+        handleRedo();
+      }
+    },
+    [handleDeleteSelected, handleUndo, handleRedo]
+  );
   const [diagnostics, setDiagnostics] = useState<SolverDiagnostics | null>(null);
   // Keep persistence notifications outside React's state-updater callback.
   // The callback can be evaluated during a render; updating SketchContext from
@@ -1268,14 +1304,53 @@ export function SketchCanvas({
         case "trim": {
           const hit = findNearestSegment(doc, x, y);
           if (hit && hit.distance < 20 && hit.segment.type === "line") {
-            updateDoc((prev) => trimSegment(prev, hit.segment.id, x, y));
+            // SKETCH-014: the TARGET is chosen with the existing canvas
+            // selection helpers (UI-side); the MUTATION goes through the
+            // kernel edit path (move_line_endpoint), so the committed
+            // geometry is kernel-validated and re-solved.
+            const mutated = trimSegment(doc, hit.segment.id, x, y);
+            const seg = doc.segments.find((s) => s.id === hit.segment.id);
+            if (seg && seg.type === "line") {
+              const b1 = doc.points.find((p) => p.id === seg.p1)!;
+              const b2 = doc.points.find((p) => p.id === seg.p2)!;
+              const a1 = mutated.points.find((p) => p.id === seg.p1)!;
+              const a2 = mutated.points.find((p) => p.id === seg.p2)!;
+              const movedEnd =
+                Math.hypot(a1.x - b1.x, a1.y - b1.y) > 1e-9
+                  ? { end: "start" as const, x: a1.x, y: a1.y }
+                  : Math.hypot(a2.x - b2.x, a2.y - b2.y) > 1e-9
+                    ? { end: "end" as const, x: a2.x, y: a2.y }
+                    : null;
+              if (movedEnd) {
+                void runEdit(
+                  { op: "move_line_endpoint", segmentId: hit.segment.id, ...movedEnd },
+                  "trim",
+                );
+              }
+            }
           }
           break;
         }
         case "extend": {
           const hit = findNearestSegment(doc, x, y);
           if (hit && hit.distance < 20 && hit.segment.type === "line") {
-            updateDoc((prev) => extendSegment(prev, hit.segment.id, x, y));
+            // SKETCH-015: the kernel computes the intersection itself; the
+            // canvas only nominates the OTHER segment (nearest to the click).
+            const other = findNearestSegment(
+              doc,
+              x,
+              y,
+            );
+            const otherId =
+              other && other.segment.id !== hit.segment.id && other.segment.type === "line"
+                ? other.segment.id
+                : doc.segments.find((s) => s.id !== hit.segment.id && s.type === "line")?.id;
+            if (otherId) {
+              void runEdit(
+                { op: "extend_to_intersection", segmentId: hit.segment.id, otherId },
+                "extend",
+              );
+            }
           }
           break;
         }
@@ -1291,6 +1366,16 @@ export function SketchCanvas({
             }
           }
           setSelectedEntity(nearest);
+          if (nearest) {
+            // ONE undo transaction per drag gesture: snapshot at gesture
+            // start, not per pointer-move event (D1.4 plan §7).
+            undoStackRef.current.beforeMutation(doc, "move point");
+            syncUndoStatus();
+            setDragPoint(nearest);
+          } else {
+            const seg = findNearestSegment(doc, x, y);
+            setSelectedEntity(seg && seg.distance < 20 ? seg.segment.id : null);
+          }
           break;
         }
       }
@@ -1300,8 +1385,24 @@ export function SketchCanvas({
 
   const handleMouseUp = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
-      if (!drawing) return;
       const { x, y } = getCanvasCoords(e);
+      // Wave D1.4: finalize a point drag through the KERNEL edit path. The
+      // live preview during the move was local; the committed position is
+      // the kernel-validated, re-solved geometry. The undo transaction was
+      // already opened at drag start — no second snapshot.
+      if (dragPoint) {
+        const p = doc.points.find((pt) => pt.id === dragPoint);
+        setDragPoint(null);
+        if (p) {
+          void runEdit(
+            { op: "move_point", pointId: dragPoint, x: p.x, y: p.y },
+            "move point",
+            false,
+          );
+        }
+        return;
+      }
+      if (!drawing) return;
 
       switch (tool) {
         case "line": {
@@ -1340,7 +1441,7 @@ export function SketchCanvas({
 
       setDrawing(null);
     },
-    [drawing, tool, getCanvasCoords, updateDoc]
+    [drawing, tool, getCanvasCoords, updateDoc, dragPoint, doc.points, runEdit]
   );
 
   // ---- Render ---------------------------------------------------------------
@@ -1543,7 +1644,12 @@ export function SketchCanvas({
   ];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: 8 }}
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
+      data-testid="sketch-canvas-root"
+    >
       {/* Toolbar */}
       <div style={{ display: "flex", gap: 4, padding: "4px 0" }}>
         {tools.map((t) => (
@@ -1566,6 +1672,63 @@ export function SketchCanvas({
           </button>
         ))}
         <div style={{ flex: 1 }} />
+        {/* Wave D1.4: sketch undo/redo. Disabled at the stack ends — a
+            disabled button is honest; an always-enabled one that does nothing
+            is not. */}
+        <button
+          onClick={handleUndo}
+          disabled={!undoStatus.canUndo}
+          data-testid="sketch-undo"
+          title="Undo (Ctrl+Z)"
+          style={{
+            padding: "4px 8px",
+            background: "#1a2332",
+            color: undoStatus.canUndo ? "#4a9eff" : "#445566",
+            border: "1px solid #2a3a4a",
+            borderRadius: 4,
+            cursor: undoStatus.canUndo ? "pointer" : "default",
+            fontSize: 12,
+            fontFamily: "monospace",
+          }}
+        >
+          ↺ Undo
+        </button>
+        <button
+          onClick={handleRedo}
+          disabled={!undoStatus.canRedo}
+          data-testid="sketch-redo"
+          title="Redo (Ctrl+Y)"
+          style={{
+            padding: "4px 8px",
+            background: "#1a2332",
+            color: undoStatus.canRedo ? "#4a9eff" : "#445566",
+            border: "1px solid #2a3a4a",
+            borderRadius: 4,
+            cursor: undoStatus.canRedo ? "pointer" : "default",
+            fontSize: 12,
+            fontFamily: "monospace",
+          }}
+        >
+          ↻ Redo
+        </button>
+        <button
+          onClick={handleDeleteSelected}
+          disabled={!selectedEntity}
+          data-testid="sketch-delete"
+          title="Delete selected (Del)"
+          style={{
+            padding: "4px 8px",
+            background: "#1a2332",
+            color: selectedEntity ? "#ff6b6b" : "#445566",
+            border: "1px solid #2a3a4a",
+            borderRadius: 4,
+            cursor: selectedEntity ? "pointer" : "default",
+            fontSize: 12,
+            fontFamily: "monospace",
+          }}
+        >
+          ✕ Del
+        </button>
         <button
           onClick={handleSolve}
           style={{
@@ -1607,6 +1770,18 @@ export function SketchCanvas({
         onMouseUp={handleMouseUp}
         onMouseMove={(e) => {
           const { x, y } = getCanvasCoords(e);
+          // Wave D1.4: live DRAG PREVIEW of a point move. Local and heuristic
+          // by design — the committed position comes from the kernel on
+          // mouse-up (handleMouseUp → runEdit → sketch_edit → solve).
+          if (dragPoint) {
+            updateDoc((prev) => ({
+              ...prev,
+              points: prev.points.map((p) =>
+                p.id === dragPoint ? { ...p, x, y } : p,
+              ),
+            }));
+            return;
+          }
           let nearest: string | null = null;
           let minDist = 15;
           for (const p of doc.points) {
@@ -1643,6 +1818,18 @@ export function SketchCanvas({
         <span>Tool: {tool}</span>
         {selectedEntity && <span>Selected: {selectedEntity}</span>}
       </div>
+
+      {/* Wave D1.4: kernel edit feedback. Rendered ONLY when the kernel (or
+          the missing edit bridge) refused or failed — never a default
+          "everything is fine" line. */}
+      {editMessage && (
+        <div
+          data-testid="sketch-edit-message"
+          style={{ fontSize: 11, fontFamily: "monospace", color: "#f0a030" }}
+        >
+          ⚠ {editMessage}
+        </div>
+      )}
 
       {/* Wave D1.2 / SKETCH-043 — CONFLICT PREVENTION.
           Rendered only from a real `applyConstraintWithPrevention` outcome, which

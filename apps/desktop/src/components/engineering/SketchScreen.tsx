@@ -107,6 +107,47 @@ export default function SketchScreen() {
     [],
   );
 
+  // ── Wave D1.4: the kernel edit path. Every edit goes through sketch_edit
+  // IPC; the response carries the typed outcome AND the fresh solve, so the
+  // authoritative diagnostics below are recomputed with the edit — never
+  // stale.
+  const handleEditRequest = useCallback(
+    async (
+      doc: SketchDocument,
+      op: import("../../domain/sketchEdit").SketchEditOp,
+    ): Promise<import("../../domain/sketchEdit").EditApplicationResult> => {
+      const { editSketch } = await import("../../domain/sketchEdit");
+      const result = await editSketch(doc, op);
+      if (result.ok) {
+        const s = result.outcome.solve;
+        setSolveStatus(
+          s.converged
+            ? `Kernel edit accepted — solve converged in ${s.iterations} iterations (residual: ${s.max_residual >= 0 ? s.max_residual.toExponential(2) : "not computable"})`
+            : `Kernel edit accepted — solve did not converge (residual: ${s.max_residual >= 0 ? s.max_residual.toExponential(2) : "not computable"})`,
+        );
+        setKernelDiagnostics({
+          converged: s.converged,
+          dof: s.dof,
+          status: s.status,
+          iterations: s.iterations,
+          max_residual: s.max_residual,
+          unsupported: result.unsupported,
+          conflicts: s.conflicts,
+          rank: s.rank,
+          redundant_rows: s.redundant_rows,
+          unsatisfied_constraints: s.unsatisfied_constraints,
+        });
+        // The edited document IS the solved document; mark it so the canvas's
+        // onChange does not clear the fresh evidence as stale.
+        solvedDocRef.current = result.doc;
+      } else {
+        setSolveStatus(`Kernel edit refused: ${result.message}`);
+      }
+      return result;
+    },
+    [],
+  );
+
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", background: "#0a0f14" }}>
       <div
@@ -139,6 +180,7 @@ export default function SketchScreen() {
           initialDocument={currentSketch ?? undefined}
           onChange={handleSketchChange}
           onSolveRequest={handleSolveRequest}
+          onEditRequest={handleEditRequest}
           kernelDiagnostics={kernelDiagnostics}
         />
       </div>

@@ -2109,6 +2109,16 @@ fn sketch_probe_constraint(input_json: String) -> Result<String, String> {
     serde_json::to_string(&output).map_err(|e| e.to_string())
 }
 
+/// Wave D1.4: apply one kernel-owned editing operation to a sketch and return
+/// the typed outcome plus the fresh solve over the edited state.
+#[tauri::command]
+fn sketch_edit(input_json: String) -> Result<String, String> {
+    let input: commands::sketch::SketchEditInput =
+        serde_json::from_str(&input_json).map_err(|e| format!("Invalid sketch edit input: {e}"))?;
+    let output = commands::sketch::edit_sketch(input)?;
+    serde_json::to_string(&output).map_err(|e| e.to_string())
+}
+
 /// Export the loaded shape's mesh to a standard interchange format.
 #[tauri::command]
 fn interop_export(
@@ -2307,6 +2317,7 @@ fn main() {
             undo_redo_summary,
             sketch_solve,
             sketch_probe_constraint,
+            sketch_edit,
             interop_export,
             interop_export_iges,
             interop_export_iges_file,

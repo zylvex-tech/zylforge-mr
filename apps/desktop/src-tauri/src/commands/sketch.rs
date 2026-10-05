@@ -349,6 +349,258 @@ pub fn probe_sketch_constraint(input: SketchProbeInput) -> Result<SketchProbeOut
     })
 }
 
+// ── Wave D1.4: kernel-owned editing over IPC ────────────────────────────
+//
+// Every semantic editing decision lives in the kernel's `sketch::edit` module;
+// this command is a thin transport. A REFUSAL travels the same typed path the
+// D1.2 constraint rejections use — JSON behind a stable prefix on the error
+// channel — so a refused edit is distinguishable from a transport failure and
+// the document stays untouched on the caller's side.
+
+use zylforge_kernel::sketch::edit::{
+    CreatedEdge, EditCreation, EntityRef, LineEnd, SketchDeletion, SketchEditError,
+};
+
+/// Stable prefix marking a typed EDIT rejection (see
+/// [`SketchEditRejection::to_error_string`]).
+pub const EDIT_REJECTED_PREFIX: &str = "SKETCH_EDIT_REJECTED:";
+
+/// An editing operation the kernel refused, with the typed reason.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SketchEditRejection {
+    pub op: String,
+    pub error: SketchEditError,
+}
+
+impl SketchEditRejection {
+    pub fn to_error_string(&self) -> String {
+        let json = serde_json::to_string(self).unwrap_or_else(|e| {
+            format!("{{\"op\":\"unknown\",\"error\":{{\"code\":\"serialization_failed\",\"detail\":\"{e}\"}}}}")
+        });
+        format!("{EDIT_REJECTED_PREFIX}{json}")
+    }
+
+    pub fn from_error_string(message: &str) -> Option<Self> {
+        let json = message.strip_prefix(EDIT_REJECTED_PREFIX)?;
+        serde_json::from_str(json).ok()
+    }
+}
+
+/// Input for `sketch_edit`: the sketch as it stands plus the operation to
+/// apply. Flattened solve input so edit and solve wire shapes cannot drift.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SketchEditInput {
+    #[serde(flatten)]
+    pub sketch: SketchSolveInput,
+    pub op: SketchEditOp,
+}
+
+/// The editing operation to apply. All entity references are KERNEL ids (the
+/// caller maps its own string ids through the solve bridge's maps).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum SketchEditOp {
+    DeleteEntity { entity: EntityRef },
+    MovePoint { point: usize, x: f64, y: f64 },
+    MoveLineEndpoint { edge: usize, end: LineEnd, x: f64, y: f64 },
+    ExtendToIntersection { edge: usize, other: usize },
+    SplitLine { edge: usize, t: f64 },
+    OffsetLines { edges: Vec<usize>, distance: f64 },
+    MirrorEntities { edges: Vec<usize>, axis: usize },
+    CopyEntities { edges: Vec<usize>, dx: f64, dy: f64 },
+    TranslatePoints { points: Vec<usize>, dx: f64, dy: f64 },
+    RotatePoints { points: Vec<usize>, cx: f64, cy: f64, angle_deg: f64 },
+    ScalePoints { points: Vec<usize>, cx: f64, cy: f64, factor: f64 },
+    PatternLinear { edges: Vec<usize>, count: usize, dx: f64, dy: f64 },
+    PatternCircular { edges: Vec<usize>, count: usize, cx: f64, cy: f64, angle_deg: f64 },
+    FilletCorner { edge_a: usize, edge_b: usize, radius: f64 },
+    ChamferCorner { edge_a: usize, edge_b: usize, first: f64, second: f64 },
+}
+
+/// Output of a successful edit: the typed outcome AND the fresh solve over
+/// the edited state, so diagnostics can never go stale between the mutation
+/// and the analysis.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SketchEditOutput {
+    pub deletion: Option<SketchDeletion>,
+    pub creation: Option<EditCreation>,
+    pub solve: SketchSolveOutput,
+}
+
+fn op_name(op: &SketchEditOp) -> &'static str {
+    match op {
+        SketchEditOp::DeleteEntity { .. } => "delete_entity",
+        SketchEditOp::MovePoint { .. } => "move_point",
+        SketchEditOp::MoveLineEndpoint { .. } => "move_line_endpoint",
+        SketchEditOp::ExtendToIntersection { .. } => "extend_to_intersection",
+        SketchEditOp::SplitLine { .. } => "split_line",
+        SketchEditOp::OffsetLines { .. } => "offset_lines",
+        SketchEditOp::MirrorEntities { .. } => "mirror_entities",
+        SketchEditOp::CopyEntities { .. } => "copy_entities",
+        SketchEditOp::TranslatePoints { .. } => "translate_points",
+        SketchEditOp::RotatePoints { .. } => "rotate_points",
+        SketchEditOp::ScalePoints { .. } => "scale_points",
+        SketchEditOp::PatternLinear { .. } => "pattern_linear",
+        SketchEditOp::PatternCircular { .. } => "pattern_circular",
+        SketchEditOp::FilletCorner { .. } => "fillet_corner",
+        SketchEditOp::ChamferCorner { .. } => "chamfer_corner",
+    }
+}
+
+fn pid(id: usize) -> zylforge_kernel::sketch::PointId {
+    zylforge_kernel::sketch::PointId(id)
+}
+
+fn eid(id: usize) -> zylforge_kernel::sketch::EdgeId {
+    zylforge_kernel::sketch::EdgeId(id)
+}
+
+/// Apply one editing operation to the submitted sketch, then re-solve. The
+/// kernel is stateless per call: the caller re-submits the document it holds,
+/// the kernel mutates its copy, and the outcome names every changed entity so
+/// the caller can replay the SAME transformation.
+pub fn edit_sketch(input: SketchEditInput) -> Result<SketchEditOutput, String> {
+    let SketchEditInput { sketch, op } = input;
+    let op_name = op_name(&op).to_string();
+    let mut solver = SketchSolver::new(sketch.points, sketch.edges, sketch.constraints);
+    for circle in sketch.circles {
+        solver.add_circle(circle);
+    }
+    for arc in sketch.arcs {
+        solver.add_arc(arc);
+    }
+
+    // (dispatch implemented below — see `dispatch_edit`)
+    match dispatch_edit(&mut solver, op) {
+        Err(error) => {
+            Err(SketchEditRejection { op: op_name, error }.to_error_string())
+        }
+        Ok((deletion, creation)) => {
+            let result = solver.solve(sketch.max_iterations, sketch.tolerance);
+            let conflicts = solver.probe_all();
+            let max_residual = if result.max_residual.is_finite() {
+                result.max_residual
+            } else {
+                -1.0
+            };
+            let solve = SketchSolveOutput {
+                converged: result.converged,
+                iterations: result.iterations,
+                max_residual,
+                dof: result.dof,
+                status: to_wire_status(result.status),
+                rank: result.rank,
+                redundant_rows: result.redundant_rows,
+                unsatisfied_constraints: result.unsatisfied_constraints,
+                points: solver.points,
+                conflicts,
+            };
+            Ok(SketchEditOutput { deletion, creation, solve })
+        }
+    }
+}
+
+fn to_wire_status(
+    status: zylforge_kernel::sketch::SolverStatus,
+) -> SketchSolverStatus {
+    match status {
+        zylforge_kernel::sketch::SolverStatus::FullyConstrained => {
+            SketchSolverStatus::FullyConstrained
+        }
+        zylforge_kernel::sketch::SolverStatus::UnderConstrained { dof } => {
+            SketchSolverStatus::UnderConstrained { dof }
+        }
+        zylforge_kernel::sketch::SolverStatus::OverConstrained => {
+            SketchSolverStatus::OverConstrained
+        }
+        zylforge_kernel::sketch::SolverStatus::Conflicting => SketchSolverStatus::Conflicting,
+        zylforge_kernel::sketch::SolverStatus::NonConverged => SketchSolverStatus::NonConverged,
+        zylforge_kernel::sketch::SolverStatus::Indeterminate => SketchSolverStatus::Indeterminate,
+    }
+}
+
+/// The single dispatch from the wire operation to the kernel primitive.
+/// Kept in one match so "which op touches which primitive" has one home.
+fn dispatch_edit(
+    solver: &mut SketchSolver,
+    op: SketchEditOp,
+) -> Result<(Option<SketchDeletion>, Option<EditCreation>), SketchEditError> {
+    use zylforge_kernel::sketch::edit::EntityRef as E;
+    match op {
+        SketchEditOp::DeleteEntity { entity } => {
+            let r = solver.delete_entity(match entity {
+                E::Point(p) => EntityRef::Point(p),
+                E::Edge(e) => EntityRef::Edge(e),
+            })?;
+            Ok((Some(r), None))
+        }
+        SketchEditOp::MovePoint { point, x, y } => {
+            solver.move_point(pid(point), x, y)?;
+            Ok((None, None))
+        }
+        SketchEditOp::MoveLineEndpoint { edge, end, x, y } => {
+            solver.move_line_endpoint(eid(edge), end, x, y)?;
+            Ok((None, None))
+        }
+        SketchEditOp::ExtendToIntersection { edge, other } => {
+            solver.extend_line_to_intersection(eid(edge), eid(other))?;
+            Ok((None, None))
+        }
+        SketchEditOp::SplitLine { edge, t } => {
+            let (d, c) = solver.split_line(eid(edge), t)?;
+            Ok((Some(d), Some(c)))
+        }
+        SketchEditOp::OffsetLines { edges, distance } => {
+            let ids: Vec<_> = edges.into_iter().map(eid).collect();
+            let c = solver.offset_lines(&ids, distance)?;
+            Ok((None, Some(c)))
+        }
+        SketchEditOp::MirrorEntities { edges, axis } => {
+            let ids: Vec<_> = edges.into_iter().map(eid).collect();
+            let c = solver.mirror_entities(&ids, eid(axis))?;
+            Ok((None, Some(c)))
+        }
+        SketchEditOp::CopyEntities { edges, dx, dy } => {
+            let ids: Vec<_> = edges.into_iter().map(eid).collect();
+            let c = solver.copy_entities(&ids, dx, dy)?;
+            Ok((None, Some(c)))
+        }
+        SketchEditOp::TranslatePoints { points, dx, dy } => {
+            let ids: Vec<_> = points.into_iter().map(pid).collect();
+            solver.translate_points(&ids, dx, dy)?;
+            Ok((None, None))
+        }
+        SketchEditOp::RotatePoints { points, cx, cy, angle_deg } => {
+            let ids: Vec<_> = points.into_iter().map(pid).collect();
+            solver.rotate_points(&ids, cx, cy, angle_deg.to_radians())?;
+            Ok((None, None))
+        }
+        SketchEditOp::ScalePoints { points, cx, cy, factor } => {
+            let ids: Vec<_> = points.into_iter().map(pid).collect();
+            solver.scale_points(&ids, cx, cy, factor)?;
+            Ok((None, None))
+        }
+        SketchEditOp::PatternLinear { edges, count, dx, dy } => {
+            let ids: Vec<_> = edges.into_iter().map(eid).collect();
+            let c = solver.pattern_linear(&ids, count, dx, dy)?;
+            Ok((None, Some(c)))
+        }
+        SketchEditOp::PatternCircular { edges, count, cx, cy, angle_deg } => {
+            let ids: Vec<_> = edges.into_iter().map(eid).collect();
+            let c = solver.pattern_circular(&ids, count, cx, cy, angle_deg.to_radians())?;
+            Ok((None, Some(c)))
+        }
+        SketchEditOp::FilletCorner { edge_a, edge_b, radius } => {
+            let c = solver.fillet_corner(eid(edge_a), eid(edge_b), radius)?;
+            Ok((None, Some(c)))
+        }
+        SketchEditOp::ChamferCorner { edge_a, edge_b, first, second } => {
+            let c = solver.chamfer_corner(eid(edge_a), eid(edge_b), first, second)?;
+            Ok((None, Some(c)))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -772,6 +1024,117 @@ mod tests {
             "the probe must not expose DOF, which is D1.3 semantics: {json}"
         );
         assert!(!json.contains("under_constrained"), "and no solver status either: {json}");
+    }
+
+    // ── Wave D1.4: kernel-owned editing over IPC ────────────────────────────
+
+    fn edit_input(points: Vec<SketchPoint>, edges: Vec<SketchEdge>, op: SketchEditOp) -> SketchEditInput {
+        SketchEditInput {
+            sketch: SketchSolveInput {
+                points,
+                edges,
+                circles: vec![],
+                arcs: vec![],
+                constraints: vec![],
+                max_iterations: 500,
+                tolerance: 1e-6,
+            },
+            op,
+        }
+    }
+
+    /// A move over IPC is one round trip that mutates AND re-solves: the
+    /// response carries fresh diagnostics, never stale ones.
+    #[test]
+    fn move_point_over_ipc_returns_fresh_solve_evidence() {
+        let out = edit_sketch(edit_input(
+            vec![pt(0, 0.0, 0.0), pt(1, 30.0, 40.0)],
+            vec![SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) }],
+            SketchEditOp::MovePoint { point: 1, x: 35.0, y: 40.0 },
+        ))
+        .expect("edit returns");
+        assert!(out.deletion.is_none() && out.creation.is_none());
+        assert_eq!(out.solve.dof, 4, "a free line still has 4 DOF after the move");
+        let moved = out.solve.points.iter().find(|p| p.id == PointId(1)).unwrap();
+        assert_eq!((moved.x, moved.y), (35.0, 40.0));
+    }
+
+    /// A DELETION over IPC cascades and reports exactly what was removed.
+    #[test]
+    fn delete_entity_over_ipc_reports_the_full_cascade() {
+        let mut input = edit_input(
+            vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0)],
+            vec![SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) }],
+            SketchEditOp::DeleteEntity { entity: EntityRef::Edge(0) },
+        );
+        input.sketch.constraints = vec![
+            SketchConstraint::EdgeHorizontal(EdgeId(0)),
+            SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+        ];
+        let out = edit_sketch(input).expect("edit returns");
+        let d = out.deletion.expect("a deletion");
+        assert_eq!(d.removed_edges, vec![0]);
+        assert_eq!(d.removed_points, vec![0, 1]);
+        assert_eq!(d.removed_constraints, vec![0, 1]);
+        assert!(out.solve.conflicts.is_empty());
+    }
+
+    /// An OFFSET over IPC carries the created entities AND the linking
+    /// constraint, plus a fresh solve.
+    #[test]
+    fn offset_lines_over_ipc_carries_created_shape_and_link() {
+        let out = edit_sketch(edit_input(
+            vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0)],
+            vec![SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) }],
+            SketchEditOp::OffsetLines { edges: vec![0], distance: 3.0 },
+        ))
+        .expect("edit returns");
+        let c = out.creation.expect("a creation");
+        assert_eq!(c.created.len(), 1);
+        assert_eq!(c.created_constraints.len(), 1, "the Parallel link travels");
+        assert!(matches!(c.created_constraints[0], SketchConstraint::Parallel(EdgeId(0), _)));
+        assert_eq!(c.created_constraints.len(), 1);
+        assert!(out.solve.converged);
+    }
+
+    /// A fillet over IPC: created arc + two tangents + the explicit rebound.
+    #[test]
+    fn fillet_corner_over_ipc_returns_arc_tangents_and_rebound() {
+        let out = edit_sketch(edit_input(
+            vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 10.0, 10.0)],
+            vec![
+                SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) },
+                SketchEdge { id: EdgeId(1), start: PointId(1), end: PointId(2) },
+            ],
+            SketchEditOp::FilletCorner { edge_a: 0, edge_b: 1, radius: 2.0 },
+        ))
+        .expect("edit returns");
+        let c = out.creation.expect("a creation");
+        assert_eq!(c.created.len(), 1, "one arc");
+        assert_eq!(c.created_constraints.len(), 2, "two tangents");
+        assert_eq!(c.rebound_edges.len(), 1, "the second edge is rebound");
+        assert!(matches!(c.created[0], CreatedEdge::Arc { ccw: _, .. }));
+        // The solve over the fillet geometry converges.
+        assert!(out.solve.converged);
+    }
+
+    /// A REFUSED edit travels the typed rejection channel and names the op.
+    #[test]
+    fn a_refused_edit_travels_the_typed_rejection_channel() {
+        let err = edit_sketch(edit_input(
+            vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0)],
+            vec![SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) }],
+            SketchEditOp::DeleteEntity { entity: EntityRef::Point(0) },
+        ))
+        .unwrap_err();
+        let rejection = SketchEditRejection::from_error_string(&err).expect("typed rejection");
+        assert_eq!(rejection.op, "delete_entity");
+        assert_eq!(
+            rejection.error,
+            SketchEditError::DependentGeometry { point: 0, referenced_by_edges: vec![0] }
+        );
+        // And an unrelated transport error must NOT parse as a rejection.
+        assert!(SketchEditRejection::from_error_string("no shape loaded").is_none());
     }
 
     // ── Wave D1.3: the status taxonomy and set-level evidence over IPC ──────
