@@ -55,6 +55,13 @@ export default function SketchScreen() {
           setSolveStatus(
             `Kernel solve converged in ${result.iterations} iterations (residual: ${result.max_residual.toExponential(2)})`,
           );
+        } else if (result.max_residual < 0) {
+          // -1.0 is the documented NOT-COMPUTABLE sentinel for a non-finite
+          // residual (an `indeterminate` solve): never rendered as a number,
+          // because a number is exactly the verdict the kernel refused to give.
+          setSolveStatus(
+            `Kernel solve returned no verdict after ${result.iterations} iterations (residual not computable)`,
+          );
         } else {
           setSolveStatus(
             `Kernel solve did not converge after ${result.iterations} iterations (residual: ${result.max_residual.toExponential(2)})`,

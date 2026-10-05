@@ -234,12 +234,23 @@ export type SketchSolveRequest = {
   tolerance?: number;
 };
 
-/** Solver-state classification from the kernel's Jacobian-rank diagnostics. */
+/**
+ * Solver-state classification from the kernel's Jacobian-rank diagnostics.
+ *
+ * Wave D1.3 taxonomy — the states are deliberately NOT collapsible:
+ * REDUNDANT ≠ CONFLICTING, SOLVER FAILURE ≠ OVER-CONSTRAINED, and
+ * NO EVIDENCE ≠ FULLY CONSTRAINED. The kernel owns every verdict here; the
+ * frontend only renders it.
+ */
 export type SketchSolverStatus =
   | { status: "fully_constrained" }
   | { status: "under_constrained"; dof: number }
   | { status: "over_constrained" }
-  | { status: "conflicting" };
+  | { status: "conflicting" }
+  /** Iterations exhausted while the solver was still progressing — a solver failure, not a property of the constraints. */
+  | { status: "non_converged" }
+  /** Non-finite geometry/residuals: no mathematical verdict is possible. */
+  | { status: "indeterminate" };
 
 /** Result from the kernel sketch solver. */
 export type SketchSolveResult = {
@@ -249,6 +260,23 @@ export type SketchSolveResult = {
   /** Remaining degrees of freedom at the solution — Jacobian rank evidence, not constraint counting. */
   dof: number;
   status: SketchSolverStatus;
+  /**
+   * Wave D1.3 / SKETCH-039: Jacobian rank over the FREE variables at the exit
+   * point. Optional so pre-D1.3 payloads stay typed — absent means no
+   * evidence, which is NOT the same as zero.
+   */
+  rank?: number;
+  /**
+   * Wave D1.3 / SKETCH-040: dependent-equation count (REDUNDANT evidence).
+   * Optional so pre-D1.3 payloads stay typed; absent means no evidence.
+   */
+  redundant_rows?: number;
+  /**
+   * Wave D1.3 / SKETCH-041 remainder: authored indices of constraints
+   * unsatisfied at the exit point. Optional so pre-D1.3 payloads stay typed;
+   * absent means no evidence.
+   */
+  unsatisfied_constraints?: number[];
   /** Updated point positions after solving (same order as input). */
   points: SketchSolverPoint[];
   /**
@@ -309,6 +337,21 @@ export type KernelSketchDiagnostics = {
    * must read this through `kernelConflictSummary` rather than assuming.
    */
   conflicts?: SketchConflict[];
+  /**
+   * Wave D1.3 / SKETCH-039: Jacobian rank over the free variables. Optional;
+   * absent means no evidence, which is NOT the same as zero.
+   */
+  rank?: number;
+  /**
+   * Wave D1.3 / SKETCH-040: dependent-equation count (redundancy evidence).
+   * Optional; absent means no evidence.
+   */
+  redundant_rows?: number;
+  /**
+   * Wave D1.3 / SKETCH-041 remainder: authored indices of constraints
+   * unsatisfied at the exit point. Optional; absent means no evidence.
+   */
+  unsatisfied_constraints?: number[];
 };
 
 /**
@@ -343,6 +386,9 @@ export function kernelConflictSummary(kd: KernelSketchDiagnostics): string | nul
 /**
  * The display label for kernel evidence. Unsupported geometry demotes the
  * verdict: a solve over a subset is not a verification of the whole sketch.
+ *
+ * Wave D1.3: ANY status the frontend does not recognise falls through to
+ * INDETERMINATE. NO EVIDENCE is never rendered as FULLY CONSTRAINED.
  */
 export function kernelStatusLabel(kd: KernelSketchDiagnostics): string {
   if (kd.unsupported.length > 0) {
@@ -357,18 +403,45 @@ export function kernelStatusLabel(kd: KernelSketchDiagnostics): string {
       return "OVER CONSTRAINED";
     case "conflicting":
       return "CONFLICTING CONSTRAINTS";
+    case "non_converged":
+      return "SOLVER DID NOT CONVERGE";
+    case "indeterminate":
+      return "INDETERMINATE — NO KERNEL VERDICT";
+    default:
+      // An unrecognised status is missing evidence by definition. Rendering
+      // it as anything affirmative would fabricate a verdict the kernel
+      // never gave.
+      return "INDETERMINATE — NO KERNEL VERDICT";
   }
 }
 
 /** One-line plain summary for the status bar, from real IPC evidence only. */
 export function kernelStatusDetail(kd: KernelSketchDiagnostics): string {
-  const verdict = kd.converged
-    ? `converged in ${kd.iterations} iterations (residual ${kd.max_residual.toExponential(2)})`
-    : `did not converge after ${kd.iterations} iterations (residual ${kd.max_residual.toExponential(2)})`;
+  // -1.0 is the documented NOT-COMPUTABLE sentinel for a non-finite residual
+  // (an `indeterminate` solve); JSON cannot carry NaN.
+  const verdict = !kd.converged && kd.status.status === "indeterminate"
+    ? "no verdict possible: the residual is not computable"
+    : kd.converged
+      ? `converged in ${kd.iterations} iterations (residual ${kd.max_residual.toExponential(2)})`
+      : `did not converge after ${kd.iterations} iterations (residual ${kd.max_residual.toExponential(2)})`;
   const unsupported = kd.unsupported.length > 0
     ? `; ${kd.unsupported.length} unsupported entity(ies) excluded from the solve`
     : "";
-  return `${verdict}${unsupported}`;
+  // Set-level evidence (Wave D1.3 / SKETCH-041 remainder): unsatisfied
+  // constraints with NO pairwise cause means the inconsistency involves the
+  // set. Never rendered as a health claim, and never as a single guilty pair.
+  const pairwise = kd.conflicts
+    ? kd.conflicts.filter((c) => c.kind !== "duplicate")
+    : undefined;
+  const setLevel =
+    kd.unsatisfied_constraints && kd.unsatisfied_constraints.length > 0 && pairwise && pairwise.length === 0
+      ? `; jointly unsatisfied: ${kd.unsatisfied_constraints.map((i) => `#${i}`).join(", ")} (no pairwise cause)`
+      : "";
+  const redundancy =
+    kd.redundant_rows && kd.redundant_rows > 0
+      ? `; ${kd.redundant_rows} redundant constraint row(s)`
+      : "";
+  return `${verdict}${unsupported}${redundancy}${setLevel}`;
 }
 
 /**

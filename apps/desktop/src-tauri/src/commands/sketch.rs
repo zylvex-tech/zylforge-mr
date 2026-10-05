@@ -36,11 +36,32 @@ fn default_tolerance() -> f64 {
 pub struct SketchSolveOutput {
     pub converged: bool,
     pub iterations: usize,
+    /// Max |residual| at the exit point. `-1.0` means the residual is NOT
+    /// COMPUTABLE (the kernel reported a non-finite residual on an
+    /// `indeterminate` solve): JSON cannot carry NaN, and a silent `null`
+    /// would crash numeric rendering, so the sentinel is explicit and
+    /// documented. Never treat `-1.0` as a residual value.
     pub max_residual: f64,
     /// Remaining degrees of freedom at the solution (Jacobian rank evidence).
+    /// Includes rigid-body/gauge freedoms; carries no evidence when the
+    /// status is `indeterminate`.
     pub dof: i64,
-    /// Solver-state classification: under/fully/over-constrained or conflicting.
+    /// Solver-state classification: under/fully/over-constrained, conflicting,
+    /// non-converged (solver failure), or indeterminate (no verdict possible).
     pub status: SketchSolverStatus,
+    /// Wave D1.3 / SKETCH-039: Jacobian rank over the FREE variables at the
+    /// exit point. `dof = free − rank` is built from this.
+    pub rank: usize,
+    /// Wave D1.3 / SKETCH-040: how many equations are DEPENDENT on the others
+    /// (active rows minus the rank over all columns). Redundancy is evidence
+    /// attached to a status, never a status of its own; REDUNDANT is not
+    /// CONFLICTING.
+    pub redundant_rows: usize,
+    /// Wave D1.3 / SKETCH-041 remainder: constraints (authored indices) whose
+    /// residual exceeds the tolerance at the exit point. Non-empty alongside
+    /// an empty pairwise `conflicts` list means the inconsistency involves
+    /// the SET; no single pair is to blame and minimality is not claimed.
+    pub unsatisfied_constraints: Vec<usize>,
     /// Updated point positions after solving (same order as input).
     pub points: Vec<SketchPoint>,
     /// Provable conflict/redundancy pairs found in the submitted constraint set
@@ -146,6 +167,11 @@ fn reject_invalid_d12_constraints(solver: &SketchSolver) -> Result<(), String> {
 /// the frontend reads is `{ "status": "under_constrained", "dof": 3 }`.
 // `PartialEq`/`Eq` are added in D1.2 so a caller can assert the solver status
 // against a named conflict without string-matching the JSON.
+//
+// Wave D1.3 adds `NonConverged` (solver failure — never read as a property of
+// the constraints) and `Indeterminate` (no verdict possible — never read as
+// health). The classification semantics live on the kernel's `SolverStatus`;
+// this mirror must stay a faithful rename.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum SketchSolverStatus {
@@ -153,6 +179,8 @@ pub enum SketchSolverStatus {
     UnderConstrained { dof: i64 },
     OverConstrained,
     Conflicting,
+    NonConverged,
+    Indeterminate,
 }
 
 /// Solve a sketch constraint system and return converged point positions.
@@ -180,10 +208,20 @@ pub fn solve_sketch(input: SketchSolveInput) -> Result<SketchSolveOutput, String
     // from an opaque `conflicting` status.
     let conflicts = solver.probe_all();
 
+    // JSON cannot carry NaN/∞: serde_json emits `null`, which would crash the
+    // frontend's numeric rendering. `-1.0` is the documented NOT-COMPUTABLE
+    // sentinel; a residual is a max of absolute values and can never be
+    // negative, so the marker is unambiguous.
+    let max_residual = if result.max_residual.is_finite() {
+        result.max_residual
+    } else {
+        -1.0
+    };
+
     Ok(SketchSolveOutput {
         converged: result.converged,
         iterations: result.iterations,
-        max_residual: result.max_residual,
+        max_residual,
         dof: result.dof,
         status: match result.status {
             zylforge_kernel::sketch::SolverStatus::FullyConstrained => {
@@ -196,7 +234,16 @@ pub fn solve_sketch(input: SketchSolveInput) -> Result<SketchSolveOutput, String
                 SketchSolverStatus::OverConstrained
             }
             zylforge_kernel::sketch::SolverStatus::Conflicting => SketchSolverStatus::Conflicting,
+            zylforge_kernel::sketch::SolverStatus::NonConverged => {
+                SketchSolverStatus::NonConverged
+            }
+            zylforge_kernel::sketch::SolverStatus::Indeterminate => {
+                SketchSolverStatus::Indeterminate
+            }
         },
+        rank: result.rank,
+        redundant_rows: result.redundant_rows,
+        unsatisfied_constraints: result.unsatisfied_constraints,
         points: solver.points,
         conflicts,
     })
@@ -725,5 +772,184 @@ mod tests {
             "the probe must not expose DOF, which is D1.3 semantics: {json}"
         );
         assert!(!json.contains("under_constrained"), "and no solver status either: {json}");
+    }
+
+    // ── Wave D1.3: the status taxonomy and set-level evidence over IPC ──────
+
+    fn plain_input(points: Vec<SketchPoint>, constraints: Vec<SketchConstraint>) -> SketchSolveInput {
+        SketchSolveInput {
+            points,
+            edges: vec![],
+            circles: vec![],
+            arcs: vec![],
+            constraints,
+            max_iterations: 500,
+            tolerance: 1e-6,
+        }
+    }
+
+    /// All six statuses survive a serde round trip over the wire — the
+    /// frontend's status union is only as trustworthy as this boundary.
+    #[test]
+    fn all_six_solver_statuses_round_trip_through_the_ipc_boundary() {
+        let cases = vec![
+            SketchSolverStatus::FullyConstrained,
+            SketchSolverStatus::UnderConstrained { dof: 4 },
+            SketchSolverStatus::OverConstrained,
+            SketchSolverStatus::Conflicting,
+            SketchSolverStatus::NonConverged,
+            SketchSolverStatus::Indeterminate,
+        ];
+        for status in cases {
+            let json = serde_json::to_string(&status).expect("serializes");
+            let back: SketchSolverStatus = serde_json::from_str(&json).expect("deserializes");
+            assert_eq!(back, status, "round trip failed for {json}");
+        }
+        assert_eq!(
+            serde_json::to_string(&SketchSolverStatus::NonConverged).unwrap(),
+            r#"{"status":"non_converged"}"#,
+            "the wire tag the frontend maps must stay stable"
+        );
+        assert_eq!(
+            serde_json::to_string(&SketchSolverStatus::Indeterminate).unwrap(),
+            r#"{"status":"indeterminate"}"#
+        );
+    }
+
+    /// The D1.3 evidence fields travel with every solve, populated even on the
+    /// happy path (an empty sketch): absence would read as "no evidence".
+    #[test]
+    fn the_solve_output_always_carries_rank_redundancy_and_set_evidence() {
+        let out = solve_sketch(plain_input(vec![pt(0, 0.0, 0.0), pt(1, 30.0, 40.0)], vec![]))
+            .expect("solve returns");
+        assert_eq!(out.status, SketchSolverStatus::UnderConstrained { dof: 4 });
+        assert_eq!(out.rank, 0);
+        assert_eq!(out.redundant_rows, 0);
+        assert!(out.unsatisfied_constraints.is_empty());
+
+        let json = serde_json::to_string(&out).expect("serializes");
+        for field in ["rank", "redundant_rows", "unsatisfied_constraints"] {
+            assert!(
+                json.contains(field),
+                "{field} must always be present in the wire shape: {json}"
+            );
+        }
+    }
+
+    /// OVER-CONSTRAINED over IPC: a `Distance` between two PINNED points that
+    /// the pinned geometry violates is unsatisfiable BY STRUCTURE. Before D1.3
+    /// this surfaced as a generic `conflicting`; now the cause is named.
+    #[test]
+    fn an_unreconcilable_distance_between_pinned_points_is_over_constrained_over_ipc() {
+        let out = solve_sketch(plain_input(
+            vec![pt(0, 0.0, 0.0), pt(1, 5.0, 0.0)],
+            vec![
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::FixPoint(PointId(1), 5.0, 0.0),
+                SketchConstraint::Distance(PointId(0), PointId(1), 7.0),
+            ],
+        ))
+        .expect("solve returns");
+        assert!(!out.converged);
+        assert_eq!(out.status, SketchSolverStatus::OverConstrained);
+        assert_eq!(out.unsatisfied_constraints, vec![2]);
+    }
+
+    /// SOLVER FAILURE is its own state over IPC: exhausted iterations while
+    /// still progressing must reach the frontend as `non_converged`, never as
+    /// `conflicting` or `over_constrained`.
+    #[test]
+    fn exhausted_iterations_while_progressing_is_non_converged_over_ipc() {
+        let input = SketchSolveInput {
+            max_iterations: 1,
+            tolerance: 1e-15,
+            ..plain_input(
+                vec![pt(0, 0.0, 0.0), pt(1, 1000.0, 1000.0)],
+                vec![
+                    SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                    SketchConstraint::Distance(PointId(0), PointId(1), 50.0),
+                ],
+            )
+        };
+        let out = solve_sketch(input).expect("solve returns");
+        assert!(!out.converged);
+        assert_eq!(out.status, SketchSolverStatus::NonConverged);
+    }
+
+    /// NON-FINITE input is `indeterminate` over IPC, never a manufactured
+    /// verdict, and the non-computable residual travels as the documented
+    /// `-1.0` sentinel rather than a JSON-breaking NaN.
+    #[test]
+    fn non_finite_geometry_is_indeterminate_over_ipc_with_a_residual_sentinel() {
+        let out = solve_sketch(plain_input(
+            vec![pt(0, 0.0, 0.0), pt(1, f64::NAN, 0.0)],
+            vec![SketchConstraint::FixPoint(PointId(0), 0.0, 0.0)],
+        ))
+        .expect("solve returns");
+        assert_eq!(out.status, SketchSolverStatus::Indeterminate);
+        assert_eq!(out.max_residual, -1.0, "NaN must become the sentinel, not null");
+        let json = serde_json::to_string(&out).expect("serializes");
+        assert!(
+            !json.contains("NaN"),
+            "the wire must never carry a NaN: {json}"
+        );
+    }
+
+    /// The SKETCH-041 remainder over IPC: the triangle-inequality triple is
+    /// pairwise-clean (the probe names no pair) yet jointly impossible, and
+    /// the solve reports the unsatisfied SET.
+    #[test]
+    fn a_set_level_inconsistency_reports_its_unsatisfied_set_over_ipc() {
+        let out = solve_sketch(plain_input(
+            vec![pt(0, 0.0, 0.0), pt(1, 6.0, 1.0), pt(2, 12.0, 0.0)],
+            vec![
+                SketchConstraint::Distance(PointId(0), PointId(1), 10.0),
+                SketchConstraint::Distance(PointId(1), PointId(2), 10.0),
+                SketchConstraint::Distance(PointId(0), PointId(2), 30.0),
+            ],
+        ))
+        .expect("solve returns");
+        assert!(!out.converged);
+        assert_eq!(out.status, SketchSolverStatus::Conflicting);
+        assert!(
+            out.conflicts.is_empty(),
+            "no PAIR may be blamed for a set-level inconsistency: {:?}",
+            out.conflicts
+        );
+        assert!(
+            out.unsatisfied_constraints.len() >= 2,
+            "the SET is the evidence: {:?}",
+            out.unsatisfied_constraints
+        );
+    }
+
+    /// REDUNDANT is not CONFLICTING over IPC: a duplicate constraint on a
+    /// fully constrained sketch stays converged and fully constrained with
+    /// the redundancy VISIBLE in `redundant_rows`.
+    #[test]
+    fn a_redundant_duplicate_stays_fully_constrained_with_visible_evidence_over_ipc() {
+        // Both points pinned + the same distance stated twice: the duplicate
+        // is one dependent equation on a converged, fully determined sketch.
+        let out = solve_sketch(plain_input(
+            vec![pt(0, 0.0, 0.0), pt(1, 5.0, 0.0)],
+            vec![
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::FixPoint(PointId(1), 5.0, 0.0),
+                SketchConstraint::Distance(PointId(0), PointId(1), 5.0),
+                SketchConstraint::Distance(PointId(1), PointId(0), 5.0),
+            ],
+        ))
+        .expect("solve returns");
+        assert!(out.converged);
+        assert_eq!(out.status, SketchSolverStatus::FullyConstrained);
+        assert_eq!(out.dof, 0);
+        assert_eq!(
+            out.redundant_rows, 1,
+            "the second distance is one dependent equation"
+        );
+        assert!(
+            out.unsatisfied_constraints.is_empty(),
+            "nothing is unsatisfied on a consistent redundant solve"
+        );
     }
 }

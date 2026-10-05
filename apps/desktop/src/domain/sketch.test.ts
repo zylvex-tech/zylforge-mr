@@ -3,6 +3,7 @@ import {
   canvasDocToSolveRequest,
   kernelConflictSummary,
   kernelStatusLabel,
+  kernelStatusDetail,
   parseConstraintRejection,
   CONSTRAINT_REJECTED_PREFIX,
   SketchSolveRequest,
@@ -804,5 +805,124 @@ describe("D1.2 conflict evidence on the kernel diagnostics", () => {
     // Absent field means the backend reported nothing, which is not "found
     // nothing" — the distinction a caller must be able to make.
     expect(kernelConflictSummary(base)).toBeNull();
+  });
+});
+
+// ── Wave D1.3: status taxonomy, set-level evidence, indeterminate rules ────
+
+describe("D1.3 solver status rendering", () => {
+  const base: KernelSketchDiagnostics = {
+    converged: true,
+    dof: 0,
+    status: { status: "fully_constrained" },
+    iterations: 3,
+    max_residual: 1e-12,
+    unsupported: [],
+  };
+
+  it("labels solver failure as its own state, never as over-constrained or conflicting", () => {
+    // SOLVER FAILURE ≠ OVER-CONSTRAINED, at the rendering layer.
+    expect(
+      kernelStatusLabel({
+        ...base,
+        converged: false,
+        status: { status: "non_converged" },
+      }),
+    ).toBe("SOLVER DID NOT CONVERGE");
+  });
+
+  it("labels indeterminate as no-verdict, never as a health claim", () => {
+    // NO EVIDENCE ≠ FULLY CONSTRAINED, at the rendering layer.
+    expect(
+      kernelStatusLabel({
+        ...base,
+        converged: false,
+        status: { status: "indeterminate" },
+      }),
+    ).toBe("INDETERMINATE — NO KERNEL VERDICT");
+  });
+
+  it("renders an UNRECOGNISED status as indeterminate rather than inventing a verdict", () => {
+    // A future/pre-D1.3 backend could send a status this build does not know.
+    // The switch must fall through to indeterminate, not to a default verdict.
+    const alien = {
+      ...base,
+      converged: false,
+      status: { status: "something_from_the_future" },
+    } as unknown as KernelSketchDiagnostics;
+    expect(kernelStatusLabel(alien)).toBe("INDETERMINATE — NO KERNEL VERDICT");
+  });
+
+  it("never renders the residual sentinel as a number", () => {
+    // -1.0 is the documented NOT-COMPUTABLE marker for a non-finite residual;
+    // a number is exactly the verdict the kernel refused to give.
+    const detail = kernelStatusDetail({
+      ...base,
+      converged: false,
+      iterations: 7,
+      max_residual: -1.0,
+      status: { status: "indeterminate" },
+    });
+    expect(detail).toBe("no verdict possible: the residual is not computable");
+    expect(detail).not.toContain("-1");
+  });
+
+  it("renders set-level evidence only when no pairwise cause exists", () => {
+    // SKETCH-041 remainder: unsatisfied constraints with an EMPTY pairwise
+    // list means the inconsistency involves the set. The detail must name the
+    // set and refuse to blame a pair.
+    const setLevel: KernelSketchDiagnostics = {
+      ...base,
+      converged: false,
+      status: { status: "conflicting" },
+      unsatisfied_constraints: [0, 1, 2],
+      conflicts: [],
+    };
+    expect(kernelStatusDetail(setLevel)).toContain("jointly unsatisfied: #0, #1, #2");
+    expect(kernelStatusDetail(setLevel)).toContain("no pairwise cause");
+
+    // With a pairwise cause, the set line would double-blame: it must not
+    // render — the pairwise summary already names the pair.
+    const pairwise: KernelSketchDiagnostics = {
+      ...setLevel,
+      conflicts: [
+        {
+          existing: 0,
+          candidate: 1,
+          kind: "conflicting_dimension",
+          existing_type: "distance",
+          candidate_type: "distance",
+        },
+      ],
+    };
+    expect(kernelStatusDetail(pairwise)).not.toContain("jointly unsatisfied");
+  });
+
+  it("renders redundancy evidence without ever calling it a conflict", () => {
+    // REDUNDANT ≠ CONFLICTING, at the rendering layer.
+    const redundant: KernelSketchDiagnostics = {
+      ...base,
+      redundant_rows: 2,
+      conflicts: [
+        {
+          existing: 0,
+          candidate: 3,
+          kind: "duplicate",
+          existing_type: "edge_horizontal",
+          candidate_type: "edge_horizontal",
+        },
+      ],
+    };
+    const detail = kernelStatusDetail(redundant);
+    expect(detail).toContain("2 redundant constraint row(s)");
+    expect(kernelStatusLabel(redundant)).toBe("FULLY CONSTRAINED");
+  });
+
+  it("says nothing about redundancy or sets when there is no evidence", () => {
+    // Absent fields are pre-D1.3 payloads: absence is NO EVIDENCE, and the
+    // detail must not print zeros that look like findings.
+    const detail = kernelStatusDetail(base);
+    expect(detail).not.toContain("redundant");
+    expect(detail).not.toContain("jointly unsatisfied");
   });
 });
