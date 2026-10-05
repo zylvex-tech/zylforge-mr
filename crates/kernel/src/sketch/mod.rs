@@ -8,6 +8,8 @@
 //! geometry and applies constraints, and the solver adjusts point positions to
 //! satisfy all constraints simultaneously.
 
+pub mod edit;
+
 use serde::{Deserialize, Serialize};
 
 /// A unique identifier for a point in the sketch.
