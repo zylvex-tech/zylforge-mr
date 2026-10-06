@@ -330,4 +330,28 @@ describe("D1.4 closure — canvas gestures reach the kernel editing primitives",
     // ONE transaction for the whole multi-delete.
     expect(screen.getByTestId("sketch-undo").hasAttribute("disabled")).toBe(false);
   });
+
+  it("keeps the creation controls reachable: toolbar + actions render inside a STICKY control surface", () => {
+    // Regression: the D1.4 owner manual gate was blocked when the tall sketch
+    // page scrolled its toolbar above the fold. The toolbar row and the
+    // selection actions row must live in one sticky container so the
+    // creation/editing controls can never be scrolled out of reach.
+    renderCanvas(cornerDoc(), vi.fn(async (d: SketchDocument) => solvedDoc(d)));
+    const surface = screen.getByTestId("sketch-control-surface");
+    expect(surface.style.position).toBe("sticky");
+    expect(surface.style.top).toBe("0px");
+    // BOTH critical rows are inside it.
+    expect(surface.querySelector('button[title="Rectangle"]')).toBeTruthy();
+    expect(screen.getByTestId("action-pattern-linear")).toBeTruthy();
+    expect(screen.getByTestId("action-offset")).toBeTruthy();
+  });
+
+  it("wraps the toolbar instead of clipping it on narrow windows", () => {
+    // The second half of the same blocker: a non-wrapping tool row overflows
+    // horizontally on a narrow window, pushing buttons off-screen to the right.
+    renderCanvas(cornerDoc(), vi.fn(async (d: SketchDocument) => solvedDoc(d)));
+    const surface = screen.getByTestId("sketch-control-surface");
+    const toolbar = surface.querySelector("div") as HTMLDivElement;
+    expect(toolbar.style.flexWrap).toBe("wrap");
+  });
 });

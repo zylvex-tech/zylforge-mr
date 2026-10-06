@@ -2138,8 +2138,25 @@ export function SketchCanvas({
       onKeyDown={handleKeyDown}
       data-testid="sketch-canvas-root"
     >
+      {/* Sticky control surface: the tool row and the selection actions row
+          stay visible no matter how far the (tall) sketch page is scrolled.
+          D1.4 manual-gate blocker: on a short window the route content is
+          taller than the shell, and the toolbar scrolled above the fold with
+          no way back — the creation controls existed but were unreachable. */}
+      <div
+        style={{
+          position: "sticky",
+          top: 0,
+          zIndex: 10,
+          background: "#0a0f14",
+          display: "flex",
+          flexDirection: "column",
+          gap: 4,
+        }}
+        data-testid="sketch-control-surface"
+      >
       {/* Toolbar */}
-      <div style={{ display: "flex", gap: 4, padding: "4px 0" }}>
+      <div style={{ display: "flex", gap: 4, padding: "4px 0", flexWrap: "wrap" }}>
         {tools.map((t) => (
           <button
             key={t.id}
@@ -2300,6 +2317,7 @@ export function SketchCanvas({
         <button onClick={handlePatternCircular} style={actionStyle(hasSelection)} title="Circular pattern of the selection: count instances about the selection centroid at angle° steps, every instance point LINKED to its seed" data-testid="action-pattern-circular">
           Circ Pattern
         </button>
+      </div>
       </div>
 
       {/* Canvas */}

@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Outlet, Link, useNavigate } from "react-router-dom";
+import ScrollTopOnRouteChange from "./ScrollTopOnRouteChange";
 import { invoke } from "@tauri-apps/api/core";
 import MainNavigation from "./MainNavigation";
 import ProjectSwitcher from "./ProjectSwitcher";
@@ -154,6 +155,11 @@ function ApplicationShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [navigate]);
 
+  // The routed content scrolls HERE (`.shell-content` is the persistent
+  // overflow container); ScrollTopOnRouteChange keeps navigation from
+  // inheriting the previous route's scroll offset (D1.4 manual-gate blocker).
+  const shellContentRef = useRef<HTMLDivElement | null>(null);
+
   return (
     <div className={`application-shell ${aiSidebarCollapsed ? "ai-sidebar-is-collapsed" : ""}`}>
       <header className="shell-header">
@@ -229,7 +235,8 @@ function ApplicationShell() {
         </div>
       </header>
 
-      <div className="shell-content">
+      <div className="shell-content" ref={shellContentRef}>
+        <ScrollTopOnRouteChange targetRef={shellContentRef} />
         <ErrorBoundary label="This screen">
           <Outlet />
         </ErrorBoundary>
