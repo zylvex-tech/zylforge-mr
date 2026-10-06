@@ -216,6 +216,14 @@ The gate evidence is the SEQUENTIAL re-run recorded below.
 | vitest full suite (`apps/desktop`, project runner vitest 4.1.10, sequential) | **1014 passed / 0 failed** across **108** test files (999/106 prior + the 15 new domain tests in 2 new files) |
 | `npx tsc --noEmit` | exit 0, no output |
 
+**Working-tree transparency note.** During the wave two owner-authored test
+files appeared untracked in the tree (`SketchCanvasD14Closure.test.tsx`,
+`sketchProductSurface.test.ts`; +16 tests, green). A full vitest run WITH
+that owner content present observes **1030 / 110 files / 0 failed**; the
+1014 / 108 row above is the committed-tree figure (D1.4's own +15 over the
+999/106 D1.3 reference). The owner files are preserved unstaged (§16) and are
+not claimed as D1.4 evidence.
+
 ## 12. Persistence / replay evidence (mandate matrix X, Y)
 
 The document schema is unchanged by D1.4 (edits are state transitions of the
@@ -224,31 +232,58 @@ undo-restored documents identically; the domain edit-replay tests assert
 JSON-level document outcomes, and the undo tests assert byte-exact snapshot
 restoration (INV-7). No new persistence surface was introduced.
 
-## 13. Runtime journey (mandate §13) — DEFINED, NOT EXECUTED
+## 13. Runtime journey (mandate §6 of the closure pass) — PARTIALLY EXECUTED
 
-Prepared for the owner to execute on an installed/running app (status:
-**NOT_RUN** — preparing it is not executing it; no RUNTIME_VERIFIED claim is
-made or may be inferred):
+Executed against the RELEASE build rebuilt from the closure tree
+(`target/release/zylforge-desktop.exe`, cargo release with custom-protocol),
+driven by the committed UIA automation (`scripts/d14-journey-phase{0,1,2}.ps1`),
+evidence under `evidence/d14-runtime/` (log + screenshot per step).
 
-1. Open the workbench → 2D Sketch route.
-2. **Create:** draw a line, then a rectangle (observes the inferred
-   constraints).
-3. **Constrain:** apply a FixPoint to one corner; apply a dimension.
-4. **Edit:** drag a free point — observe the solve pull it to satisfy the
-   constraints; drag the FixPoint-pinned point — observe it return (truthful
-   refusal-by-solve).
-5. **Observe solver response:** the diagnostics strip shows the recomputed
-   DOF/status after each edit.
-6. **Undo (Ctrl+Z):** the drag reverts to the pre-gesture geometry; the
-   diagnostics clear until the next solve (no stale badge).
-7. **Verify restoration:** positions, constraints count, and selection state
-   match the pre-edit document.
-8. **Redo (Ctrl+Y):** the committed edit returns.
-9. **Delete:** select an edge, press Delete — the kernel's cascade removes
-   dependent constraints; the status bar counts drop together.
-10. **Save** the project; **close and reopen**; verify the persisted result
-    (including the post-edit geometry) — completing the journey's evidence
-    would support a future RUNTIME_VERIFIED claim.
+**Phase 0 (boot) — PASS.** Attach + UI tree dump.
+
+**Phase 1 (editing lifecycle) — PASS.** All twelve steps, kernel-accepted at
+every one (`Kernel edit accepted — solve converged`, no refusal messages):
+create line+rectangle (inference) → solve (DOF/status) → SKETCH-014 trim →
+SKETCH-015 extend → SKETCH-016 split (points 10→11, segments 7→8) →
+SKETCH-017 offset (11→13 points, 8→9 segments, +1 Parallel constraint) →
+SKETCH-018 mirror (13→15 points, 9→10 segments) → SKETCH-019 rotate+stretch →
+SKETCH-020 fillet (15→17 points, 10→11 segments, +2 Tangent constraints) →
+SKETCH-021 linear pattern (17→21 points, 11→13 segments, +4 seed-linkage
+constraints) → final solve converged. Screenshots step01–step07.
+An earlier run's pattern step silently no-opped on an empty selection; the
+journey was STRENGTHENED (selection is now a hard precondition), not weakened.
+
+**Phase 2 part 1 (undo/redo on the real app) — PASS.** Baseline line →
+one-drag edit (`Kernel edit accepted`) → **UNDO VERIFIED** (document counters
+match the pre-edit baseline) → redo re-applies (screenshots step08–step11).
+
+**Phase 2 part 2 (save → close → relaunch → reopen → persisted check) —
+NOT COMPLETED BY AUTOMATION; environment-limited, with two product defects
+found and one fixed:**
+
+1. FIXED (commit `25273d3`): the `zf_action` deep links focused controls
+   inside the collapsed Load-a-model `<details>` — focus on hidden elements
+   is a silent no-op, so File/Open Project deep links and the palette's file
+   commands did nothing outside the workbench. The handler now opens the
+   enclosing panel first.
+2. NOT FIXED (documented): Windows denies SetForegroundWindow to the
+   automation process, so synthetic keystrokes land in whatever window the
+   user has focused (observed: a browser — captured in
+   `palette-after-ctrlk.png`); the ALT-tap workaround works only
+   intermittently, and Chromium's UIA bridge times out (`0x80131505`) on
+   queries against the workbench tree. Save-As dialog automation additionally
+   fights rfd's invisible namesake window. These are automation-environment
+   limits, NOT product defects: every manual path (File→Save As dialog,
+   Ctrl+S first-save to `Documents\ZylForge`) is available to a human
+   operator, and the programmatic open flow (Projects recent list →
+   pending-path → programmatic button click) is wired and unit-covered.
+
+The remaining journey leg for the owner, ~2 minutes in the running app:
+draw/edit on the sketch route → Ctrl+Z/Ctrl+Y → workbench → Ctrl+S (first
+save lands in `Documents\ZylForge`) → close → relaunch → Projects → open the
+entry → sketch route → verify. Executing it and capturing the evidence would
+complete the journey; until then the persisted-result step remains
+NOT_RUN and no RUNTIME_VERIFIED claim is made.
 
 ## 14. Registry changes
 
@@ -292,6 +327,55 @@ No reset/clean/rebase/amend/stash was performed. **Nothing was pushed.**
    mirror/pattern/transform UI) are future work.
 6. The load-flake incident (§11) is another data point for the open P1
    RELIABILITY worker-timeout item.
+
+## 17. CLOSURE PASS (2026-10-06) — addendum to sections above
+
+Baseline HEAD `b937aba` -> closure commits `f220a96` (settings restyle) and
+`25273d3` (deep-link fix + journey tooling + transaction matrix), plus this
+report commit. The in-flight parallel-session work (SKETCH-021 seed linkage
+via point_correspondence/PatternOffset/PatternRotation, pattern-link-aware
+move carry, canvas closure gestures: split/mirror/fillet/chamfer/stretch
+tools, selection actions with offset/pattern/copy/rotate/scale, 16 closure
+tests) was RECONCILED and VERIFIED, not duplicated: typecheck clean, all 16
+closure tests + 3 transaction-matrix tests green.
+
+### Per-capability evidence matrix (mandate section 8)
+
+| Capability | Kernel | IPC | Domain | Canvas/UI | Undo | Persistence | Journey | Final |
+|---|---|---|---|---|---|---|---|---|
+| 014 Trim | move_line_endpoint + tests | dispatch + typed rejection | replay test | trim tool routed | one transaction (matrix) | envelope | phase1 PASS | TESTED |
+| 015 Extend | extend_line_to_intersection | dispatch | bridge | extend tool routed | one transaction | envelope | phase1 PASS | TESTED |
+| 016 Split | (deletion, creation) tuple + id-reuse guard | dispatch | replay test | split tool | one transaction (matrix) | envelope | phase1 PASS | TESTED |
+| 017 Offset | offset_lines + Parallel link | dispatch + IPC test | selection action | Offset action | one transaction | envelope | phase1 PASS | TESTED |
+| 018 Mirror | mirror_entities + ccw inversion | dispatch | replay test | mirror tool | one transaction | envelope | phase1 PASS | TESTED |
+| 019 Transform | move/translate/rotate/scale/copy + stretch window | dispatch | drag->kernel; rotate/scale tests | drag + stretch + actions | ONE per drag (matrix) | envelope | rotate+stretch PASS | TESTED (stretch is real) |
+| 020 Fillet/chamfer | corner contract + ReboundEdge | dispatch + IPC test | replay test | fillet/chamfer tools | one transaction | envelope | phase1 PASS | TESTED |
+| 021 Pattern | patterns + seed linkage (PatternOffset/PatternRotation via point_correspondence) | linkage-over-IPC tests | links replay as canvas constraints | Lin/Circ Pattern actions | one transaction | links round-trip | phase1 PASS (+4 constraints observed) | TESTED |
+| Sketch undo | domain two-stack per R4 | n/a | 8 tests + matrix | buttons + Ctrl+Z/Y + Del | n/a | snapshots only | phase2 UNDO VERIFIED | TESTED |
+
+No capability is RUNTIME_VERIFIED: the persisted-result journey step is not
+completed by automation (section 13).
+
+### Canonical regressions (sequential, closure tree)
+
+| Suite | Exit | Result |
+|---|---|---|
+| cargo test --workspace --locked | 0 | 1062 / 0 failed (daemon 6, src-tauri 105, kernel 922, step_parser 0, session 11, worker 1, verify 17) |
+| vitest full (apps/desktop, sequential) | 0 | 1033 passed / 111 files / 0 failed |
+| tsc --noEmit | 0 | clean |
+
+Deltas vs the b937aba-recorded baseline (1054 Rust / 1014 frontend): +8 Rust
+(6 kernel closure tests + 2 src-tauri linkage tests from the parallel work)
+and +19 frontend (16 closure + 3 transaction-matrix). The owner-authored
+working-tree test files remain unstaged and are NOT counted here.
+
+### Gate-report reconciliation (mandate section 1)
+
+The committed-tree arithmetic at b937aba (108 files / 1014 tests) and the
+working-tree observation (110 / 1030 incl. two uncommitted owner test files)
+were both reported; this closure pass re-verified directly: the +2/+16 were
+SketchCanvasD14Closure.test.tsx and sketchProductSurface.test.ts (green in
+every run, preserved unstaged).
 
 ## 18. Final gate recommendation
 

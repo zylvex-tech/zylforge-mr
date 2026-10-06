@@ -101,7 +101,7 @@ function trimmed(d: SketchDocument): SketchDocument {
   return { ...d, points: d.points.map((p) => (p.id === "p3" ? { ...p, y: 0 } : p)) };
 }
 
-async function performTrim(edit: EditFn): Promise<void> {
+async function performTrim(): Promise<void> {
   fireEvent.click(screen.getByTitle("Trim"));
   const canvas = document.querySelector("canvas")!;
   // Click ON the crossing line near the intersection (canvas coords scale 1:1).
@@ -117,7 +117,7 @@ describe("D1.4 closure — the undo/redo TRANSACTION MATRIX (mandate §4)", () =
       return op.op === "move_line_endpoint" ? ok(trimmed(d)) : refused("unexpected");
     });
     renderCanvas(PRETRIM, edit);
-    await performTrim(edit);
+    await performTrim();
     await flush();
     expect(applied).toHaveLength(1);
     // ONE undo restores the exact pre-trim document. After undoing the only
@@ -131,7 +131,7 @@ describe("D1.4 closure — the undo/redo TRANSACTION MATRIX (mandate §4)", () =
     // restored geometry — the mutation target of the second trim matches the
     // original.
     applied.length = 0;
-    await performTrim(edit);
+    await performTrim();
     await flush();
     expect(applied).toHaveLength(1);
     const op = applied[0] as { x: number; y: number };
