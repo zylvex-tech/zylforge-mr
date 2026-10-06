@@ -456,3 +456,55 @@ end-to-end short of the environment-blocked save/restart leg. Recommended:
 which owns persistence+restart by the frozen plan §4 graph. Capabilities are
 promoted individually per the evidence above; nothing was promoted merely
 because the suite is green.
+
+## 20. OWNER MANUAL PERSISTENCE GATE — status and the sketch-toolbar defect (2026-10-06)
+
+The owner began the manual persistence journey on the release build at
+`aae3fc0`. The solid-creation leg SUCCEEDED (100×50×20 box, OCCT volume
+100,000 mm³, 6 faces / 12 edges, watertight). The journey then **BLOCKED** at
+the sketch step: the route reported `engineering / sketch` with live counters
+but NO visible creation toolbar. Owner verdict: **BLOCKED — investigate; do
+not start D1.5.** Gate state: `D1.4 = PENDING OWNER MANUAL PERSISTENCE GATE —
+BLOCKED BY SKETCH UI DEFECT`.
+
+### Defect: sketch toolbar rendered off-screen (found, fixed, verified)
+
+**Reproduction with numbers** (owner's exact window, 1550×830): the toolbar
+buttons were present in the DOM and accessibility tree but at screen
+**Y = −217** — above the window's top edge (measured via UIA on the running
+instance; `evidence/d14-runtime/diag-toolbar-*.png/txt`). The journeys never
+hit this because their windows were ~1102px tall.
+
+**Root cause (two cooperating halves):**
+1. `.shell-content` is the persistent `overflow:auto` container wrapping the
+   routed Outlet; it retained the previous route's scroll offset across
+   navigation. Arriving from a scrolled workbench opened the sketch route
+   scrolled down; the route (fixed-height canvas + diagnostics blocks) is
+   taller than the viewport at 830px window height, so its top — the toolbar —
+   was above the fold.
+2. The toolbar/actions rows neither wrapped nor stuck: at narrow widths they
+   clip horizontally; when the tall page scrolls they leave with it.
+
+**Fix (commit `8c7c7ed`):** `ScrollTopOnRouteChange` resets the shell scroll
+on every route change (fixes the class for all routes); the SketchCanvas tool
+row + selection actions row now live in one STICKY control surface that also
+wraps. Command-palette discovery of sketch tools was investigated and is NOT
+part of this defect: the palette lists product commands; canvas tools are
+route-local controls by design (recorded, no scope creep).
+
+**Tests:** +5 frontend (3 shell scroll-reset, sticky surface contains toolbar
+and actions, toolbar wraps). Canonical at the fix tree: vitest **1038/1038**,
+tsc **0**; Rust untouched — the standing workspace **1062/0** remains the
+canonical Rust gate.
+
+**Runtime verification at the FAILING geometry** (1550×830, arrived from a
+scrolled workbench, then hard END-scroll): every tool button visible at
+Y=121 (`fix-verify-toolbar-visible-1550x830.png`,
+`fix-verify-sticky-830.png`).
+
+### Gate state after the fix
+
+`D1.4 = PENDING OWNER MANUAL PERSISTENCE GATE` — the owner retests from the
+rectangle step on the fixed build (`8c7c7ed`). The gate outcome remains the
+owner's explicit `OWNER MANUAL GATE: PASS` / `FAIL`; nothing is inferred from
+this repair.
