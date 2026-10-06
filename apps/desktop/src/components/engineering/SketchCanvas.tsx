@@ -1370,8 +1370,19 @@ export function SketchCanvas({
       const canvas = canvasRef.current;
       if (!canvas) return { x: 0, y: 0 };
       const rect = canvas.getBoundingClientRect();
-      let x = e.clientX - rect.left;
-      let y = e.clientY - rect.top;
+      // The element is flex-stretched (and may resize with the window, the AI
+      // sidebar, or toolbar wrapping), while the MODEL lives in buffer pixels
+      // — the space the 2d context draws in. Map display px -> buffer px so
+      // pointer interactions always agree with the rendered geometry no
+      // matter the element's on-screen size. (Root cause of the D1.4
+      // manual-gate selection failure: raw display px were stored as model
+      // coordinates, so any change of the element's rect after drawing
+      // silently desynchronised stored geometry from its visible position —
+      // clicks on a visible segment missed it.)
+      const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
+      const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
+      let x = (e.clientX - rect.left) * scaleX;
+      let y = (e.clientY - rect.top) * scaleY;
       if (gridSnap) {
         x = snapToGrid(x, gridSize);
         y = snapToGrid(y, gridSize);
