@@ -1868,6 +1868,12 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     window.requestAnimationFrame(() => {
       const target = document.querySelector<HTMLElement>(selector);
       if (!target) return;
+      // D1.4 journey fix: the target controls live inside the collapsed
+      // "Load a model" <details>; focus() on hidden elements is a silent
+      // no-op, which made the zf_action deep links dead ends. Open the
+      // enclosing panel first, then spotlight the control.
+      const details = target.closest("details");
+      if (details && !details.open) details.open = true;
       // D0: Save itself routes through saveCurrentProject() (registered by
       // this surface) — the deep link only spotlights the control.
       target.focus();
