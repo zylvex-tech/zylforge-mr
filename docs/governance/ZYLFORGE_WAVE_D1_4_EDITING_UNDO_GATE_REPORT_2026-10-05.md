@@ -508,3 +508,58 @@ Y=121 (`fix-verify-toolbar-visible-1550x830.png`,
 rectangle step on the fixed build (`8c7c7ed`). The gate outcome remains the
 owner's explicit `OWNER MANUAL GATE: PASS` / `FAIL`; nothing is inferred from
 this repair.
+
+## 21. OWNER MANUAL GATE FAIL #2 — sketch selection desynchronised from visible geometry (2026-10-06)
+
+On the `8c7c7ed` build the owner completed rectangle creation + a converged
+kernel solve, then hit the next blocker in Select mode: **clicking a VISIBLE
+segment or vertex produced no selection** (`Selected: 0`), leaving every
+selection-dependent operation disabled. Owner verdict: `OWNER MANUAL GATE:
+FAIL — sketch selection is non-functional after successful rectangle creation
+and kernel solve.`
+
+**Reproduction on the owner's own live instance** (no relaunch): real mouse
+clicks directly on the visible top-edge midpoint and top-left vertex left
+`Selected: 0`.
+
+**Root cause (proven differentially, live app):** a freshly drawn line
+SELECTED (`Selected: 1`) while earlier-drawn geometry did not — proving the
+hit-testing works but the STORED coordinates of earlier geometry no longer
+correspond to its visible pixels. `getCanvasCoords` stored RAW display pixels
+as model coordinates, and the canvas element is flex-stretched (a 900×600
+buffer rendered at ~1520 CSS px): any change of the element's on-screen rect
+after drawing (window resize/maximise, AI sidebar, toolbar wrapping, the
+solve-status line appearing) rescales the display↔model mapping, silently
+desynchronising stored geometry from its visible position. Every pointer
+interaction inherited the stale space. The automated suite could not catch it:
+jsdom element rects are all-zero, and that degenerate case was accidentally
+self-consistent.
+
+**Fix (`135f924`):** `getCanvasCoords` maps display px → **canvas buffer px**
+(`canvas.width/rect.width`, `canvas.height/rect.height`, guarded for
+degenerate rects) — the model now lives in the same space the 2d context
+draws in, so pointer interactions agree with the rendered geometry at any
+element size. Note: geometry drawn under the OLD mapping reinterprets into
+buffer space on load (it renders rescaled but is fully selectable/editable);
+drawn-from-scratch geometry is WYSIWYG.
+
+**Tests:** 4 new pointer-driven tests exercise real mouse events on a
+STRETCHED canvas (mocked non-degenerate rect) through the owner journey —
+draw → real solve → Select → click the visible segment (selects; Offset/Rotate
+become enabled) → click the visible vertex (selects) → empty space clears —
+plus the buffer-space arithmetic that pins the root cause.
+
+**Canonical at the fix tree:** vitest **1042/1042**, tsc **0**; Rust untouched
+(workspace **1062/0** stands).
+
+**Runtime verification at the owner's geometry** (1550×830, full journey on
+the rebuilt binary): rectangle drag → solve converged → segment click
+`Selected: 1` → vertex click `Selected: 1` (teal, Del enabled,
+Rotate/Scale/Offset/Pattern actions enabled) —
+`evidence/d14-runtime/selection-fix-verified.png`, `selection-fix-log.txt`.
+
+### Gate state
+
+`D1.4 = PENDING OWNER MANUAL PERSISTENCE GATE` — owner retests from the
+rectangle step on the `135f924` build (relaunched, pid noted in the report).
+The verdict remains the owner's alone.
