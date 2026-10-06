@@ -131,6 +131,12 @@ pub struct EditCreation {
     /// (a fillet/chamfer rebinds the second edge onto the new tangent point).
     /// The edge's own identity survives; the rebound is explicit.
     pub rebound_edges: Vec<ReboundEdge>,
+    /// SKETCH-021 closure: the SEED→INSTANCE point correspondence of a copy
+    /// (kernel `PointId`s as plain usize pairs). `pattern_linear` /
+    /// `pattern_circular` consume this to attach the linkage constraints that
+    /// make an instance answer its seed through the solver; other callers may
+    /// ignore it. Pair order follows id allocation.
+    pub point_correspondence: Vec<(usize, usize)>,
 }
 
 /// Which endpoint of a line an edit applies to.
@@ -388,9 +394,45 @@ impl SketchSolver {
             .iter_mut()
             .find(|p| p.id == pid)
             .ok_or(SketchEditError::UnknownEntity { entity: pid.0 })?;
+        let (dx, dy) = (x - p.x, y - p.y);
         p.x = x;
         p.y = y;
+        // SKETCH-021: a moved seed point CARRIES its direct translation-link
+        // (PatternOffset) followers by the same delta — that carry is exactly
+        // link-consistent, so the solve has nothing to redistribute and a drag
+        // lands where the user dropped it with instances rigidly attached.
+        // ROTATION links deliberately do NOT carry: a translation cannot be
+        // consistent with a rotation about a distant centre, and the carried
+        // bias would make the solve cancel the edit. The solve enforces them.
+        // A FixPoint-pinned seed is still pulled back by that solve — the
+        // carry is part of the raw intent, not an exemption from it.
+        self.carry_pattern_followers(&[pid], dx, dy);
         Ok(())
+    }
+
+    /// Translate every point that is a direct PatternOffset TARGET of one of
+    /// `moved` (and is not already in `moved`) by `(dx, dy)`. One hop only:
+    /// the solve enforces the full link system afterwards.
+    fn carry_pattern_followers(&mut self, moved: &[PointId], dx: f64, dy: f64) {
+        let mut followers: Vec<PointId> = Vec::new();
+        for c in &self.constraints {
+            if let SketchConstraint::PatternOffset { source, target, .. } = c {
+                if moved.contains(source) && !moved.contains(target) {
+                    followers.push(*target);
+                }
+            }
+        }
+        followers.sort_by_key(|p| p.0);
+        followers.dedup();
+        if followers.is_empty() {
+            return;
+        }
+        for p in self.points.iter_mut() {
+            if followers.contains(&p.id) {
+                p.x += dx;
+                p.y += dy;
+            }
+        }
     }
 
     fn validate_finite2(dx: f64, dy: f64) -> Result<(), SketchEditError> {
@@ -401,7 +443,9 @@ impl SketchSolver {
         }
     }
 
-    /// Translate a set of points. Returns how many points moved.
+    /// Translate a set of points. Returns how many points moved. Direct
+    /// translation-link (PatternOffset) followers of the moved set are carried
+    /// by the same delta (see `move_point`).
     pub fn translate_points(
         &mut self,
         pids: &[PointId],
@@ -420,6 +464,7 @@ impl SketchSolver {
                 p.y += dy;
             }
         }
+        self.carry_pattern_followers(pids, dx, dy);
         Ok(pids.len())
     }
 
@@ -563,6 +608,11 @@ impl SketchSolver {
                 }
             }
         }
+        out.point_correspondence = point_map
+            .iter()
+            .map(|(src, inst)| (src.0, inst.0))
+            .collect();
+        out.point_correspondence.sort_unstable();
         Ok(out)
     }
 
@@ -1079,9 +1129,26 @@ impl SketchSolver {
         if count < 2 {
             return Err(SketchEditError::invalid("a pattern needs at least 2 instances"));
         }
+        Self::validate_finite2(dx, dy)?;
         let mut out = EditCreation::default();
         for i in 1..count {
             let step = self.copy_entities(edges, dx * i as f64, dy * i as f64)?;
+            // SKETCH-021 closure: link EVERY corresponding point pair of this
+            // instance to its seed with a rigid-translation constraint, so the
+            // instance answers seed edits through the solver (the canonical
+            // "instances linked to seed" acceptance). The per-instance offset
+            // is a CONSTANT of the link.
+            for (src, inst) in &step.point_correspondence {
+                let link = SketchConstraint::PatternOffset {
+                    source: PointId(*src),
+                    target: PointId(*inst),
+                    dx: dx * i as f64,
+                    dy: dy * i as f64,
+                };
+                self.add_constraint(link.clone());
+                out.created_constraints.push(link);
+            }
+            out.point_correspondence.extend(step.point_correspondence);
             out.new_points.extend(step.new_points);
             out.created.extend(step.created);
             out.created_constraints.extend(step.created_constraints);
@@ -1132,6 +1199,21 @@ impl SketchSolver {
             self.rotate_points(&seed_points, cx, cy, angle)?;
             let step = self.copy_entities(edges, 0.0, 0.0)?;
             self.rotate_points(&seed_points, cx, cy, -angle)?;
+            // SKETCH-021 closure: link every corresponding point pair with a
+            // rigid-rotation constraint about the SAME centre, so rotating or
+            // reshaping the seed propagates to the instance through the solve.
+            for (src, inst) in &step.point_correspondence {
+                let link = SketchConstraint::PatternRotation {
+                    source: PointId(*src),
+                    target: PointId(*inst),
+                    center_x: cx,
+                    center_y: cy,
+                    angle_rad: angle,
+                };
+                self.add_constraint(link.clone());
+                out.created_constraints.push(link);
+            }
+            out.point_correspondence.extend(step.point_correspondence);
             out.new_points.extend(step.new_points);
             out.created.extend(step.created);
             out.created_constraints.extend(step.created_constraints);
@@ -1149,6 +1231,12 @@ fn constraint_touches_point(c: &SketchConstraint, p: PointId) -> bool {
         SketchConstraint::FixPoint(q, _, _) => *q == p,
         SketchConstraint::Midpoint(q, _) => *q == p,
         SketchConstraint::Symmetric(a, b, _) => *a == p || *b == p,
+        // Pattern links reference BOTH the seed and the instance point, so a
+        // cascade removing either side takes the link with it — a link whose
+        // seed or instance is gone is a dangling reference, and none may
+        // survive a deletion.
+        SketchConstraint::PatternOffset { source, target, .. }
+        | SketchConstraint::PatternRotation { source, target, .. } => *source == p || *target == p,
         _ => false,
     }
 }
@@ -1587,5 +1675,207 @@ mod tests {
         assert!(r.converged, "the remaining system still solves");
         assert!(matches!(r.status, super::super::SolverStatus::UnderConstrained { .. }));
         assert!(s.probe_all().is_empty(), "no conflict evidence after deletion");
+    }
+
+    // ── SKETCH-021 closure: instances linked to the seed ─────────────────
+
+    /// A linear pattern links EVERY corresponding point pair of every instance
+    /// to its seed with a rigid-translation constraint, so editing the seed
+    /// propagates to the instances on the next solve — the canonical
+    /// "instances linked to seed" acceptance, enforced by the solver rather
+    /// than claimed in prose.
+    #[test]
+    fn d14_linear_pattern_links_every_instance_point_to_the_seed() {
+        let mut s = solver(vec![(0, 0.0, 0.0), (1, 5.0, 0.0)], vec![(0, 0, 1)]);
+        let out = s.pattern_linear(&[EdgeId(0)], 3, 10.0, 0.0).expect("patterns");
+        // 2 instances × 2 points = 4 linkage constraints.
+        assert_eq!(out.created_constraints.len(), 4, "one link per point pair");
+        assert!(out
+            .created_constraints
+            .iter()
+            .all(|c| matches!(c, SketchConstraint::PatternOffset { .. })));
+
+        // Now EDIT the seed the way a user drag would: move the seed's end
+        // point and re-solve. The carry in `move_point` lands the seed where
+        // it was dropped AND moves the instances rigidly; the solve confirms.
+        s.move_point(PointId(1), 7.0, 3.0).expect("seed edit applies");
+        let r = s.solve(500, 1e-9);
+        assert!(r.converged, "the linked system solves");
+        assert_eq!(coords(&s, 1), (7.0, 3.0), "the seed lands where it was dropped");
+        let starts: Vec<(f64, f64)> = out
+            .created
+            .iter()
+            .map(|ce| match ce {
+                CreatedEdge::Line { start, .. } => coords(&s, *start),
+                _ => panic!("line expected"),
+            })
+            .collect();
+        let ends: Vec<(f64, f64)> = out
+            .created
+            .iter()
+            .map(|ce| match ce {
+                CreatedEdge::Line { end, .. } => coords(&s, *end),
+                _ => panic!("line expected"),
+            })
+            .collect();
+        // Instance 1 = seed + (10, 0); instance 2 = seed + (20, 0) — with the
+        // seed now spanning (0,0)→(7,3).
+        assert!(starts[0].0.abs() - 10.0 < 1e-6 && starts[0].1.abs() < 1e-6);
+        assert!(ends[0].0.abs() - 17.0 < 1e-6 && (ends[0].1 - 3.0).abs() < 1e-6);
+        assert!(starts[1].0.abs() - 20.0 < 1e-6 && starts[1].1.abs() < 1e-6);
+        // Instance 2 end = seed end + (20, 0) = (27, 3).
+        assert!(ends[1].0.abs() - 27.0 < 1e-6 && (ends[1].1 - 3.0).abs() < 1e-6);
+    }
+
+    /// A circular pattern links its instances with rigid-rotation constraints
+    /// about the SAME captured centre, so a seed edit rotates the ring with it.
+    #[test]
+    fn d14_circular_pattern_links_instances_rotationally() {
+        use std::f64::consts::FRAC_PI_2;
+        let mut s = solver(vec![(0, 5.0, 0.0), (1, 8.0, 0.0)], vec![(0, 0, 1)]);
+        let out = s
+            .pattern_circular(&[EdgeId(0)], 4, 0.0, 0.0, FRAC_PI_2)
+            .expect("patterns");
+        assert_eq!(out.created_constraints.len(), 6, "3 instances × 2 points");
+        assert!(out
+            .created_constraints
+            .iter()
+            .all(|c| matches!(c, SketchConstraint::PatternRotation { .. })));
+
+        // Now EDIT the seed: its start moves out to radius 6. A rotation link
+        // is NOT carried by the raw move (only translation links are), so the
+        // solve reconciles from the dragged state — the honest claims are:
+        // the system CONVERGES with every link EXACTLY satisfied, i.e. each
+        // instance start equals R(90°·k)(seed start) wherever the seed landed,
+        // and the instance configuration CHANGED (the edit propagated).
+        let starts_before: Vec<(f64, f64)> = (0..out.created.len())
+            .map(|i| {
+                let eid = edge_id(&out, i);
+                let e = s.edges.iter().find(|e| e.id.0 == eid).unwrap();
+                coords(&s, e.start.0)
+            })
+            .collect();
+        s.move_point(PointId(0), 6.0, 0.0).expect("seed edit applies");
+        let r = s.solve(500, 1e-9);
+        assert!(r.converged, "the linked ring solves");
+        let (sx, sy) = coords(&s, 0);
+        let seed_radius = sx.hypot(sy);
+        for (i, angle) in [FRAC_PI_2, FRAC_PI_2 * 2.0, FRAC_PI_2 * 3.0].iter().enumerate() {
+            let eid = edge_id(&out, i);
+            let e = s.edges.iter().find(|e| e.id.0 == eid).unwrap();
+            let (x, y) = coords(&s, e.start.0);
+            // The link is satisfied exactly: instance start == R(angle)(seed start).
+            let (cos, sin) = angle.sin_cos();
+            let want_x = cos * sx - sin * sy;
+            let want_y = sin * sx + cos * sy;
+            assert!((x - want_x).abs() < 1e-6 && (y - want_y).abs() < 1e-6,
+                "instance {i} start is exactly the seed start rotated 90°×{i}");
+            assert!((x.hypot(y) - seed_radius).abs() < 1e-6, "rigid radius");
+            // Propagation: the instance is NOT where it sat before the edit.
+            assert!(
+                (x - starts_before[i].0).abs() > 1e-9 || (y - starts_before[i].1).abs() > 1e-9,
+                "instance {i} moved with the seed edit"
+            );
+        }
+    }
+
+    /// Rank/DOF honesty: each point-pair link contributes exactly TWO rows, so
+    /// a 4-DOF free line patterned ×3 lands at exactly 4 DOF (12 free
+    /// coordinates − 8 link equations). The links cannot silently over- or
+    /// under-constrain.
+    #[test]
+    fn d14_pattern_links_remove_exactly_two_dof_per_point_pair() {
+        let mut s = solver(vec![(0, 0.0, 0.0), (1, 5.0, 0.0)], vec![(0, 0, 1)]);
+        let before = s.solve(200, 1e-9);
+        assert_eq!(before.dof, 4, "a free line is 4 DOF (D1.3 contract)");
+        let _out = s.pattern_linear(&[EdgeId(0)], 3, 10.0, 0.0).expect("patterns");
+        let after = s.solve(200, 1e-9);
+        // 3 lines = 12 coordinates; 4 links × 2 rows = 8 equations → 4 DOF.
+        assert_eq!(after.dof, 4, "12 free − 8 link rows = 4; got {}", after.dof);
+        assert!(after.converged);
+    }
+
+    /// Deleting the seed edge cascades its pattern links away WITH the edge —
+    /// listed in the outcome, never silent — while the instances survive as
+    /// independent geometry (their links die, their points stay).
+    #[test]
+    fn d14_deleting_the_seed_edge_removes_its_pattern_links_with_the_cascade() {
+        let mut s = solver(vec![(0, 0.0, 0.0), (1, 5.0, 0.0)], vec![(0, 0, 1)]);
+        let out = s.pattern_linear(&[EdgeId(0)], 2, 10.0, 0.0).expect("patterns");
+        let links_before = s.constraints.len();
+        assert_eq!(links_before, 2, "one instance × 2 point links");
+
+        let d = s.delete_entity(EntityRef::Edge(0)).expect("seed deletes");
+        // The seed edge + its 2 now-unreferenced points + the 2 links that
+        // referenced them, all named by the cascade.
+        assert_eq!(d.removed_edges, vec![0]);
+        assert_eq!(d.removed_points.len(), 2);
+        assert_eq!(d.removed_constraints.len(), 2, "both links are listed");
+        assert_eq!(s.constraints.len(), 0);
+        // The instance survives: its edge and both its points are still there.
+        let inst = match &out.created[0] {
+            CreatedEdge::Line { edge, start, end } => (EdgeId(*edge), PointId(*start), PointId(*end)),
+            _ => panic!("line expected"),
+        };
+        assert!(s.has_edge(inst.0));
+        assert!(s.has_point(inst.1) && s.has_point(inst.2));
+        let r = s.solve(200, 1e-9);
+        assert!(r.converged, "the surviving instance still solves");
+    }
+
+    /// Both linkage variants round-trip through serde with their constants
+    /// intact — they ride the IPC boundary like every other constraint.
+    #[test]
+    fn d14_pattern_link_constraints_round_trip_through_serde() {
+        let offset = SketchConstraint::PatternOffset {
+            source: PointId(3),
+            target: PointId(9),
+            dx: 10.0,
+            dy: -2.5,
+        };
+        let rotation = SketchConstraint::PatternRotation {
+            source: PointId(3),
+            target: PointId(9),
+            center_x: 1.0,
+            center_y: 2.0,
+            angle_rad: std::f64::consts::FRAC_PI_6,
+        };
+        for c in [offset, rotation] {
+            let json = serde_json::to_string(&c).expect("serializes");
+            let back: SketchConstraint = serde_json::from_str(&json).expect("deserializes");
+            assert_eq!(c, back);
+        }
+    }
+
+    /// The stretch semantics of SKETCH-019: moving ONLY the endpoints enclosed
+    /// by a selection window stretches every edge that CROSSES the window
+    /// boundary (ids unchanged, the far endpoint stays), while fully-enclosed
+    /// edges translate. Constraints referencing the moved points survive and
+    /// re-solve.
+    #[test]
+    fn d14_window_translate_of_enclosed_endpoints_stretches_the_crossing_edges() {
+        // A(0,0) ── B(20,0) ── C(40,0): a window over B encloses only B.
+        let mut s = solver(
+            vec![(0, 0.0, 0.0), (1, 20.0, 0.0), (2, 40.0, 0.0)],
+            vec![(0, 0, 1), (1, 1, 2)],
+        );
+        s.add_constraint(SketchConstraint::EdgeHorizontal(EdgeId(0)));
+        s.translate_points(&[PointId(1)], 10.0, 5.0)
+            .expect("the stretch applies");
+        // Both edges keep their ids; AB and BC now meet at the MOVED B.
+        let ab = s.edges.iter().find(|e| e.id == EdgeId(0)).unwrap();
+        let bc = s.edges.iter().find(|e| e.id == EdgeId(1)).unwrap();
+        assert_eq!(ab.start, PointId(0), "A untouched");
+        assert_eq!((ab.end, bc.start), (PointId(1), PointId(1)), "B identity survives");
+        assert_eq!(bc.end, PointId(2), "C untouched");
+        assert_eq!(coords(&s, 1), (30.0, 5.0), "B carried the window delta");
+        assert_eq!(coords(&s, 0), (0.0, 0.0));
+        assert_eq!(coords(&s, 2), (40.0, 0.0));
+        // The constraint referencing edge 0 survived the stretch and still
+        // re-solves: AB is horizontal again through the solver, not overwritten.
+        s.solve(500, 1e-9);
+        let (_, ay) = coords(&s, 0);
+        let (_, by) = coords(&s, 1);
+        assert!((ay - by).abs() < 1e-6, "EdgeHorizontal survives the stretch via the solve");
     }
 }

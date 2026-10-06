@@ -1118,6 +1118,64 @@ mod tests {
         assert!(out.solve.converged);
     }
 
+    /// SKETCH-021 closure over IPC: a linear pattern's seed-linkage travels
+    /// the wire as typed `pattern_offset` constraints inside the creation
+    /// outcome, so the frontend can replay them onto its document and the
+    /// instances answer seed edits through the solve — no side channel.
+    #[test]
+    fn pattern_linear_over_ipc_links_every_instance_point_to_the_seed() {
+        let out = edit_sketch(edit_input(
+            vec![pt(0, 0.0, 0.0), pt(1, 5.0, 0.0)],
+            vec![SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) }],
+            SketchEditOp::PatternLinear { edges: vec![0], count: 3, dx: 10.0, dy: 0.0 },
+        ))
+        .expect("edit returns");
+        let c = out.creation.expect("a creation");
+        assert_eq!(c.created.len(), 2, "two instances");
+        // 2 instances × 2 points = 4 links, all typed PatternOffset.
+        assert_eq!(c.created_constraints.len(), 4, "one link per point pair");
+        assert!(c
+            .created_constraints
+            .iter()
+            .all(|k| matches!(k, SketchConstraint::PatternOffset { .. })));
+        // The fresh solve over the LINKED sketch converges with the links
+        // already satisfied (instances start exactly at their offsets).
+        assert!(out.solve.converged);
+        assert!(matches!(
+            out.solve.status,
+            SketchSolverStatus::UnderConstrained { .. }
+        ));
+        // The links survive a full serde round trip through the output enum.
+        let json = serde_json::to_string(&c.created_constraints).expect("serialize");
+        let back: Vec<SketchConstraint> = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, c.created_constraints);
+    }
+
+    /// A circular pattern's rotation linkage travels the wire the same way.
+    #[test]
+    fn pattern_circular_over_ipc_carries_rotation_links() {
+        let out = edit_sketch(edit_input(
+            vec![pt(0, 5.0, 0.0), pt(1, 8.0, 0.0)],
+            vec![SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) }],
+            SketchEditOp::PatternCircular {
+                edges: vec![0],
+                count: 2,
+                cx: 0.0,
+                cy: 0.0,
+                angle_deg: 90.0,
+            },
+        ))
+        .expect("edit returns");
+        let c = out.creation.expect("a creation");
+        assert_eq!(c.created.len(), 1);
+        assert_eq!(c.created_constraints.len(), 2, "one instance × 2 points");
+        assert!(c
+            .created_constraints
+            .iter()
+            .all(|k| matches!(k, SketchConstraint::PatternRotation { .. })));
+        assert!(out.solve.converged);
+    }
+
     /// A REFUSED edit travels the typed rejection channel and names the op.
     #[test]
     fn a_refused_edit_travels_the_typed_rejection_channel() {

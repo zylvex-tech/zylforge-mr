@@ -227,6 +227,48 @@ pub enum SketchConstraint {
     /// direction) and sit at equal-and-opposite offsets ACROSS it
     /// (`dot(A−m, n) + dot(B−m, n) = 0`, `n` = `f` rotated 90°).
     Symmetric(PointId, PointId, EdgeId),
+
+    // ---- Wave D1.4 closure: pattern instance linkage (SKETCH-021) ----
+    //
+    // The canonical acceptance test for SKETCH-021 is "instances linked to
+    // seed", so a pattern is not finished until its instances ANSWER the seed
+    // through the solver. These two constraints are that answer: one link per
+    // corresponding point pair of an instance, each a genuine TWO-equation
+    // rigid transform (see `constraint_row_count`). The transform parameters
+    // are CONSTANTS captured at pattern creation — the offset of the linear
+    // step, or the centre+angle of the circular step — so editing the seed
+    // propagates rigidly to every instance on the next solve, exactly the
+    // associativity a constraint-driven sketch pattern promises.
+    //
+    // They are ordinary constraints in every other respect: deletion cascades
+    // see them (they reference points), the rank/DOF machinery counts their
+    // two rows, serde round-trips them, and a duplicate is still a duplicate.
+
+    /// Instance point `target` is the rigid TRANSLATION of seed point `source`
+    /// by the constant offset `(dx, dy)` captured when the linear pattern step
+    /// was created.
+    ///
+    /// Equations: `tx_ − (sx + dx) = 0`, `ty_ − (sy + dy) = 0`.
+    PatternOffset {
+        source: PointId,
+        target: PointId,
+        dx: f64,
+        dy: f64,
+    },
+
+    /// Instance point `target` is the rigid ROTATION of seed point `source`
+    /// about the constant centre `(center_x, center_y)` by the constant
+    /// `angle_rad` captured when the circular pattern step was created.
+    ///
+    /// Equations: `tx_ − (cx + cos·(sx−cx) − sin·(sy−cy)) = 0`,
+    /// `ty_ − (cy + sin·(sx−cx) + cos·(sy−cy)) = 0`.
+    PatternRotation {
+        source: PointId,
+        target: PointId,
+        center_x: f64,
+        center_y: f64,
+        angle_rad: f64,
+    },
 }
 
 /// The constraint solver.
@@ -420,6 +462,26 @@ impl SketchSolver {
                 // points, so there is no cross-namespace "distinct" check to make.
                 need_line(*axis)?;
                 self.require_distinct_points(*a, *b)
+            }
+
+            // ---- Wave D1.4: pattern linkage ----
+            // A link names two DISTINCT points (the seed point and the instance
+            // point) and carries constant transform parameters, which must be
+            // finite like any other dimension.
+            SketchConstraint::PatternOffset { source, target, dx, dy } => {
+                need_point(*source)?;
+                need_point(*target)?;
+                need_finite("dx", *dx)?;
+                need_finite("dy", *dy)?;
+                self.require_distinct_points(*source, *target)
+            }
+            SketchConstraint::PatternRotation { source, target, center_x, center_y, angle_rad } => {
+                need_point(*source)?;
+                need_point(*target)?;
+                need_finite("center_x", *center_x)?;
+                need_finite("center_y", *center_y)?;
+                need_finite("angle_rad", *angle_rad)?;
+                self.require_distinct_points(*source, *target)
             }
         }
     }
@@ -1392,6 +1454,7 @@ fn constraint_row_count(c: &SketchConstraint) -> usize {
         | SketchConstraint::Collinear(..)
         | SketchConstraint::Midpoint(..)
         | SketchConstraint::Symmetric(..) => 2,
+        SketchConstraint::PatternOffset { .. } | SketchConstraint::PatternRotation { .. } => 2,
         _ => 1,
     }
 }
@@ -1599,7 +1662,9 @@ fn eval_constraint(
         SketchConstraint::Concentric(..)
         | SketchConstraint::Collinear(..)
         | SketchConstraint::Midpoint(..)
-        | SketchConstraint::Symmetric(..) => 0.0,
+        | SketchConstraint::Symmetric(..)
+        | SketchConstraint::PatternOffset { .. }
+        | SketchConstraint::PatternRotation { .. } => 0.0,
     }
 }
 
@@ -1717,6 +1782,35 @@ fn eval_constraint_part(
             }
         }
 
+        // Pattern linkage (SKETCH-021 closure): rigid transform of the seed
+        // point onto the instance point, with the transform captured as
+        // CONSTANTS at pattern creation. Both equations are affine in the two
+        // points, so Newton sees a constant exact Jacobian — the most
+        // well-behaved rows in the system.
+        SketchConstraint::PatternOffset { source, target, dx, dy } => {
+            let (Some(&si), Some(&ti)) = (id_to_idx.get(source), id_to_idx.get(target)) else {
+                return 0.0;
+            };
+            if part == 0 {
+                points[ti].x - (points[si].x + dx)
+            } else {
+                points[ti].y - (points[si].y + dy)
+            }
+        }
+        SketchConstraint::PatternRotation { source, target, center_x, center_y, angle_rad } => {
+            let (Some(&si), Some(&ti)) = (id_to_idx.get(source), id_to_idx.get(target)) else {
+                return 0.0;
+            };
+            let (cos, sin) = angle_rad.sin_cos();
+            let rx = points[si].x - center_x;
+            let ry = points[si].y - center_y;
+            if part == 0 {
+                points[ti].x - (center_x + cos * rx - sin * ry)
+            } else {
+                points[ti].y - (center_y + sin * rx + cos * ry)
+            }
+        }
+
         // Unreachable in practice: the row builder only emits `ConstraintPart` for
         // the four D1.2 variants. Present so the function is total.
         _ => 0.0,
@@ -1819,6 +1913,8 @@ pub fn constraint_type_name(c: &SketchConstraint) -> &'static str {
         SketchConstraint::Collinear(..) => "collinear",
         SketchConstraint::Midpoint(..) => "midpoint",
         SketchConstraint::Symmetric(..) => "symmetric",
+        SketchConstraint::PatternOffset { .. } => "pattern_offset",
+        SketchConstraint::PatternRotation { .. } => "pattern_rotation",
     }
 }
 
