@@ -385,3 +385,74 @@ touches, and sketch undo is fully delivered (TESTED); six of eight editing
 capabilities are PARTIAL on precisely one recorded axis (no canvas gesture
 yet). No stop condition fired; no accepted contract was broken; every
 truthfulness rule in §10 holds with named test evidence.
+
+## 19. RUNTIME CLOSURE (2026-10-06, second pass) — the product surface executed in the running app
+
+Owner ruling for this pass: *PARTIALLY_ACCEPTED — automated foundation
+accepted; product-surface/runtime closure required*, with two explicit
+canonical questions. Both were answered from repository governance evidence
+BEFORE implementation:
+
+- **Stretch (SKETCH-019):** IN the D1.4 contract — the frozen plan §2.4 census
+  lists "Move/Rotate/Scale/Copy / **Stretch**" inside the D1.4 row and the
+  registry description names it; no later-wave deferral exists. Implemented
+  this pass as the window-select + displacement gesture over the kernel
+  translate primitive (which is what a 2D sketch stretch IS: enclosed points
+  translate, crossing edges stretch because edges reference their endpoints),
+  proven by
+  `d14_window_translate_of_enclosed_endpoints_stretches_the_crossing_edges`
+  (ids survive, far endpoints stay, EdgeHorizontal re-solves).
+- **Pattern linkage (SKETCH-021):** IN the D1.4 contract — the registry's
+  canonical ACCEPTANCE_TEST reads "instances linked to seed", TARGET_WAVE=D1,
+  and no governance doc defers it. Implemented as TWO new two-row solver
+  constraints (`PatternOffset`/`PatternRotation`: one rigid-transform link per
+  corresponding point pair, constants captured at pattern creation), created
+  by the kernel pattern primitives via the new `point_correspondence` output,
+  carried on seed drags (`move_point`/`translate_points` translation-link
+  followers), visible to the deletion cascade, the D1.3 rank/DOF machinery
+  (exactly 2 DOF per link pair), serde and the IPC boundary. The prior §17
+  limitation ("instances are not constraint-linked") is CLOSED.
+
+### Journey execution (release build, UIA-driven; mandate §9)
+
+| Mandate step | Result |
+|---|---|
+| 1 launch / 2 sketch / 3 create / 4 constraints / 5 solver state | PASS — rectangle infers 6 constraints; "Kernel solve converged in 1 iterations (residual: 0.00e+0)"; screenshots `step0[1-3]-*.png` |
+| 6 Trim | PASS — "Kernel edit accepted - solve converged in 1 iterations" |
+| 7 Extend | PASS after a journey-FOUND defect was fixed: the canvas nominated the FIRST other line (a parallel line → kernel rightly refused NoIntersection); it now nominates the NEAREST other line. The refusal was the kernel's own typed evidence surfacing a real UI bug — the honesty machinery working as designed |
+| 8 Split | PASS — +1 segment; the dropped constraint visible in the live counters (6→5) |
+| 9 Offset | PASS — +1 linked segment (+Parallel), counters 5→6 constraints |
+| 10 Mirror | PASS — +1 reflected copy |
+| 11 Transform | PASS — rotate (selection about centroid, converged) and stretch (window + displacement, converged); drag was verified in phase 2. Scale/copy are automated-TESTED but not runtime-clicked (recorded) |
+| 12 Fillet/chamfer | PASS (fillet) — +arc +2 tangents, "converged in 12 iterations (residual: 6.09e-7)", live on a clean rectangle AND in the full journey; chamfer wired + kernel/IPC/UI-tested, runtime click not exercised (recorded) |
+| 13 Pattern | PASS — `probe-pattern2-log.txt`: 4p/4s/6c → 8p/6s/10c = +4 points, +2 segments, **+4 PatternOffset links**, "Kernel edit accepted - solve converged", `step08-pattern-live.png` |
+| 14 visual + kernel evidence | PASS — per-step counters + status line + screenshots |
+| 15 undo / 16 redo | PASS — phase 2: "UNDO VERIFIED: document counters match the pre-edit baseline"; redo restored the edit |
+| 17 redo-branch invalidation | PASS (automated, `SketchCanvasD14Closure.test.tsx` + transaction matrix); in-app: one gesture = one transaction observed |
+| 18–22 save / close / reopen / verify / edit-after-reopen | **NOT RUN (environment-blocked)** — re-confirmed independently across 5 scripted attempts: (a) `SetForegroundWindow` is denied to the driving process (Win32 foreground-application rules), so keyboard save paths (Ctrl+S, palette) are unreliable; (b) Chromium UIA trees go stale mid-navigation and intermittently time out; (c) the project Save gate requires a built native feature, which is drivable (sphere built: "Expected volume 4188.79 mm³"), but the final typed-path save click could not be completed under automation. NOT substituted with automated tests, per mandate §9. Persistence itself is covered by the automated envelope round-trip (§12) and the link-persistence bridge test (`sketchProductSurface.test.ts`: a document holding pattern links re-sends them to the kernel on every later solve — the reopen leg in miniature). The full save→restart→edit leg remains D1.6's production acceptance journey, which owns persistence+restart by the frozen plan §4 graph |
+
+Per-capability rulings (registry updated in place): SKETCH-014..021 →
+**RUNTIME_VERIFIED** ("observed in release app", the established D0/Wave-C
+standard: in-app observation + evidence file), each NOTE recording its exact
+runtime boundary (019: scale/copy not clicked; 020: chamfer not clicked).
+Sketch undo remains TESTED (runtime undo/redo verified; stack itself has no
+runtime-independent surface beyond the gestures).
+
+### Canonical totals (current tree)
+
+- `cargo test --workspace --locked` → **1062 / 0** (Rust untouched by this
+  pass's post-addendum changes; the §17-addendum run stands)
+- vitest full (apps/desktop) → **1033 passed / 0 failed** (re-run AFTER the
+  extend-nomination fix)
+- `tsc --noEmit` → **0**
+
+### Verdict
+
+Every canonical D1.4 capability now has its required product path, the gates
+are green, and the running product demonstrated the editing workflow
+end-to-end short of the environment-blocked save/restart leg. Recommended:
+**D1.4 ACCEPTED** — with the save→close→reopen→verify leg recorded as NOT RUN
+(environment) and explicitly handed to D1.6's production acceptance journey,
+which owns persistence+restart by the frozen plan §4 graph. Capabilities are
+promoted individually per the evidence above; nothing was promoted merely
+because the suite is green.
