@@ -66,6 +66,13 @@ export type SketchEditOutcome = {
     created_constraints: Record<string, unknown>[];
     dropped_constraints: number[];
     rebound_edges: { edge: number; from_point: number; to_point: number }[];
+    /**
+     * SKETCH-021 closure: SEED→INSTANCE point correspondence of a copy
+     * (kernel ids), sent by the pattern primitives. The linkage itself
+     * travels as created_constraints (PatternOffset/PatternRotation), so this
+     * is evidence/rounding for callers that want it.
+     */
+    point_correspondence?: [number, number][];
   } | null;
   solve: SketchSolveResult;
 };
@@ -353,7 +360,7 @@ function applyOutcome(
     // 7. Created constraints, replayed through the id maps.
     const newConstraints: SketchConstraint[] = [...next.constraints];
     for (const kc of outcome.creation.created_constraints) {
-      const canvas = toCanvasConstraint(kc, edgeFor);
+      const canvas = toCanvasConstraint(kc, edgeFor, pointFor);
       if (canvas) newConstraints.push(canvas);
     }
     next = { ...next, constraints: newConstraints };
@@ -366,6 +373,7 @@ function applyOutcome(
 function toCanvasConstraint(
   kc: Record<string, unknown>,
   edgeFor: (k: number) => string | undefined,
+  pointFor: (k: number) => string,
 ): SketchConstraint | null {
   const firstKey = Object.keys(kc)[0];
   if (firstKey === "Parallel" || firstKey === "Tangent" || firstKey === "Perpendicular" || firstKey === "EqualLength") {
@@ -374,6 +382,30 @@ function toCanvasConstraint(
     const s2 = edgeFor(b);
     if (!s1 || !s2) return null;
     return { type: firstKey.toLowerCase() as "parallel" | "tangent" | "perpendicular" | "equal_length", seg1: s1, seg2: s2 };
+  }
+  // ── Wave D1.4 closure (SKETCH-021): pattern linkage replays like any other
+  // created constraint — the kernel decided, the document materializes it
+  // through the id maps (both link points are created or pre-existing).
+  if (firstKey === "PatternOffset") {
+    const v = kc.PatternOffset as { source: number; target: number; dx: number; dy: number };
+    return { type: "pattern_offset", p1: pointFor(v.source), p2: pointFor(v.target), dx: v.dx, dy: v.dy };
+  }
+  if (firstKey === "PatternRotation") {
+    const v = kc.PatternRotation as {
+      source: number;
+      target: number;
+      center_x: number;
+      center_y: number;
+      angle_rad: number;
+    };
+    return {
+      type: "pattern_rotation",
+      p1: pointFor(v.source),
+      p2: pointFor(v.target),
+      cx: v.center_x,
+      cy: v.center_y,
+      angleRad: v.angle_rad,
+    };
   }
   return null;
 }

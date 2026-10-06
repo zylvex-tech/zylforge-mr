@@ -289,6 +289,29 @@ function sameConstraintShape(a: SketchConstraint, b: SketchConstraint): boolean 
       return a.pointId === (b as typeof a).pointId;
     case "midpoint":
       return a.pointId === (b as typeof a).pointId && a.segmentId === (b as typeof a).segmentId;
+    case "pattern_offset": {
+      // Kernel-created pattern linkage is never INFERRED, so duplicate
+      // suppression is moot for it — but the identity comparison must still be
+      // exact rather than an accidental always-false: both endpoints plus the
+      // transform constants define the link.
+      const a2 = a as typeof a;
+      const b2 = b as typeof a;
+      return (
+        ((a2.p1 === b2.p1 && a2.p2 === b2.p2) || (a2.p1 === b2.p2 && a2.p2 === b2.p1)) &&
+        a2.dx === b2.dx &&
+        a2.dy === b2.dy
+      );
+    }
+    case "pattern_rotation": {
+      const a2 = a as typeof a;
+      const b2 = b as typeof a;
+      return (
+        ((a2.p1 === b2.p1 && a2.p2 === b2.p2) || (a2.p1 === b2.p2 && a2.p2 === b2.p1)) &&
+        a2.cx === b2.cx &&
+        a2.cy === b2.cy &&
+        a2.angleRad === b2.angleRad
+      );
+    }
     default: {
       // Compile-time exhaustiveness: adding a canvas constraint variant without
       // teaching this function about it becomes a type error, not a silent

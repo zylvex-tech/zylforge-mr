@@ -79,7 +79,22 @@ export type SketchSolverConstraint =
   | { Concentric: [SketchEdgeId, SketchEdgeId] }
   | { Collinear: [SketchEdgeId, SketchEdgeId] }
   | { Midpoint: [SketchPointId, SketchEdgeId] }
-  | { Symmetric: [SketchPointId, SketchPointId, SketchEdgeId] };
+  | { Symmetric: [SketchPointId, SketchPointId, SketchEdgeId] }
+  // ── Wave D1.4 closure (SKETCH-021) ───────────────────────────────────────
+  // Pattern instance linkage: rigid transform per corresponding point pair,
+  // two residual rows each, created by the kernel's pattern primitives.
+  | {
+      PatternOffset: { source: SketchPointId; target: SketchPointId; dx: number; dy: number };
+    }
+  | {
+      PatternRotation: {
+        source: SketchPointId;
+        target: SketchPointId;
+        center_x: number;
+        center_y: number;
+        angle_rad: number;
+      };
+    };
 
 // ── Wave D1.2 / SKETCH-041: conflict identification ───────────────────────
 //
@@ -733,6 +748,33 @@ export function canvasDocToSolveRequest(
         const axis = edgeIdMap.get(c.axisSegmentId);
         if (p1 !== undefined && p2 !== undefined && axis !== undefined)
           constraints.push({ Symmetric: [p1, p2, axis] });
+        break;
+      }
+      // ── Wave D1.4 closure (SKETCH-021) ────────────────────────────────────
+      // Pattern linkage created by the kernel and persisted in the document.
+      // Both points must resolve; a link whose seed or instance is missing is
+      // not sent (same no-dangling-reference discipline as every variant
+      // above).
+      case "pattern_offset": {
+        const p1 = pointIdMap.get(c.p1);
+        const p2 = pointIdMap.get(c.p2);
+        if (p1 !== undefined && p2 !== undefined)
+          constraints.push({ PatternOffset: { source: p1, target: p2, dx: c.dx, dy: c.dy } });
+        break;
+      }
+      case "pattern_rotation": {
+        const p1 = pointIdMap.get(c.p1);
+        const p2 = pointIdMap.get(c.p2);
+        if (p1 !== undefined && p2 !== undefined)
+          constraints.push({
+            PatternRotation: {
+              source: p1,
+              target: p2,
+              center_x: c.cx,
+              center_y: c.cy,
+              angle_rad: c.angleRad,
+            },
+          });
         break;
       }
     }

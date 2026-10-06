@@ -61,7 +61,23 @@ export type SketchConstraint =
   | { type: "concentric"; seg1: string; seg2: string }
   | { type: "collinear"; seg1: string; seg2: string }
   | { type: "midpoint"; pointId: string; segmentId: string }
-  | { type: "symmetric"; p1: string; p2: string; axisSegmentId: string };
+  | { type: "symmetric"; p1: string; p2: string; axisSegmentId: string }
+  // ── Wave D1.4 closure (SKETCH-021): pattern instance linkage ──────────────
+  // Created BY THE KERNEL when a pattern is applied, one per corresponding
+  // point pair of every instance, and replayed into this document through the
+  // id maps. They are ordinary solver constraints afterwards: editing the seed
+  // propagates to the instances on the next solve, and a deletion cascade
+  // removes them. `pattern_rotation` carries RADIANS on the wire but degrees
+  // here, like `angle`.
+  | { type: "pattern_offset"; p1: string; p2: string; dx: number; dy: number }
+  | {
+      type: "pattern_rotation";
+      p1: string;
+      p2: string;
+      cx: number;
+      cy: number;
+      angleRad: number;
+    };
 
 export type SketchDocument = {
   points: SketchPoint[];
@@ -91,7 +107,14 @@ export type SketchTool =
   | "spline"
   | "dimension"
   | "trim"
-  | "extend";
+  | "extend"
+  // ── Wave D1.4 closure: the kernel editing primitives become tools ─────────
+  | "split"
+  | "offset"
+  | "mirror"
+  | "fillet"
+  | "chamfer"
+  | "stretch";
 
 export type SketchCanvasProps = {
   initialDocument?: SketchDocument;
@@ -1137,7 +1160,51 @@ export function SketchCanvas({
   const [tool, setTool] = useState<SketchTool>("select");
   const [drawing, setDrawing] = useState<{ startX: number; startY: number } | null>(null);
   const [hoverPoint, setHoverPoint] = useState<string | null>(null);
-  const [selectedEntity, setSelectedEntity] = useState<string | null>(null);
+  /**
+   * Wave D1.4 closure: the selection is a SET of entity ids (points and
+   * segments). A plain click selects one entity (and clears the rest);
+   * ctrl/shift+click toggles into the set. The transform/pattern actions and
+   * the delete button operate on the whole set.
+   */
+  const [selectedEntities, setSelectedEntities] = useState<string[]>([]);
+  // The working picks of a two-stage tool (mirror: entities then axis line;
+  // fillet/chamfer: first line then second line). Cleared on tool change and
+  // Escape.
+  const [toolPicks, setToolPicks] = useState<string[]>([]);
+  // The stretch tool's window-selection rectangle (drag 1) and the enclosed
+  // point set awaiting the displacement drag (gesture 2).
+  const [stretchWindow, setStretchWindow] = useState<
+    { x0: number; y0: number; x1: number; y1: number } | null
+  >(null);
+  const [stretchSet, setStretchSet] = useState<string[]>([]);
+  const [stretchOrigin, setStretchOrigin] = useState<{ x: number; y: number } | null>(null);
+
+  /** Clear the per-tool working state (tool switch / Escape). */
+  const resetToolState = useCallback(() => {
+    setToolPicks([]);
+    setStretchWindow(null);
+    setStretchSet([]);
+    setStretchOrigin(null);
+  }, []);
+
+  const switchTool = useCallback(
+    (t: SketchTool) => {
+      setTool(t);
+      resetToolState();
+    },
+    [resetToolState],
+  );
+
+  // Tool parameters. Defaults chosen so a single click executes something
+  // sensible; every value is an explicit input the user can change.
+  const [paramDx, setParamDx] = useState(10);
+  const [paramDy, setParamDy] = useState(0);
+  const [paramAngle, setParamAngle] = useState(15);
+  const [paramFactor, setParamFactor] = useState(1.25);
+  const [paramCount, setParamCount] = useState(3);
+  const [paramOffset, setParamOffset] = useState(5);
+  const [paramFillet, setParamFillet] = useState(5);
+  const [paramChamfer, setParamChamfer] = useState(5);
 
   // ── Wave D1.4: kernel-owned editing + sketch undo ──────────────────────
   // The undo stack is the D0 two-stack pattern (domain/sketchUndo.ts) over
@@ -1209,21 +1276,62 @@ export function SketchCanvas({
     setUndoStatus(undoStackRef.current.status());
   }, [doc]);
 
-  const handleDeleteSelected = useCallback(() => {
-    if (!selectedEntity) return;
-    const isPoint = doc.points.some((p) => p.id === selectedEntity);
-    void runEdit(
-      { op: "delete_entity", entity: { kind: isPoint ? "point" : "edge", id: selectedEntity } },
-      "delete selected",
-    );
-    setSelectedEntity(null);
-  }, [selectedEntity, doc.points, runEdit]);
+  /**
+   * Wave D1.4 closure: delete EVERY selected entity as ONE undo transaction.
+   * The kernel decides each cascade; a refusal is reported and skipped, never
+   * silently swallowed, and what the kernel accepted is what the document
+   * shows.
+   */
+  const handleDeleteSelected = useCallback(async () => {
+    if (selectedEntities.length === 0) return;
+    if (!onEditRequest) {
+      setEditMessage("kernel editing is unavailable (no edit bridge wired)");
+      return;
+    }
+    undoStackRef.current.beforeMutation(doc, `delete ${selectedEntities.length} selected`);
+    let current = doc;
+    const failures: string[] = [];
+    let deleted = 0;
+    for (const id of selectedEntities) {
+      const isPoint = current.points.some((p) => p.id === id);
+      const result = await onEditRequest(current, {
+        op: "delete_entity",
+        entity: { kind: isPoint ? "point" : "edge", id },
+      });
+      if (result.ok) {
+        current = result.doc;
+        deleted++;
+      } else {
+        failures.push(`${id}: ${result.message}`);
+      }
+    }
+    if (deleted > 0) {
+      setDoc(current);
+      setDiagnostics(evaluateDiagnostics(current));
+    } else {
+      // Nothing the kernel accepted: not a transaction after all.
+      undoStackRef.current.undo(doc);
+    }
+    if (failures.length > 0) {
+      setEditMessage(
+        `${failures.length} of ${selectedEntities.length} deletions were refused — ${failures.join("; ")}`,
+      );
+    } else {
+      setEditMessage(null);
+    }
+    setSelectedEntities([]);
+    syncUndoStatus();
+  }, [selectedEntities, doc, onEditRequest, syncUndoStatus]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
-        handleDeleteSelected();
+        void handleDeleteSelected();
+      } else if (e.key === "Escape") {
+        // Escape abandons the in-progress tool gesture. A half-picked mirror
+        // selection or a stretch window is intent nobody committed.
+        resetToolState();
       } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
         e.preventDefault();
         handleUndo();
@@ -1232,7 +1340,7 @@ export function SketchCanvas({
         handleRedo();
       }
     },
-    [handleDeleteSelected, handleUndo, handleRedo]
+    [handleDeleteSelected, handleUndo, handleRedo, resetToolState]
   );
   const [diagnostics, setDiagnostics] = useState<SolverDiagnostics | null>(null);
   // Keep persistence notifications outside React's state-updater callback.
@@ -1286,6 +1394,9 @@ export function SketchCanvas({
 
       switch (tool) {
         case "point": {
+          // ONE undo transaction per creation gesture (D1.4 plan §7).
+          undoStackRef.current.beforeMutation(doc, "add point");
+          syncUndoStatus();
           const id = newId();
           updateDoc((prev) => ({
             ...prev,
@@ -1335,16 +1446,26 @@ export function SketchCanvas({
           const hit = findNearestSegment(doc, x, y);
           if (hit && hit.distance < 20 && hit.segment.type === "line") {
             // SKETCH-015: the kernel computes the intersection itself; the
-            // canvas only nominates the OTHER segment (nearest to the click).
-            const other = findNearestSegment(
-              doc,
-              x,
-              y,
-            );
-            const otherId =
-              other && other.segment.id !== hit.segment.id && other.segment.type === "line"
-                ? other.segment.id
-                : doc.segments.find((s) => s.id !== hit.segment.id && s.type === "line")?.id;
+            // canvas only nominates the OTHER segment. The nominee is the
+            // nearest OTHER line to the click — never the hit itself and never
+            // "the first line in the document" (that fallback could nominate a
+            // PARALLEL line, which the kernel rightly refuses as
+            // NoIntersection — found by the runtime journey).
+            let otherId: string | null = null;
+            let otherDist = Number.POSITIVE_INFINITY;
+            for (const s of doc.segments) {
+              if (s.id === hit.segment.id || s.type !== "line") continue;
+              const a = doc.points.find((p) => p.id === s.p1);
+              const b = doc.points.find((p) => p.id === s.p2);
+              if (!a || !b) continue;
+              const mx = (a.x + b.x) / 2;
+              const my = (a.y + b.y) / 2;
+              const d = Math.hypot(mx - x, my - y);
+              if (d < otherDist) {
+                otherDist = d;
+                otherId = s.id;
+              }
+            }
             if (otherId) {
               void runEdit(
                 { op: "extend_to_intersection", segmentId: hit.segment.id, otherId },
@@ -1354,8 +1475,118 @@ export function SketchCanvas({
           }
           break;
         }
+        case "split": {
+          // SKETCH-016: click a line; the kernel splits it at the projected
+          // parameter. The parameter is clamped inside so the click can never
+          // produce a degenerate zero-length half.
+          const hit = findNearestSegment(doc, x, y);
+          if (!hit || hit.distance >= 20) break;
+          if (hit.segment.type !== "line") {
+            setEditMessage("split applies to line segments — click a line");
+            break;
+          }
+          const a = doc.points.find((p) => p.id === (hit.segment as { p1: string }).p1);
+          const b = doc.points.find((p) => p.id === (hit.segment as { p2: string }).p2);
+          if (!a || !b) break;
+          const len2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+          if (len2 < 1e-12) {
+            setEditMessage("split refused: the segment has zero length");
+            break;
+          }
+          const t = Math.min(0.995, Math.max(0.005,
+            ((x - a.x) * (b.x - a.x) + (y - a.y) * (b.y - a.y)) / len2));
+          void runEdit({ op: "split_line", segmentId: hit.segment.id, t }, "split");
+          break;
+        }
+        case "mirror": {
+          // SKETCH-018: stage 1 — clicks accumulate the entities to reflect;
+          // stage 2 — click a LINE to use as the axis. The kernel reflects
+          // COPIES across the infinite axis line.
+          const hit = findNearestSegment(doc, x, y);
+          const picked = toolPicks;
+          if (picked.length === 0) {
+            if (hit && hit.distance < 20) {
+              setToolPicks([hit.segment.id]);
+              setEditMessage(
+                `mirror: ${picked.length + 1} entity picked — now click the AXIS (a line segment)`,
+              );
+            }
+            break;
+          }
+          // Stage 2: the axis.
+          if (!hit || hit.distance >= 20) break;
+          if (hit.segment.type !== "line") {
+            setEditMessage("the mirror axis must be a line segment — click a line");
+            break;
+          }
+          if (picked.includes(hit.segment.id)) {
+            setEditMessage("the axis cannot be one of the mirrored entities — pick another line");
+            break;
+          }
+          void runEdit(
+            { op: "mirror_entities", segmentIds: picked, axisId: hit.segment.id },
+            "mirror",
+          ).then(() => resetToolState());
+          break;
+        }
+        case "fillet":
+        case "chamfer": {
+          // SKETCH-020: two clicks on the two lines that share the corner. The
+          // kernel refuses shared-with-other-geometry, pinned, or oversized
+          // corners with typed evidence.
+          const hit = findNearestSegment(doc, x, y);
+          if (!hit || hit.distance >= 20) break;
+          if (hit.segment.type !== "line") {
+            setEditMessage(`${tool} applies to line segments — click a line`);
+            break;
+          }
+          if (toolPicks.length === 0) {
+            setToolPicks([hit.segment.id]);
+            setEditMessage(`${tool}: first line picked — now click the second line of the corner`);
+            break;
+          }
+          const [first] = toolPicks;
+          if (first === hit.segment.id) {
+            setEditMessage(`${tool}: pick a DIFFERENT line — both edges of the corner are needed`);
+            break;
+          }
+          if (tool === "fillet") {
+            void runEdit(
+              { op: "fillet_corner", edgeAId: first, edgeBId: hit.segment.id, radius: paramFillet },
+              "fillet",
+            ).then(() => resetToolState());
+          } else {
+            void runEdit(
+              {
+                op: "chamfer_corner",
+                edgeAId: first,
+                edgeBId: hit.segment.id,
+                first: paramChamfer,
+                second: paramChamfer,
+              },
+              "chamfer",
+            ).then(() => resetToolState());
+          }
+          break;
+        }
+        case "stretch": {
+          // SKETCH-019 stretch semantics, in two gestures: drag 1 draws the
+          // selection window (enclosed POINTS are the stretch set); drag 2
+          // displaces them. Edges crossing the window boundary stretch because
+          // only their enclosed endpoint moves; the committed geometry is the
+          // kernel's translate + solve (a constrained point is pulled back).
+          if (stretchSet.length === 0) {
+            setStretchWindow({ x0: x, y0: y, x1: x, y1: y });
+          } else {
+            setStretchOrigin({ x, y });
+          }
+          break;
+        }
         case "select": {
-          // Find nearest point
+          // Multi-select: a plain click replaces the selection; ctrl/shift
+          // toggles the clicked entity inside it. Dragging a point opens the
+          // ONE undo transaction for the whole gesture.
+          const additive = e.ctrlKey || e.shiftKey || e.metaKey;
           let nearest: string | null = null;
           let minDist = 15;
           for (const p of doc.points) {
@@ -1365,8 +1596,14 @@ export function SketchCanvas({
               nearest = p.id;
             }
           }
-          setSelectedEntity(nearest);
           if (nearest) {
+            setSelectedEntities((prev) =>
+              additive
+                ? prev.includes(nearest!)
+                  ? prev.filter((id) => id !== nearest)
+                  : [...prev, nearest!]
+                : [nearest!],
+            );
             // ONE undo transaction per drag gesture: snapshot at gesture
             // start, not per pointer-move event (D1.4 plan §7).
             undoStackRef.current.beforeMutation(doc, "move point");
@@ -1374,13 +1611,22 @@ export function SketchCanvas({
             setDragPoint(nearest);
           } else {
             const seg = findNearestSegment(doc, x, y);
-            setSelectedEntity(seg && seg.distance < 20 ? seg.segment.id : null);
+            const segId = seg && seg.distance < 20 ? seg.segment.id : null;
+            setSelectedEntities((prev) =>
+              segId === null
+                ? []
+                : additive
+                  ? prev.includes(segId)
+                    ? prev.filter((id) => id !== segId)
+                    : [...prev, segId]
+                  : [segId],
+            );
           }
           break;
         }
       }
     },
-    [tool, getCanvasCoords, updateDoc, doc.points]
+    [tool, getCanvasCoords, updateDoc, doc, runEdit, syncUndoStatus, toolPicks, stretchSet, paramFillet, paramChamfer, resetToolState]
   );
 
   const handleMouseUp = useCallback(
@@ -1402,10 +1648,47 @@ export function SketchCanvas({
         }
         return;
       }
+      // Stretch gesture 1 complete: the window closes and the enclosed POINT
+      // set is fixed. Gesture 2 (displacement) starts on the next mousedown.
+      if (tool === "stretch" && stretchWindow) {
+        const x0 = Math.min(stretchWindow.x0, x);
+        const x1 = Math.max(stretchWindow.x0, x);
+        const y0 = Math.min(stretchWindow.y0, y);
+        const y1 = Math.max(stretchWindow.y0, y);
+        const enclosed = doc.points
+          .filter((p) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1)
+          .map((p) => p.id);
+        setStretchWindow(null);
+        if (enclosed.length === 0) {
+          setEditMessage("stretch: the window enclosed no points — drag again");
+          return;
+        }
+        setStretchSet(enclosed);
+        setEditMessage(
+          `stretch: ${enclosed.length} point(s) in the window — now drag to displace them`,
+        );
+        return;
+      }
+      // Stretch gesture 2 complete: commit the displacement through the
+      // kernel (translate + carry + solve). ONE undo transaction.
+      if (tool === "stretch" && stretchOrigin && stretchSet.length > 0) {
+        const dx = x - stretchOrigin.x;
+        const dy = y - stretchOrigin.y;
+        setStretchOrigin(null);
+        setStretchSet([]);
+        if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) return;
+        void runEdit(
+          { op: "translate_points", pointIds: stretchSet, dx, dy },
+          `stretch ${stretchSet.length} point(s)`,
+        );
+        return;
+      }
       if (!drawing) return;
 
       switch (tool) {
         case "line": {
+          undoStackRef.current.beforeMutation(doc, "draw line");
+          syncUndoStatus();
           const p1Id = newId();
           const p2Id = newId();
           const segId = newId();
@@ -1421,14 +1704,19 @@ export function SketchCanvas({
           break;
         }
         case "rectangle": {
+          undoStackRef.current.beforeMutation(doc, "draw rectangle");
+          syncUndoStatus();
           updateDoc((prev) =>
             addCornerRectangle(prev, drawing.startX, drawing.startY, x, y),
           );
           break;
         }
         case "circle": {
-          const centerId = newId();
           const r = Math.sqrt((x - drawing.startX) ** 2 + (y - drawing.startY) ** 2);
+          if (r < 1e-6) break;
+          undoStackRef.current.beforeMutation(doc, "draw circle");
+          syncUndoStatus();
+          const centerId = newId();
           const segId = newId();
           updateDoc((prev) => ({
             ...prev,
@@ -1441,7 +1729,7 @@ export function SketchCanvas({
 
       setDrawing(null);
     },
-    [drawing, tool, getCanvasCoords, updateDoc, dragPoint, doc.points, runEdit]
+    [drawing, tool, getCanvasCoords, updateDoc, dragPoint, doc, runEdit, syncUndoStatus, stretchWindow, stretchOrigin, stretchSet]
   );
 
   // ---- Render ---------------------------------------------------------------
@@ -1473,10 +1761,25 @@ export function SketchCanvas({
     const pointMap = new Map<string, SketchPoint>();
     for (const p of doc.points) pointMap.set(p.id, p);
 
+    // Stretch window preview (gesture 1): dashed teal rectangle.
+    if (stretchWindow) {
+      ctx.strokeStyle = "#00d4c880";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.strokeRect(
+        Math.min(stretchWindow.x0, stretchWindow.x1),
+        Math.min(stretchWindow.y0, stretchWindow.y1),
+        Math.abs(stretchWindow.x1 - stretchWindow.x0),
+        Math.abs(stretchWindow.y1 - stretchWindow.y0),
+      );
+      ctx.setLineDash([]);
+    }
+
     // Segments
-    ctx.strokeStyle = "#e0e0e0";
-    ctx.lineWidth = 1.5;
     for (const seg of doc.segments) {
+      const isSel = selectedEntities.includes(seg.id) || toolPicks.includes(seg.id);
+      ctx.strokeStyle = isSel ? "#00d4c8" : "#e0e0e0";
+      ctx.lineWidth = isSel ? 2.5 : 1.5;
       switch (seg.type) {
         case "line": {
           const p1 = pointMap.get(seg.p1);
@@ -1516,8 +1819,9 @@ export function SketchCanvas({
     }
 
     // Points
+    ctx.lineWidth = 1;
     for (const p of doc.points) {
-      const isSelected = selectedEntity === p.id;
+      const isSelected = selectedEntities.includes(p.id) || toolPicks.includes(p.id) || stretchSet.includes(p.id);
       const isHover = hoverPoint === p.id;
       ctx.fillStyle = isSelected ? "#00d4c8" : isHover ? "#4a9eff" : "#8899aa";
       ctx.beginPath();
@@ -1560,7 +1864,7 @@ export function SketchCanvas({
       }
       ctx.setLineDash([]);
     }
-  }, [doc, width, height, gridSize, selectedEntity, hoverPoint, drawing, tool]);
+  }, [doc, width, height, gridSize, selectedEntities, toolPicks, stretchWindow, stretchSet, hoverPoint, drawing, tool]);
 
   // ---- Export ----------------------------------------------------------------
 
@@ -1628,20 +1932,204 @@ export function SketchCanvas({
     sketchConstraintApplier.current = applyConstraint;
   }, [applyConstraint]);
 
+  // ---- Wave D1.4 closure: selection actions --------------------------------
+  //
+  // The transform and pattern primitives act on the CURRENT selection. Each
+  // action is one `runEdit` call — one undo transaction, one kernel round trip,
+  // fresh solve evidence. An invalid selection is refused HERE with a message
+  // and never reaches the kernel as an empty or unrepresentable op.
+
+  /** Points of the selection (unique): a point is itself; a line contributes
+   * its endpoints; a circle its centre; an arc its centre/start/end. */
+  const selectionPointIds = useCallback(
+    (ids: string[]): string[] => {
+      const out: string[] = [];
+      const push = (id: string) => {
+        if (!out.includes(id)) out.push(id);
+      };
+      for (const id of ids) {
+        const pt = doc.points.find((p) => p.id === id);
+        if (pt) {
+          push(id);
+          continue;
+        }
+        const seg = doc.segments.find((s) => s.id === id);
+        if (!seg) continue;
+        if (seg.type === "line") {
+          push(seg.p1);
+          push(seg.p2);
+        } else if (seg.type === "circle") {
+          push(seg.center);
+        } else if (seg.type === "arc") {
+          push(seg.center);
+          push(seg.start);
+          push(seg.end);
+        }
+      }
+      return out;
+    },
+    [doc],
+  );
+
+  /** Centroid of the selection's points, or null when the selection is empty. */
+  const selectionCentroid = useCallback(
+    (ids: string[]): { x: number; y: number } | null => {
+      const pts = selectionPointIds(ids)
+        .map((id) => doc.points.find((p) => p.id === id))
+        .filter((p): p is SketchPoint => p !== undefined);
+      if (pts.length === 0) return null;
+      return {
+        x: pts.reduce((s, p) => s + p.x, 0) / pts.length,
+        y: pts.reduce((s, p) => s + p.y, 0) / pts.length,
+      };
+    },
+    [doc, selectionPointIds],
+  );
+
+  /** Selected LINE ids (offset requires lines). */
+  const selectedLineIds = useCallback(
+    (ids: string[]): string[] =>
+      ids
+        .map((id) => doc.segments.find((s) => s.id === id))
+        .filter((s): s is Extract<SketchSegment, { type: "line" }> => s?.type === "line")
+        .map((s) => s.id),
+    [doc],
+  );
+
+  const runSelectionAction = useCallback(
+    (op: import("../../domain/sketchEdit").SketchEditOp, description: string) => {
+      void runEdit(op, description);
+    },
+    [runEdit],
+  );
+
+  const handleCopy = useCallback(() => {
+    if (selectedEntities.length === 0) {
+      setEditMessage("copy: select the entities to copy first");
+      return;
+    }
+    runSelectionAction(
+      { op: "copy_entities", segmentIds: selectedEntities, dx: paramDx, dy: paramDy },
+      "copy selection",
+    );
+  }, [selectedEntities, paramDx, paramDy, runSelectionAction]);
+
+  const handleRotate = useCallback(() => {
+    const pts = selectionPointIds(selectedEntities);
+    const c = selectionCentroid(selectedEntities);
+    if (pts.length === 0 || !c) {
+      setEditMessage("rotate: select entities first — the selection has no points to rotate");
+      return;
+    }
+    runSelectionAction(
+      { op: "rotate_points", pointIds: pts, cx: c.x, cy: c.y, angleDeg: paramAngle },
+      `rotate ${pts.length} point(s)`,
+    );
+  }, [selectedEntities, paramAngle, selectionPointIds, selectionCentroid, runSelectionAction]);
+
+  const handleScale = useCallback(() => {
+    const pts = selectionPointIds(selectedEntities);
+    const c = selectionCentroid(selectedEntities);
+    if (pts.length === 0 || !c) {
+      setEditMessage("scale: select entities first — the selection has no points to scale");
+      return;
+    }
+    runSelectionAction(
+      { op: "scale_points", pointIds: pts, cx: c.x, cy: c.y, factor: paramFactor },
+      `scale ${pts.length} point(s)`,
+    );
+  }, [selectedEntities, paramFactor, selectionPointIds, selectionCentroid, runSelectionAction]);
+
+  const handleOffset = useCallback(() => {
+    const lines = selectedLineIds(selectedEntities);
+    if (lines.length === 0) {
+      setEditMessage("offset: select one or more LINE segments first (circles/arcs refuse — an offset of a round entity is a radius edit)");
+      return;
+    }
+    runSelectionAction(
+      { op: "offset_lines", segmentIds: lines, distance: paramOffset },
+      `offset ${lines.length} line(s)`,
+    );
+  }, [selectedEntities, paramOffset, selectedLineIds, runSelectionAction]);
+
+  const handlePatternLinear = useCallback(() => {
+    if (selectedEntities.length === 0) {
+      setEditMessage("linear pattern: select the seed entities first");
+      return;
+    }
+    runSelectionAction(
+      {
+        op: "pattern_linear",
+        segmentIds: selectedEntities,
+        count: paramCount,
+        dx: paramDx,
+        dy: paramDy,
+      },
+      `linear pattern ×${paramCount}`,
+    );
+  }, [selectedEntities, paramCount, paramDx, paramDy, runSelectionAction]);
+
+  const handlePatternCircular = useCallback(() => {
+    const c = selectionCentroid(selectedEntities);
+    if (selectedEntities.length === 0 || !c) {
+      setEditMessage("circular pattern: select the seed entities first");
+      return;
+    }
+    runSelectionAction(
+      {
+        op: "pattern_circular",
+        segmentIds: selectedEntities,
+        count: paramCount,
+        cx: c.x,
+        cy: c.y,
+        angleDeg: paramAngle,
+      },
+      `circular pattern ×${paramCount}`,
+    );
+  }, [selectedEntities, paramCount, paramAngle, selectionCentroid, runSelectionAction]);
+
   // ---- Toolbar ---------------------------------------------------------------
 
   const tools: { id: SketchTool; label: string; icon: string }[] = [
-    { id: "rectangle", label: "Rectangle", icon: "Rect" },
     { id: "select", label: "Select", icon: "⊹" },
     { id: "point", label: "Point", icon: "•" },
     { id: "line", label: "Line", icon: "╲" },
+    { id: "rectangle", label: "Rectangle", icon: "Rect" },
     { id: "arc", label: "Arc", icon: "◠" },
     { id: "circle", label: "Circle", icon: "○" },
     { id: "spline", label: "Spline", icon: "∿" },
     { id: "dimension", label: "Dim", icon: "↔" },
     { id: "trim", label: "Trim", icon: "✂" },
     { id: "extend", label: "Extend", icon: "⟶" },
+    // Wave D1.4 closure: the kernel editing primitives, as tools.
+    { id: "split", label: "Split", icon: "⟊" },
+    { id: "mirror", label: "Mirror", icon: "⇋" },
+    { id: "fillet", label: "Fillet", icon: "⌒" },
+    { id: "chamfer", label: "Chamfer", icon: "∠" },
+    { id: "stretch", label: "Stretch", icon: "⤢" },
   ];
+
+  const inputStyle: React.CSSProperties = {
+    width: 52,
+    padding: "2px 4px",
+    background: "#0d1520",
+    color: "#aabccb",
+    border: "1px solid #2a3a4a",
+    borderRadius: 3,
+    fontSize: 11,
+    fontFamily: "monospace",
+  };
+  const actionStyle = (enabled: boolean): React.CSSProperties => ({
+    padding: "3px 8px",
+    background: "#1a2332",
+    color: enabled ? "#4a9eff" : "#445566",
+    border: "1px solid #2a3a4a",
+    borderRadius: 4,
+    cursor: enabled ? "pointer" : "default",
+    fontSize: 11,
+    fontFamily: "monospace",
+  });
+  const hasSelection = selectedEntities.length > 0;
 
   return (
     <div
@@ -1655,7 +2143,7 @@ export function SketchCanvas({
         {tools.map((t) => (
           <button
             key={t.id}
-            onClick={() => setTool(t.id)}
+            onClick={() => switchTool(t.id)}
             title={t.label}
             style={{
               padding: "4px 8px",
@@ -1712,17 +2200,17 @@ export function SketchCanvas({
           ↻ Redo
         </button>
         <button
-          onClick={handleDeleteSelected}
-          disabled={!selectedEntity}
+          onClick={() => void handleDeleteSelected()}
+          disabled={selectedEntities.length === 0}
           data-testid="sketch-delete"
           title="Delete selected (Del)"
           style={{
             padding: "4px 8px",
             background: "#1a2332",
-            color: selectedEntity ? "#ff6b6b" : "#445566",
+            color: selectedEntities.length > 0 ? "#ff6b6b" : "#445566",
             border: "1px solid #2a3a4a",
             borderRadius: 4,
-            cursor: selectedEntity ? "pointer" : "default",
+            cursor: selectedEntities.length > 0 ? "pointer" : "default",
             fontSize: 12,
             fontFamily: "monospace",
           }}
@@ -1761,6 +2249,59 @@ export function SketchCanvas({
         </button>
       </div>
 
+      {/* Wave D1.4 closure: actions on the selection. Each button is one kernel
+          edit (one undo transaction, fresh solve). A disabled-looking click on
+          an empty selection is answered with a truthful message, never a silent
+          no-op. */}
+      <div
+        style={{
+          display: "flex",
+          gap: 6,
+          alignItems: "center",
+          flexWrap: "wrap",
+          padding: "2px 0",
+        }}
+        data-testid="sketch-actions-row"
+      >
+        <span style={{ fontSize: 10, color: "#667788", fontFamily: "monospace" }}>
+          SELECTION ACTIONS (dx, dy, Δ°, ×k, n, d):
+        </span>
+        <label style={{ fontSize: 10, color: "#667788", fontFamily: "monospace" }}>dx</label>
+        <input type="number" value={paramDx} onChange={(e) => setParamDx(Number(e.target.value))} style={inputStyle} data-testid="param-dx" />
+        <label style={{ fontSize: 10, color: "#667788", fontFamily: "monospace" }}>dy</label>
+        <input type="number" value={paramDy} onChange={(e) => setParamDy(Number(e.target.value))} style={inputStyle} data-testid="param-dy" />
+        <label style={{ fontSize: 10, color: "#667788", fontFamily: "monospace" }}>angle°</label>
+        <input type="number" value={paramAngle} onChange={(e) => setParamAngle(Number(e.target.value))} style={inputStyle} data-testid="param-angle" />
+        <label style={{ fontSize: 10, color: "#667788", fontFamily: "monospace" }}>factor</label>
+        <input type="number" step="0.05" value={paramFactor} onChange={(e) => setParamFactor(Number(e.target.value))} style={inputStyle} data-testid="param-factor" />
+        <label style={{ fontSize: 10, color: "#667788", fontFamily: "monospace" }}>count</label>
+        <input type="number" min={2} value={paramCount} onChange={(e) => setParamCount(Math.max(2, Number(e.target.value)))} style={inputStyle} data-testid="param-count" />
+        <label style={{ fontSize: 10, color: "#667788", fontFamily: "monospace" }}>dist</label>
+        <input type="number" step="0.5" value={paramOffset} onChange={(e) => setParamOffset(Number(e.target.value))} style={inputStyle} data-testid="param-offset" />
+        <label style={{ fontSize: 10, color: "#667788", fontFamily: "monospace" }}>fillet R</label>
+        <input type="number" step="0.5" min={0.1} value={paramFillet} onChange={(e) => setParamFillet(Number(e.target.value))} style={inputStyle} data-testid="param-fillet" title="Fillet radius (mm)" />
+        <label style={{ fontSize: 10, color: "#667788", fontFamily: "monospace" }}>chamfer d</label>
+        <input type="number" step="0.5" min={0.1} value={paramChamfer} onChange={(e) => setParamChamfer(Number(e.target.value))} style={inputStyle} data-testid="param-chamfer" title="Chamfer setback on both edges (mm)" />
+        <button onClick={handleCopy} style={actionStyle(hasSelection)} title="Copy the selection by (dx, dy) — copies are unconstrained geometry" data-testid="action-copy">
+          Copy
+        </button>
+        <button onClick={handleRotate} style={actionStyle(hasSelection)} title="Rotate the selection's points about its centroid by angle°" data-testid="action-rotate">
+          Rotate
+        </button>
+        <button onClick={handleScale} style={actionStyle(hasSelection)} title="Scale the selection's points about its centroid by factor" data-testid="action-scale">
+          Scale
+        </button>
+        <button onClick={handleOffset} style={actionStyle(hasSelection)} title="Offset the selected LINES by dist (left normal of the first line) — each offset is linked to its source by a Parallel constraint" data-testid="action-offset">
+          Offset
+        </button>
+        <button onClick={handlePatternLinear} style={actionStyle(hasSelection)} title="Linear pattern of the selection: count instances at (dx, dy) steps, every instance point LINKED to its seed" data-testid="action-pattern-linear">
+          Lin Pattern
+        </button>
+        <button onClick={handlePatternCircular} style={actionStyle(hasSelection)} title="Circular pattern of the selection: count instances about the selection centroid at angle° steps, every instance point LINKED to its seed" data-testid="action-pattern-circular">
+          Circ Pattern
+        </button>
+      </div>
+
       {/* Canvas */}
       <canvas
         ref={canvasRef}
@@ -1770,6 +2311,11 @@ export function SketchCanvas({
         onMouseUp={handleMouseUp}
         onMouseMove={(e) => {
           const { x, y } = getCanvasCoords(e);
+          // Stretch gesture 1 in flight: grow the window preview.
+          if (tool === "stretch" && stretchWindow && stretchSet.length === 0 && !stretchOrigin) {
+            setStretchWindow((w) => (w ? { ...w, x1: x, y1: y } : w));
+            return;
+          }
           // Wave D1.4: live DRAG PREVIEW of a point move. Local and heuristic
           // by design — the committed position comes from the kernel on
           // mouse-up (handleMouseUp → runEdit → sketch_edit → solve).
@@ -1778,6 +2324,19 @@ export function SketchCanvas({
               ...prev,
               points: prev.points.map((p) =>
                 p.id === dragPoint ? { ...p, x, y } : p,
+              ),
+            }));
+            return;
+          }
+          // Stretch gesture 2 in flight: local preview of the displacement.
+          // The committed geometry is the kernel translate + solve.
+          if (tool === "stretch" && stretchOrigin && stretchSet.length > 0) {
+            const dx = x - stretchOrigin.x;
+            const dy = y - stretchOrigin.y;
+            updateDoc((prev) => ({
+              ...prev,
+              points: prev.points.map((p) =>
+                stretchSet.includes(p.id) ? { ...p, x: p.x + dx, y: p.y + dy } : p,
               ),
             }));
             return;
@@ -1816,7 +2375,11 @@ export function SketchCanvas({
         <span>Segments: {doc.segments.length}</span>
         <span>Constraints: {doc.constraints.length}</span>
         <span>Tool: {tool}</span>
-        {selectedEntity && <span>Selected: {selectedEntity}</span>}
+        <span data-testid="selection-count">Selected: {selectedEntities.length}</span>
+        {toolPicks.length > 0 && <span data-testid="tool-picks">Picked: {toolPicks.length}</span>}
+        {stretchSet.length > 0 && (
+          <span data-testid="stretch-set">Stretch set: {stretchSet.length}</span>
+        )}
       </div>
 
       {/* Wave D1.4: kernel edit feedback. Rendered ONLY when the kernel (or
