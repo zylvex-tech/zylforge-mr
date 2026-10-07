@@ -945,3 +945,170 @@ pub fn discard_corrupt_recovery_snapshots(app: AppHandle) -> Result<(), String> 
     }
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// Tests (owner-gate recovery 2026-10-06): the save/open boundary at the REAL
+// filesystem. The D1.4 manual gate failed on exactly this boundary, so the
+// round trip is proven against a temp directory, not a mock.
+// ---------------------------------------------------------------------------
+#[cfg(test)]
+mod owner_gate_persistence_tests {
+    use super::*;
+
+    /// A D1.4-representative project envelope: native model + a sketch holding
+    /// a rectangle, its constraints, and kernel-created pattern links
+    /// (PatternOffset) — the state the manual gate must survive.
+    fn representative_document() -> String {
+        serde_json::json!({
+            "schema_version": 2,
+            "project_id": "d14-owner-gate-test",
+            "project_name": "D14 Owner Gate Round Trip",
+            "created_at": "2026-10-06T00:00:00.000Z",
+            "modified_at": "2026-10-06T00:00:00.000Z",
+            "native_model": {
+                "schema_version": 3,
+                "model_id": "m-d14-roundtrip",
+                "model_fingerprint": "fp-d14-roundtrip",
+                "features": [
+                    { "id": "f-sphere", "kind": "create_sphere", "params": { "radius": 10.0 } }
+                ]
+            },
+            "sketch": {
+                "points": [
+                    { "id": "p0", "x": 0.0, "y": 0.0, "fixed": true },
+                    { "id": "p1", "x": 95.0, "y": 0.0, "fixed": false },
+                    { "id": "p2", "x": 95.0, "y": 70.0, "fixed": false },
+                    { "id": "p3", "x": 0.0, "y": 70.0, "fixed": false },
+                    { "id": "p4", "x": 20.0, "y": 0.0, "fixed": false },
+                    { "id": "p5", "x": 115.0, "y": 0.0, "fixed": false }
+                ],
+                "segments": [
+                    { "id": "s0", "type": "line", "p1": "p0", "p2": "p1" },
+                    { "id": "s1", "type": "line", "p1": "p1", "p2": "p2" },
+                    { "id": "s2", "type": "line", "p1": "p2", "p2": "p3" },
+                    { "id": "s3", "type": "line", "p1": "p3", "p2": "p0" },
+                    { "id": "s4", "type": "line", "p1": "p4", "p2": "p5" }
+                ],
+                "constraints": [
+                    { "type": "horizontal", "segmentId": "s0" },
+                    { "type": "distance", "p1": "p0", "p2": "p1", "distanceMm": 95 },
+                    { "type": "distance", "p1": "p1", "p2": "p2", "distanceMm": 70 },
+                    { "type": "pattern_offset", "p1": "p0", "p2": "p4", "dx": 20, "dy": 0 },
+                    { "type": "pattern_offset", "p1": "p1", "p2": "p5", "dx": 20, "dy": 0 }
+                ],
+                "metadata": {
+                    "created": "2026-10-06T00:00:00.000Z",
+                    "modified": "2026-10-06T00:00:00.000Z",
+                    "units": "mm",
+                    "gridSize": 5
+                }
+            },
+            "viewport": {},
+            "geometry_summary": { "volume_mm3": 4188.79 }
+        })
+        .to_string()
+    }
+
+    /// FILESYSTEM + ROUND-TRIP: save to a real temp file, assert exact
+    /// existence, read the bytes back, reopen through the loader, and compare
+    /// the D1.4-owned state semantically. This is the boundary the owner's
+    /// manual gate crosses; a mocked Ok is not proof here.
+    #[test]
+    fn d14_owner_gate_save_then_reopen_preserves_the_project_and_sketch_state() {
+        let dir = std::env::temp_dir().join("zylforge-d14-owner-gate-test");
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("D14_OWNER_GATE_TEST.zylforge.json");
+        let _ = fs::remove_file(&path);
+
+        let document = representative_document();
+
+        // SAVE: the real write path (atomic replace + fingerprint stamping).
+        save_project_path(&path, &document).expect("save must succeed");
+
+        // DISK TRUTH: the file exists, non-empty, parseable.
+        let metadata = fs::metadata(&path).expect("file exists after save");
+        assert!(metadata.is_file(), "the saved project is a regular file");
+        assert!(metadata.len() > 0, "the saved project is non-empty");
+        let bytes = fs::read_to_string(&path).expect("read back");
+        let on_disk: serde_json::Value = serde_json::from_str(&bytes).expect("parses");
+
+        // The stamped fingerprint travels at the envelope level.
+        assert_eq!(
+            on_disk["model_fingerprint"].as_str(),
+            Some("fp-d14-roundtrip"),
+            "the envelope carries the model fingerprint"
+        );
+
+        // REOPEN through the real loader.
+        let result = open_project_path(&path).expect("reopen must succeed");
+        let reopened: serde_json::Value =
+            serde_json::to_value(&result.project_document).expect("document serializable");
+
+        // The reopened project IS the saved project (not a sample fallback).
+        assert_eq!(
+            reopened["project_id"].as_str(),
+            Some("d14-owner-gate-test"),
+            "the reopened project identity matches"
+        );
+        assert!(result.native_model.is_some(), "native model restores");
+
+        // SKETCH-OWNED D1.4 STATE survives verbatim.
+        let sketch = reopened
+            .get("sketch")
+            .and_then(|v| v.as_object())
+            .expect("the sketch rides in the envelope");
+        assert_eq!(
+            sketch.get("points").and_then(|v| v.as_array()).map(|a| a.len()),
+            Some(6),
+            "all six sketch points survive"
+        );
+        assert_eq!(
+            sketch.get("segments").and_then(|v| v.as_array()).map(|a| a.len()),
+            Some(5),
+            "all five segments survive"
+        );
+        let constraints = sketch
+            .get("constraints")
+            .and_then(|v| v.as_array())
+            .expect("constraints survive");
+        assert_eq!(constraints.len(), 5, "all five constraints survive");
+        // The pattern LINKAGE (the SKETCH-021 acceptance state) survives with
+        // its constants intact.
+        let links: Vec<&serde_json::Value> = constraints
+            .iter()
+            .filter(|c| c.get("type").and_then(|v| v.as_str()) == Some("pattern_offset"))
+            .collect();
+        assert_eq!(links.len(), 2, "both pattern links survive");
+        assert_eq!(links[0].get("dx").and_then(|v| v.as_f64()), Some(20.0));
+        assert_eq!(links[0].get("dy").and_then(|v| v.as_f64()), Some(0.0));
+        // The rectangle dimensions survive.
+        assert!(
+            constraints.iter().any(|c| {
+                c.get("type").and_then(|v| v.as_str()) == Some("distance")
+                    && c.get("distanceMm").and_then(|v| v.as_f64()) == Some(95.0)
+            }),
+            "the 95mm dimension survives"
+        );
+
+        // Cleanup.
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_dir(&dir);
+    }
+
+    /// A path WITHOUT the project extension is refused at reopen — the open
+    /// boundary the native dialog's extension behaviour must respect.
+    #[test]
+    fn d14_reopen_refuses_a_non_project_extension() {
+        let dir = std::env::temp_dir().join("zylforge-d14-owner-gate-test2");
+        fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("no-extension");
+        fs::write(&path, representative_document()).expect("write");
+        let err = open_project_path(&path).expect_err("must refuse");
+        assert!(
+            err.contains(".zylforge.json"),
+            "the refusal names the extension requirement: {err}"
+        );
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_dir(&dir);
+    }
+}

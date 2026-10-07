@@ -499,6 +499,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       if (!projectPath) {
         log("save_project", "a project path is required", "warn");
         setSaveStatus("Save failed: a project path is required", "err");
+        pushNotification("error", "Save failed", "A project path is required.");
         return;
       }
 
@@ -562,7 +563,14 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
 
       // ── Imported STEP project save (existing flow) ──────────────────────
       if (!lastShape || !lastSourcePath) {
-        log("save_project", "load and verify a STEP model before saving a project", "warn");
+        // OWNER-GATE FIX: this refusal used to be COMPLETELY invisible (a log
+        // line only) — the exact silent failure behind the manual-gate "Save
+        // As closed without a file" report when only the bundled sample is
+        // loaded. It is now a visible notification.
+        const reason = "Build or open a model first — a project saves the current model (and its sketch). The bundled sample is not a project.";
+        log("save_project", reason, "warn");
+        setSaveStatus("Save failed: " + reason, "err");
+        pushNotification("error", "Save failed", reason);
         return;
       }
 
@@ -1597,6 +1605,29 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     // target on success (subsequent Save writes to the NEW file).
     registerProjectSaveHandler(async (mode) => {
       if (mode === "saveAs") {
+        // OWNER-GATE FIX (2026-10-06): gate BEFORE the dialog. When no native
+        // model session exists (e.g. right after a restart, where only the
+        // bundled sample auto-loads), the old flow opened the dialog, let the
+        // user choose a destination, closed it, and THEN refused invisibly —
+        // the refusal went to a status element inside the COLLAPSED panel, so
+        // the user believed the save succeeded while no file was written.
+        // The gate verdict is now a visible notification BEFORE any dialog.
+        if (isTauri) {
+          let hasSession = isNativeProject;
+          try {
+            const fingerprint = await invoke<string | null>("get_session_model_fingerprint");
+            hasSession = hasSession || Boolean(fingerprint);
+          } catch {
+            hasSession = false;
+          }
+          if (!hasSession) {
+            const reason =
+              "Build or open a model first — a project saves the current model (and its sketch). The bundled sample is not a project.";
+            pushNotification("error", "Save As unavailable", reason);
+            log("save_as", `gate refused: ${reason}`, "warn");
+            return;
+          }
+        }
         // D0 root-cause instrumentation: the dialog-plugin failure must be
         // observable (Logs + notification), never silent.
         log("save_as", "dialog save invocation starting", "info");
