@@ -162,6 +162,15 @@ body {
     -webkit-backdrop-filter: var(--zf-glass-blur);
     border-bottom: 1px solid var(--zf-glass-border);
     flex: 0 0 auto;
+    /* Stacking contract: backdrop-filter makes this header a stacking context
+       with implicit z:0, so ANY positive z-index inside the routed content
+       (e.g. the sketch sticky control surface, z-index 10) paints ABOVE the
+       header - including its menu dropdowns, whose own z-index values are
+       trapped inside this context. Pin the header explicitly above routed
+       content: menus, notifications and the theme menu must always be
+       interactive above the workspace they control. */
+    position: relative;
+    z-index: 50;
 }
 
 .shell-content {
