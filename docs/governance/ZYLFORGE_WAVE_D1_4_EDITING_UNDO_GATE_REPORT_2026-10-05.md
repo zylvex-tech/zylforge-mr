@@ -802,3 +802,72 @@ not product behaviour.)
 journey now covers the FULL lifecycle the owner specified, including
 restart-reopen; the owner's manual confirmation remains the gate. D1.5 has
 NOT started.
+
+## 25. OWNER RETEST #4 — FAIL: Sketch navigation invisible after native-project reopen (2026-10-07); root-caused and fixed (`1497aa7`)
+
+Owner journey on the `70cc50d` build: the PERSISTENCE REPAIR ITSELF PASSED —
+close → relaunch → reopen restored `primitive:box(100x50x20mm)`
+(~100,000 mm³, 16,000 mm², 6 faces / 12 edges, "Native model regenerated —
+real OCCT geometry", "native project open"). Do not disturb that chain. But
+the Go menu appeared to lack the Sketch command and the palette returned no
+match for "ske" — the final sketch-verification leg was unreachable. Verdict:
+**OWNER RETEST #4 = FAIL — navigation/command regression after native-project
+reopen** (a regression of a previously owner-verified capability).
+
+### Root cause (reproduced on this machine at the owner's window geometry)
+
+NOT a command-registry/route regression: `go.sketch` and `tools.sketch` are
+LIVE in the registry, the Go menu and palette source statically contain them,
+and the route is registered (4 new pipeline tests prove the whole discovery
+chain at HEAD). The defect is RENDERING: the Go dropdown overlaps the
+hardware-accelerated 3D viewport canvas, and without its own compositing
+layer the canvas painted OVER the dropdown's middle band — items present in
+the DOM and a11y tree but INVISIBLE (reproduced screenshot
+`go-menu-scroll-check.png`: top items visible, blank band over the canvas,
+bottom items visible again — "Go to Sketch" sat in the band). A retained
+dropdown scroll offset hid further items behind the fold. The palette results
+region overlaps the same canvas band. Both surfaces were therefore
+intermittently unpainted exactly where Sketch lives.
+
+### Repair (`1497aa7`)
+
+`.menu-dropdown`, `.notifications-popover` and `.command-palette-modal` get
+their own compositing layers (`transform: translateZ(0)`) — always painted
+above the canvas; the Go dropdown ref resets `scrollTop` on every open so
+Workspace…Sketch are never behind the fold. No routes duplicated, no
+special-case commands; canonical navigation restored through the normal
+architecture.
+
+### Tests
+
+paletteSketch.test.ts (4): registry contains live go.sketch; Go menu exposes
+it; palette source includes it and "ske" matches; the component's Go/Help
+subset matches too. shellStacking.test.ts (+3): compositing promotion on all
+three overlays (read from the real stylesheets) and the dropdown scroll
+reset. Full frontend **1056/1056** (116 files), tsc **0**; Rust untouched
+(**1066/0** stands).
+
+### Runtime verification (rebuilt binary, 1550×830)
+
+Go menu paints COMPLETE from the top — Command Palette, Workspace, Projects,
+Engineering, Workbench, AI Engineer, … **Go to Sketch** visible mid-list …
+(`V-go-menu-full.png`); palette search "ske" returns **"Go to Sketch"** at
+runtime (`V-palette-ske-match.png`); and the continuity project reopened
+through the same navigation with the sketch leg intact (6/5/7,
+`V-reopened-sketch.png`).
+
+### Gate state
+
+`D1.4 = PENDING OWNER MANUAL PERSISTENCE GATE (retest #5)`. The full
+lifecycle (build → sketch → edit → Workbench continuity → Save As → restart
+→ reopen → sketch verification) has been runtime-verified by automation after
+this fix; the owner's manual confirmation closes the gate. D1.5 has NOT
+started.
+
+### Process note (accepted)
+
+The owner is right that isolated fixes kept disturbing adjacent behaviour.
+Effective immediately, every D1.4 repair is validated against the SINGLE
+cumulative lifecycle journey (the 22-step mandate journey plus the
+menu/palette discovery checks), not just targeted suites — this recovery ran
+exactly that cumulative journey on the rebuilt binary before reporting.
