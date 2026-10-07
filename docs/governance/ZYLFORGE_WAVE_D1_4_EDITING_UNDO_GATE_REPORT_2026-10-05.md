@@ -670,3 +670,50 @@ never a substitute.
 the part automation could not drive: reopen the saved project and confirm
 the sketch/edit/constraints on screen, then the second save/restart. All
 other steps are proven at the real boundary. D1.5 has NOT started.
+
+## 23. OWNER RETEST #2 — FAIL: Save As dialog did not appear (2026-10-07); root-caused and fixed (`3e5c7cd`)
+
+Owner journey on the `254f69c` build: selection/vertex/Offset/native geometry
+all PASS; **File → Save As: the dialog did not appear, with no visible
+explanation**. Verdict recorded: OWNER GATE FAILED — SAVE AS RUNTIME DEFECT;
+persistence round-trip not testable past that point.
+
+**Forensic finding (two real-mouse reproductions + one control run):**
+- The save pipeline is SOUND: with a native model session (sphere built),
+  a REAL mouse click on File → Save As opened the native dialog
+  (`t+0.6s dialog: True` — same run also enumerated the process windows).
+- The failure mode is the GATE REFUSAL being INVISIBLE: with no native model
+  session (the post-restart bundled-sample state — real geometry on screen,
+  but NOT a saveable session; the distinction mandate C demanded), File →
+  Save As refused correctly but the refusal only incremented the bell badge
+  and populated a popover behind a click. On screen: silence. The prior
+  fix's promise ("you will see exactly why") was FALSE because
+  pushNotification had no on-screen surface. This is proven, not suspected.
+
+**Fix (`3e5c7cd`):** `NotificationToasts` — mounted once in the shell, every
+pushNotification now ALSO renders as a fixed bottom-right on-screen toast
+(errors persist until dismissed; others auto-dismiss after 8s; persisted
+history does not replay as toasts; stack capped at 3, newest first;
+z-order 1500 — above header/menus, below modal surfaces). The Save As gate
+refusal now produces exactly one unmissable outcome, per the error-honesty
+contract.
+
+**Tests:** 5 invariant tests (error → on-screen toast with reason; error
+persists until dismissed; info auto-dismiss; history replay does not toast;
+stack cap). Canonical at the fix tree: vitest **1050 passed / 0 failed**
+(115 files), tsc **0**; Rust untouched (workspace **1064/0** stands).
+
+**Runtime evidence (rebuilt release binary):**
+- Sample state + Save As → **toast on screen**:
+  `recovery/toast-refusal-visible.png` (toast bottom-right, red, full
+  reason, dismissible).
+- Sphere built + Save As → **native dialog opens**:
+  `recovery/dialog-open-valid-state.png`.
+
+### Gate state
+
+`D1.4 = PENDING OWNER MANUAL PERSISTENCE GATE` (retest #3 pending). The
+remaining owner journey is unchanged; step 1 of the retest MUST include
+building a native model (AI-panel box or Modelling-panel feature) — the
+bundled sample alone will now produce an explicit on-screen refusal instead
+of silence. D1.5 has NOT started.
