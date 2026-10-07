@@ -17,6 +17,11 @@
   position: relative;
   z-index: 2;
   pointer-events: auto;
+  /* Own compositing layer — palette results overlap the 3D canvas region on
+     the workbench; without this the canvas could paint over results (the
+     "No commands match" / missing-results report). Same guard as
+     .menu-dropdown. */
+  transform: translateZ(0);
 }
 .command-palette-item {
   width: 100%;

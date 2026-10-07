@@ -62,4 +62,37 @@ describe("shell stacking contract — menus above routed content", () => {
     expect(sidebar, "the AI sidebar declares a z-index").toBeTruthy();
     expect(headerZ).toBeGreaterThan(Number(sidebar![1]));
   });
+
+  it("gives menu dropdowns / palette / notifications their own compositing layer (canvas-overpaint guard)", () => {
+    // OWNER RETEST #4: the WebGL viewport canvas painted OVER the middle band
+    // of the Go dropdown and the palette results (items rendered but
+    // invisible). Overlays that overlap the hardware canvas must carry their
+    // own compositing layer (translateZ(0)) so the compositor draws them
+    // above it.
+    const industrial = readFileSync(resolve(__dirname, "../../src/industrial.css"), "utf8");
+    const shell = readFileSync(resolve(__dirname, "../../src/shell.css"), "utf8");
+    const block = (css: string, selector: string): string => {
+      // Anchor at line start: another selector may CONTAIN this substring
+      // (e.g. `.menu:hover .menu-dropdown {`).
+      const start = css.indexOf(`\n${selector} {`);
+      // selector must exist in the stylesheet
+      expect(start).toBeGreaterThan(-1);
+      return css.slice(start, css.indexOf("}", start));
+    };
+    for (const [css, selector] of [
+      [industrial, ".menu-dropdown"],
+      [industrial, ".notifications-popover"],
+      [shell, ".command-palette-modal"],
+    ] as Array<[string, string]>) {
+      // each overlay must be promoted to its own compositing layer
+      expect(block(css, selector)).toMatch(/transform:\s*translateZ\(0\)/);
+    }
+  });
+
+  it("resets the Go dropdown scroll on open (no items hidden behind the fold)", () => {
+    // OWNER RETEST #4: the dropdown is a scroll container; a retained offset
+    // opened it past Workspace…Sketch. The ref callback must reset it.
+    const menu = readFileSync(resolve(__dirname, "./ApplicationMenu.tsx"), "utf8");
+    expect(menu).toMatch(/ref=\{\(el\) => \{[\s\S]*?scrollTop = 0/);
+  });
 });

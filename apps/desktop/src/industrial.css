@@ -263,6 +263,12 @@ table.data-table td,
   padding: 4px;
   max-height: min(70vh, 560px);
   overflow-y: auto;
+  /* OWNER RETEST #4 fix: the dropdown overlaps the hardware-accelerated 3D
+     viewport canvas. Without its own compositing layer, the WebGL canvas was
+     painted OVER the dropdown's middle band (items rendered but invisible —
+     the "Go menu has no Sketch" report). translateZ(0) forces the dropdown
+     onto its own GPU layer so it always paints above the canvas. */
+  transform: translateZ(0);
 }
 
 .menu-item {
@@ -397,6 +403,8 @@ table.data-table td,
   z-index: 300;
   width: 360px;
   max-height: min(70vh, 480px);
+  /* Own compositing layer — same canvas-overpaint guard as .menu-dropdown. */
+  transform: translateZ(0);
   background: var(--ind-surface-3);
   border: 1px solid var(--ind-line-strong);
   border-radius: var(--ind-radius-lg);

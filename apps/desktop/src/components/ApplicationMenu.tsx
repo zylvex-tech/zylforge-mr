@@ -119,7 +119,17 @@ function ApplicationMenu({ onOpenCommandPalette }: { onOpenCommandPalette: () =>
                 {menu.label}
               </button>
               {isOpen && !isEmpty && (
-                <div className="menu-dropdown" role="menu">
+                <div
+                  className="menu-dropdown"
+                  role="menu"
+                  ref={(el) => {
+                    // The dropdown is a scroll container (max-height). Open it
+                    // at the TOP every time: a retained scroll offset hid the
+                    // first items (Workspace…Sketch) behind the fold, which
+                    // read as "the Go menu has no Sketch" (owner retest #4).
+                    if (el) el.scrollTop = 0;
+                  }}
+                >
                   {menu.items.map((item: ProductCommand) => {
                     const disabled = isItemDisabled(item);
                     return (
