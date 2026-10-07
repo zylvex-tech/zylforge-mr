@@ -717,3 +717,88 @@ remaining owner journey is unchanged; step 1 of the retest MUST include
 building a native model (AI-panel box or Modelling-panel feature) — the
 bundled sample alone will now produce an explicit on-screen refusal instead
 of silence. D1.5 has NOT started.
+
+## 24. OWNER RETEST #3 — FAIL: project/model session continuity (2026-10-07); root-caused and fixed (`9c2102f`)
+
+Owner journey on the `bd815e9` build: box built via AI & Geometry (real
+OCCT, `primitive:box(100x50x20mm)`, ~100,000 mm³, "Untitled Project"
+shown), full sketch journey PASS (rect → solve converged → segment/vertex
+selection → Offset, 4/4/6 → 6/5/7), then returning to the Workbench showed
+the BUNDLED SAMPLE again ("box_10x20x30.step … not a saved project",
+feature history empty), and File → Save As correctly produced the toast
+refusal. Verdict: **OWNER GATE FAILED — PROJECT/MODEL SESSION CONTINUITY
+DEFECT**. The toast repair itself: OWNER RUNTIME VERIFIED PASS.
+
+### Root cause — three conflated concepts, two disjoint stores (proven in code)
+
+REAL OCCT GEOMETRY ≠ ACTIVE PROJECT ≠ SAVEABLE PERSISTENT PROJECT.
+
+1. **Session gap (the save blocker).** `execute_geometry_operation_inner`
+   (the AI-panel build) executes into the GEOMETRY DOCUMENT + viewport
+   (`loaded_shape`). The SAVEABLE native model — `session_model`, read by
+   `get_session_model_fingerprint`, `submission_model_document` and the
+   feature history — is authored only via `author_model_feature`, which the
+   AI-panel flow never invoked (the Modelling panel did). So the owner's box
+   was real geometry that was never a saveable project; the save gate
+   refused a genuinely unsaveable state. Answers to the mandate's questions:
+   (A) the box lived in `geometry_document` + `loaded_shape`; (B) no
+   project/session id was created for it; (C) "Untitled Project" came from
+   the project status store, not from any session; (D) it was NOT backed by
+   the state Save As queries; (K) the fingerprint queried a session the
+   build never wrote; (L) feature history read the same empty session;
+   (M/N) the geometry stayed alive in the geometry document but was
+   unreferenced by the saveable model, and the VIEW was additionally
+   replaced by the sample.
+2. **View gap (the "reverted to sample" observation).** The workbench route
+   passes `autoLoadSample`, and the mount effect unconditionally loaded the
+   bundled sample when no recovery snapshot existed — even while a live
+   backend session existed.
+
+### Repair (`9c2102f`, smallest architecture-correct)
+
+1. `buildApproved` (AI panel) now authors the built primitive into
+   `session_model` via the SAME `author_model_feature` call the Modelling
+   panel performs (`ai_proposed=true`, honest provenance), with a loud
+   notification if recording fails. BUILD → ACTIVE SAVEABLE SESSION.
+2. The workbench mount checks `get_session_model_fingerprint` BEFORE the
+   sample fallback and restores the live session through the D0 reopen
+   mechanism (`submission_model_document` → `regenerate_native_model` →
+   render), enabling save. The bundled sample remains fallback-only for a
+   genuinely empty session; an active project is never silently replaced.
+   (Rust refactors: `author_model_feature_state`,
+   `submission_model_document_state`, `get_session_model_fingerprint_inner`
+   — the established `_state` test seam.)
+
+### Tests
+
+`d14_session_continuity_build_author_fingerprint_document` — documents the
+defect (execute alone leaves the session empty), then proves the repair:
+author → session feature present → fingerprint resolves → the save document
+carries the authored feature. Plus
+`d14_session_fingerprint_distinguishes_restore_from_sample_fallback` (no
+session → None → sample fallback legitimate; built+authored → fingerprint →
+restore mandatory). Canonical at the fix tree: cargo workspace **1066/0**
+(src-tauri 109), vitest **1050/1050** (115 files), tsc **0**.
+
+### Runtime journey on the rebuilt binary (mandate F — the exact owner journey)
+
+box via AI panel (Plan → Approve & build) → Sketch: rect (4/4/6) → Solve
+("converged in 1 iterations", residual 0.00e+0) → segment select
+(Selected: 1) → Offset (6/5/7, "Kernel edit accepted — solve converged") →
+**Workbench: `primitive:box(100x50x20mm)` present, bundled-sample label
+ABSENT — continuity verified** → File → Save As → **native dialog opened** →
+saved (4,470 bytes on disk) → process killed → relaunch → typed-path reopen →
+**`primitive:box(100x50x20mm)` regenerated in 158 ms** → Sketch after
+reopen: **6/5/7 — geometry, offset edit and its Parallel link all survived**
+→ still selectable. Evidence: `recovery/continuity-journey-log.txt`,
+`continuity-reopen-log.txt`, `C-workbench-continuity.png`,
+`C-journey-sketch-edited.png`, `C-save-dialog.png`, `C-reopened-sketch.png`.
+(The saved filename's leading "1" is a SendKeys artifact of the automation,
+not product behaviour.)
+
+### Gate state
+
+`D1.4 = PENDING OWNER MANUAL PERSISTENCE GATE (retest #4)`. The automated
+journey now covers the FULL lifecycle the owner specified, including
+restart-reopen; the owner's manual confirmation remains the gate. D1.5 has
+NOT started.
