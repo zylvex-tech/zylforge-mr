@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Outlet, Link, useNavigate } from "react-router-dom";
 import ScrollTopOnRouteChange from "./ScrollTopOnRouteChange";
+import NotificationToasts from "./NotificationToasts";
 import { invoke } from "@tauri-apps/api/core";
 import MainNavigation from "./MainNavigation";
 import ProjectSwitcher from "./ProjectSwitcher";
@@ -246,6 +247,12 @@ function ApplicationShell() {
 
       {statusBarVisible && <StatusBar />}
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      {/* The VISIBLE half of pushNotification: errors and events surface
+          on-screen (bottom-right) in addition to the bell. Without this, a
+          refused action (e.g. Save As with no project session) was a badge
+          increment the user never saw — the D1.4 manual-gate "silent
+          nothing". */}
+      <NotificationToasts />
     </div>
   );
 }
