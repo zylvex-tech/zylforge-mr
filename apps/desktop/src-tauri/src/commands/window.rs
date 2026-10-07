@@ -17,6 +17,26 @@ pub fn get_app_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
+/// Build provenance — the git commit and UTC build time this binary was
+/// compiled from (set by the release build command via ZLF_GIT_SHA /
+/// ZLF_BUILD_TIME). Surfaced in the status bar so a stale or mismatched
+/// binary is identifiable ON SCREEN: the D1.4 owner gate failed twice on a
+/// binary that was not the one under test (the `.verified-install` copy was
+/// a September build whose registry predated the Sketch commands).
+#[tauri::command]
+pub fn get_build_provenance() -> String {
+    build_provenance()
+}
+
+/// Pure form so tests and callers can assert the format without a Tauri
+/// state. Unset environment (dev/test builds) falls back to an honest
+/// "dev" marker — never a fabricated hash.
+pub fn build_provenance() -> String {
+    let sha = option_env!("ZLF_GIT_SHA").unwrap_or("dev");
+    let time = option_env!("ZLF_BUILD_TIME").unwrap_or("dev");
+    format!("build {sha} · {time}")
+}
+
 /// Control the main application window: `"minimize"`, `"maximize-toggle"`, or
 /// `"close"`.
 #[tauri::command]

@@ -2276,6 +2276,7 @@ fn main() {
             measure_constraints,
             window_control,
             get_app_version,
+            get_build_provenance,
             plan_modelling_operation,
             submission_evaluate,
             submission_attest,
@@ -2373,6 +2374,7 @@ mod tests {
         execute_geometry_operation_inner, export_geometry_operation_inner,
         author_model_feature_state, submission_model_document_state,
         get_session_model_fingerprint_inner, get_feature_history_state,
+        build_provenance,
         get_session_project_status_state, materialize_sample,
         parse_approved_operation, regenerate_native_model_state, reset_engineering_session_state,
         sanitize_upload_name, select_shape_entity, serialize_shape, serialize_shape_data,
@@ -4888,6 +4890,15 @@ mod tests {
             doc_json.contains("f-d14-continuity"),
             "the document carries the authored box feature id"
         );
+    }
+
+    /// The provenance stamp is honest: never fabricated, and always
+    /// parseable - a stale or mismatched binary is identifiable on screen.
+    #[test]
+    fn d14_build_provenance_is_honest_and_parseable() {
+        let stamp = build_provenance();
+        assert!(stamp.starts_with("build "), "stamp format: {stamp}");
+        assert!(stamp.contains("·"), "stamp separates with a middle dot: {stamp}");
     }
 
     /// The workbench mount decision: a live session fingerprint means RESTORE

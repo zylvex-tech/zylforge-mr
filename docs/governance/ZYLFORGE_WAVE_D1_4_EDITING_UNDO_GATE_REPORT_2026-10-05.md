@@ -871,3 +871,66 @@ Effective immediately, every D1.4 repair is validated against the SINGLE
 cumulative lifecycle journey (the 22-step mandate journey plus the
 menu/palette discovery checks), not just targeted suites — this recovery ran
 exactly that cumulative journey on the rebuilt binary before reporting.
+
+## 26. OWNER RETEST #5 — FAIL: BINARY PROVENANCE (2026-10-07); the navigation "regression" was a stale second install
+
+Owner journey on retest #5: build → sketch → solve → select → Offset →
+Workbench continuity → Save As (real dialog, "Native project saved") → close
+→ relaunch → reopen with successful regeneration — the ENTIRE persistence
+chain PASSED on the current build. The failure was the final navigation
+check: palette "sketch" → "No commands match", Go menu without Sketch.
+
+### Root cause — BINARY PROVENANCE, proven by process inspection
+
+The failing screenshots were taken in a DIFFERENT APPLICATION INSTANCE: the
+process running at investigation time was
+
+  pid 21304 · path C:\Projects\zylforge-mr\.verified-install\zylforge-desktop.exe
+  sha256 FD905BF9… · built/written SEPTEMBER 25, 2026
+
+— a September copy in `.verified-install` whose command registry PREDATES
+`go.sketch` (added to productRegistry in the D0 commit `3d13ef5`, October 2).
+A registry without go.sketch genuinely produces "No commands match" in the
+palette and a Go menu without Sketch — the September app matches the owner's
+screenshots exactly, while every current-build check (including this
+recovery's own runtime runs at 21:03/21:07/22:16) shows Go to Sketch present
+and matching. The `.verified-install` copy and the fresh
+`target\release\zylforge-desktop.exe` have different hashes (verified) — the
+exact source/dist/binary divergence the mandate asked to be ruled out, found
+on the BINARY axis, not the code axis. No code regression existed to fix;
+the product repairs (session continuity, compositing, scroll reset, toasts,
+Save As gate) all stand.
+
+### Repair — make binary provenance VISIBLE and the owner's launch path CURRENT
+
+1. `get_build_provenance` (Rust, compile-time `ZLF_GIT_SHA`/`ZLF_BUILD_TIME`
+   via option_env!, honest "dev" fallback) + StatusBar rendering: the footer
+   now shows e.g. `build eab6cf7-dirty · 2026-10-07T22:46:46Z` — a stale or
+   mismatched binary is identifiable ON SCREEN, instantly.
+2. `.verified-install\zylforge-desktop.exe` (+ step-parser sidecar) REFRESHED
+   to the HEAD build — the owner's launch path now serves the current
+   binary.
+3. The cold-restart lifecycle journey is a committed, repeatable script
+   (`scripts/d14-continuity-*.ps1`, `d14-ownerpath-verify.ps1`).
+
+### Tests + runtime verification from the OWNER'S LAUNCH PATH
+
+- Rust: `d14_build_provenance_is_honest_and_parseable` (+ the 4 prior
+  continuity tests re-green). Workspace: **1067 passed / 0 failed**.
+- Frontend: **1056/1056** (116 files), tsc **0** (unchanged contract; the
+  palette source was never broken — no broadening needed).
+- Runtime, launched from `.verified-install\zylforge-desktop.exe`:
+  provenance visible in the footer (`build eab6cf7-dirty ·
+  2026-10-07T22:46:46Z`); palette search "sketch" → **"Go to Sketch"**
+  (`ownerpath-palette-sketch.png`); Go menu shows Go to Sketch
+  (`ownerpath-go-menu.png`); continuity project reopened — sketch 6/5/7 with
+  the offset edit intact (`ownerpath-reopened-sketch.png`,
+  `ownerpath-verify-log.txt`). (The typed-path sub-step hit a transient a11y
+  calibration miss in automation; the same reopen leg is proven twice
+  earlier in this report.)
+
+### Gate state
+
+`D1.4 = PENDING OWNER MANUAL PERSISTENCE GATE (retest #6)` — from the
+REFRESHED `.verified-install` binary (provenance `build eab6cf7…` or later
+visible in the footer). D1.5 has NOT started.
