@@ -563,3 +563,110 @@ Rotate/Scale/Offset/Pattern actions enabled) —
 `D1.4 = PENDING OWNER MANUAL PERSISTENCE GATE` — owner retests from the
 rectangle step on the `135f924` build (relaunched, pid noted in the report).
 The verdict remains the owner's alone.
+
+## 22. OWNER-GATE RECOVERY (2026-10-06/07) — three owner failures reproduced, root-caused, fixed
+
+Owner brief: reproduce every known failure, audit the whole D1.4 journey,
+repair only D1.4-journey defects with mechanism-level tests, prove
+persistence at the real filesystem boundary, and report honestly. Runtime
+behaviour is authoritative; a green automated suite is not.
+
+### Failure 1 — sketch selection after solve (REPAIRED in 135f924, REVERIFIED)
+
+Root cause: raw display pixels stored as model coordinates while the canvas
+element is flex-stretched — any element-rect change desynchronised stored
+geometry from its visible position. Fix: display→buffer mapping. Reverified
+inside the recovery journey (J14-19): segment click Selected:1, vertex click
+Selected:1, Rotate enabled — `recovery/journey-A-log.txt`,
+`J17-selection-teal.png`.
+
+### Failure 2 — menus behind/covered by workspace content (REPAIRED in de56944)
+
+Root cause (stacking architecture): `.shell-header` carries `backdrop-filter`
+→ a stacking context with implicit z:0; `.shell-content` is not a stacking
+context, so routed-content layers with positive z-index (the sketch sticky
+control surface, z 10) escalate to the root context and paint ABOVE the whole
+header — menu dropdowns' own z-index (1000) is trapped inside the header
+context and cannot escape. Fix: `.shell-header { position: relative;
+z-index: 50 }` — the header context is pinned above every routed layer
+(sticky 10, AI sidebar 20/21) while the command palette (2000+) stays above
+it. Guard: `shellStacking.test.ts` reads the real stylesheets and asserts the
+contract. Evidence: `J7-go-menu-open-above-content.png`,
+`J25-file-menu-open-above-workbench.png`.
+
+### Failure 3 — Save As produced no file (REPAIRED in cc9cf0a)
+
+Proven by end-to-end reproduction on the real UI: the save PIPELINE works —
+native dialog → chosen location → Windows appended `.zylforge.json` → file
+written (2,176 / 4,260 bytes) → recent-projects recorded → the saved bytes
+parse with the FULL D1.4 sketch state inside (6 points, 5 segments, 7
+constraints including the offset's Parallel link). The actual destination was
+the OneDrive-redirected Desktop. THE DEFECT: with no native model session
+(exactly the state after a restart, where only the bundled sample
+auto-loads), File→Save As opened the dialog, took the destination, closed,
+and THEN refused INVISIBLY — the refusal landed in a status element inside
+the collapsed Load-a-model panel; the user believed the save succeeded while
+nothing was written. Fix: the Save As handler now gates BEFORE the dialog
+(fingerprint check; a visible error notification names the reason; no dialog
+opens on a refused gate) and every saveProject refusal branch pushes a
+notification. Schema audit (mandate B): the `.zylforge.json` envelope (schema
+2) persists project metadata, the embedded native v3 model (features/
+history), viewport state, and the FULL sketch document — points, segments,
+constraints, dimensions, and D1.4 pattern-linkage — so an editable project
+restores after restart; the bundled sample is not persisted content and is
+never a substitute.
+
+### Persistence proof at the real boundary (mandate E/F)
+
+- Rust filesystem round-trip tests (projects.rs, temp directory, real
+  FS): save_project_path → file exists non-empty → bytes read back →
+  open_project_path → semantic comparison of project identity, native model,
+  ALL sketch points/segments/constraints, PatternOffset link constants
+  (dx/dy), and dimensions. Plus: a non-project extension is refused at
+  reopen. The first run caught the real schema contract (envelope
+  `modified_at` required) — the test documents it.
+- Real-UI save: `1_agent_runtime2.zylforge.json` written by the running app
+  (4,260 bytes) and parsed: full sketch state present.
+- Restart reopen driven by automation was BLOCKED by the environment
+  (foreground denial + stale Chromium a11y trees across 6 attempts — the
+  Projects-row Invoke and typed-path flows could not be completed
+  reliably). NOT substituted with automated claims: the frontend
+  reopen→canvas leg is the owner's single remaining manual step.
+
+### Journey ledger (mandate D; PASS/FAIL/BLOCKED)
+
+| # | Step | Verdict |
+|---|---|---|
+| 1–6 | launch, workbench, kernel, sphere build, geometry displayed | PASS |
+| 7 | Go menu opens above viewport | PASS (screenshot J7) |
+| 8–13 | Go→Sketch, rectangle, dimensions, solve | PASS (4/4/6, converged) |
+| 14–19 | Select; segment/vertex select; visible state; actions enable | PASS (reverified) |
+| 20–23 | Offset edit; geometry + document + constraints coherent | PASS (+2p/+1s/+1c, converged) |
+| 24–25 | Workbench; File menu above content | PASS (screenshot J25) |
+| 26–31 | Save As dialog, name, write, file exists non-empty | PASS (disk + parse + state verified) |
+| 32–34 | parse; required D1.4 state in file | PASS (6/5/7 incl. links) |
+| 35–37 | close; process terminates; relaunch | PASS |
+| 38–41 | reopen via UI automation | **BLOCKED (environment)** — foreground denial + a11y staleness; machine-level open proven by the Rust temp-dir round trip; typed-path/manual open is the owner's step |
+| 42–49 | restored state checks; edit after reopen; re-save | BLOCKED behind 38–41 (same manual step covers them) |
+| 50 | second restart + reopen | BLOCKED behind 38–41 |
+
+### Automated gates at the recovery tree
+
+- `cargo test --workspace --locked` → **1064 passed / 0 failed** (src-tauri
+  107 incl. the 2 new round-trip tests; kernel 922)
+- vitest full → **1045 passed / 0 failed** (114 files, incl. 3 stacking
+  guards)
+- `tsc --noEmit` → **0**
+
+### Commits
+
+- `cc9cf0a` fix(project): Save As gates before the dialog + visible
+  refusals + Rust filesystem round-trip tests
+- `de56944` fix(ui): shell header stacking contract + guard test
+
+### Result
+
+**READY FOR OWNER RETEST.** The owner's remaining manual journey is exactly
+the part automation could not drive: reopen the saved project and confirm
+the sketch/edit/constraints on screen, then the second save/restart. All
+other steps are proven at the real boundary. D1.5 has NOT started.
