@@ -1230,6 +1230,36 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         publishLoadedShape(shape);
         pathInput.value = `kernel-created · ${shape.source_file}`;
         saveProjectBtn.disabled = false; saveAsProjectBtn.disabled = false; // native projects can always be saved
+        // OWNER-GATE FIX (2026-10-07): record the built primitive into the
+        // SESSION MODEL (the same authoring the Modelling panel performs).
+        // Without this, an AI-panel build lived only in the geometry document
+        // and the viewport: session_model stayed EMPTY, so get_session_model_
+        // fingerprint returned None and File→Save As (correctly) refused —
+        // the built box was real geometry but never a SAVEABLE project, and
+        // navigating away lost it entirely (the workbench remount fell back
+        // to the bundled sample). The feature enters the session model with
+        // honest provenance: the assistant proposed the parameters.
+        try {
+          const featureId = `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+          await invoke<string>("author_model_feature", {
+            request: {
+              feature_id: featureId,
+              operation: plan.operation,
+              ai_proposed: true,
+              student_modified: false,
+            },
+          });
+          log("execute_geometry", `primitive recorded as session feature ${featureId}`, "ok");
+        } catch (recordError) {
+          // The geometry exists but the saveable session record failed. Say it
+          // loudly — the project will refuse to save until this is resolved.
+          pushNotification(
+            "error",
+            "Feature recording failed",
+            `The geometry was built, but recording it into the saveable project failed: ${String(recordError)}`,
+          );
+          log("execute_geometry", `session authoring failed: ${String(recordError)}`, "err");
+        }
         // D0: an approved build is an engineering mutation — refresh the undo
         // stacks and the project dirty indicator.
         {
@@ -1765,8 +1795,39 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
             recoveryBanner.hidden = false;
             recoveryBanner.querySelector<HTMLElement>("[data-recovery-file]")!.textContent = pendingRecovery.sourceFile;
           } else if (autoLoadSample && !newProjectRequested) {
-            log("init", "auto-loading bundled sample solid for the workbench", "info");
-            void loadSample();
+            // OWNER-GATE FIX (2026-10-07): a live backend native session (a
+            // model built earlier in this app run) must NOT be replaced by the
+            // bundled sample when the workbench remounts after route
+            // navigation. Restore the session model through the D0 reopen
+            // mechanism (regenerate from the model definition) and only fall
+            // back to the sample when there is genuinely no active session.
+            void (async () => {
+              try {
+                const fingerprint = await invoke<string | null>("get_session_model_fingerprint");
+                if (fingerprint) {
+                  log("init", "live native session detected — restoring the workbench model", "info");
+                  const nativeModelJson = await invoke<string>("submission_model_document");
+                  const t0 = performance.now();
+                  const shapeRaw = await invoke<string>("regenerate_native_model", { nativeModel: nativeModelJson });
+                  const shape = parseShapeResult(shapeRaw);
+                  lastShape = shape;
+                  lastSourcePath = null;
+                  isNativeProject = true;
+                  setLoadedShape(shape);
+                  publishLoadedShape(shape);
+                  saveProjectBtn.disabled = false;
+                  saveAsProjectBtn.disabled = false;
+                  renderShape(shape, performance.now() - t0);
+                  opTiming.textContent = `Session restored in ${(performance.now() - t0).toFixed(0)} ms`;
+                  log("init", `native session restored — V=${shape.volume_mm3.toFixed(2)} mm³, ${shape.face_count} faces`, "ok");
+                  return;
+                }
+              } catch (restoreError) {
+                log("init", `native session restore failed: ${String(restoreError)}`, "warn");
+              }
+              log("init", "auto-loading bundled sample solid for the workbench", "info");
+              void loadSample();
+            })();
           }
           setNewProjectRequested(false);
         })

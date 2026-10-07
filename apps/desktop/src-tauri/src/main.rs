@@ -393,6 +393,13 @@ fn author_model_feature(
     state: State<'_, AppState>,
     request: serde_json::Value,
 ) -> Result<String, String> {
+    author_model_feature_state(state.inner(), request)
+}
+
+fn author_model_feature_state(
+    state: &AppState,
+    request: serde_json::Value,
+) -> Result<String, String> {
     #[derive(serde::Deserialize)]
     struct AuthorRequest {
         feature_id: String,
@@ -461,6 +468,10 @@ fn author_model_feature(
 /// The recorded origin of one feature, for the authoring response.
 #[tauri::command]
 fn submission_model_document(state: State<'_, AppState>) -> Result<String, String> {
+    submission_model_document_state(state.inner())
+}
+
+fn submission_model_document_state(state: &AppState) -> Result<String, String> {
     let model = state.session_model.lock().map_err(|e| e.to_string())?;
     let doc = zylforge_kernel::model::serde_v3::to_v3_document(
         &zylforge_kernel::model::ProjectId::from_string("session"),
@@ -923,6 +934,10 @@ fn model_available_operations(state: State<'_, AppState>) -> Result<String, Stri
 /// model definition). Returns null when no model features exist yet.
 #[tauri::command]
 fn get_session_model_fingerprint(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    get_session_model_fingerprint_inner(state.inner())
+}
+
+fn get_session_model_fingerprint_inner(state: &AppState) -> Result<Option<String>, String> {
     let model = state.session_model.lock().map_err(|e| e.to_string())?;
     if model.features.is_empty() {
         Ok(None)
@@ -2356,7 +2371,9 @@ mod tests {
     use super::{
         ai_capability_report, decision_context_from_session, edit_feature_parameters_state,
         execute_geometry_operation_inner, export_geometry_operation_inner,
-        get_feature_history_state, get_session_project_status_state, materialize_sample,
+        author_model_feature_state, submission_model_document_state,
+        get_session_model_fingerprint_inner, get_feature_history_state,
+        get_session_project_status_state, materialize_sample,
         parse_approved_operation, regenerate_native_model_state, reset_engineering_session_state,
         sanitize_upload_name, select_shape_entity, serialize_shape, serialize_shape_data,
         stage_upload, validate_modelling_operation, AppState, SessionProjectContext,
@@ -4796,5 +4813,118 @@ mod tests {
 
     fn cleanup_test(dir: &Path) {
         let _ = fs::remove_dir_all(dir);
+    }
+
+    // -----------------------------------------------------------------------
+    // D1.4 owner-gate recovery: PROJECT/MODEL SESSION CONTINUITY.
+    //
+    // OWNER RETEST #3 (2026-10-07): a box built through the AI & Geometry
+    // panel executed real OCCT geometry but left session_model EMPTY (the
+    // execute path writes the geometry document; only the Modelling panel
+    // additionally authored the session), so after navigating Sketch ->
+    // Workbench the save gate correctly refused — real geometry, but never a
+    // SAVEABLE project. The repair: the AI-panel build now authors the
+    // session feature (frontend), and the workbench mount restores a live
+    // session instead of falling back to the bundled sample. These tests pin
+    // the SESSION side of that invariant.
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn d14_session_continuity_build_author_fingerprint_document() {
+        let state = test_app_state();
+
+        // The AI-panel build: execute the approved box. Documents the defect:
+        // after execution ALONE the geometry document holds the body, but the
+        // saveable session model is still empty — which is exactly why the
+        // owner's Save As was refused.
+        let plan = zylforge_kernel::plan::plan_geometry_operation(
+            "box 100 x 50 x 20 mm",
+            &state.approval_authority,
+        )
+        .expect("the box plan");
+        let operation_json = serde_json::to_value(&plan.operation).expect("operation serializes");
+        let approved = ApprovedOperation::from(&plan);
+        execute_geometry_operation_inner(&state, approved).expect("the box builds");
+        assert!(
+            state.session_model.lock().unwrap().features.is_empty(),
+            "documents the pre-fix defect: execute alone does not author the session"
+        );
+
+        // The repair's frontend step: author the built primitive into the
+        // session model with honest provenance (the assistant proposed the
+        // parameters; the student accepted them).
+        let authoring = author_model_feature_state(
+            &state,
+            serde_json::json!({
+                "feature_id": "f-d14-continuity",
+                "operation": operation_json,
+                "ai_proposed": true,
+                "student_modified": false
+            }),
+        )
+        .expect("authoring the built primitive must succeed");
+
+        // The save gate now RESOLVES: the session model holds the feature and
+        // carries its fingerprint.
+        let model = state.session_model.lock().unwrap();
+        assert_eq!(model.features.len(), 1, "the box is a session feature");
+        let fingerprint = zylforge_kernel::model::model_fingerprint(&model);
+        assert!(!fingerprint.is_empty(), "the session has a fingerprint");
+        let authored: serde_json::Value = serde_json::from_str(&authoring).expect("authoring parses");
+        assert_eq!(
+            authored["model_fingerprint"].as_str(),
+            Some(fingerprint.as_str()),
+            "the authoring response carries the session fingerprint"
+        );
+        drop(model);
+
+        // The save document (what File->Save As serializes) contains the box
+        // feature — so the saved project restores the built model.
+        let doc_json = submission_model_document_state(&state).expect("submission document");
+        let doc: serde_json::Value = serde_json::from_str(&doc_json).expect("document parses");
+        let features = doc["features"].as_array().expect("features array");
+        assert_eq!(features.len(), 1, "the saveable document contains the built feature");
+        assert!(
+            doc_json.contains("f-d14-continuity"),
+            "the document carries the authored box feature id"
+        );
+    }
+
+    /// The workbench mount decision: a live session fingerprint means RESTORE
+    /// (never silently fall back to the bundled sample); no fingerprint means
+    /// the sample fallback is legitimate.
+    #[test]
+    fn d14_session_fingerprint_distinguishes_restore_from_sample_fallback() {
+        let state = test_app_state();
+        // Fresh launch, nothing built: no fingerprint -> sample fallback is
+        // the honest behaviour.
+        assert!(state.session_model.lock().unwrap().features.is_empty());
+        let fresh = get_session_model_fingerprint_inner(&state).expect("query ok");
+        assert!(fresh.is_none(), "a fresh session has no fingerprint");
+
+        // Build + author (the repaired journey): the fingerprint resolves, so
+        // the mount must restore the session instead of loading the sample.
+        let plan = zylforge_kernel::plan::plan_geometry_operation(
+            "box 100 x 50 x 20 mm",
+            &state.approval_authority,
+        )
+        .unwrap();
+        let operation_json = serde_json::to_value(&plan.operation).unwrap();
+        execute_geometry_operation_inner(&state, ApprovedOperation::from(&plan))
+            .expect("box builds");
+        author_model_feature_state(
+            &state,
+            serde_json::json!({
+                "feature_id": "f-d14-restore",
+                "operation": operation_json,
+                "ai_proposed": true,
+                "student_modified": false
+            }),
+        )
+        .expect("authoring succeeds");
+        let fingerprint = get_session_model_fingerprint_inner(&state)
+            .expect("query ok")
+            .expect("a built+authored session has a fingerprint");
+        assert!(!fingerprint.is_empty());
     }
 }
