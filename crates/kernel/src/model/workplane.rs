@@ -611,7 +611,8 @@ pub fn resolve_plane_attachment(
             let Some(plane) = plane_feature else {
                 return Ok(operation.clone());
             };
-            let frame = model.work_plane_frame(plane)?;
+            let frame =
+                crate::model::datum::attachment_plane_frame(model, plane)?;
             let profile = if profile_on_plane(profile, &frame) {
                 profile.clone()
             } else {
@@ -632,7 +633,8 @@ pub fn resolve_plane_attachment(
             let Some(plane) = plane_feature else {
                 return Ok(operation.clone());
             };
-            let frame = model.work_plane_frame(plane)?;
+            let frame =
+                crate::model::datum::attachment_plane_frame(model, plane)?;
             let profile = if profile_on_plane(profile, &frame) {
                 profile.clone()
             } else {

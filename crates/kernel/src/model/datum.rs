@@ -207,6 +207,25 @@ pub fn support_plane_frame(model: &Model, support: &str) -> ModelResult<WorkPlan
     model.work_plane_frame(support)
 }
 
+/// Resolve a plane ATTACHMENT reference (CAD-013 `plane_feature`) to its
+/// frame. Accepts principal datum planes and CAD-013 work-plane features —
+/// the one resolver every plane-consuming operation (extrude, cut-extrude)
+/// goes through, so a sketch attached to a datum plane and one attached to a
+/// work plane are indistinguishable downstream. The origin datum refuses with
+/// a typed reason (a point carries no profile), and an unknown id fails
+/// truthfully instead of silently falling back to any plane.
+pub fn attachment_plane_frame(model: &Model, plane: &str) -> ModelResult<WorkPlaneFrame> {
+    if is_datum_plane_id(plane) {
+        return datum_plane_frame(plane);
+    }
+    if plane == DATUM_ORIGIN_ID {
+        return Err(ModelError::ReferenceInvalidated(
+            "datum-origin is a point, not a plane: it cannot carry an attached profile".into(),
+        ));
+    }
+    model.work_plane_frame(plane)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -262,6 +262,88 @@ fn a_support_that_is_not_a_work_plane_is_refused() {
     assert!(missing.contains("REFERENCE_INVALIDATED"), "got: {missing}");
 }
 
+// ── D1.5: principal datum planes as attachment supports ─────────────────────
+// A sketch attached to a PRINCIPAL DATUM plane resolves through the same
+// resolver as one attached to a work-plane feature: the datum is the canonical
+// support identity, the profile bakes onto the datum frame, and an invalid
+// support fails truthfully instead of falling back to any plane.
+
+#[test]
+fn d15_an_extrude_attached_to_the_xy_datum_bakes_unchanged() {
+    // The XY datum plane reproduces model space exactly, so a model-space
+    // rectangle is already on the plane and must pass through UNCHANGED.
+    let model = new_model();
+    let op = PlannedOperation::ExtrudeProfile {
+        profile: local_rect(),
+        vector_mm: [0.0, 0.0, 10.0],
+        plane_feature: Some("datum-plane-xy".into()),
+    };
+    let resolved = resolve_plane_attachment(&op, &model).expect("the datum plane exists");
+    match &resolved {
+        PlannedOperation::ExtrudeProfile { profile, plane_feature, .. } => {
+            let baked = points(profile);
+            assert!(
+                baked.iter().all(|p| (p[2] - 0.0).abs() < 1e-9),
+                "every point stays on the XY datum plane, got {baked:?}"
+            );
+            assert_eq!(plane_feature, &Some("datum-plane-xy".to_string()));
+        }
+        other => panic!("expected an extrude, got {other:?}"),
+    }
+}
+
+#[test]
+fn d15_an_extrude_attached_to_the_xz_datum_bakes_onto_the_xz_frame() {
+    let model = new_model();
+    let op = PlannedOperation::ExtrudeProfile {
+        profile: local_rect(),
+        vector_mm: [0.0, 10.0, 0.0],
+        plane_feature: Some("datum-plane-xz".into()),
+    };
+    let resolved = resolve_plane_attachment(&op, &model).expect("the datum plane exists");
+    match &resolved {
+        PlannedOperation::ExtrudeProfile { profile, vector_mm, .. } => {
+            let baked = points(profile);
+            // XZ datum frame: u = +X, v = +Z, n = -Y. Local (10,10) maps to
+            // model (10, 0, 10); local (50,30) maps to (50, 0, 30).
+            assert_eq!(baked[0], [10.0, 0.0, 10.0]);
+            assert_eq!(baked[2], [50.0, 0.0, 30.0]);
+            // CAD-013 depth semantics: vector_mm is a MODEL-space direction.
+            // It was authored along +Y and keeps that direction (only its
+            // sign relative to the datum normal is respected).
+            assert_eq!(*vector_mm, [0.0, 10.0, 0.0]);
+        }
+        other => panic!("expected an extrude, got {other:?}"),
+    }
+}
+
+#[test]
+fn d15_an_unknown_attachment_plane_fails_truthfully() {
+    let model = new_model();
+    let op = PlannedOperation::ExtrudeProfile {
+        profile: local_rect(),
+        vector_mm: [0.0, 0.0, 10.0],
+        plane_feature: Some("f-vanished-plane".into()),
+    };
+    let err = resolve_plane_attachment(&op, &model)
+        .expect_err("a missing support is an invalidated reference, never a fallback");
+    assert!(
+        err.to_string().contains("f-vanished-plane"),
+        "the refusal names the missing support: {err}"
+    );
+    // The origin datum is a point: it can never carry an attached profile.
+    let op2 = PlannedOperation::ExtrudeProfile {
+        profile: local_rect(),
+        vector_mm: [0.0, 0.0, 10.0],
+        plane_feature: Some("datum-origin".into()),
+    };
+    let err2 = resolve_plane_attachment(&op2, &model).expect_err("origin refused");
+    assert!(
+        err2.to_string().contains("datum-origin"),
+        "the refusal names the origin datum: {err2}"
+    );
+}
+
 // ── Attachment: baking at plan time ─────────────────────────────────────────
 
 #[test]
