@@ -23,6 +23,7 @@ use uuid::Uuid;
 pub mod authoring;
 pub mod canonical;
 pub mod capability;
+pub mod datum;
 pub mod geometry_value;
 pub mod graph;
 pub mod parameter;

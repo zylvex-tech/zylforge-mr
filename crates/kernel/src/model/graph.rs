@@ -26,6 +26,15 @@ pub fn derive_dependencies(model: &Model) -> ModelResult<BTreeMap<FeatureId, Vec
         for param in f.parameters.values() {
             if let ParameterValue::FeatureRef { feature } = param {
                 if !by_id.contains_key(feature) {
+                    // D1.5: a FeatureRef targeting a PRINCIPAL DATUM is always
+                    // resolvable — the datum system is a deterministic virtual
+                    // reference layer present in every model (see model::datum).
+                    // It contributes no ordering edge (datums have no
+                    // dependencies of their own), but the reference is still
+                    // validated here so a datum id can never silently pass.
+                    if crate::model::datum::is_datum_id(&feature.0) {
+                        continue;
+                    }
                     return Err(ModelError::ReferenceInvalidated(format!(
                         "feature {} references non-existent feature {} via parameter",
                         f.id.0, feature.0
