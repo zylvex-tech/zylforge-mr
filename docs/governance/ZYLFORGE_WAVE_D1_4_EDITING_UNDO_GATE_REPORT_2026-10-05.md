@@ -934,3 +934,51 @@ Save As gate) all stand.
 `D1.4 = PENDING OWNER MANUAL PERSISTENCE GATE (retest #6)` — from the
 REFRESHED `.verified-install` binary (provenance `build eab6cf7…` or later
 visible in the footer). D1.5 has NOT started.
+
+## 27. D1.4 CLOSURE — OWNER MANUAL GATE PASS (2026-10-08)
+
+**OWNER MANUAL GATE: PASS.** The owner performed the complete D1.4
+persistence journey manually on the refreshed, provenance-identified binary
+(footer visible: `build eab6cf7-dirty · 2026-10-07T22:46:46Z`, launched from
+`.verified-install\zylforge-desktop.exe`).
+
+### Owner-observed evidence (all PASS)
+
+| # | Check | Owner observation |
+|---|---|---|
+| 1 | Binary provenance | `build eab6cf7-dirty · 2026-10-07T22:46:46Z` visible in the footer |
+| 2 | Native geometry build | `primitive:box(100x50x20mm)` |
+| 3 | Measurements | 100 × 50 × 20 mm; ≈100,000 mm³; ≈16,000 mm²; 6 faces / 12 edges; watertight closed shell |
+| 4 | Go menu | "Go to Sketch" present and operational |
+| 5 | Sketch | opened; sketch state visible; kernel solve converged |
+| 6 | Selection/edit journey | exercised, including Offset |
+| 7 | Workbench continuity | Sketch → Workbench preserved the native 100×50×20 geometry |
+| 8 | Save As | real native Windows "Save ZylForge Project" dialog |
+| 9 | Save/overwrite | `D14_MANUAL_PERSISTENCE_TEST.zylforge.json` recognized as existing; correct Windows overwrite confirmation |
+| 10 | Full lifecycle | application completely closed and relaunched |
+| 11 | Reopen | saved native project reopened successfully |
+| 12 | Native regeneration | "Native model regenerated — real OCCT geometry"; `primitive:box(100x50x20mm)` restored |
+| 13 | Restored sketch | Go → Sketch after reopen restored the sketch; remained usable |
+
+The exact lifecycle matches the ratified invariant: BUILD REAL NATIVE MODEL →
+ACTIVE UNTITLED PROJECT → SKETCH ATTACHED → EDIT → WORKBENCH → SAME MODEL +
+PROJECT + SKETCH → SAVE AS → PHYSICAL FILE → CLOSE → RELAUNCH → REOPEN →
+MODEL + SKETCH RESTORED.
+
+### Final gate counts (closure tree)
+
+- `cargo test --workspace --locked` → **1067 passed / 0 failed**
+- Frontend vitest (apps/desktop) → **1056 passed / 0 failed** (116 files)
+- `tsc --noEmit` → **exit 0**
+
+## 28. CANONICAL STATE — D1.4 CLOSED
+
+**D1.4 = CLOSED — OWNER ACCEPTED (2026-10-08).**
+
+Registry: SKETCH-014..021 promoted to **ACCEPTED** (owner manual gate on the
+provenance-identified build, this report as evidence). Sketch undo/redo
+(frozen-plan census §2.5/R4) closed with the wave by the same owner ruling.
+The historical record — RETEST #1..#5 failures (toolbar off-screen, selection
+coordinate space, invisible Save As refusal, session continuity, navigation
+paint) — is RETAINED above as forensic history; none of it is rewritten.
+D1.5 (references) is **NOT STARTED**. Nothing has been pushed.
