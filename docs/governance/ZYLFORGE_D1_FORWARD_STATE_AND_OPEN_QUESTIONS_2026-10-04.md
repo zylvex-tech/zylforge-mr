@@ -264,3 +264,34 @@ inherit the old blanket blocker as uniformly active or uniformly cleared.
 
 *Questions, not findings. Registered 2026-10-04. Q2 `OWNER_RATIFIED` 2026-10-04.
 Q1 and Q3 remain open for owner resolution at the D1.3 and D1.6 gates.*
+
+---
+
+## CORRECTION (2026-10-08) — D1.5 definition discrepancy and its resolution
+
+**Discrepancy.** The §4.1 table above lists D1.5 as "Production Journey" and
+D1.6 as "Downstream profile / extrusion work". The frozen D1 plan §4
+dependency graph — which the Q2 ruling made GOVERNING wherever it conflicts
+with §5 — defines **D1.5 = "References (projected/intersection, persistent
+entity IDs)"** with gate "projected geometry stays associative", and **D1.6 =
+"Production acceptance journey"**. §4.1's D1.5/D1.6 rows therefore carried
+over the superseded §5 numbering into the otherwise-ratified summary. They
+were not rewritten above: historical text stays as written.
+
+**Resolution (owner opening directive, 2026-10-08).** The owner opened D1.5
+explicitly as the **References / Datum & Associativity Foundation**, and
+further ruled that the frozen projected/intersection associativity gate
+(SKETCH-013) is RETAINED INSIDE D1.5 — D1.5 cannot close without a genuine
+associative projected-reference journey. D1.5's canonical scope is therefore:
+
+    principal datum/reference system (origin, XY/XZ/YZ planes, X/Y/Z axes)
+      + persistent deterministic reference identity
+      + kernel-side sketch support references
+      + reference validity states (resolved/missing/invalid/ambiguous)
+      + offset datum-plane exposure on the CAD-013 kernel capability
+      + dependency/regeneration integration + persistence
+      + associative projected/intersection reference vertical (SKETCH-013)
+      + model-tree presentation
+
+and the "production acceptance journey" content that §4 assigns to D1.6
+remains a later wave, unaffected. Frozen §4 governs; this note records why.
