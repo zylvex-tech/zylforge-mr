@@ -241,6 +241,12 @@ pub fn work_plane_derivation(
 /// base XY plane when `support_plane` is absent.
 fn support_frame(model: &Model, support_plane: Option<&str>) -> ModelResult<WorkPlaneFrame> {
     match support_plane {
+        // D1.5: an offset may be measured from a PRINCIPAL DATUM plane — the
+        // deterministic virtual reference layer (model::datum) — not only from
+        // a persisted work-plane feature.
+        Some(id) if crate::model::datum::is_datum_plane_id(id) => {
+            crate::model::datum::datum_plane_frame(id)
+        }
         Some(id) => model.work_plane_frame(id),
         None => Ok(WorkPlaneFrame::base_xy()),
     }

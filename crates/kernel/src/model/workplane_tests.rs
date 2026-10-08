@@ -344,6 +344,57 @@ fn d15_an_unknown_attachment_plane_fails_truthfully() {
     );
 }
 
+// ── D1.5: offset planes measured from PRINCIPAL DATUM planes ────────────────
+
+#[test]
+fn d15_an_offset_plane_can_hang_from_the_xy_datum_plane() {
+    let model = new_model();
+    // Origin must be support.origin + normal * offset = (0, 0, 10) for +10 off XY.
+    validate_work_plane(
+        &model,
+        [0.0, 0.0, 10.0],
+        [0.0, 0.0, 1.0],
+        Some(10.0),
+        Some("datum-plane-xy"),
+    )
+    .expect("an offset from the XY datum plane is a valid definition");
+
+    // A plane claiming the XY support but keeping a different normal fails.
+    let err = validate_work_plane(
+        &model,
+        [0.0, 0.0, 10.0],
+        [1.0, 0.0, 0.0],
+        Some(10.0),
+        Some("datum-plane-xy"),
+    )
+    .expect_err("the normal must match the support");
+    assert!(err.to_string().contains("WORK_PLANE_OFFSET_NORMAL"), "got: {err}");
+}
+
+#[test]
+fn d15_an_offset_plane_from_the_xz_datum_carries_the_xz_normal() {
+    let model = new_model();
+    // +10 off the XZ datum (normal -Y) sits at y = -10 with normal -Y.
+    validate_work_plane(
+        &model,
+        [0.0, -10.0, 0.0],
+        [0.0, -1.0, 0.0],
+        Some(10.0),
+        Some("datum-plane-xz"),
+    )
+    .expect("an offset from the XZ datum plane is valid");
+    // Wrong normal (still -Y vs +X claimed) is refused.
+    let err = validate_work_plane(
+        &model,
+        [0.0, -10.0, 0.0],
+        [1.0, 0.0, 0.0],
+        Some(10.0),
+        Some("datum-plane-xz"),
+    )
+    .expect_err("normal must equal the support's");
+    assert!(err.to_string().contains("WORK_PLANE_OFFSET_NORMAL"), "got: {err}");
+}
+
 // ── Attachment: baking at plan time ─────────────────────────────────────────
 
 #[test]
