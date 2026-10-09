@@ -167,6 +167,14 @@ export type SketchCanvasProps = {
   height?: number;
   gridSnap?: boolean;
   gridSize?: number;
+  /**
+   * D1.5: which principal datums are drawn on the canvas. Display ONLY —
+   * the projections are exact (an axis is the line through the sketch origin
+   * along its direction; a datum plane intersects the sketch plane in the
+   * line through the origin along the projection of its normal), but they
+   * never touch the document or the kernel.
+   */
+  visibleDatums?: ReadonlySet<string>;
 };
 
 // ---- Helpers ---------------------------------------------------------------
@@ -1154,6 +1162,7 @@ export function SketchCanvas({
   height = 600,
   gridSnap = true,
   gridSize = 10,
+  visibleDatums,
 }: SketchCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [doc, setDoc] = useState<SketchDocument>(initialDocument ?? emptyDocument());
@@ -1769,6 +1778,41 @@ export function SketchCanvas({
       ctx.stroke();
     }
 
+    // D1.5 datum overlays, drawn under the geometry. Truthful projections for
+    // the XY sketch view: X axis and XZ-plane intersection -> horizontal line
+    // through the origin; Y axis and YZ-plane intersection -> vertical line;
+    // Z axis and origin -> an origin marker; the XY plane is the canvas itself.
+    const drawDatumOverlay = (id: string): void => {
+      ctx.save();
+      if (id === "datum-axis-x" || id === "datum-plane-xz") {
+        ctx.strokeStyle = id === "datum-plane-xz" ? "#3a5a8a" : "#8a6a2a";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(width, 0);
+        ctx.stroke();
+      } else if (id === "datum-axis-y" || id === "datum-plane-yz") {
+        ctx.strokeStyle = id === "datum-plane-yz" ? "#3a5a8a" : "#8a6a2a";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, height);
+        ctx.stroke();
+      } else if (id === "datum-axis-z" || id === "datum-origin") {
+        ctx.fillStyle = "#8a6a2a";
+        ctx.beginPath();
+        ctx.arc(0, 0, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+    if (visibleDatums?.has("datum-plane-xz")) drawDatumOverlay("datum-plane-xz");
+    if (visibleDatums?.has("datum-plane-yz")) drawDatumOverlay("datum-plane-yz");
+    if (visibleDatums?.has("datum-axis-x")) drawDatumOverlay("datum-axis-x");
+    if (visibleDatums?.has("datum-axis-y")) drawDatumOverlay("datum-axis-y");
+    if (visibleDatums?.has("datum-axis-z")) drawDatumOverlay("datum-axis-z");
+    if (visibleDatums?.has("datum-origin")) drawDatumOverlay("datum-origin");
+
     const pointMap = new Map<string, SketchPoint>();
     for (const p of doc.points) pointMap.set(p.id, p);
 
@@ -1875,7 +1919,7 @@ export function SketchCanvas({
       }
       ctx.setLineDash([]);
     }
-  }, [doc, width, height, gridSize, selectedEntities, toolPicks, stretchWindow, stretchSet, hoverPoint, drawing, tool]);
+  }, [doc, width, height, gridSize, selectedEntities, toolPicks, stretchWindow, stretchSet, hoverPoint, drawing, tool, visibleDatums]);
 
   // ---- Export ----------------------------------------------------------------
 

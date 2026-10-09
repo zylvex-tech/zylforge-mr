@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { DATUM_PLANES, isDatumPlaneId } from "../../domain/datums";
 import { useSketch } from "../../contexts/SketchContext";
 import {
   notifyEngineeringStateChanged,
@@ -391,7 +392,22 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
   const wpDerived = useMemo(() => {
     const offset = num(wpOffset);
     const safeOffset = Number.isFinite(offset) ? offset : 0;
+    // D1.5: the support may be a PRINCIPAL DATUM plane - its normal comes
+    // from the same constants the kernel derives its frame from.
+    const datumNormal = isDatumPlaneId(wpSupport)
+      ? DATUM_PLANES.find((d) => d.id === wpSupport)?.normal
+      : undefined;
     const support = (workPlanes ?? []).find((p) => p.id === wpSupport);
+    if (datumNormal && !support) {
+      return {
+        origin: [
+          datumNormal[0] * safeOffset,
+          datumNormal[1] * safeOffset,
+          datumNormal[2] * safeOffset,
+        ] as Point3,
+        normal: datumNormal,
+      };
+    }
     if (!support) {
       return { origin: [0, 0, safeOffset] as Point3, normal: [0, 0, 1] as Point3 };
     }
@@ -800,6 +816,12 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
               onChange={(e) => chooseSketchPlane(e.target.value)}
             >
               <option value="">Model space (no plane)</option>
+              {/* D1.5: principal datum planes are always available supports. */}
+              {DATUM_PLANES.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} (datum)
+                </option>
+              ))}
               {workPlanes === null && sketchPlane && (
                 <option value={sketchPlane}>{sketchPlane}</option>
               )}
@@ -1246,6 +1268,12 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
                   onChange={(e) => setWpSupport(e.target.value)}
                 >
                   <option value="">Base XY plane</option>
+                  {/* D1.5: offset planes may hang from principal datum planes. */}
+                  {DATUM_PLANES.filter((d) => d.id !== "datum-plane-xy").map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} (datum)
+                    </option>
+                  ))}
                   {workPlanes === null && wpSupport && (
                     <option value={wpSupport}>{wpSupport}</option>
                   )}

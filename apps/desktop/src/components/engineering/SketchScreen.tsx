@@ -1,4 +1,5 @@
 import SketchCanvas from "./SketchCanvas";
+import DatumTree from "./DatumTree";
 import type { SketchDocument } from "./SketchCanvas";
 import { useCallback, useRef, useState } from "react";
 import { useSketch } from "../../contexts/SketchContext";
@@ -22,6 +23,19 @@ export default function SketchScreen() {
   const { currentSketch, setCurrentSketch } = useSketch();
   const [solveStatus, setSolveStatus] = useState<string | null>(null);
   const [kernelDiagnostics, setKernelDiagnostics] = useState<KernelSketchDiagnostics | null>(null);
+  // D1.5: which principal datums are drawn on the sketch canvas. Visibility
+  // is a DISPLAY state - it never touches the document or the kernel.
+  const [visibleDatums, setVisibleDatums] = useState<ReadonlySet<string>>(
+    () => new Set(["datum-axis-x", "datum-axis-y"]),
+  );
+  const toggleDatumVisibility = (id: string, visible: boolean): void => {
+    setVisibleDatums((prev) => {
+      const next = new Set(prev);
+      if (visible) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
   // The document snapshot the last successful kernel solve describes. Any
   // later edit produces a different object — reference inequality is what
   // makes the kernel evidence stale.
@@ -182,6 +196,11 @@ export default function SketchScreen() {
           onSolveRequest={handleSolveRequest}
           onEditRequest={handleEditRequest}
           kernelDiagnostics={kernelDiagnostics}
+          visibleDatums={visibleDatums}
+        />
+        <DatumTree
+          visible={visibleDatums}
+          onToggleVisibility={toggleDatumVisibility}
         />
       </div>
     </div>
