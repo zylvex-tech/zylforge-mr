@@ -134,7 +134,17 @@ export default forwardRef<ViewportHandle, Props>(function EngineeringViewport({ 
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !shape) return;
+    if (!canvas) return;
+    if (!shape) {
+      // Session geometry is gone (New Project, failed load). Reset the
+      // drawing buffer so the last presented frame of the previous model
+      // cannot stay on screen behind the "Viewport ready" overlay — the
+      // canvas returns to its blank pre-load appearance.
+      const ratio = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.max(1, Math.floor(canvas.clientWidth * ratio));
+      canvas.height = Math.max(1, Math.floor(canvas.clientHeight * ratio));
+      return;
+    }
     const gl = canvas.getContext("webgl", { antialias: true, alpha: false });
     if (!gl) {
       setError("WebGL is unavailable in this environment");

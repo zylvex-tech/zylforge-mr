@@ -25,6 +25,7 @@ import {
 import { useOptionalSketch } from "../contexts/SketchContext";
 import type { SketchDocument } from "./engineering/SketchCanvas";
 import { parseProjectOpenResult, parseProjectOperationError, projectErrorMessage, projectSourceNeedsConfirmation } from "../domain/projectOpen";
+import { resetMeasuredMetricDisplay } from "../domain/measuredMetrics";
 import { validateStepUpload } from "../domain/uploadValidation";
 import { liveControlState, parseAiCapabilities, textIntentSummary, voiceControlState } from "../domain/aiCapabilities";
 import { isSpeechRecognitionAvailable } from "../domain/ai/voice";
@@ -86,6 +87,13 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const [newProjectRequested, setNewProjectRequested] = useState(false);
+  // When the session loses its model, the measured readouts must go back to
+  // their placeholders — stale numbers next to a "No model" viewport present
+  // a model that no longer exists.
+  useEffect(() => {
+    if (loadedShape !== null) return;
+    resetMeasuredMetricDisplay(document);
+  }, [loadedShape]);
   useEffect(() => {
     const $ = <T extends HTMLElement>(sel: string): T => {
       const el = document.querySelector<T>(sel);
@@ -567,7 +575,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         // line only) — the exact silent failure behind the manual-gate "Save
         // As closed without a file" report when only the bundled sample is
         // loaded. It is now a visible notification.
-        const reason = "Build or open a model first — a project saves the current model (and its sketch). The bundled sample is not a project.";
+        const reason = "Build or open a model first — a project saves the current model (and its sketch), and the bundled sample is not a project. Build one via Plan → Approve & build (here or in the Modelling Workspace), or open an existing project via File → Open.";
         log("save_project", reason, "warn");
         setSaveStatus("Save failed: " + reason, "err");
         pushNotification("error", "Save failed", reason);
@@ -1652,7 +1660,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
           }
           if (!hasSession) {
             const reason =
-              "Build or open a model first — a project saves the current model (and its sketch). The bundled sample is not a project.";
+              "Build or open a model first — a project saves the current model (and its sketch), and the bundled sample is not a project. Build one via Plan → Approve & build (here or in the Modelling Workspace), or open an existing project via File → Open.";
             pushNotification("error", "Save As unavailable", reason);
             log("save_as", `gate refused: ${reason}`, "warn");
             return;
