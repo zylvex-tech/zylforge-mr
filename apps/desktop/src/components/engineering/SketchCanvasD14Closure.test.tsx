@@ -331,6 +331,40 @@ describe("D1.4 closure — canvas gestures reach the kernel editing primitives",
     expect(screen.getByTestId("sketch-undo").hasAttribute("disabled")).toBe(false);
   });
 
+  it("SKETCH-013: the Project tool creates an ASSOCIATED reference line with a doc-level relation", async () => {
+    const onChange = vi.fn();
+    const onEditRequest = vi.fn(
+      async (d: SketchDocument, _op: SketchEditOp): Promise<EditApplicationResult> => solvedDoc(d),
+    );
+    render(
+      <SketchCanvas
+        width={600}
+        height={400}
+        gridSnap={false}
+        initialDocument={cornerDoc()}
+        onChange={onChange}
+        onEditRequest={onEditRequest}
+      />,
+    );
+    const canvas = document.querySelector("canvas")!;
+    // Select the top edge (s0) with the Project tool: click its midpoint.
+    fireEvent.click(screen.getByTitle("Project"));
+    fireEvent.mouseDown(canvas, { clientX: 50, clientY: 0 });
+    fireEvent.mouseUp(canvas, { clientX: 50, clientY: 0 });
+    await asPromise();
+    const last = onChange.mock.calls[onChange.mock.calls.length - 1][0] as SketchDocument;
+    const projected = last.segments.find((s) => s.type === "projected_line");
+    expect(projected).toBeTruthy();
+    if (projected?.type !== "projected_line") return;
+    expect(projected.sourceId).toBe("s0");
+    expect(last.projections).toEqual([{ projectedId: projected.id, sourceId: "s0" }]);
+    // Its points are a SNAPSHOT of the source's coordinates.
+    const q0 = last.points.find((p) => p.id === projected.p1)!;
+    expect(q0.x).toBeCloseTo(0, 6);
+    // ONE undo transaction for the projection gesture.
+    expect(screen.getByTestId("sketch-undo").hasAttribute("disabled")).toBe(false);
+  });
+
   it("keeps the creation controls reachable: toolbar + actions render inside a STICKY control surface", () => {
     // Regression: the D1.4 owner manual gate was blocked when the tall sketch
     // page scrolled its toolbar above the fold. The toolbar row and the

@@ -34,6 +34,12 @@ export type SketchPoint = {
 
 export type SketchSegment =
   | { id: string; type: "line"; p1: string; p2: string }
+  // D1.5 / SKETCH-013: a PROJECTED reference line. It owns its own points
+  // (fresh ids), but its geometry is DERIVED from `sourceId` by the kernel on
+  // every solve - four always-on projection equations pin its endpoints onto
+  // the source edge's. The stored coordinates are only the last solved
+  // snapshot; the relation (doc.projections) is the truth.
+  | { id: string; type: "projected_line"; p1: string; p2: string; sourceId: string }
   | { id: string; type: "arc"; center: string; start: string; end: string; clockwise: boolean }
   | { id: string; type: "circle"; center: string; radius: number }
   | { id: string; type: "spline"; controlPoints: string[] };
@@ -79,10 +85,19 @@ export type SketchConstraint =
       angleRad: number;
     };
 
+/** D1.5: an associative projection relation in CANVAS id space. */
+export type SketchProjectionRelation = {
+  projectedId: string;
+  sourceId: string;
+};
+
 export type SketchDocument = {
   points: SketchPoint[];
   segments: SketchSegment[];
   constraints: SketchConstraint[];
+  /** D1.5 / SKETCH-013: associative projection relations (reference lines
+   *  derived from source lines by the kernel solver). */
+  projections?: SketchProjectionRelation[];
   metadata: {
     created: string;
     modified: string;
@@ -114,7 +129,8 @@ export type SketchTool =
   | "mirror"
   | "fillet"
   | "chamfer"
-  | "stretch";
+  | "stretch"
+  | "project";
 
 export type SketchCanvasProps = {
   initialDocument?: SketchDocument;
@@ -1602,6 +1618,50 @@ export function SketchCanvas({
           }
           break;
         }
+        case "project": {
+          // D1.5 / SKETCH-013: click a LINE to create a PROJECTED REFERENCE of
+          // it. The projected line owns fresh points (a snapshot of the source's
+          // current coordinates) plus a doc-level relation; from now on the
+          // KERNEL derives its geometry from the source on every solve - an
+          // upstream edit propagates, and deleting the source invalidates the
+          // relation truthfully at the next solve. Projecting a projected line
+          // is refused here (one hop from the true source, like the carry).
+          const hit = findNearestSegment(doc, x, y);
+          if (!hit || hit.distance >= 20) break;
+          if (hit.segment.type !== "line") {
+            setEditMessage("project applies to LINE segments - click a source line");
+            break;
+          }
+          const src = hit.segment;
+          const a = doc.points.find((p) => p.id === src.p1);
+          const b = doc.points.find((p) => p.id === src.p2);
+          if (!a || !b) break;
+          const p1Id = newId();
+          const p2Id = newId();
+          const segId = newId();
+          undoStackRef.current.beforeMutation(doc, "project line");
+          syncUndoStatus();
+          updateDoc((prev) => ({
+            ...prev,
+            points: [
+              ...prev.points,
+              { id: p1Id, x: a.x, y: a.y, fixed: false },
+              { id: p2Id, x: b.x, y: b.y, fixed: false },
+            ],
+            segments: [
+              ...prev.segments,
+              { id: segId, type: "projected_line", p1: p1Id, p2: p2Id, sourceId: src.id },
+            ],
+            projections: [
+              ...(prev.projections ?? []),
+              { projectedId: segId, sourceId: src.id },
+            ],
+          }));
+          setEditMessage(
+            `projected reference created from ${src.id} - it is derived by the kernel and follows its source on every solve`,
+          );
+          break;
+        }
         case "select": {
           // Multi-select: a plain click replaces the selection; ctrl/shift
           // toggles the clicked entity inside it. Dragging a point opens the
@@ -1833,10 +1893,13 @@ export function SketchCanvas({
     // Segments
     for (const seg of doc.segments) {
       const isSel = selectedEntities.includes(seg.id) || toolPicks.includes(seg.id);
-      ctx.strokeStyle = isSel ? "#00d4c8" : "#e0e0e0";
+      const isProjected = seg.type === "projected_line";
+      ctx.strokeStyle = isSel ? "#00d4c8" : isProjected ? "#f0a030" : "#e0e0e0";
       ctx.lineWidth = isSel ? 2.5 : 1.5;
+      if (isProjected) ctx.setLineDash([6, 4]);
       switch (seg.type) {
-        case "line": {
+        case "line":
+        case "projected_line": {
           const p1 = pointMap.get(seg.p1);
           const p2 = pointMap.get(seg.p2);
           if (p1 && p2) {
@@ -1872,6 +1935,8 @@ export function SketchCanvas({
         }
       }
     }
+
+    ctx.setLineDash([]);
 
     // Points
     ctx.lineWidth = 1;
@@ -2162,6 +2227,7 @@ export function SketchCanvas({
     { id: "fillet", label: "Fillet", icon: "⌒" },
     { id: "chamfer", label: "Chamfer", icon: "∠" },
     { id: "stretch", label: "Stretch", icon: "⤢" },
+    { id: "project", label: "Project", icon: "⇲" },
   ];
 
   const inputStyle: React.CSSProperties = {

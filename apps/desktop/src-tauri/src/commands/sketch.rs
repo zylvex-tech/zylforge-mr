@@ -17,6 +17,10 @@ pub struct SketchSolveInput {
     #[serde(default)]
     pub arcs: Vec<SketchArc>,
     pub constraints: Vec<SketchConstraint>,
+    /// D1.5 / SKETCH-013: associative projection relations. `#[serde(default)]`
+    /// keeps every pre-D1.5 solve request readable.
+    #[serde(default)]
+    pub projections: Vec<zylforge_kernel::sketch::SketchProjection>,
     #[serde(default = "default_max_iterations")]
     pub max_iterations: usize,
     #[serde(default = "default_tolerance")]
@@ -196,6 +200,16 @@ pub fn solve_sketch(input: SketchSolveInput) -> Result<SketchSolveOutput, String
     for arc in input.arcs {
         solver.add_arc(arc);
     }
+
+    // D1.5 / SKETCH-013: associative projection relations - validated BEFORE
+    // the solve; an invalidated projection is a named refusal, never a silent
+    // rebind.
+    for projection in input.projections {
+        solver.add_projection(projection);
+    }
+    solver
+        .validate_projections()
+        .map_err(|e| format!("SKETCH_SOLVE_REJECTED: {e}"))?;
 
     // Wave D1.2: a D1.2 constraint that references geometry this sketch does not
     // have is REFUSED with typed evidence, not silently applied as an inactive
@@ -469,6 +483,15 @@ pub fn edit_sketch(input: SketchEditInput) -> Result<SketchEditOutput, String> {
     for arc in sketch.arcs {
         solver.add_arc(arc);
     }
+    // D1.5: associative projection relations - validated BEFORE any solve or
+    // edit may run; an invalidated projection is a named refusal, never a
+    // silent rebind to a different entity.
+    for projection in sketch.projections {
+        solver.add_projection(projection);
+    }
+    solver
+        .validate_projections()
+        .map_err(|e| format!("SKETCH_SOLVE_REJECTED: {e}"))?;
 
     // (dispatch implemented below — see `dispatch_edit`)
     match dispatch_edit(&mut solver, op) {
@@ -632,6 +655,7 @@ mod tests {
                 SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
                 SketchConstraint::FixPoint(PointId(1), 5.0, 0.0),
             ],
+            projections: vec![],
             max_iterations: 800,
             tolerance: 1e-9,
         }
@@ -732,6 +756,7 @@ mod tests {
                 SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
                 SketchConstraint::Radius(EdgeId(0), 6.0),
             ],
+            projections: vec![],
             max_iterations: 900,
             tolerance: 1e-9,
         };
@@ -766,6 +791,7 @@ mod tests {
         for c in cases {
             let input = SketchSolveInput {
                 constraints: vec![c.clone()],
+                projections: vec![],
                 ..arc_solve_input()
             };
             let json = serde_json::to_string(&input).expect("serializes");
@@ -787,6 +813,7 @@ mod tests {
             arcs: vec![],
             // EdgeId(9) does not exist in this sketch.
             constraints: vec![SketchConstraint::Midpoint(PointId(0), EdgeId(9))],
+            projections: vec![],
             max_iterations: 200,
             tolerance: 1e-9,
         };
@@ -821,6 +848,7 @@ mod tests {
             circles: vec![],
             arcs: vec![],
             constraints: vec![SketchConstraint::Concentric(EdgeId(0), EdgeId(1))],
+            projections: vec![],
             max_iterations: 200,
             tolerance: 1e-9,
         };
@@ -852,6 +880,7 @@ mod tests {
             }],
             arcs: vec![],
             constraints: vec![SketchConstraint::Collinear(EdgeId(0), EdgeId(1))],
+            projections: vec![],
             max_iterations: 200,
             tolerance: 1e-9,
         };
@@ -869,6 +898,7 @@ mod tests {
             edges: vec![],
             circles: vec![],
             arcs: vec![],
+            projections: vec![],
             constraints: vec![
                 SketchConstraint::Distance(PointId(0), PointId(1), 5.0),
                 SketchConstraint::Distance(PointId(0), PointId(1), 9.0),
@@ -903,6 +933,7 @@ mod tests {
             circles: vec![],
             arcs: vec![],
             constraints: vec![SketchConstraint::Distance(PointId(0), PointId(1), 5.0)],
+            projections: vec![],
             max_iterations: 200,
             tolerance: 1e-9,
         });
@@ -979,6 +1010,7 @@ mod tests {
     fn pre_existing_conflicts_are_reported_separately_from_the_candidates() {
         let out = probe(
             |s| SketchSolveInput {
+                projections: vec![],
                 constraints: vec![
                     SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
                     SketchConstraint::FixPoint(PointId(0), 8.0, 0.0),
@@ -1000,6 +1032,7 @@ mod tests {
     fn pre_existing_conflicts_exclude_duplicates() {
         let out = probe(
             |s| SketchSolveInput {
+                projections: vec![],
                 constraints: vec![
                     SketchConstraint::Distance(PointId(0), PointId(1), 5.0),
                     SketchConstraint::Distance(PointId(0), PointId(1), 5.0),
@@ -1036,6 +1069,7 @@ mod tests {
                 circles: vec![],
                 arcs: vec![],
                 constraints: vec![],
+            projections: vec![],
                 max_iterations: 500,
                 tolerance: 1e-6,
             },
@@ -1176,6 +1210,86 @@ mod tests {
         assert!(out.solve.converged);
     }
 
+    /// D1.5 / SKETCH-013 over IPC: a projection relation rides the wire, the
+    /// solve derives the projected edge from its source, and an invalidated
+    /// relation is a named refusal before any solve runs.
+    #[test]
+    fn projection_relations_solve_and_refuse_over_ipc() {
+        let input = SketchSolveInput {
+            points: vec![
+                pt(0, 0.0, 0.0),
+                pt(1, 10.0, 0.0),
+                pt(2, 3.0, 7.0),
+                pt(3, 4.0, 9.0),
+            ],
+            edges: vec![
+                zylforge_kernel::sketch::SketchEdge {
+                    id: EdgeId(0),
+                    start: PointId(0),
+                    end: PointId(1),
+                },
+                zylforge_kernel::sketch::SketchEdge {
+                    id: EdgeId(1),
+                    start: PointId(2),
+                    end: PointId(3),
+                },
+            ],
+            circles: vec![],
+            arcs: vec![],
+            constraints: vec![
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::FixPoint(PointId(1), 10.0, 0.0),
+            ],
+            projections: vec![zylforge_kernel::sketch::SketchProjection {
+                projected: EdgeId(1),
+                source: EdgeId(0),
+            }],
+            max_iterations: 500,
+            tolerance: 1e-9,
+        };
+        let out = solve_sketch(input).expect("the projected sketch solves");
+        assert!(out.converged);
+        let p2 = out.points.iter().find(|p| p.id == PointId(2)).unwrap();
+        assert!((p2.x - 0.0).abs() < 1e-8 && (p2.y - 0.0).abs() < 1e-8, "projected start derived onto the source start");
+        let p3 = out.points.iter().find(|p| p.id == PointId(3)).unwrap();
+        assert!((p3.x - 10.0).abs() < 1e-8 && (p3.y - 0.0).abs() < 1e-8, "projected end derived onto the source end");
+
+        // An invalidated relation (source deleted from the wire input) is a
+        // NAMED refusal - never a silent rebind.
+        let mut bad = SketchSolveInput {
+            edges: vec![zylforge_kernel::sketch::SketchEdge {
+                id: EdgeId(1),
+                start: PointId(2),
+                end: PointId(3),
+            }],
+            ..input_clone(&out)
+        };
+        bad.points = vec![pt(2, 3.0, 7.0), pt(3, 4.0, 9.0)];
+        bad.constraints = vec![];
+        bad.projections = vec![zylforge_kernel::sketch::SketchProjection {
+            projected: EdgeId(1),
+            source: EdgeId(0),
+        }];
+        let err = solve_sketch(bad).expect_err("must refuse");
+        assert!(
+            err.contains("SKETCH_PROJECTION_INVALIDATED") && err.contains("edge 0"),
+            "the refusal names the missing source: {err}"
+        );
+    }
+
+    fn input_clone(_out: &crate::commands::sketch::SketchSolveOutput) -> SketchSolveInput {
+        SketchSolveInput {
+            points: vec![],
+            edges: vec![],
+            circles: vec![],
+            arcs: vec![],
+            constraints: vec![],
+            projections: vec![],
+            max_iterations: 500,
+            tolerance: 1e-9,
+        }
+    }
+
     /// A REFUSED edit travels the typed rejection channel and names the op.
     #[test]
     fn a_refused_edit_travels_the_typed_rejection_channel() {
@@ -1204,6 +1318,7 @@ mod tests {
             circles: vec![],
             arcs: vec![],
             constraints,
+            projections: vec![],
             max_iterations: 500,
             tolerance: 1e-6,
         }

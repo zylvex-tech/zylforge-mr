@@ -315,6 +315,57 @@ function applyOutcome(
     constraints: next.constraints.filter((_, i) => !droppedCanvas.has(i)),
   };
 
+  // D1.5 / SKETCH-013: a deletion that removes a projection PARTICIPANT must
+  // cascade the relation and its projected segment too - the kernel knows the
+  // geometry, but the doc-level relation list is canvas-side state. Without
+  // this the next solve would be (correctly) refused for a dangling relation
+  // that nothing on screen explains. The projected segment's points are
+  // collected when nothing else references them (they were created fresh for
+  // the projection).
+  const survivingSegments = next.segments;
+  const cascadedRels = (next.projections ?? []).filter(
+    (r) => removedEdgeIds.has(r.sourceId) || removedEdgeIds.has(r.projectedId),
+  );
+  if (cascadedRels.length > 0) {
+    const cascadedSegIds = new Set(cascadedRels.map((r) => r.projectedId));
+    const cascadedPointIds = new Set<string>();
+    for (const seg of survivingSegments) {
+      if (cascadedSegIds.has(seg.id) && (seg.type === "line" || seg.type === "projected_line")) {
+        cascadedPointIds.add(seg.p1);
+        cascadedPointIds.add(seg.p2);
+      }
+    }
+    next = {
+      ...next,
+      projections: (next.projections ?? []).filter(
+        (r) => !removedEdgeIds.has(r.sourceId) && !removedEdgeIds.has(r.projectedId),
+      ),
+      segments: survivingSegments.filter((seg) => !cascadedSegIds.has(seg.id)),
+    };
+    // Collect now-orphaned cascade points (referenced by no remaining segment).
+    const stillReferenced = new Set<string>();
+    for (const seg of next.segments) {
+      if (seg.type === "line" || seg.type === "projected_line") {
+        stillReferenced.add(seg.p1);
+        stillReferenced.add(seg.p2);
+      } else if (seg.type === "circle") {
+        stillReferenced.add(seg.center);
+      } else if (seg.type === "arc") {
+        stillReferenced.add(seg.center);
+        stillReferenced.add(seg.start);
+        stillReferenced.add(seg.end);
+      }
+    }
+    const orphaned = [...cascadedPointIds].filter((id) => !stillReferenced.has(id));
+    if (orphaned.length > 0) {
+      const orphanSet = new Set(orphaned);
+      next = {
+        ...next,
+        points: next.points.filter((p) => !orphanSet.has(p.id)),
+      };
+    }
+  }
+
   // 6. Materialize created points + edges.
   if (outcome.creation) {
     const newPoints = [...next.points];

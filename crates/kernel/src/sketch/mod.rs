@@ -271,6 +271,17 @@ pub enum SketchConstraint {
     },
 }
 
+/// D1.5 / SKETCH-013: an associative projection relation. The PROJECTED edge
+/// is a reference entity whose geometry is DERIVED from the SOURCE edge by the
+/// solver on every solve - four always-on residual rows pin the projected
+/// edge's start/end points onto the source's, so an upstream edit propagates
+/// through the solve and the projected entity never drifts independently.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SketchProjection {
+    pub projected: EdgeId,
+    pub source: EdgeId,
+}
+
 /// The constraint solver.
 pub struct SketchSolver {
     pub points: Vec<SketchPoint>,
@@ -279,6 +290,9 @@ pub struct SketchSolver {
     /// Wave D1.1: circular arcs. Radius is derived, never stored.
     pub arcs: Vec<SketchArc>,
     pub constraints: Vec<SketchConstraint>,
+    /// D1.5: associative projection relations (reference entities). Empty for
+    /// every pre-D1.5 sketch, so row counts and DOF are unchanged.
+    pub projections: Vec<SketchProjection>,
 }
 
 impl SketchSolver {
@@ -293,7 +307,66 @@ impl SketchSolver {
             circles: Vec::new(),
             arcs: Vec::new(),
             constraints,
+            projections: Vec::new(),
         }
+    }
+
+    /// Add an associative projection relation (D1.5). Callers must run
+    /// `validate_projections` before solving.
+    pub fn add_projection(&mut self, projection: SketchProjection) {
+        self.projections.push(projection);
+    }
+
+    /// Validate every projection relation BEFORE a solve is allowed to run.
+    ///
+    /// A projection whose source or projected edge does not exist, a projection
+    /// of an edge onto itself, a duplicate target, or a projection CYCLE (a
+    /// derives from b while b derives from a) is refused with a named reason -
+    /// never silently dropped, never silently rebound to another entity.
+    pub fn validate_projections(&self) -> Result<(), String> {
+        let line_exists = |id: EdgeId| self.edges.iter().any(|e| e.id == id);
+        let mut seen_targets = std::collections::HashSet::new();
+        for p in &self.projections {
+            if p.projected == p.source {
+                return Err(format!(
+                    "SKETCH_PROJECTION_INVALIDATED: edge {} cannot be projected from itself",
+                    p.projected.0
+                ));
+            }
+            if !line_exists(p.source) {
+                return Err(format!(
+                    "SKETCH_PROJECTION_INVALIDATED: projection target edge {} names source edge {}, which does not exist in this sketch",
+                    p.projected.0, p.source.0
+                ));
+            }
+            if !line_exists(p.projected) {
+                return Err(format!(
+                    "SKETCH_PROJECTION_INVALIDATED: projection target edge {} does not exist in this sketch",
+                    p.projected.0
+                ));
+            }
+            if !seen_targets.insert(p.projected) {
+                return Err(format!(
+                    "SKETCH_PROJECTION_INVALIDATED: edge {} is the target of more than one projection",
+                    p.projected.0
+                ));
+            }
+        }
+        let mut pairs: Vec<(EdgeId, EdgeId)> = self
+            .projections
+            .iter()
+            .map(|p| (p.projected, p.source))
+            .collect();
+        pairs.sort_by_key(|(a, b)| (a.0, b.0));
+        for (a, b) in &pairs {
+            if pairs.contains(&(*b, *a)) {
+                return Err(format!(
+                    "SKETCH_PROJECTION_INVALIDATED: edges {} and {} project from each other (cycle)",
+                    a.0, b.0
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Add a circle to the sketch.
@@ -619,7 +692,7 @@ impl SketchSolver {
                          // per arc (D1.1). Pre-D1.2 every constraint contributes exactly
                          // one equation, so this is unchanged for pre-D1.2 sketches; the
                          // four D1.2 constraints contribute two each.
-        let m = total_row_count(&self.constraints, &self.arcs);
+        let m = total_row_count(&self.constraints, &self.arcs, &self.projections);
 
         // Levenberg-Marquardt damping factor.
         let mut lambda = 1e-3;
@@ -708,6 +781,13 @@ impl SketchSolver {
                 n => (0..n as u8).map(|part| ResidualRow::ConstraintPart(c, part)).collect(),
             })
             .chain(self.arcs.iter().map(ResidualRow::ArcWellFormed))
+            .chain(self.projections.iter().flat_map(|p| {
+                (0..4u8).map(move |part| ResidualRow::Projection {
+                    projected: p.projected,
+                    source: p.source,
+                    part,
+                })
+            }))
             .collect();
 
         // Evaluate residuals.
@@ -1441,6 +1521,15 @@ enum ResidualRow<'a> {
     /// equations for the four new D1.2 variants.
     ConstraintPart(&'a SketchConstraint, u8),
     ArcWellFormed(&'a SketchArc),
+    /// D1.5 / SKETCH-013: one scalar equation of an associative projection -
+    /// `part` 0..3 pin the projected edge's start.x, start.y, end.x, end.y
+    /// onto the source edge's. Four rows per projection, counted by
+    /// `total_row_count`, seen by the Jacobian and the rank.
+    Projection {
+        projected: EdgeId,
+        source: EdgeId,
+        part: u8,
+    },
 }
 
 /// Number of independent scalar equations a constraint contributes.
@@ -1461,8 +1550,14 @@ fn constraint_row_count(c: &SketchConstraint) -> usize {
 
 /// Total rows in the residual system: one per equation, plus the always-on arc
 /// well-formedness rows. This is the `m` the least-squares system is sized from.
-fn total_row_count(constraints: &[SketchConstraint], arcs: &[SketchArc]) -> usize {
-    constraints.iter().map(constraint_row_count).sum::<usize>() + arcs.len()
+fn total_row_count(
+    constraints: &[SketchConstraint],
+    arcs: &[SketchArc],
+    projections: &[SketchProjection],
+) -> usize {
+    constraints.iter().map(constraint_row_count).sum::<usize>()
+        + arcs.len()
+        + projections.len() * 4
 }
 
 /// The always-on well-formedness residual for one arc:
@@ -1505,6 +1600,28 @@ fn eval_row(
             c, *part, points, circles, arcs, id_to_idx, edge_map, circle_map, arc_map,
         ),
         ResidualRow::ArcWellFormed(a) => arc_well_formedness_residual(a, points, id_to_idx),
+        // D1.5 projection rows. A missing edge is an INACTIVE row (0.0) - the
+        // same contract every dangling reference uses - because
+        // `validate_projections` refuses such a sketch at the API boundary
+        // before any solve may run; this arm can only be reached with both
+        // edges present.
+        ResidualRow::Projection {
+            projected,
+            source,
+            part,
+        } => {
+            let (Some(&(ps, pe)), Some(&(ss, se))) =
+                (edge_map.get(projected), edge_map.get(source))
+            else {
+                return 0.0;
+            };
+            match part {
+                0 => points[ps].x - points[ss].x,
+                1 => points[ps].y - points[ss].y,
+                2 => points[pe].x - points[se].x,
+                _ => points[pe].y - points[se].y,
+            }
+        }
     }
 }
 
@@ -4880,5 +4997,131 @@ mod tests {
         assert!(r.converged);
         assert_eq!(r.status, St::FullyConstrained);
         assert_eq!(r.dof, 0);
+    }
+
+    // ── D1.5 / SKETCH-013: associative projection relations ────────────────
+
+    fn proj_solver() -> SketchSolver {
+        // Source edge 0: p0(0,0) -> p1(10,0). Projected edge 1: p2(3,7) ->
+        // p3(4,9) (deliberately OFF the source - the projection must pull it).
+        let mut s = SketchSolver::new(
+            vec![
+                SketchPoint { id: PointId(0), x: 0.0, y: 0.0 },
+                SketchPoint { id: PointId(1), x: 10.0, y: 0.0 },
+                SketchPoint { id: PointId(2), x: 3.0, y: 7.0 },
+                SketchPoint { id: PointId(3), x: 4.0, y: 9.0 },
+            ],
+            vec![
+                SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) },
+                SketchEdge { id: EdgeId(1), start: PointId(2), end: PointId(3) },
+            ],
+            vec![],
+        );
+        s.add_projection(SketchProjection { projected: EdgeId(1), source: EdgeId(0) });
+        s
+    }
+
+    fn xy(s: &SketchSolver, pid: usize) -> (f64, f64) {
+        let p = s.points.iter().find(|p| p.id.0 == pid).unwrap();
+        (p.x, p.y)
+    }
+
+    /// Anchor the source edge: a projection derives its geometry FROM the
+    /// source, so the source must itself be determined (here: both endpoints
+    /// fixed). An unanchored source is a one-parameter family and least
+    /// squares correctly shares the correction between source and projection -
+    /// the same honest behaviour every constraint has.
+    fn anchored_proj_solver() -> SketchSolver {
+        let mut s = proj_solver();
+        s.add_constraint(SketchConstraint::FixPoint(PointId(0), 0.0, 0.0));
+        s.add_constraint(SketchConstraint::FixPoint(PointId(1), 10.0, 0.0));
+        s
+    }
+
+    #[test]
+    fn d15_projection_pulls_the_projected_edge_onto_its_source() {
+        let mut s = anchored_proj_solver();
+        s.validate_projections().expect("valid relations");
+        let r = s.solve(500, 1e-9);
+        assert!(r.converged, "the projected system solves");
+        let (x2, y2) = xy(&s, 2);
+        assert!((x2 - 0.0).abs() < 1e-8 && (y2 - 0.0).abs() < 1e-8, "projected start lands on the source start, got ({x2},{y2})");
+        let (x3, y3) = xy(&s, 3);
+        assert!((x3 - 10.0).abs() < 1e-8 && (y3 - 0.0).abs() < 1e-8, "projected end lands on the source end, got ({x3},{y3})");
+    }
+
+    #[test]
+    fn d15_upstream_edits_propagate_through_the_projection() {
+        // Upstream edit = the source's DIMENSION changes (the document-level
+        // edit); regeneration re-solves the same relation set. The projected
+        // entity must follow the new solved source - it is derived, never
+        // independent.
+        let mut before = anchored_proj_solver();
+        before.validate_projections().unwrap();
+        let r0 = before.solve(500, 1e-9);
+        assert!(r0.converged);
+        let (bx, by) = xy(&before, 3);
+        assert!((bx - 10.0).abs() < 1e-8 && (by - 0.0).abs() < 1e-8);
+
+        // The dimension edit: the source length becomes 25 (p1 re-fixed).
+        let mut after = proj_solver();
+        after.add_constraint(SketchConstraint::FixPoint(PointId(0), 0.0, 0.0));
+        after.add_constraint(SketchConstraint::FixPoint(PointId(1), 25.0, 5.0));
+        after.validate_projections().unwrap();
+        let r1 = after.solve(500, 1e-9);
+        assert!(r1.converged);
+        let (ax, ay) = xy(&after, 3);
+        assert!((ax - 25.0).abs() < 1e-8 && (ay - 5.0).abs() < 1e-8, "the projected end followed the upstream edit, got ({ax},{ay})");
+    }
+
+    #[test]
+    fn d15_projection_rows_remove_exactly_the_driven_dof() {
+        // With the source fixed (4 free variables for the projected pair) the
+        // 4 independent projection equations leave 0 DOF - the projected pair
+        // is fully driven, exactly like real reference geometry.
+        let mut with = anchored_proj_solver();
+        with.validate_projections().unwrap();
+        let r_with = with.solve(200, 1e-9);
+        assert_eq!(r_with.dof, 0, "a fixed source + projection fully drives the pair");
+        // And the same anchored source WITHOUT the relation keeps 4 DOF.
+        let mut without = proj_solver();
+        without.add_constraint(SketchConstraint::FixPoint(PointId(0), 0.0, 0.0));
+        without.add_constraint(SketchConstraint::FixPoint(PointId(1), 10.0, 0.0));
+        without.projections.clear();
+        let r_without = without.solve(200, 1e-9);
+        assert_eq!(r_without.dof, 4, "without the relation the projected pair is free");
+    }
+
+    #[test]
+    fn d15_missing_source_is_a_truthful_invalidation_not_a_rebind() {
+        let mut s = proj_solver();
+        // Delete the SOURCE edge but leave the relation: validation must name
+        // both ids and refuse - never solve against a different entity.
+        s.edges.retain(|e| e.id != EdgeId(0));
+        let err = s.validate_projections().expect_err("must refuse");
+        assert!(err.contains("SKETCH_PROJECTION_INVALIDATED"));
+        assert!(err.contains("edge 1") && err.contains("edge 0"), "names both: {err}");
+    }
+
+    #[test]
+    fn d15_projection_cycles_and_self_projection_are_refused() {
+        let mut s = proj_solver();
+        s.add_projection(SketchProjection { projected: EdgeId(0), source: EdgeId(1) });
+        let err = s.validate_projections().expect_err("cycle refused");
+        assert!(err.contains("cycle"), "got: {err}");
+
+        let mut s2 = proj_solver();
+        s2.projections.clear();
+        s2.add_projection(SketchProjection { projected: EdgeId(0), source: EdgeId(0) });
+        let err2 = s2.validate_projections().expect_err("self refused");
+        assert!(err2.contains("itself"), "got: {err2}");
+    }
+
+    #[test]
+    fn d15_projection_relations_round_trip_through_serde() {
+        let p = SketchProjection { projected: EdgeId(7), source: EdgeId(2) };
+        let json = serde_json::to_string(&p).unwrap();
+        let back: SketchProjection = serde_json::from_str(&json).unwrap();
+        assert_eq!(p, back);
     }
 }

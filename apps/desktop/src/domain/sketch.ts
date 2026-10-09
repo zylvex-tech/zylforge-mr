@@ -245,6 +245,8 @@ export type SketchSolveRequest = {
    */
   arcs: SketchSolverArc[];
   constraints: SketchSolverConstraint[];
+  /** D1.5 / SKETCH-013: associative projection relations (kernel ids). */
+  projections?: { projected: number; source: number }[];
   max_iterations?: number;
   tolerance?: number;
 };
@@ -547,7 +549,7 @@ export function canvasDocToSolveRequest(
   let edgeIdx = 0;
 
   for (const seg of doc.segments) {
-    if (seg.type === "line") {
+    if (seg.type === "line" || seg.type === "projected_line") {
       const start = pointIdMap.get(seg.p1);
       const end = pointIdMap.get(seg.p2);
       if (start !== undefined && end !== undefined) {
@@ -784,8 +786,20 @@ export function canvasDocToSolveRequest(
     constraintIdx++;
   }
 
+  // D1.5 / SKETCH-013: associative projection relations, mapped through the
+  // same id maps as everything else. A relation whose endpoints did not
+  // resolve is not sent (same no-dangling-reference discipline).
+  const projections: { projected: number; source: number }[] = [];
+  for (const rel of doc.projections ?? []) {
+    const projected = edgeIdMap.get(rel.projectedId);
+    const source = edgeIdMap.get(rel.sourceId);
+    if (projected !== undefined && source !== undefined) {
+      projections.push({ projected, source });
+    }
+  }
+
   return {
-    request: { points, edges, circles, arcs, constraints },
+    request: { points, edges, circles, arcs, constraints, projections },
     unsupported,
     pointIds: pointIdMap,
     edgeIds: edgeIdMap,
