@@ -134,7 +134,13 @@ pub fn resolve_feature_ref_role(
 ) -> ModelResult<FeatureId> {
     match binding(feature_id, parameters, role)? {
         ParameterValue::FeatureRef { feature } => {
-            if !model.features.iter().any(|f| &f.id == feature) {
+            // D1.5: a PRINCIPAL DATUM id (datum-plane-xy, ...) is a valid
+            // reference — the datum system is a deterministic virtual layer
+            // present in every model, so the reference resolves without a
+            // persisted feature. Anything else must exist.
+            if !model.features.iter().any(|f| &f.id == feature)
+                && !crate::model::datum::is_datum_id(&feature.0)
+            {
                 return Err(ModelError::ReferenceInvalidated(format!(
                     "feature {feature} referenced by role {role:?} does not exist in this model"
                 )));
@@ -178,7 +184,11 @@ pub fn resolve_optional_feature_ref_role(
     match parameters.get(role) {
         None => Ok(None),
         Some(ParameterValue::FeatureRef { feature }) => {
-            if !model.features.iter().any(|f| &f.id == feature) {
+            // D1.5: principal datum ids resolve without a persisted feature
+            // (see resolve_feature_ref_role).
+            if !model.features.iter().any(|f| &f.id == feature)
+                && !crate::model::datum::is_datum_id(&feature.0)
+            {
                 return Err(ModelError::ReferenceInvalidated(format!(
                     "feature {feature} referenced by role {role:?} does not exist in this model"
                 )));

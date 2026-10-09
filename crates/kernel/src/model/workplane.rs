@@ -187,6 +187,26 @@ impl Model {
         WorkPlaneFrame::new(origin, normal)
     }
 
+    /// D1.5: resolve a plane reference to its frame — a PRINCIPAL DATUM plane
+    /// (deterministic virtual reference, present in every model; see
+    /// `model::datum`) or a persisted work-plane feature. THE single dispatch
+    /// point for plane references in authoring, regeneration and attachment:
+    /// the D1.5-MANUAL-006 defect was exactly a plane reference
+    /// (`datum-plane-xy`) reaching `work_plane_feature` — which only knows
+    /// persisted features — and failing as ReferenceInvalidated.
+    pub fn plane_frame_of(&self, plane_id: &str) -> ModelResult<WorkPlaneFrame> {
+        if crate::model::datum::is_datum_plane_id(plane_id) {
+            return crate::model::datum::datum_plane_frame(plane_id);
+        }
+        if plane_id == crate::model::datum::DATUM_ORIGIN_ID {
+            return Err(ModelError::ReferenceInvalidated(
+                "datum-origin is a point, not a plane: it cannot carry a profile or attach a feature"
+                    .into(),
+            ));
+        }
+        self.work_plane_frame(plane_id)
+    }
+
     /// Fetch a feature and prove it really is a work plane. A reference that
     /// points at a body (or at nothing) is reported as such, not as a missing
     /// plane.
@@ -387,7 +407,7 @@ pub fn validate_profile_on_plane(
     vector_mm: &[f64; 3],
     plane_id: &str,
 ) -> ModelResult<()> {
-    let frame = model.work_plane_frame(plane_id)?;
+    let frame = model.plane_frame_of(plane_id)?;
     let off_plane = |point: [f64; 3], what: &str| -> ModelResult<()> {
         let distance = frame.signed_distance(point).abs();
         if distance > PLANE_TOL_MM {
@@ -617,8 +637,7 @@ pub fn resolve_plane_attachment(
             let Some(plane) = plane_feature else {
                 return Ok(operation.clone());
             };
-            let frame =
-                crate::model::datum::attachment_plane_frame(model, plane)?;
+            let frame = model.plane_frame_of(plane)?;
             let profile = if profile_on_plane(profile, &frame) {
                 profile.clone()
             } else {
@@ -639,8 +658,7 @@ pub fn resolve_plane_attachment(
             let Some(plane) = plane_feature else {
                 return Ok(operation.clone());
             };
-            let frame =
-                crate::model::datum::attachment_plane_frame(model, plane)?;
+            let frame = model.plane_frame_of(plane)?;
             let profile = if profile_on_plane(profile, &frame) {
                 profile.clone()
             } else {

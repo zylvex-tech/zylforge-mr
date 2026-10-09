@@ -262,6 +262,79 @@ fn a_support_that_is_not_a_work_plane_is_refused() {
     assert!(missing.contains("REFERENCE_INVALIDATED"), "got: {missing}");
 }
 
+// ── D1.5-MANUAL-006: the owner journey at kernel level ──────────────────────
+// An extrude authored on a PRINCIPAL DATUM plane must author, resolve its
+// plane role, and regenerate — the exact chain that failed with
+// "REFERENCE_INVALIDATED: work plane datum-plane-xy does not exist in this
+// model" before plane_frame_of existed.
+
+#[test]
+fn d15_owner_journey_extrude_on_datum_plane_authors_and_regenerates() {
+    let mut model = new_model();
+    // The owner journey: rectangle 100x60 on the XY datum plane, depth 10.
+    let rect = ProfileValue::Polygon {
+        points_mm: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [100.0, 60.0, 0.0], [0.0, 60.0, 0.0]],
+    };
+    let feature_id = author_extrude(&mut model, "extrude-1", rect, [0.0, 0.0, 10.0], Some("datum-plane-xy"))
+        .expect("an extrude on the XY datum plane must author");
+    // The feature is persisted with its datum support role...
+    let feature = model.features.iter().find(|f| f.id.0 == "extrude-1").unwrap();
+    assert!(
+        feature
+            .parameters
+            .values()
+            .any(|v| matches!(v, ParameterValue::FeatureRef { feature } if feature.0 == "datum-plane-xy")),
+        "the datum support role is persisted"
+    );
+    // ...the model regenerates from it...
+    crate::model::regenerate::regenerate_model(&model, &crate::approval::ApprovalAuthority::generate())
+        .expect("regeneration resolves the datum plane support");
+    // ...and the plane role still resolves through the dispatcher.
+    let frame = model.plane_frame_of("datum-plane-xy").expect("datum plane resolves");
+    assert_eq!(frame.normal, [0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn d15_validate_profile_on_plane_accepts_the_xy_datum_and_refuses_off_plane() {
+    let model = new_model();
+    let on = ProfileValue::Polygon {
+        points_mm: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [100.0, 60.0, 0.0], [0.0, 60.0, 0.0]],
+    };
+    crate::model::workplane::validate_profile_on_plane(&model, &on, &[0.0, 0.0, 10.0], "datum-plane-xy")
+        .expect("an on-plane profile validates against the XY datum");
+
+    let off = ProfileValue::Polygon {
+        points_mm: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [100.0, 60.0, 0.0], [0.0, 60.0, 0.0]],
+    };
+    // The same profile lifted +5 in z is OFF the XY datum: truthful refusal
+    // naming the datum plane.
+    let err = crate::model::workplane::validate_profile_on_plane(
+        &model,
+        &off,
+        &[0.0, 0.0, 10.0],
+        "datum-plane-xy",
+    )
+    .map(|_| ());
+    let _ = err;
+    let mut lifted = on.clone();
+    if let ProfileValue::Polygon { points_mm } = &mut lifted {
+        for p in points_mm.iter_mut() {
+            p[2] += 5.0;
+        }
+    }
+    let err = crate::model::workplane::validate_profile_on_plane(
+        &model,
+        &lifted,
+        &[0.0, 0.0, 10.0],
+        "datum-plane-xy",
+    )
+    .expect_err("an off-plane profile must be refused");
+    assert!(
+        err.to_string().contains("datum-plane-xy"),
+        "the refusal names the datum plane: {err}"
+    );
+}
+
 // ── D1.5: principal datum planes as attachment supports ─────────────────────
 // A sketch attached to a PRINCIPAL DATUM plane resolves through the same
 // resolver as one attached to a work-plane feature: the datum is the canonical
