@@ -138,11 +138,19 @@ export default forwardRef<ViewportHandle, Props>(function EngineeringViewport({ 
     if (!shape) {
       // Session geometry is gone (New Project, failed load). Reset the
       // drawing buffer so the last presented frame of the previous model
-      // cannot stay on screen behind the "Viewport ready" overlay — the
-      // canvas returns to its blank pre-load appearance.
-      const ratio = Math.min(2, window.devicePixelRatio || 1);
-      canvas.width = Math.max(1, Math.floor(canvas.clientWidth * ratio));
-      canvas.height = Math.max(1, Math.floor(canvas.clientHeight * ratio));
+      // cannot stay on screen behind the "Viewport ready" overlay. Assigning
+      // canvas.width alone is NOT sufficient: Chromium skips buffer
+      // reallocation when the assigned size is unchanged, so clear the
+      // buffer explicitly through the context.
+      const gl = canvas.getContext("webgl", { antialias: true, alpha: false });
+      if (gl) {
+        const ratio = Math.min(2, window.devicePixelRatio || 1);
+        canvas.width = Math.max(1, Math.floor(canvas.clientWidth * ratio));
+        canvas.height = Math.max(1, Math.floor(canvas.clientHeight * ratio));
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.clearColor(0.027, 0.04, 0.055, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      }
       return;
     }
     const gl = canvas.getContext("webgl", { antialias: true, alpha: false });
