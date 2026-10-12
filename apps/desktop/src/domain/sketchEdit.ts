@@ -45,7 +45,12 @@ export type SketchEditOp =
   | { op: "pattern_linear"; segmentIds: string[]; count: number; dx: number; dy: number }
   | { op: "pattern_circular"; segmentIds: string[]; count: number; cx: number; cy: number; angleDeg: number }
   | { op: "fillet_corner"; edgeAId: string; edgeBId: string; radius: number }
-  | { op: "chamfer_corner"; edgeAId: string; edgeBId: string; first: number; second: number };
+  | { op: "chamfer_corner"; edgeAId: string; edgeBId: string; first: number; second: number }
+  // ── Wave D2 / Vertical A: entity creation as kernel primitives ──────────
+  /** SKETCH-008: a stadium slot between two arc centres with rim radius r. */
+  | { op: "create_slot"; x1: number; y1: number; x2: number; y2: number; r: number }
+  /** SKETCH-005: a regular n-gon inscribed in the circle (cx, cy, r). */
+  | { op: "create_polygon"; cx: number; cy: number; r: number; sides: number };
 
 /** The kernel's created-edge shape (mirrors `CreatedEdge`). */
 export type WireCreatedEdge =
@@ -192,6 +197,18 @@ function toWireOp(
     case "chamfer_corner":
       return e(op.edgeAId) !== undefined && e(op.edgeBId) !== undefined
         ? { op: "chamfer_corner", edge_a: e(op.edgeAId), edge_b: e(op.edgeBId), first: op.first, second: op.second }
+        : null;
+    // Entity creation names coordinates only — no id mapping needed; the
+    // numeric gate is the kernel's typed refusal (NonFiniteCoordinate etc.).
+    case "create_slot":
+      return Number.isFinite(op.x1) && Number.isFinite(op.y1) && Number.isFinite(op.x2)
+        && Number.isFinite(op.y2) && Number.isFinite(op.r)
+        ? { op: "create_slot", x1: op.x1, y1: op.y1, x2: op.x2, y2: op.y2, r: op.r }
+        : null;
+    case "create_polygon":
+      return Number.isFinite(op.cx) && Number.isFinite(op.cy) && Number.isFinite(op.r)
+        && Number.isInteger(op.sides) && op.sides >= 3
+        ? { op: "create_polygon", cx: op.cx, cy: op.cy, r: op.r, sides: op.sides }
         : null;
   }
 }
@@ -432,7 +449,25 @@ function toCanvasConstraint(
     const s1 = edgeFor(a);
     const s2 = edgeFor(b);
     if (!s1 || !s2) return null;
-    return { type: firstKey.toLowerCase() as "parallel" | "tangent" | "perpendicular" | "equal_length", seg1: s1, seg2: s2 };
+    // "EqualLength" lowercases to "equallength"; the canvas type is
+    // "equal_length". (Latent until D2: no creation op authored EqualLength
+    // before the polygon did.)
+    const type = firstKey === "EqualLength" ? "equal_length" : (firstKey.toLowerCase() as "parallel" | "tangent" | "perpendicular");
+    return { type, seg1: s1, seg2: s2 };
+  }
+  // Wave D2 / Vertical A: dimension constraints authored by entity creation
+  // (the slot's rim radii, the polygon's inscribe distances) replay like any
+  // other created constraint — dropped dimensions would silently de-slot and
+  // de-regularize the shape on the next solve submission.
+  if (firstKey === "Radius") {
+    const v = kc.Radius as [number, number];
+    const s1 = edgeFor(v[0]);
+    if (!s1) return null;
+    return { type: "radius", segmentId: s1, radiusMm: v[1] };
+  }
+  if (firstKey === "Distance") {
+    const v = kc.Distance as [number, number, number];
+    return { type: "distance", p1: pointFor(v[0]), p2: pointFor(v[1]), distanceMm: v[2] };
   }
   // ── Wave D1.4 closure (SKETCH-021): pattern linkage replays like any other
   // created constraint — the kernel decided, the document materializes it

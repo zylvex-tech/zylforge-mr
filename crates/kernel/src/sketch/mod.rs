@@ -3321,6 +3321,54 @@ mod tests {
     /// feature (SKETCH-018, Wave D1.4). There is deliberately no `Mirror` variant
     /// to reach for, and this test pins that the four D1.2 additions are the only
     /// new constraint surface.
+    ///
+    /// SKETCH-004 (Wave D2 Vertical A): the kernel EVIDENCE for the rectangle
+    /// composite. The canvas rectangle tool authors ordinary lines plus
+    /// inferred orientation + distance constraints (SKETCH-042); this test
+    /// proves that exact composition through the solver: an authored rectangle
+    /// with four orientation rows, two spanning dimensions and one pinned
+    /// corner is FULLY CONSTRAINED (dof 0), the dimensions are honoured at the
+    /// exit point, and dragging one corner is pulled back to the constrained
+    /// rectangle by the solve — the composite behaves like an entity.
+    #[test]
+    fn d2_sketch_004_a_constrained_rectangle_solves_fully_constrained() {
+        // p0(0,0) ── p1(60,0) ── p2(60,40) ── p3(0,40), corners shared.
+        let mut solver = SketchSolver::new(
+            vec![
+                pt(0, 0.0, 0.0),
+                pt(1, 60.0, 0.0),
+                pt(2, 60.0, 40.0),
+                pt(3, 0.0, 40.0),
+            ],
+            vec![edge(0, 0, 1), edge(1, 1, 2), edge(2, 2, 3), edge(3, 3, 0)],
+            vec![
+                SketchConstraint::EdgeHorizontal(EdgeId(0)),
+                SketchConstraint::EdgeVertical(EdgeId(1)),
+                SketchConstraint::EdgeHorizontal(EdgeId(2)),
+                SketchConstraint::EdgeVertical(EdgeId(3)),
+                SketchConstraint::Distance(PointId(0), PointId(1), 60.0),
+                SketchConstraint::Distance(PointId(1), PointId(2), 40.0),
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+            ],
+        );
+        let result = solver.solve(200, 1e-9);
+        assert!(result.converged, "the authored rectangle solves: {result:?}");
+        assert_eq!(result.dof, 0, "8 variables − 8 independent rows: fully constrained");
+        assert_eq!(result.status, SolverStatus::FullyConstrained);
+        // The dimensions are honoured exactly.
+        let (x1, _) = point_xy(&solver, 1);
+        let (_, y2) = point_xy(&solver, 2);
+        assert!((x1 - 60.0).abs() < 1e-7, "the 60 mm span is honoured: {x1}");
+        assert!((y2 - 40.0).abs() < 1e-7, "the 40 mm span is honoured: {y2}");
+        // Drag p1 off the rectangle: the orientation + dimension rows pull it
+        // back — the composite, not the raw coordinates, is the truth.
+        solver.move_point(PointId(1), 70.0, 12.0).expect("corner moves");
+        let after_drag = solver.solve(200, 1e-9);
+        assert!(after_drag.converged, "the dragged rectangle re-solves: {after_drag:?}");
+        let (px, py) = point_xy(&solver, 1);
+        assert!((px - 60.0).abs() < 1e-5 && py.abs() < 1e-5, "the corner returns to the constrained rectangle: ({px},{py})");
+    }
+
     #[test]
     fn d12_added_exactly_four_constraints_and_no_mirror_feature() {
         let names: Vec<&str> = [

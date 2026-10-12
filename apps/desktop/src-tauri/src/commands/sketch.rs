@@ -429,6 +429,12 @@ pub enum SketchEditOp {
     PatternCircular { edges: Vec<usize>, count: usize, cx: f64, cy: f64, angle_deg: f64 },
     FilletCorner { edge_a: usize, edge_b: usize, radius: f64 },
     ChamferCorner { edge_a: usize, edge_b: usize, first: f64, second: f64 },
+    /// Wave D2 / SKETCH-008: a stadium slot between the two arc centres with
+    /// rim radius `r`.
+    CreateSlot { x1: f64, y1: f64, x2: f64, y2: f64, r: f64 },
+    /// Wave D2 / SKETCH-005: a regular `sides`-gon inscribed in the circle of
+    /// centre `(cx, cy)` and circumradius `r`.
+    CreatePolygon { cx: f64, cy: f64, r: f64, sides: usize },
 }
 
 /// Output of a successful edit: the typed outcome AND the fresh solve over
@@ -458,6 +464,8 @@ fn op_name(op: &SketchEditOp) -> &'static str {
         SketchEditOp::PatternCircular { .. } => "pattern_circular",
         SketchEditOp::FilletCorner { .. } => "fillet_corner",
         SketchEditOp::ChamferCorner { .. } => "chamfer_corner",
+        SketchEditOp::CreateSlot { .. } => "create_slot",
+        SketchEditOp::CreatePolygon { .. } => "create_polygon",
     }
 }
 
@@ -619,6 +627,14 @@ fn dispatch_edit(
         }
         SketchEditOp::ChamferCorner { edge_a, edge_b, first, second } => {
             let c = solver.chamfer_corner(eid(edge_a), eid(edge_b), first, second)?;
+            Ok((None, Some(c)))
+        }
+        SketchEditOp::CreateSlot { x1, y1, x2, y2, r } => {
+            let c = solver.create_slot(x1, y1, x2, y2, r)?;
+            Ok((None, Some(c)))
+        }
+        SketchEditOp::CreatePolygon { cx, cy, r, sides } => {
+            let c = solver.create_polygon(cx, cy, r, sides)?;
             Ok((None, Some(c)))
         }
     }
@@ -1129,6 +1145,43 @@ mod tests {
         assert!(matches!(c.created_constraints[0], SketchConstraint::Parallel(EdgeId(0), _)));
         assert_eq!(c.created_constraints.len(), 1);
         assert!(out.solve.converged);
+    }
+
+    /// Wave D2 / SKETCH-008 over IPC: the slot creation travels the wire with
+    /// its four tangencies and two radii, and the fresh solve over the authored
+    /// stadium converges.
+    #[test]
+    fn create_slot_over_ipc_carries_tangencies_and_radii() {
+        let out = edit_sketch(edit_input(vec![], vec![], SketchEditOp::CreateSlot {
+            x1: 0.0,
+            y1: 0.0,
+            x2: 20.0,
+            y2: 0.0,
+            r: 5.0,
+        }))
+        .expect("edit returns");
+        let c = out.creation.expect("a creation");
+        assert_eq!(c.created.len(), 4, "two arcs + two lines");
+        assert_eq!(c.created_constraints.len(), 6, "four tangencies + two radii");
+        assert_eq!(c.new_points.len(), 6);
+        assert!(out.solve.converged, "the authored stadium solves: {:?}", out.solve);
+    }
+
+    /// Wave D2 / SKETCH-005 over IPC: the polygon creation travels the wire
+    /// with its inscriptions and equal chords, and the fresh solve converges.
+    #[test]
+    fn create_polygon_over_ipc_carries_inscriptions_and_equal_chords() {
+        let out = edit_sketch(edit_input(vec![], vec![], SketchEditOp::CreatePolygon {
+            cx: 0.0,
+            cy: 0.0,
+            r: 10.0,
+            sides: 6,
+        }))
+        .expect("edit returns");
+        let c = out.creation.expect("a creation");
+        assert_eq!(c.created.len(), 6, "six chords");
+        assert_eq!(c.created_constraints.len(), 11, "six inscriptions + five equal chords");
+        assert!(out.solve.converged, "the authored polygon solves: {:?}", out.solve);
     }
 
     /// A fillet over IPC: created arc + two tangents + the explicit rebound.

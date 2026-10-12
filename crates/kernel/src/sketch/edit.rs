@@ -891,6 +891,196 @@ impl SketchSolver {
         Ok(out)
     }
 
+    // ── Wave D2 / SKETCH-008: slot ───────────────────────────────────────
+
+    /// A stadium slot between two arc centres `(x1, y1)` and `(x2, y2)` with
+    /// rim radius `r`: two semicircular arcs joined by two lines, every joint
+    /// SHARED (one `PointId` per tangent point, so the loop is structurally
+    /// closed) and every line↔arc joint linked by a `Tangent` constraint so
+    /// the smoothness survives every future solve. Both arcs carry a
+    /// `Radius(r)` so the two rims cannot drift apart. A zero-length centre
+    /// line or a non-positive/non-finite radius is refused.
+    pub fn create_slot(
+        &mut self,
+        x1: f64,
+        y1: f64,
+        x2: f64,
+        y2: f64,
+        r: f64,
+    ) -> Result<EditCreation, SketchEditError> {
+        if ![x1, y1, x2, y2, r].iter().all(|v| v.is_finite()) {
+            return Err(SketchEditError::NonFiniteCoordinate);
+        }
+        if r <= 0.0 {
+            return Err(SketchEditError::invalid("slot radius must be positive"));
+        }
+        let (dx, dy) = (x2 - x1, y2 - y1);
+        let len = dx.hypot(dy);
+        if len < 1e-12 {
+            return Err(SketchEditError::DegenerateGeometry {
+                detail: "slot arc centres coincide — a slot needs a centre-to-centre distance"
+                    .to_string(),
+            });
+        }
+        // Unit direction along the slot axis and its left normal.
+        let (ux, uy) = (dx / len, dy / len);
+        let (nx, ny) = (-uy * r, ux * r);
+        let mut out = EditCreation::default();
+        // Six points: two arc centres + four tangent points.
+        let c1 = self.next_point_id();
+        self.points.push(SketchPoint { id: c1, x: x1, y: y1 });
+        let c2 = self.next_point_id();
+        self.points.push(SketchPoint { id: c2, x: x2, y: y2 });
+        let pa = self.next_point_id(); // c1 + n  (top, left of travel)
+        self.points.push(SketchPoint { id: pa, x: x1 + nx, y: y1 + ny });
+        let pb = self.next_point_id(); // c2 + n
+        self.points.push(SketchPoint { id: pb, x: x2 + nx, y: y2 + ny });
+        let pc = self.next_point_id(); // c2 − n
+        self.points.push(SketchPoint { id: pc, x: x2 - nx, y: y2 - ny });
+        let pd = self.next_point_id(); // c1 − n
+        self.points.push(SketchPoint { id: pd, x: x1 - nx, y: y1 - ny });
+        out.new_points.extend([c1.0, c2.0, pa.0, pb.0, pc.0, pd.0]);
+
+        let arc_left = self.next_edge_id();
+        self.arcs.push(SketchArc {
+            id: arc_left,
+            center: c1,
+            start: pd,
+            end: pa,
+            ccw: true,
+        });
+        let top = self.next_edge_id();
+        self.edges.push(SketchEdge { id: top, start: pa, end: pb });
+        let arc_right = self.next_edge_id();
+        self.arcs.push(SketchArc {
+            id: arc_right,
+            center: c2,
+            start: pb,
+            end: pc,
+            ccw: true,
+        });
+        let bottom = self.next_edge_id();
+        self.edges.push(SketchEdge { id: bottom, start: pc, end: pd });
+        out.created.push(CreatedEdge::Arc {
+            edge: arc_left.0,
+            center: c1.0,
+            start: pd.0,
+            end: pa.0,
+            ccw: true,
+        });
+        out.created.push(CreatedEdge::Line {
+            edge: top.0,
+            start: pa.0,
+            end: pb.0,
+        });
+        out.created.push(CreatedEdge::Arc {
+            edge: arc_right.0,
+            center: c2.0,
+            start: pb.0,
+            end: pc.0,
+            ccw: true,
+        });
+        out.created.push(CreatedEdge::Line {
+            edge: bottom.0,
+            start: pc.0,
+            end: pd.0,
+        });
+
+        // Smoothness at all four joints plus matched rim radii. With the
+        // shared tangent points these keep the stadium a stadium under every
+        // future solve; the kernel's line↔arc tangency is the true
+        // distance-to-centre equation, and the always-on arc
+        // well-formedness residual pins each endpoint to its own circle.
+        for constraint in [
+            SketchConstraint::Tangent(top, arc_left),
+            SketchConstraint::Tangent(top, arc_right),
+            SketchConstraint::Tangent(bottom, arc_left),
+            SketchConstraint::Tangent(bottom, arc_right),
+            SketchConstraint::Radius(arc_left, r),
+            SketchConstraint::Radius(arc_right, r),
+        ] {
+            self.constraints.push(constraint.clone());
+            out.created_constraints.push(constraint);
+        }
+        Ok(out)
+    }
+
+    // ── Wave D2 / SKETCH-005: polygon ────────────────────────────────────
+
+    /// A regular n-gon inscribed in the circle of centre `(cx, cy)` and
+    /// circumradius `r`: n lines with SHARED vertices, an `EqualLength` pair
+    /// between each edge and the first, and a `Distance` from the centre to
+    /// EVERY vertex. The inscribed distances pin the vertices to the circle;
+    /// the equal chords then make the polygon regular, with exactly the
+    /// placement freedom a polygon should have (translation + rotation).
+    /// Refuses n < 3, a non-positive/non-finite radius, or non-finite centre.
+    pub fn create_polygon(
+        &mut self,
+        cx: f64,
+        cy: f64,
+        r: f64,
+        sides: usize,
+    ) -> Result<EditCreation, SketchEditError> {
+        if ![cx, cy, r].iter().all(|v| v.is_finite()) {
+            return Err(SketchEditError::NonFiniteCoordinate);
+        }
+        if !r.is_finite() || r <= 0.0 {
+            return Err(SketchEditError::invalid("polygon radius must be positive"));
+        }
+        if sides < 3 {
+            return Err(SketchEditError::invalid(
+                "a polygon needs at least three sides",
+            ));
+        }
+        let mut out = EditCreation::default();
+        let center = self.next_point_id();
+        self.points.push(SketchPoint { id: center, x: cx, y: cy });
+        out.new_points.push(center.0);
+        // First vertex at the top (angle +90°), counter-clockwise — the same
+        // starting convention as a circle's rim at (cx, cy + r).
+        let step = std::f64::consts::TAU / sides as f64;
+        let mut vertex_ids = Vec::with_capacity(sides);
+        for i in 0..sides {
+            let angle = std::f64::consts::FRAC_PI_2 - step * i as f64;
+            let id = self.next_point_id();
+            self.points.push(SketchPoint {
+                id,
+                x: cx + r * angle.cos(),
+                y: cy + r * angle.sin(),
+            });
+            out.new_points.push(id.0);
+            vertex_ids.push(id);
+        }
+        let mut edge_ids = Vec::with_capacity(sides);
+        for i in 0..sides {
+            let id = self.next_edge_id();
+            self.edges.push(SketchEdge {
+                id,
+                start: vertex_ids[i],
+                end: vertex_ids[(i + 1) % sides],
+            });
+            out.created.push(CreatedEdge::Line {
+                edge: id.0,
+                start: vertex_ids[i].0,
+                end: vertex_ids[(i + 1) % sides].0,
+            });
+            edge_ids.push(id);
+        }
+        // Inscription: every vertex at the authored circumradius.
+        for v in &vertex_ids {
+            let constraint = SketchConstraint::Distance(center, *v, r);
+            self.constraints.push(constraint.clone());
+            out.created_constraints.push(constraint);
+        }
+        // Equal chords, each measured against the first edge.
+        for e in &edge_ids[1..] {
+            let constraint = SketchConstraint::EqualLength(edge_ids[0], *e);
+            self.constraints.push(constraint.clone());
+            out.created_constraints.push(constraint);
+        }
+        Ok(out)
+    }
+
     // ── SKETCH-020: fillet / chamfer ─────────────────────────────────────
 
     /// The shared corner point of two lines, or an error. Refuses when the
@@ -1877,5 +2067,252 @@ mod tests {
         let (_, ay) = coords(&s, 0);
         let (_, by) = coords(&s, 1);
         assert!((ay - by).abs() < 1e-6, "EdgeHorizontal survives the stretch via the solve");
+    }
+
+    // ── Wave D2 / SKETCH-008: slot ───────────────────────────────────────
+
+    /// A created slot is a CLOSED stadium: six shared points (two arc centres,
+    /// four tangent points), two arcs + two lines, four Tangent links and two
+    /// matching Radius constraints — and the solved geometry is where it was
+    /// authored, because every authored coordinate already satisfies every
+    /// authored constraint.
+    #[test]
+    fn d2_create_slot_builds_a_closed_tangent_stadium() {
+        let mut s = solver(vec![], vec![]);
+        let out = s.create_slot(0.0, 0.0, 20.0, 0.0, 5.0).expect("slot creates");
+        assert_eq!(out.new_points.len(), 6, "two centres + four tangent points");
+        assert_eq!(out.created.len(), 4, "two arcs + two lines");
+        assert_eq!(out.created_constraints.len(), 6, "four tangencies + two radii");
+        assert!(
+            out.created_constraints.iter().all(|c| matches!(
+                c,
+                SketchConstraint::Tangent(..) | SketchConstraint::Radius(..)
+            )),
+            "only tangency and radius constraints are authored: {out:?}"
+        );
+        // Structural closure through SHARED ids: every edge endpoint is one of
+        // the six new points, and each tangent point is used by exactly two
+        // edges (a line and an arc).
+        let created_edges: Vec<(usize, usize, usize)> = out
+            .created
+            .iter()
+            .map(|c| match *c {
+                CreatedEdge::Line { edge, start, end } => (edge, start, end),
+                CreatedEdge::Arc { edge, start, end, .. } => (edge, start, end),
+                CreatedEdge::Circle { .. } => unreachable!("no circle in a slot"),
+            })
+            .collect();
+        let mut endpoint_uses: std::collections::HashMap<usize, usize> =
+            std::collections::HashMap::new();
+        for (_, a, b) in &created_edges {
+            *endpoint_uses.entry(*a).or_default() += 1;
+            *endpoint_uses.entry(*b).or_default() += 1;
+        }
+        assert!(
+            endpoint_uses.values().all(|&uses| uses == 2),
+            "the loop is closed through shared tangent points: {endpoint_uses:?}"
+        );
+        // Solved: the authored layout already satisfies the constraints, so
+        // the solve converges essentially in place and the tangent points sit
+        // at ±r from the axis.
+        let result = s.solve(400, 1e-10);
+        assert!(result.converged, "an authored slot must solve: {result:?}");
+        for (pid, (ex, ey)) in out
+            .new_points
+            .iter()
+            .skip(2)
+            .zip([(0.0, 5.0), (20.0, 5.0), (20.0, -5.0), (0.0, -5.0)])
+        {
+            let (x, y) = coords(&s, *pid);
+            assert!(
+                (x - ex).abs() < 1e-6 && (y - ey).abs() < 1e-6,
+                "tangent point {pid} at ({x},{y}), expected ({ex},{ey})"
+            );
+        }
+    }
+
+    /// The D1.4 STRETCH PATTERN is the supported way to resize a slot: the
+    /// caller translates the centre AND its dependent tangent points together
+    /// (the canvas drag does this continuously), then solves. The initial
+    /// guess then already satisfies the constraint set, so the solve confirms
+    /// in place and the chord length tracks the centre distance. A bare
+    /// move_point+solve has NO such guarantee — see the teleport test below.
+    #[test]
+    fn d2_dragging_with_dependent_translation_stretches_the_slot() {
+        let mut s = solver(vec![], vec![]);
+        let out = s.create_slot(0.0, 0.0, 20.0, 0.0, 5.0).expect("slot creates");
+        let [c1, c2, pa, pb, pc, pd] = out.new_points.try_into().expect("six ids");
+        // Stretch c2 by +15 along x; its tangent points pb/pc ride along (the
+        // canvas translates dependent geometry with the dragged centre).
+        s.move_point(PointId(c2), 35.0, 0.0).expect("centre moves");
+        s.translate_points(&[PointId(pb), PointId(pc)], 15.0, 0.0)
+            .expect("dependent tangent points ride along");
+        let r = s.solve(200, 1e-6);
+        assert!(r.converged, "the stretched guess solves in place: {r:?}");
+        let centre = |id: usize| coords(&s, id);
+        let (c1x, c1y) = centre(c1);
+        let (c2x, c2y) = centre(c2);
+        let centre_distance = (c2x - c1x).hypot(c2y - c1y);
+        assert!(
+            (centre_distance - 35.0).abs() < 1e-6,
+            "the centre distance carried the stretch: {centre_distance}"
+        );
+        // Rim radius 5 at every tangent point (radius + well-formedness).
+        for p in [pa, pb, pc, pd] {
+            let (px, py) = centre(p);
+            let d_left = (px - c1x).hypot(py - c1y);
+            let d_right = (px - c2x).hypot(py - c2y);
+            assert!(
+                (d_left - 5.0).abs() < 1e-5 || (d_right - 5.0).abs() < 1e-5,
+                "tangent point {p} sits on a rim: d_left={d_left} d_right={d_right}"
+            );
+        }
+        // Both lines tangent to both rims: centre-to-chord distance == 5, and
+        // the chord spans the centres.
+        let (pax, pay) = centre(pa);
+        let (pbx, pby) = centre(pb);
+        let chord = (pbx - pax, pby - pay);
+        let chord_len = chord.0.hypot(chord.1);
+        assert!((chord_len - 35.0).abs() < 1e-4, "the top chord tracks the centre distance: {chord_len}");
+        let dist = |cx: f64, cy: f64| {
+            ((cx - pax) * chord.1 - (cy - pay) * chord.0).abs() / chord_len
+        };
+        assert!((dist(c1x, c1y) - 5.0).abs() < 1e-5, "left rim tangent to the top chord: {}", dist(c1x, c1y));
+        assert!((dist(c2x, c2y) - 5.0).abs() < 1e-5, "right rim tangent to the top chord: {}", dist(c2x, c2y));
+        let _ = (pc, pd);
+    }
+
+    /// TELEPORTING a centre (one 15 mm jump — not a drag) has NO
+    /// solution-continuity guarantee under plain Gauss-Newton: the solver may
+    /// settle on the COLLAPSED stadium, which is a genuine root of the same
+    /// constraint set. Documented honestly: whatever root it lands on is a
+    /// true closed stadium with 5 mm rims — the constraints never lie, only
+    /// the choice of root is free.
+    #[test]
+    fn d2_teleporting_a_centre_still_lands_on_a_true_stadium() {
+        let mut s = solver(vec![], vec![]);
+        let out = s.create_slot(0.0, 0.0, 20.0, 0.0, 5.0).expect("slot creates");
+        let [c1, c2, pa, pb, pc, pd] = out.new_points.try_into().expect("six ids");
+        s.move_point(PointId(c2), 35.0, 0.0).expect("centre moves");
+        let r = s.solve(800, 1e-10);
+        assert!(r.converged, "the system still converges to A root: {r:?}");
+        // Whatever root it chose: rims at 5, closed through shared points.
+        let centre = |id: usize| coords(&s, id);
+        let (c1x, c1y) = centre(c1);
+        let (c2x, c2y) = centre(c2);
+        for p in [pa, pb, pc, pd] {
+            let (px, py) = centre(p);
+            let on_a_rim = ((px - c1x).hypot(py - c1y) - 5.0).abs() < 1e-5
+                || ((px - c2x).hypot(py - c2y) - 5.0).abs() < 1e-5;
+            assert!(on_a_rim, "tangent point {p} sits on SOME rim in the settled root");
+        }
+        // And the chord-to-centre distances equal the radius on BOTH ends
+        // (the tangency rows hold in the settled root).
+        let (pax, pay) = centre(pa);
+        let (pbx, pby) = centre(pb);
+        let chord = (pbx - pax, pby - pay);
+        let chord_len = chord.0.hypot(chord.1);
+        assert!(chord_len > 1e-9, "the top chord did not collapse to a point");
+        for (cx, cy, name) in [(c1x, c1y, "left"), (c2x, c2y, "right")] {
+            let d = ((cx - pax) * chord.1 - (cy - pay) * chord.0).abs() / chord_len;
+            assert!((d - 5.0).abs() < 1e-5, "{name} rim still tangent to the top chord: {d}");
+        }
+    }
+
+    /// Bad slot inputs are refused with typed errors and NO mutation.
+    #[test]
+    fn d2_slot_refuses_degenerate_and_nonfinite_inputs() {
+        let mut s = solver(vec![], vec![]);
+        let err = s.create_slot(0.0, 0.0, 0.0, 0.0, 5.0).unwrap_err();
+        assert_eq!(
+            err,
+            SketchEditError::DegenerateGeometry { detail: "slot arc centres coincide — a slot needs a centre-to-centre distance".to_string() }
+        );
+        assert!(s.points.is_empty(), "the refusal must not mutate");
+        assert!(matches!(
+            s.create_slot(0.0, 0.0, 10.0, 0.0, 0.0).unwrap_err(),
+            SketchEditError::InvalidParameter { .. }
+        ));
+        assert!(matches!(
+            s.create_slot(0.0, 0.0, 10.0, 0.0, -1.0).unwrap_err(),
+            SketchEditError::InvalidParameter { .. }
+        ));
+        assert_eq!(
+            s.create_slot(0.0, 0.0, 10.0, f64::NAN, 5.0).unwrap_err(),
+            SketchEditError::NonFiniteCoordinate
+        );
+        let mut fresh = solver(vec![], vec![]);
+        let _ = fresh.create_slot(0.0, 0.0, 10.0, 0.0, 5.0).expect("valid slot still creates");
+    }
+
+    // ── Wave D2 / SKETCH-005: polygon ────────────────────────────────────
+
+    /// A created regular polygon is INSCRIBED: every vertex at the
+    /// circumradius from the centre, all chords equal, and — after a solve —
+    /// exactly three degrees of freedom left (translation x/y + rotation),
+    /// which is the placement freedom a polygon should have.
+    #[test]
+    fn d2_create_polygon_inscribes_a_regular_hexagon_with_three_dof() {
+        let mut s = solver(vec![], vec![]);
+        let out = s.create_polygon(0.0, 0.0, 10.0, 6).expect("hexagon creates");
+        assert_eq!(out.new_points.len(), 7, "centre + six vertices");
+        assert_eq!(out.created.len(), 6, "six chords");
+        assert_eq!(out.created_constraints.len(), 11, "six inscriptions + five equal chords");
+        // The authored vertices are on the circle of radius 10.
+        for v in &out.new_points[1..] {
+            let (x, y) = coords(&s, *v);
+            let d = x.hypot(y);
+            assert!((d - 10.0).abs() < 1e-9, "vertex {v} at radius {d}, expected 10");
+        }
+        // The authored layout is already a solution, and the placement
+        // freedom is exactly 3: the centre's FixPoint would remove 2, a
+        // rotation pin would remove the last.
+        let result = s.solve(600, 1e-10);
+        assert!(result.converged, "the authored polygon must solve: {result:?}");
+        assert_eq!(result.dof, 3, "translation (2) + rotation (1) remain free");
+        // Chords equal after the solve, not just at authoring.
+        let lens: Vec<f64> = out.created.iter().map(|c| match *c {
+            CreatedEdge::Line { start, end, .. } => {
+                let (ax, ay) = coords(&s, start);
+                let (bx, by) = coords(&s, end);
+                (ax - bx).hypot(ay - by)
+            }
+            _ => unreachable!("polygon chords are lines"),
+        }).collect();
+        for l in &lens {
+            assert!((l - lens[0]).abs() < 1e-6, "all chords equal: {lens:?}");
+        }
+        // Pinning the centre and ONE vertex's x removes all three: fully
+        // constrained (the rotation is gone, translation pinned by FixPoint).
+        s.add_constraint(SketchConstraint::FixPoint(PointId(out.new_points[0]), 0.0, 0.0));
+        s.add_constraint(SketchConstraint::FixPoint(PointId(out.new_points[1]), 0.0, 10.0));
+        let pinned = s.solve(600, 1e-10);
+        assert!(pinned.converged);
+        assert_eq!(pinned.dof, 0, "centre + apex pin: fully constrained");
+    }
+
+    /// A triangle creates with the same contract; bad parameters are refused
+    /// with typed errors and no mutation.
+    #[test]
+    fn d2_polygon_refuses_bad_parameters_and_supports_triangles() {
+        let mut s = solver(vec![], vec![]);
+        assert!(matches!(
+            s.create_polygon(0.0, 0.0, 10.0, 2).unwrap_err(),
+            SketchEditError::InvalidParameter { .. }
+        ));
+        assert!(matches!(
+            s.create_polygon(0.0, 0.0, 0.0, 6).unwrap_err(),
+            SketchEditError::InvalidParameter { .. }
+        ));
+        assert_eq!(
+            s.create_polygon(f64::NAN, 0.0, 10.0, 6).unwrap_err(),
+            SketchEditError::NonFiniteCoordinate
+        );
+        assert!(s.points.is_empty(), "refusals never mutate");
+        let out = s.create_polygon(5.0, 5.0, 8.0, 3).expect("triangle creates");
+        assert_eq!(out.created.len(), 3);
+        let result = s.solve(400, 1e-10);
+        assert!(result.converged);
+        assert_eq!(result.dof, 3, "same placement freedom at any n");
     }
 }

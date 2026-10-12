@@ -120,6 +120,8 @@ export type SketchTool =
   | "arc"
   | "circle"
   | "spline"
+  | "slot"
+  | "polygon"
   | "dimension"
   | "trim"
   | "extend"
@@ -194,6 +196,13 @@ export type SketchCanvasProps = {
 };
 
 // ---- Helpers ---------------------------------------------------------------
+
+// Wave D2 / Vertical A tool defaults. The kernel authors the corresponding
+// constraints (Radius for the slot rims, inscribe Distances + EqualLength
+// chords for the polygon), so both stay editable dimensions after creation —
+// these constants are only the AUTHORING defaults.
+const SLOT_DEFAULT_RADIUS_MM = 10;
+const POLYGON_DEFAULT_SIDES = 6;
 
 function newId(): string {
   return Math.random().toString(36).substring(2, 10);
@@ -1444,6 +1453,8 @@ export function SketchCanvas({
         case "rectangle":
         case "arc":
         case "circle":
+        case "slot":
+        case "polygon":
         case "dimension": {
           setDrawing({ startX: x, startY: y });
           break;
@@ -1803,6 +1814,49 @@ export function SketchCanvas({
             points: [...prev.points, { id: centerId, x: drawing.startX, y: drawing.startY, fixed: false }],
             segments: [...prev.segments, { id: segId, type: "circle", center: centerId, radius: r }],
           }));
+          break;
+        }
+        case "slot": {
+          // Wave D2 / SKETCH-008: the drag defines the two ARC CENTRES; the
+          // rim radius starts at the tool default and is edited like any
+          // dimension through the two Radius constraints the kernel authored.
+          // The creation goes through the kernel edit path (create_slot), so
+          // the committed loop — shared tangent points, four tangencies, two
+          // matched radii — is kernel-authored and re-solved, never a local
+          // drawing.
+          const dx = x - drawing.startX;
+          const dy = y - drawing.startY;
+          if (Math.hypot(dx, dy) < 1e-6) break;
+          void runEdit(
+            {
+              op: "create_slot",
+              x1: drawing.startX,
+              y1: drawing.startY,
+              x2: x,
+              y2: y,
+              r: SLOT_DEFAULT_RADIUS_MM,
+            },
+            "draw slot",
+          );
+          break;
+        }
+        case "polygon": {
+          // Wave D2 / SKETCH-005: click-drag from the centre to the
+          // circumradius. Sides start at the tool default (a hexagon — the
+          // registry's acceptance shape); the inscribe distances and equal
+          // chords the kernel authored are editable constraints.
+          const r = Math.sqrt((x - drawing.startX) ** 2 + (y - drawing.startY) ** 2);
+          if (r < 1e-6) break;
+          void runEdit(
+            {
+              op: "create_polygon",
+              cx: drawing.startX,
+              cy: drawing.startY,
+              r,
+              sides: POLYGON_DEFAULT_SIDES,
+            },
+            "draw polygon",
+          );
           break;
         }
       }
@@ -2218,6 +2272,9 @@ export function SketchCanvas({
     { id: "arc", label: "Arc", icon: "◠" },
     { id: "circle", label: "Circle", icon: "○" },
     { id: "spline", label: "Spline", icon: "∿" },
+    // Wave D2 / Vertical A: kernel-authored entity primitives.
+    { id: "slot", label: "Slot", icon: "▮" },
+    { id: "polygon", label: "Polygon", icon: "⬡" },
     { id: "dimension", label: "Dim", icon: "↔" },
     { id: "trim", label: "Trim", icon: "✂" },
     { id: "extend", label: "Extend", icon: "⟶" },
