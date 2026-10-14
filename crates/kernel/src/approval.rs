@@ -264,6 +264,10 @@ fn is_sha256_hex(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+// chunks_exact_to_as_chunks is a newer-toolchain lint (rust 1.99 clippy);
+// keeping chunks_exact(2) keeps this hex decoder compilable on the oldest
+// supported toolchain.
+#[allow(clippy::chunks_exact_to_as_chunks)]
 fn decode_hex_32(value: &str) -> Option<[u8; 32]> {
     if value.len() != 64 {
         return None;
