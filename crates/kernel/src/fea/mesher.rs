@@ -615,7 +615,7 @@ mod tests {
         let mesh = mesh_cylinder(0.05, 0.1, 3, 12, 4).unwrap();
         // 5 z-levels, each with 1 center + 3*12 = 37 nodes = 185 total
         assert_eq!(mesh.nodes.len(), 5 * 37);
-        assert!(mesh.elements.len() > 0);
+        assert!(!mesh.elements.is_empty());
         // All node IDs valid
         let node_count = mesh.nodes.len() as u32;
         for elem in &mesh.elements {
@@ -636,8 +636,8 @@ mod tests {
     #[test]
     fn prism_mesh_valid() {
         let mesh = mesh_prism(0.1, 0.1, 0.05, 4, 4, 2).unwrap();
-        assert!(mesh.nodes.len() > 0);
-        assert!(mesh.elements.len() > 0);
+        assert!(!mesh.nodes.is_empty());
+        assert!(!mesh.elements.is_empty());
         let node_count = mesh.nodes.len() as u32;
         for elem in &mesh.elements {
             assert!(elem.n0 < node_count);

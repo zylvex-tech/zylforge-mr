@@ -153,6 +153,12 @@ pub struct AssemblyModel {
     pub constraints: Vec<MateConstraint>,
 }
 
+impl Default for AssemblyModel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AssemblyModel {
     pub fn new() -> Self {
         Self {

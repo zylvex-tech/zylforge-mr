@@ -229,7 +229,7 @@ fn validate_image_attachment(image: &ImageAttachment, index: usize) -> Result<()
             payload.len()
         )));
     }
-    if payload.len() % 4 != 0
+    if !payload.len().is_multiple_of(4)
         || !payload
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/' || c == b'=')

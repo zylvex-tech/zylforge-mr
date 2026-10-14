@@ -239,8 +239,7 @@ fn a_missing_parent_fails_the_plan_instead_of_regenerating_blindly() {
     model.features.retain(|f| f.id.0 != "f-plate");
 
     let error = build_plan(&model)
-        .err()
-        .expect("a cut with a missing target must not plan");
+        .expect_err("a cut with a missing target must not plan");
     assert!(
         error.to_string().contains("REFERENCE_INVALIDATED")
             || error.to_string().contains("does not exist"),

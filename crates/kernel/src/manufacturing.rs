@@ -544,6 +544,9 @@ pub struct ComplianceReport {
 }
 
 /// Evaluate ISO 3834 compliance for a welding fabrication.
+// The nine booleans ARE the ISO 3834 checklist; a struct would add no
+// meaning and churn every call site.
+#[allow(clippy::too_many_arguments)]
 pub fn evaluate_iso3834(
     level: Iso3834Level,
     has_wps: bool,

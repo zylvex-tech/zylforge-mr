@@ -655,8 +655,7 @@ fn retarget_active_body_off_tool(doc: &mut GeometryDocument, tool_feature: &str)
         .active_body_id
         .as_ref()
         .and_then(|id| doc.bodies.iter().find(|b| &b.id == id))
-        .and_then(|b| b.feature_id.as_deref())
-        .map_or(false, |f| f == tool_feature);
+        .and_then(|b| b.feature_id.as_deref()) == Some(tool_feature);
     if !active_is_tool {
         return;
     }

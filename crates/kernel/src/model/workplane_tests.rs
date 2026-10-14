@@ -275,7 +275,7 @@ fn d15_owner_journey_extrude_on_datum_plane_authors_and_regenerates() {
     let rect = ProfileValue::Polygon {
         points_mm: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [100.0, 60.0, 0.0], [0.0, 60.0, 0.0]],
     };
-    let feature_id = author_extrude(&mut model, "extrude-1", rect, [0.0, 0.0, 10.0], Some("datum-plane-xy"))
+    let _feature_id = author_extrude(&mut model, "extrude-1", rect, [0.0, 0.0, 10.0], Some("datum-plane-xy"))
         .expect("an extrude on the XY datum plane must author");
     // The feature is persisted with its datum support role...
     let feature = model.features.iter().find(|f| f.id.0 == "extrude-1").unwrap();
@@ -576,8 +576,7 @@ fn an_attachment_to_a_missing_plane_is_refused_rather_than_silently_ignored() {
         plane_feature: Some("f-ghost".into()),
     };
     let error = resolve_plane_attachment(&op, &model)
-        .err()
-        .expect("attaching to a plane that does not exist must fail");
+        .expect_err("attaching to a plane that does not exist must fail");
     assert!(error.to_string().contains("REFERENCE_INVALIDATED"));
 }
 
@@ -645,8 +644,7 @@ fn regeneration_re_checks_a_tampered_offset_plane() {
         .parameters
         .insert("origin_z".into(), ParameterValue::literal(20.0));
     let error = build_plan(&model)
-        .err()
-        .expect("an edited plane must not regenerate into geometry");
+        .expect_err("an edited plane must not regenerate into geometry");
     assert!(
         error.to_string().contains("WORK_PLANE_OFFSET_ORIGIN"),
         "got: {error}"
@@ -681,8 +679,7 @@ fn regeneration_re_checks_a_tampered_attachment() {
         .parameters
         .insert("profile".into(), ParameterValue::profile(off_plane));
     let error = build_plan(&model)
-        .err()
-        .expect("a profile that no longer sits on its plane must not regenerate");
+        .expect_err("a profile that no longer sits on its plane must not regenerate");
     assert!(
         error.to_string().contains("PROFILE_OFF_PLANE"),
         "got: {error}"
@@ -897,8 +894,7 @@ fn validation_reports_a_non_finite_offset_before_anything_is_built() {
         Some(f64::NAN),
         None,
     )
-    .err()
-    .expect("a non-finite offset cannot describe a plane");
+    .expect_err("a non-finite offset cannot describe a plane");
     assert!(
         error.to_string().contains("WORK_PLANE_OFFSET_NOT_FINITE"),
         "got: {error}"
@@ -958,8 +954,7 @@ fn a_mirror_bound_to_a_missing_plane_is_refused() {
         plane_feature: Some("f-ghost".into()),
     };
     let error = resolve_mirror_plane(&op, &model)
-        .err()
-        .expect("a missing mirror plane must fail");
+        .expect_err("a missing mirror plane must fail");
     assert!(error.to_string().contains("REFERENCE_INVALIDATED"), "got: {error}");
 }
 
@@ -993,8 +988,7 @@ fn regeneration_re_checks_a_tampered_mirror_plane() {
         .parameters
         .insert("origin_z".into(), ParameterValue::literal(0.0));
     let error = build_plan(&model)
-        .err()
-        .expect("a mirror off its plane must not regenerate");
+        .expect_err("a mirror off its plane must not regenerate");
     assert!(error.to_string().contains("MIRROR_OFF_PLANE"), "got: {error}");
 }
 
@@ -1004,8 +998,7 @@ fn verify_mirror_rejects_a_rotated_normal() {
     let mut model = new_model();
     author_free_plane(&mut model, "f-plane", [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
     let error = verify_mirror_on_plane(&model, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], "f-plane")
-        .err()
-        .expect("a different normal is not this plane's normal");
+        .expect_err("a different normal is not this plane's normal");
     assert!(
         error.to_string().contains("MIRROR_NORMAL_OFF_PLANE"),
         "got: {error}"

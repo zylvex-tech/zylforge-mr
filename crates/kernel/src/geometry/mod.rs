@@ -531,6 +531,9 @@ pub fn chain_face_edges(face: &FaceData, edge_data: &[EdgeData]) -> Result<Vec<[
     let mut points: Vec<[f64; 3]> = Vec::new();
     let mut current_key = start_key;
 
+    // while_let_loop: the loop body has a SECOND early-exit (the `next`
+    // match below); rewriting to while-let would merge two distinct exits.
+    #[allow(clippy::while_let_loop)]
     loop {
         let neighbors = match adj.get(&current_key) {
             Some(n) => n,

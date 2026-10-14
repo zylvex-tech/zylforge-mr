@@ -10,6 +10,10 @@
 //! 1. Mesh the design domain (reuse FEA mesher)
 //! 2. Initialize uniform density (volume fraction)
 //! 3. Loop until convergence or max iterations:
+
+// needless_range_loop: the compliance/SIMP numerics index dense fields by
+// design; iterator rewrites obscure the structure.
+#![allow(clippy::needless_range_loop)]
 //!    a. Assemble stiffness with penalized material: E_e = ρ_e^p · E₀
 //!    b. Solve FEA (K·u = f) using the existing CG solver
 //!    c. Compute element compliance: c_e = u_e^T · k_e · u_e

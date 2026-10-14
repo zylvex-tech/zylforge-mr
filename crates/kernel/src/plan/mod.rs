@@ -845,7 +845,7 @@ impl PlannedOperation {
             }
             PlannedOperation::RevolveCut {
                 target_feature,
-                profile,
+                profile: _,
                 axis_origin,
                 axis_direction,
                 angle_rad,

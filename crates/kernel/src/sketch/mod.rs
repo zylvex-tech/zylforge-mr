@@ -8,6 +8,10 @@
 //! geometry and applies constraints, and the solver adjusts point positions to
 //! satisfy all constraints simultaneously.
 
+// needless_range_loop: the Jacobian/residual assembly loops index dense rows
+// by design; iterator rewrites obscure the numeric structure.
+#![allow(clippy::needless_range_loop)]
+
 pub mod edit;
 
 use serde::{Deserialize, Serialize};
@@ -1111,6 +1115,9 @@ impl SketchSolver {
     /// 3. the free-column rank it reports is unchanged in meaning: `dof =
     ///    free − rank_free`, with duplicates and other dependent rows counted
     ///    once.
+    // The parameter list is the solver's typed evidence context (variables,
+    // residuals, constraint tables, maps); a struct would churn every call.
+    #[allow(clippy::too_many_arguments)]
     fn jacobian_evidence(
         &self,
         x: &[f64],
@@ -1366,6 +1373,9 @@ fn point_line_distance(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> 
 ///   infinite line equals the radius
 /// * circle/arc ↔ circle/arc — EXTERNAL tangent: distance between centres equals
 ///   r1 + r2 (internal tangency is [`SketchConstraint::InternalTangent`])
+// The parameter list is the solver's typed residual context (ids + geometry
+// tables + maps); a struct would churn every constraint arm.
+#[allow(clippy::too_many_arguments)]
 fn tangent_residual(
     ea: EdgeId,
     eb: EdgeId,
@@ -1426,6 +1436,8 @@ fn tangent_residual(
 /// Arcs resolve through the same round-entity lookup (D1.1). Line involvement is
 /// a category error for this variant; a dangling reference contributes nothing,
 /// matching the other constraint arms.
+// Typed residual context, as with `tangent_residual`.
+#[allow(clippy::too_many_arguments)]
 fn internal_tangent_residual(
     ea: EdgeId,
     eb: EdgeId,
@@ -1582,6 +1594,8 @@ fn arc_well_formedness_residual(
 }
 
 /// Evaluate a single residual row (user constraint or arc well-formedness).
+// Typed residual context, as with `tangent_residual`.
+#[allow(clippy::too_many_arguments)]
 fn eval_row(
     row: &ResidualRow,
     points: &[SketchPoint],
@@ -1626,6 +1640,8 @@ fn eval_row(
 }
 
 /// Evaluate a single constraint, returning the residual (should be 0 when satisfied).
+// Typed residual context, as with `tangent_residual`.
+#[allow(clippy::too_many_arguments)]
 fn eval_constraint(
     constraint: &SketchConstraint,
     points: &[SketchPoint],
@@ -1797,6 +1813,8 @@ fn eval_constraint(
 /// unresolvable references BEFORE a solve is allowed to run, so a 0.0 here can
 /// only ever mean "this row is genuinely satisfied" or "the caller bypassed
 /// validation". It never means "the geometry silently did nothing".
+// Typed residual context, as with `tangent_residual`.
+#[allow(clippy::too_many_arguments)]
 fn eval_constraint_part(
     constraint: &SketchConstraint,
     part: u8,
@@ -3760,7 +3778,7 @@ mod tests {
             "derived radius is 7, got {derived}"
         );
         // And the solver resolves the arc through the same derived value.
-        let (center, radius) = arc_geometry(EdgeId(0), &[a.clone()], &points, &idx, &{
+        let (center, radius) = arc_geometry(EdgeId(0), std::slice::from_ref(&a), &points, &idx, &{
             [(EdgeId(0), 0usize)].into()
         })
         .expect("arc resolves");
@@ -3900,7 +3918,7 @@ mod tests {
         let (ap, a) = arc(0, 10, (5.0, 0.0), 3.0, 0.0, 90.0, true);
         let points = vec![pt(0, 0.0, -5.0), pt(1, 0.0, 5.0)]
             .into_iter()
-            .chain(ap.into_iter())
+            .chain(ap)
             .collect::<Vec<_>>();
         let edges = vec![edge(1, 0, 1)];
         let constraints = vec![
@@ -3934,7 +3952,7 @@ mod tests {
     fn arc_arc_external_tangency_is_distance_equals_radius_sum() {
         let (a1p, a1) = arc(0, 10, (0.0, 0.0), 3.0, 180.0, 90.0, false);
         let (a2p, a2) = arc(1, 20, (15.0, 0.0), 4.0, 180.0, 270.0, true);
-        let points = a1p.into_iter().chain(a2p.into_iter()).collect::<Vec<_>>();
+        let points = a1p.into_iter().chain(a2p).collect::<Vec<_>>();
         let constraints = vec![
             SketchConstraint::FixPoint(PointId(10), 0.0, 0.0),
             SketchConstraint::FixPoint(PointId(20), 15.0, 0.0),

@@ -94,7 +94,9 @@ pub enum AuthorityClass {
 /// [`CollaborationDocument::validate_import`] function enforces this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum EngineeringStatus {
+    #[default]
     Draft,
     Calculated,
     Validated,
@@ -127,11 +129,6 @@ impl EngineeringStatus {
     }
 }
 
-impl Default for EngineeringStatus {
-    fn default() -> Self {
-        EngineeringStatus::Draft
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Collaborative definition
@@ -558,6 +555,10 @@ pub struct CollaborationSyncAdapter {
     engine: SyncEngine,
 }
 
+// derivable_impls: the manual impl deliberately routes through `Self::new()`
+// (the canonical constructor that establishes the fresh SyncEngine); deriving
+// Default would bypass it if `new` ever gains non-default setup.
+#[allow(clippy::derivable_impls)]
 impl Default for CollaborationSyncAdapter {
     fn default() -> Self {
         Self::new()

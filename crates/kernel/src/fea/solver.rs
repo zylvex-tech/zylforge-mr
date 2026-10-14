@@ -7,6 +7,11 @@
 //! 4. Solve K·u = F using Conjugate Gradient (sparse) or Gauss elimination (dense)
 //! 5. Compute strains, stresses, von Mises
 
+// needless_range_loop: the dense-matrix / banded solvers index by design.
+// Iterator rewrites of index-loop numerics obscure the structure; any rewrite
+// must be gated on the Wave E3 FEA validation corpus.
+#![allow(clippy::needless_range_loop)]
+
 use super::{ElementStress, FeaMaterial, FeaMesh, FeaResults, FeaSetup, NodeDisplacement};
 use crate::error::{KernelError, KernelResult};
 
@@ -38,6 +43,9 @@ pub(crate) struct CsrMatrix {
 
 impl CsrMatrix {
     /// Create a zero n×n CSR matrix.
+    // Kept as the documented constructor of the CSR abstraction even though
+    // the current solve path builds rows incrementally.
+    #[allow(dead_code)]
     fn new(n: usize) -> Self {
         Self {
             row_ptr: vec![0; n + 1],

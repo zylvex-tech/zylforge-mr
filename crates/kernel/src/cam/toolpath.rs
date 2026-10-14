@@ -678,6 +678,10 @@ pub fn inject_coolant(lines: &mut Vec<String>, coolant_on: bool) {
 /// generates `MoveType::ArcCw` or `MoveType::ArcCcw` points that emit G2/G3
 /// commands in the G-code output. This replaces linear chord approximations
 /// with true arc moves for smoother surface finish on circular features.
+// The nine parameters are the typed arc-contour contract (geometry + feed +
+// speed + heights); a struct would churn every call site without adding
+// meaning.
+#[allow(clippy::too_many_arguments)]
 pub fn generate_arc_contour(
     center: [f64; 2],
     radius: f64,
@@ -956,7 +960,7 @@ mod tests {
             .iter()
             .filter(|p| p.move_type == MoveType::Linear)
             .collect();
-        assert!(linear.len() > 0);
+        assert!(!linear.is_empty());
         // All Z coords on cutting moves should be negative
         for pt in &linear {
             assert!(

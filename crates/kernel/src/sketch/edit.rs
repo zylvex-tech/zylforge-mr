@@ -757,8 +757,10 @@ impl SketchSolver {
             });
         }
         let mut out = EditCreation::default();
-        let mut del = SketchDeletion::default();
-        del.removed_edges = vec![eid.0];
+        let mut del = SketchDeletion {
+            removed_edges: vec![eid.0],
+            ..SketchDeletion::default()
+        };
         // Constraints referencing the doomed edge, recorded BEFORE mutation.
         let dropped = self.constraints_referencing(None, Some(eid));
         del.removed_constraints = dropped.clone();

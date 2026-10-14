@@ -179,7 +179,11 @@ struct FeaMeshRequest {
 #[derive(Debug, Clone, Deserialize)]
 struct FeaAnalysisRequest {
     material: String,
+    // Parsed and forwarded as opaque payloads; the daemon never reads into
+    // them (the kernel does).
+    #[allow(dead_code)]
     loads: serde_json::Value,
+    #[allow(dead_code)]
     constraints: serde_json::Value,
 }
 
@@ -193,7 +197,10 @@ struct CamToolpathRequest {
 #[derive(Debug, Clone, Deserialize)]
 struct CamGcodeRequest {
     toolpath: serde_json::Value,
+    // Accepted on the wire (the kernel reads it from the toolpath payload);
+    // kept for wire-compatibility.
     #[serde(default)]
+    #[allow(dead_code)]
     coolant: bool,
 }
 

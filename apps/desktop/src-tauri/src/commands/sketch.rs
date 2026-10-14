@@ -121,6 +121,9 @@ impl SketchConstraintRejection {
     /// Parse a string produced by [`Self::to_error_string`]. `None` for any
     /// other error, so an unrelated failure is never mistaken for a typed
     /// rejection.
+    // Inverse of `to_error_string`, kept as the documented pair for callers
+    // that round-trip typed rejections through strings.
+    #[allow(dead_code)]
     pub fn from_error_string(message: &str) -> Option<Self> {
         let json = message.strip_prefix(CONSTRAINT_REJECTED_PREFIX)?;
         serde_json::from_str(json).ok()
@@ -372,7 +375,7 @@ pub fn probe_sketch_constraint(input: SketchProbeInput) -> Result<SketchProbeOut
 // the document stays untouched on the caller's side.
 
 use zylforge_kernel::sketch::edit::{
-    CreatedEdge, EditCreation, EntityRef, LineEnd, SketchDeletion, SketchEditError,
+    EditCreation, EntityRef, LineEnd, SketchDeletion, SketchEditError,
 };
 
 /// Stable prefix marking a typed EDIT rejection (see
@@ -394,6 +397,8 @@ impl SketchEditRejection {
         format!("{EDIT_REJECTED_PREFIX}{json}")
     }
 
+    /// Inverse of `to_error_string` (documented pair for typed rejections).
+    #[allow(dead_code)]
     pub fn from_error_string(message: &str) -> Option<Self> {
         let json = message.strip_prefix(EDIT_REJECTED_PREFIX)?;
         serde_json::from_str(json).ok()
@@ -643,6 +648,7 @@ fn dispatch_edit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zylforge_kernel::sketch::edit::CreatedEdge;
     use zylforge_kernel::sketch::{EdgeId, PointId};
 
     fn pt(id: usize, x: f64, y: f64) -> SketchPoint {
@@ -1200,7 +1206,7 @@ mod tests {
         assert_eq!(c.created.len(), 1, "one arc");
         assert_eq!(c.created_constraints.len(), 2, "two tangents");
         assert_eq!(c.rebound_edges.len(), 1, "the second edge is rebound");
-        assert!(matches!(c.created[0], CreatedEdge::Arc { ccw: _, .. }));
+        assert!(matches!(c.created[0], CreatedEdge::Arc { .. }));
         // The solve over the fillet geometry converges.
         assert!(out.solve.converged);
     }

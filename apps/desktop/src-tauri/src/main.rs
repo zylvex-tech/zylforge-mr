@@ -689,7 +689,7 @@ fn regenerate_native_model_state(state: &AppState, native_model: &str) -> Result
         let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
         let active = doc
             .active_body()
-            .ok_or_else(|| "NATIVE_MODEL_REGENERATION_FAILED: no active body after regeneration")?;
+            .ok_or("NATIVE_MODEL_REGENERATION_FAILED: no active body after regeneration")?;
         let shape_data = active.shape.clone();
         let mut loaded = state.loaded_shape.lock().map_err(|e| e.to_string())?;
         *loaded = Some(ShapeHandle::from_shape_data(shape_data.clone()));
@@ -2468,7 +2468,7 @@ mod tests {
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
             .filter(|path| {
                 path.extension()
-                    .map_or(false, |ext| ext.to_str() == Some("rs"))
+                    .is_some_and(|ext| ext.to_str() == Some("rs"))
             })
             .collect();
         command_files.sort();

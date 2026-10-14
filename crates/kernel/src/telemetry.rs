@@ -39,6 +39,9 @@ pub(crate) static APP_BUILD: once_cell::sync::Lazy<String> = {
 };
 
 /// Unique artifact/feature ID for the current operation.
+// Session-context API surface: written by the session-context entry points and
+// read by Event::new(); reached only through those paths today.
+#[allow(dead_code)]
 pub(crate) static ACTIVE_FEATURE_ID: once_cell::sync::Lazy<Option<String>> =
     once_cell::sync::Lazy::new(|| None);
 
@@ -144,6 +147,9 @@ pub fn emit(event: Event) {
 /// The Tauri command layer sets `PROJECT_ID` and `ACTOR_ROLE` mutex guards
 /// before calling this function, and `Event::new()` reads them at construction
 /// time, so the emitted event automatically carries the correct context.
+// Session-context API surface reserved for the IPC layer; reached indirectly
+// today.
+#[allow(dead_code)]
 pub(crate) fn emit_with_session(event_type: EventType) {
     let event = Event::new(event_type);
     let mut guard = EVENTS.lock().unwrap();
@@ -180,6 +186,8 @@ pub fn flush() {
 }
 
 /// Reset all per-session telemetry state at the start of a new project lifecycle.
+// Session-context API surface: invoked by the project-lifecycle entry points.
+#[allow(dead_code)]
 pub(crate) fn reset_session() {
     let mut pid_guard = PROJECT_ID.lock().unwrap();
     *pid_guard = None;
