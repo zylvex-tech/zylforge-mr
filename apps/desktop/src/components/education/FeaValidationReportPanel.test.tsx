@@ -80,17 +80,26 @@ describe("FeaValidationReportPanel — solver evidence only", () => {
   });
 
   // The download handler builds a Blob URL — assert the click path does not
-  // throw in the test environment (jsdom polyfills createObjectURL).
+  // throw. The stub is UNCONDITIONAL: vitest's own URL.createObjectURL shim
+  // exists in this environment but crashes on jsdom Blobs ("reading
+  // '_buffer'"), and the crash surfaces as an unhandled error AFTER the test
+  // passes — fatal on CI. The test's purpose is the click path, not the
+  // Blob implementation, so the environment seam is stubbed outright.
   it("handles a download click without throwing", () => {
-    if (typeof URL.createObjectURL !== "function") {
-      URL.createObjectURL = () => "blob:fake";
-      URL.revokeObjectURL = () => undefined;
-    }
+    const realCreate = URL.createObjectURL;
+    const realRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = () => "blob:fake";
+    URL.revokeObjectURL = () => undefined;
+    try {
     useLastFeaRun.setState({ run: RUN });
     render(<FeaValidationReportPanel />);
     fireEvent.click(screen.getByRole("button", { name: "Download JSON" }));
     fireEvent.click(screen.getByRole("button", { name: "Download Markdown" }));
     // No throw = pass; the panel stays rendered.
     expect(screen.getByRole("status")).toBeTruthy();
+    } finally {
+      URL.createObjectURL = realCreate;
+      URL.revokeObjectURL = realRevoke;
+    }
   });
 });
