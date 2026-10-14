@@ -59,6 +59,18 @@ jobs:
         working-directory: apps/desktop
         run: npm ci
 
+      - name: Restore vendored OCCT 8.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if (Test-Path "vendor/occt-8.0.0/inc") { Write-Host "OCCT already present"; exit 0 }
+          New-Item -ItemType Directory -Force -Path vendor | Out-Null
+          gh release download vendored-occt-8.0.0 --repo "$env:GITHUB_REPOSITORY" --pattern "occt-8.0.0-vendored.tar.gz" --output vendor/occt.tar.gz
+          tar -xzf vendor/occt.tar.gz -C vendor
+          Remove-Item vendor/occt.tar.gz
+          if (-not (Test-Path "vendor/occt-8.0.0/win64/vc14/lib")) { throw "OCCT restore failed - lib dir missing" }
+          Write-Host "OCCT 8.0.0 restored"
+
       - name: Build step-parser sidecar
         run: |
           cargo build --release -p zylforge-step-parser
