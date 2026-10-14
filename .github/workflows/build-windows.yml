@@ -43,7 +43,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if (Test-Path "vendor/occt-8.0.0/inc") { Write-Host "OCCT already present"; exit 0 }
+          # git TRACKS inc/ (headers) but ignores win64/ and *.lib - so
+          # presence of inc/ does NOT mean the SDK is usable. Gate on the
+          # build-critical static library instead.
+          if (Test-Path "vendor/occt-8.0.0/win64/vc14/lib/TKDEIGES.lib") { Write-Host "OCCT already present"; exit 0 }
+          Write-Host "OCCT libs absent (inc-only checkout) - restoring from release"
           New-Item -ItemType Directory -Force -Path vendor | Out-Null
           gh release download vendored-occt-8.0.0 --repo "$env:GITHUB_REPOSITORY" --pattern "occt-8.0.0-vendored.tar.gz" --output vendor/occt.tar.gz
           tar -xzf vendor/occt.tar.gz -C vendor
