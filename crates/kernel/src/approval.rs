@@ -266,7 +266,9 @@ fn is_sha256_hex(value: &str) -> bool {
 
 // chunks_exact_to_as_chunks is a newer-toolchain lint (rust 1.99 clippy);
 // keeping chunks_exact(2) keeps this hex decoder compilable on the oldest
-// supported toolchain.
+// supported toolchain. The unknown_lints allow covers older clippys that do
+// not know the name.
+#[allow(unknown_lints)]
 #[allow(clippy::chunks_exact_to_as_chunks)]
 fn decode_hex_32(value: &str) -> Option<[u8; 32]> {
     if value.len() != 64 {

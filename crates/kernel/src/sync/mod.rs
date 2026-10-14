@@ -83,6 +83,10 @@ impl SyncBackend for LocalFileBackend {
 /// the backend requires `cloud-http` to be enabled.
 pub struct HttpBackend {
     url: String,
+    // Wire/constructor field: accepted per the backend contract and used by
+    // the cloud-http feature path; kept even where the local build never
+    // reads it.
+    #[allow(dead_code)]
     auth_token: Option<String>,
 }
 
