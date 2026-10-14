@@ -34,6 +34,7 @@
     "@types/react-dom": "^19.0.0",
     "@types/three": "^0.169.0",
     "@vitejs/plugin-react": "^4.2.0",
+    "esbuild": "^0.28.2",
     "jsdom": "^30.0.1",
     "playwright": "^1.62.1",
     "typescript": "^5.2.2",
