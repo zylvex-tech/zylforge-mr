@@ -31,11 +31,12 @@ function renderCanvas(
 ): void {
   render(
     <SketchCanvas
-      initialDoc={doc}
-      onEditRequest={onEditRequest}
       width={600}
       height={400}
-      gridSize={5}
+      gridSnap={false}
+      initialDocument={doc}
+      onChange={() => {}}
+      onEditRequest={onEditRequest}
     />,
   );
 }
@@ -48,7 +49,7 @@ async function asPromise(): Promise<void> {
 
 describe("D2 Vertical A — slot and polygon canvas tools", () => {
   it("SLOT: a drag emits create_slot with the dragged centres and the tool-default radius", async () => {
-    const onEditRequest = vi.fn(async (d: SketchDocument, op: SketchEditOp) => {
+    const onEditRequest = vi.fn(async (d: SketchDocument, op: SketchEditOp): Promise<EditApplicationResult> => {
       expect(op.op).toBe("create_slot");
       return {
         ok: true,
@@ -94,6 +95,7 @@ describe("D2 Vertical A — slot and polygon canvas tools", () => {
             conflicts: [] as never[],
           },
         },
+        unsupported: [],
       };
     });
     renderCanvas(emptyDoc(), onEditRequest);
@@ -116,7 +118,7 @@ describe("D2 Vertical A — slot and polygon canvas tools", () => {
   });
 
   it("POLYGON: a drag from the centre emits create_polygon with the dragged circumradius", async () => {
-    const onEditRequest = vi.fn(async (d: SketchDocument, op: SketchEditOp) => {
+    const onEditRequest = vi.fn(async (d: SketchDocument, op: SketchEditOp): Promise<EditApplicationResult> => {
       expect(op.op).toBe("create_polygon");
       return {
         ok: true,
@@ -143,6 +145,7 @@ describe("D2 Vertical A — slot and polygon canvas tools", () => {
             conflicts: [] as never[],
           },
         },
+        unsupported: [],
       };
     });
     renderCanvas(emptyDoc(), onEditRequest);

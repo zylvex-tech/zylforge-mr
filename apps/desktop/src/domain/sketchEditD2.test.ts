@@ -191,6 +191,7 @@ describe("D2 Vertical A — slot and polygon creation through the kernel", () =>
     });
     expect(result.ok).toBe(false);
     expect(invoke).not.toHaveBeenCalled();
+    if (result.ok) throw new Error("expected refusal");
     expect(result.message).toContain("refused");
   });
 });

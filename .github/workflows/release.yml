@@ -129,15 +129,33 @@ jobs:
     name: Mirror installers to Cloudflare R2
     needs: build-windows
     runs-on: ubuntu-latest
-    if: ${{ secrets.R2_ACCESS_KEY_ID != '' }}
     steps:
+      # The secrets context is NOT available in job-level `if:` — a job-level
+      # `${{ secrets.X != '' }}` is a workflow-file validation error that
+      # fails EVERY push at parse time (0s "workflow file issue" runs). The
+      # gate is therefore a step: this job is a no-op until the R2 secrets
+      # exist in the repo.
+      - name: Gate on R2 secrets
+        id: gate
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+        run: |
+          if [ -z "$R2_ACCESS_KEY_ID" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "R2 secrets absent - mirroring skipped (no-op by design)"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Download installers
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/download-artifact@v4
         with:
           name: zylforge-installers
           path: installers
 
       - name: Configure AWS CLI for R2
+        if: steps.gate.outputs.enabled == 'true'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
