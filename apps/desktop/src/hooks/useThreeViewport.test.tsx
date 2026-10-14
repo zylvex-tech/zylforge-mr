@@ -126,7 +126,7 @@ function frame() {
   });
 }
 function current() {
-  const renderer = gpu.renderers.at(-1);
+  const renderer = gpu.renderers[gpu.renderers.length - 1];
   if (!renderer) throw new Error("No renderer instance found");
   if (!renderer.scene || !renderer.camera) throw new Error("Viewport has not rendered");
   return { renderer, scene: renderer.scene, camera: renderer.camera };
@@ -176,7 +176,7 @@ describe("Three viewport lifecycle", () => {
     frame();
     const { scene, camera } = current();
     const solid = scene.getObjectByName("zf-solid");
-    const grid = scene.children.find((child) => child instanceof THREE.GridHelper)!;
+    const grid = scene.children.find((child: THREE.Object3D) => child instanceof THREE.GridHelper)!;
     camera.position.set(70, 40, 30);
     act(() => viewport.toggleGrid());
     frame();
@@ -230,7 +230,7 @@ describe("Three viewport lifecycle", () => {
     expect(scene.getObjectByName("zf-solid")).toBeUndefined();
     expect(scene.getObjectByName("zf-face-highlight")).toBeUndefined();
     expect(scene.getObjectByName("zf-ground")?.visible).toBe(false);
-    expect(scene.children.some((child) => child instanceof THREE.GridHelper)).toBe(false);
+    expect(scene.children.some((child: THREE.Object3D) => child instanceof THREE.GridHelper)).toBe(false);
     expect(viewport.stats.triangles).toBe(0);
     host.unmount();
     expect(gpu.renderers.every((renderer) => renderer.disposed)).toBe(true);
