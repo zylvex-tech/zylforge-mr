@@ -747,3 +747,73 @@ describe("NAME_TO_OP — kernel operation-name coverage (D-07)", () => {
     expect(ops).toEqual(new Set(["extrude_profile"]));
   });
 });
+
+describe("Wave D2 / Vertical B — domain validation", () => {
+  it("accepts a well-formed sweep cut", () => {
+    const op: ModellingOperation = {
+      op: "sweep_cut",
+      target_feature: "f-plate",
+      profile: circleProfile(4, [20, 5, 10]),
+      spine_points_mm: [
+        [20, 5, 10],
+        [20, 5, 30],
+        [60, 5, 30],
+      ],
+    };
+    expect(validateModellingOperation(op)).toEqual([]);
+  });
+
+  it("refuses a sweep cut with a missing target or a one-point spine", () => {
+    const missing = validateModellingOperation({
+      op: "sweep_cut",
+      target_feature: "  ",
+      profile: circleProfile(4),
+      spine_points_mm: [
+        [0, 0, 0],
+        [10, 0, 0],
+      ],
+    });
+    expect(missing.join(" ")).toContain("must name the target body feature");
+    const short = validateModellingOperation({
+      op: "sweep_cut",
+      target_feature: "f-plate",
+      profile: circleProfile(4),
+      spine_points_mm: [[0, 0, 0]],
+    });
+    expect(short.join(" ")).toContain("at least two spine points");
+  });
+
+  it("accepts a well-formed loft cut and refuses a single-section one", () => {
+    const op: ModellingOperation = {
+      op: "loft_cut",
+      target_feature: "f-plate",
+      sections: [circleProfile(6, [50, 30, -5]), circleProfile(3, [50, 30, 15])],
+      ruled: true,
+    };
+    expect(validateModellingOperation(op)).toEqual([]);
+    const one = validateModellingOperation({
+      op: "loft_cut",
+      target_feature: "f-plate",
+      sections: [circleProfile(6)],
+      ruled: false,
+    });
+    expect(one.join(" ")).toContain("at least two cross-sections");
+  });
+
+  it("accepts a well-formed wedge and refuses non-positive dimensions", () => {
+    const op: ModellingOperation = {
+      op: "create_wedge",
+      dx_mm: 80,
+      dy_mm: 40,
+      dz_mm: 30,
+    };
+    expect(validateModellingOperation(op)).toEqual([]);
+    const problems = validateModellingOperation({
+      op: "create_wedge",
+      dx_mm: 80,
+      dy_mm: 0,
+      dz_mm: 30,
+    });
+    expect(problems.join(" ")).toContain("positive finite number");
+  });
+});

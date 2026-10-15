@@ -378,3 +378,198 @@ fn relabelling_authorship_does_not_change_the_definition_fingerprint() {
     relabelled.features[0].provenance.origin = "ai_proposed_accepted".to_string();
     assert_eq!(human, model_fingerprint(&relabelled));
 }
+
+// ── Wave D2 / Vertical B: wedge, sweep cut, loft cut authoring contracts ────
+
+fn wedge() -> AuthoredParameters {
+    AuthoredParameters::Wedge {
+        dx_mm: 80.0,
+        dy_mm: 40.0,
+        dz_mm: 30.0,
+    }
+}
+
+fn sweep_cut(target: &str) -> AuthoredParameters {
+    AuthoredParameters::SweepCut {
+        target_feature: target.into(),
+        profile: ProfileValue::Circle {
+            r_mm: 4.0,
+            normal: [0.0, 1.0, 0.0],
+            center_mm: [20.0, 5.0, 10.0],
+        },
+        spine_points_mm: vec![[20.0, 5.0, 10.0], [20.0, 5.0, 30.0], [60.0, 5.0, 30.0]],
+    }
+}
+
+fn loft_cut(target: &str) -> AuthoredParameters {
+    AuthoredParameters::LoftCut {
+        target_feature: target.into(),
+        sections: vec![
+            ProfileValue::Circle {
+                r_mm: 6.0,
+                normal: [0.0, 0.0, 1.0],
+                center_mm: [50.0, 30.0, -5.0],
+            },
+            ProfileValue::Circle {
+                r_mm: 3.0,
+                normal: [0.0, 0.0, 1.0],
+                center_mm: [50.0, 30.0, 15.0],
+            },
+        ],
+        ruled: true,
+    }
+}
+
+#[test]
+fn d2_wedge_authors_and_round_trips_the_approved_operation() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-wedge", wedge(), OriginWitness::HumanAuthored).unwrap();
+    let plan = crate::model::regenerate::build_plan(&model).unwrap();
+    match &plan.intents[0].1 {
+        crate::model::ExecutionIntent::Operation(PlannedOperation::CreateWedge {
+            dx_mm,
+            dy_mm,
+            dz_mm,
+        }) => {
+            assert_eq!((*dx_mm, *dy_mm, *dz_mm), (80.0, 40.0, 30.0));
+        }
+        other => panic!("expected CreateWedge intent, got {other:?}"),
+    }
+}
+
+#[test]
+fn d2_sweep_cut_records_its_target_and_refuses_a_dangling_one() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-cut",
+        sweep_cut("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    assert_eq!(
+        model.features[1].inputs,
+        vec![crate::model::FeatureInput {
+            source_feature: crate::model::FeatureId::from_string("f-target"),
+            slot: "target".into(),
+        }]
+    );
+    // A dangling target is refused at authoring, like every other cut.
+    let error = author_feature(
+        &mut model,
+        "f-cut2",
+        sweep_cut("f-ghost"),
+        OriginWitness::HumanAuthored,
+    )
+    .expect_err("a sweep-cut target must exist before the cut");
+    assert!(
+        error.to_string().contains("REFERENCE_INVALIDATED"),
+        "got: {error}"
+    );
+}
+
+#[test]
+fn d2_sweep_cut_regenerates_into_the_approved_operation() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-cut",
+        sweep_cut("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    let plan = crate::model::regenerate::build_plan(&model).unwrap();
+    match &plan
+        .intents
+        .iter()
+        .find(|(id, _)| id.0 == "f-cut")
+        .unwrap()
+        .1
+    {
+        crate::model::ExecutionIntent::Operation(PlannedOperation::SweepCut {
+            target_feature,
+            spine_points_mm,
+            ..
+        }) => {
+            assert_eq!(target_feature, "f-target");
+            assert_eq!(spine_points_mm.len(), 3);
+        }
+        other => panic!("expected SweepCut intent, got {other:?}"),
+    }
+}
+
+#[test]
+fn d2_loft_cut_round_trips_sections_and_refuses_a_dangling_one() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-cut",
+        loft_cut("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    let plan = crate::model::regenerate::build_plan(&model).unwrap();
+    match &plan
+        .intents
+        .iter()
+        .find(|(id, _)| id.0 == "f-cut")
+        .unwrap()
+        .1
+    {
+        crate::model::ExecutionIntent::Operation(PlannedOperation::LoftCut {
+            target_feature,
+            sections,
+            ruled,
+        }) => {
+            assert_eq!(target_feature, "f-target");
+            assert_eq!(sections.len(), 2);
+            assert!(ruled);
+        }
+        other => panic!("expected LoftCut intent, got {other:?}"),
+    }
+    let error = author_feature(
+        &mut model,
+        "f-cut2",
+        loft_cut("f-ghost"),
+        OriginWitness::HumanAuthored,
+    )
+    .expect_err("a loft-cut target must exist before the cut");
+    assert!(
+        error.to_string().contains("REFERENCE_INVALIDATED"),
+        "got: {error}"
+    );
+}
+
+#[test]
+fn d2_suppressing_the_target_blocks_the_sweep_and_loft_cuts() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-sweep",
+        sweep_cut("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    author_feature(
+        &mut model,
+        "f-loft",
+        loft_cut("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    model.features[0].suppressed = true;
+    let plan = crate::model::regenerate::build_plan(&model).unwrap();
+    let blocked: Vec<_> = plan.blocked.iter().map(|id| id.0.as_str()).collect();
+    assert!(
+        blocked.contains(&"f-sweep"),
+        "sweep cut must be blocked: {blocked:?}"
+    );
+    assert!(
+        blocked.contains(&"f-loft"),
+        "loft cut must be blocked: {blocked:?}"
+    );
+}

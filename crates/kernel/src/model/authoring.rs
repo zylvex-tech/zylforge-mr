@@ -141,6 +141,27 @@ pub enum AuthoredParameters {
         axis_direction: [f64; 3],
         angle_rad: f64,
     },
+    /// PART-006: the wedge primitive — right-triangle profile (legs dx, dy)
+    /// extruded dz along Z. Geometry composes from the validated extrude path.
+    Wedge {
+        dx_mm: f64,
+        dy_mm: f64,
+        dz_mm: f64,
+    },
+    /// PART-013: sweep a closed profile along a spine polyline and subtract
+    /// the tool from the named target body.
+    SweepCut {
+        target_feature: String,
+        profile: ProfileValue,
+        spine_points_mm: Vec<[f64; 3]>,
+    },
+    /// PART-015: loft between cross-sections and subtract the tool from the
+    /// named target body.
+    LoftCut {
+        target_feature: String,
+        sections: Vec<ProfileValue>,
+        ruled: bool,
+    },
     Hole {
         position: [f64; 3],
         direction: [f64; 3],
@@ -242,6 +263,9 @@ impl AuthoredParameters {
             AuthoredParameters::Sweep { .. } => FeatureKind::SweepPath,
             AuthoredParameters::Revolve { .. } => FeatureKind::RevolvePath,
             AuthoredParameters::RevolveCut { .. } => FeatureKind::RevolveCutPath,
+            AuthoredParameters::Wedge { .. } => FeatureKind::WedgeBody,
+            AuthoredParameters::SweepCut { .. } => FeatureKind::SweepCutPath,
+            AuthoredParameters::LoftCut { .. } => FeatureKind::LoftCutSections,
             AuthoredParameters::Hole { .. } => FeatureKind::HoleBody,
             AuthoredParameters::Shell { .. } => FeatureKind::ShellBody,
             AuthoredParameters::RectPattern { .. } => FeatureKind::RectPattern,
@@ -403,6 +427,52 @@ impl AuthoredParameters {
                     ("axis_dz".into(), lit(axis_direction[2])),
                     ("angle_rad".into(), lit(angle_rad)),
                 ];
+                params
+            }
+            AuthoredParameters::Wedge {
+                dx_mm,
+                dy_mm,
+                dz_mm,
+            } => vec![
+                ("dx_mm".into(), lit(dx_mm)),
+                ("dy_mm".into(), lit(dy_mm)),
+                ("dz_mm".into(), lit(dz_mm)),
+            ],
+            AuthoredParameters::SweepCut {
+                target_feature,
+                profile,
+                spine_points_mm,
+            } => {
+                let mut params = vec![
+                    (
+                        "target".into(),
+                        ParameterValue::feature_ref(FeatureId::from_string(target_feature)),
+                    ),
+                    ("profile".into(), ParameterValue::profile(profile)),
+                ];
+                for (i, point) in spine_points_mm.iter().enumerate() {
+                    params.push((format!("spine_{i}_x"), lit(point[0])));
+                    params.push((format!("spine_{i}_y"), lit(point[1])));
+                    params.push((format!("spine_{i}_z"), lit(point[2])));
+                }
+                params
+            }
+            AuthoredParameters::LoftCut {
+                target_feature,
+                sections,
+                ruled,
+            } => {
+                let mut params = vec![(
+                    "target".into(),
+                    ParameterValue::feature_ref(FeatureId::from_string(target_feature)),
+                )];
+                for (i, section) in sections.iter().enumerate() {
+                    params.push((
+                        format!("section_{i}"),
+                        ParameterValue::profile(section.clone()),
+                    ));
+                }
+                params.push(("ruled".into(), lit(if ruled { 1.0 } else { 0.0 })));
                 params
             }
             AuthoredParameters::Hole {
@@ -707,6 +777,28 @@ impl AuthoredParameters {
                 let degrees = angle_rad * 180.0 / std::f64::consts::PI;
                 format!("Revolve-cut {target_feature} {degrees:.0}°")
             }
+            AuthoredParameters::Wedge {
+                dx_mm,
+                dy_mm,
+                dz_mm,
+            } => format!("Wedge {dx_mm}×{dy_mm}×{dz_mm} mm"),
+            AuthoredParameters::SweepCut {
+                target_feature,
+                spine_points_mm,
+                ..
+            } => format!(
+                "Sweep-cut {target_feature} along {} spine points",
+                spine_points_mm.len()
+            ),
+            AuthoredParameters::LoftCut {
+                target_feature,
+                sections,
+                ruled,
+            } => format!(
+                "Loft-cut {target_feature} through {} {} sections",
+                sections.len(),
+                if *ruled { "ruled" } else { "smooth" }
+            ),
             AuthoredParameters::Hole {
                 radius_mm,
                 depth_mm,
@@ -828,6 +920,24 @@ pub fn author_feature(
             )));
         }
     }
+    // PART-013/015: the sweep/loft cut targets follow the same rule — a
+    // dangling target can never enter a saved document.
+    if let AuthoredParameters::SweepCut { target_feature, .. } = &parameters {
+        if !model.features.iter().any(|f| &f.id.0 == target_feature) {
+            return Err(ModelError::ReferenceInvalidated(format!(
+                "sweep-cut target feature {target_feature} does not exist in this model yet; \
+                 author the target body before the sweep cut"
+            )));
+        }
+    }
+    if let AuthoredParameters::LoftCut { target_feature, .. } = &parameters {
+        if !model.features.iter().any(|f| &f.id.0 == target_feature) {
+            return Err(ModelError::ReferenceInvalidated(format!(
+                "loft-cut target feature {target_feature} does not exist in this model yet; \
+                 author the target body before the loft cut"
+            )));
+        }
+    }
     // CAD-013: a mirror bound to a work plane must name one that exists AND the
     // persisted plane coordinates must BE that plane's frame — otherwise the
     // document would claim a derivation it cannot re-check.
@@ -907,6 +1017,24 @@ pub fn author_feature(
         });
     }
     if let AuthoredParameters::RevolveCut {
+        ref target_feature, ..
+    } = parameters
+    {
+        feature.inputs.push(FeatureInput {
+            source_feature: FeatureId::from_string(target_feature.clone()),
+            slot: "target".into(),
+        });
+    }
+    if let AuthoredParameters::SweepCut {
+        ref target_feature, ..
+    } = parameters
+    {
+        feature.inputs.push(FeatureInput {
+            source_feature: FeatureId::from_string(target_feature.clone()),
+            slot: "target".into(),
+        });
+    }
+    if let AuthoredParameters::LoftCut {
         ref target_feature, ..
     } = parameters
     {
@@ -1025,6 +1153,33 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
             axis_origin: *axis_origin,
             axis_direction: *axis_direction,
             angle_rad: *angle_rad,
+        }),
+        PlannedOperation::CreateWedge {
+            dx_mm,
+            dy_mm,
+            dz_mm,
+        } => Some(AuthoredParameters::Wedge {
+            dx_mm: *dx_mm,
+            dy_mm: *dy_mm,
+            dz_mm: *dz_mm,
+        }),
+        PlannedOperation::SweepCut {
+            target_feature,
+            profile,
+            spine_points_mm,
+        } => Some(AuthoredParameters::SweepCut {
+            target_feature: target_feature.clone(),
+            profile: profile.clone(),
+            spine_points_mm: spine_points_mm.clone(),
+        }),
+        PlannedOperation::LoftCut {
+            target_feature,
+            sections,
+            ruled,
+        } => Some(AuthoredParameters::LoftCut {
+            target_feature: target_feature.clone(),
+            sections: sections.clone(),
+            ruled: *ruled,
         }),
         PlannedOperation::HoleActive {
             position,

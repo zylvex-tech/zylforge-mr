@@ -263,6 +263,68 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
+        Op::CreateWedge {
+            dx_mm,
+            dy_mm,
+            dz_mm,
+        } => {
+            for (name, v) in [("+x leg", *dx_mm), ("+y leg", *dy_mm), ("height", *dz_mm)] {
+                if !v.is_finite() || v <= 0.0 {
+                    return Err(format!(
+                        "WEDGE_INVALID_DIMENSION: {name} must be a positive finite number"
+                    ));
+                }
+            }
+            Ok(())
+        }
+        Op::SweepCut {
+            target_feature,
+            profile,
+            spine_points_mm,
+        } => {
+            if target_feature.trim().is_empty() {
+                return Err(
+                    "SWEEP_CUT_TARGET_MISSING: a sweep-cut must name the target body feature".into(),
+                );
+            }
+            profile.validate().map_err(|e| e.to_string())?;
+            if spine_points_mm.len() < 2 {
+                return Err(
+                    "SWEEP_CUT_SPINE_SHORT: a sweep cut needs at least two spine points".into(),
+                );
+            }
+            if spine_points_mm
+                .iter()
+                .any(|p| p.iter().any(|v| !v.is_finite()))
+            {
+                return Err(
+                    "SWEEP_CUT_SPINE_NONFINITE: every spine coordinate must be finite".into(),
+                );
+            }
+            Ok(())
+        }
+        Op::LoftCut {
+            target_feature,
+            sections,
+            ..
+        } => {
+            if target_feature.trim().is_empty() {
+                return Err(
+                    "LOFT_CUT_TARGET_MISSING: a loft-cut must name the target body feature".into(),
+                );
+            }
+            if sections.len() < 2 {
+                return Err(
+                    "LOFT_CUT_REQUIRES_SECTIONS: a loft cut needs at least 2 cross-sections".into(),
+                );
+            }
+            for (i, profile) in sections.iter().enumerate() {
+                profile
+                    .validate()
+                    .map_err(|e| format!("section {}: {}", i + 1, e))?;
+            }
+            Ok(())
+        }
         Op::CreateBox { .. } | Op::CreateCylinder { .. } | Op::TranslateActive { .. } => Ok(()),
         Op::HoleActive {
             position,

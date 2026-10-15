@@ -300,6 +300,69 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
                 angle_rad: angle,
             }))
         }
+        FeatureKind::WedgeBody => {
+            let dx = resolve_role(model, &feature.id, &feature.parameters, "dx_mm")?;
+            let dy = resolve_role(model, &feature.id, &feature.parameters, "dy_mm")?;
+            let dz = resolve_role(model, &feature.id, &feature.parameters, "dz_mm")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::CreateWedge {
+                dx_mm: dx,
+                dy_mm: dy,
+                dz_mm: dz,
+            }))
+        }
+        FeatureKind::SweepCutPath => {
+            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let profile = resolve_profile_role(&feature.id, &feature.parameters, "profile")?;
+            // Spine points stored as spine_0_x/y/z, spine_1_x/y/z, ...
+            let mut spine_points = Vec::new();
+            let mut i = 0;
+            loop {
+                let x_role = format!("spine_{i}_x");
+                let y_role = format!("spine_{i}_y");
+                let z_role = format!("spine_{i}_z");
+                match (
+                    resolve_role(model, &feature.id, &feature.parameters, &x_role),
+                    resolve_role(model, &feature.id, &feature.parameters, &y_role),
+                    resolve_role(model, &feature.id, &feature.parameters, &z_role),
+                ) {
+                    (Ok(x), Ok(y), Ok(z)) => spine_points.push([x, y, z]),
+                    _ => break,
+                }
+                i += 1;
+            }
+            if spine_points.len() < 2 {
+                return Err(ModelError::V3Schema(format!(
+                    "SWEEP_CUT_SPINE_MISSING: feature {} has fewer than two spine points",
+                    feature.id.0
+                )));
+            }
+            Ok(ExecutionIntent::Operation(PlannedOperation::SweepCut {
+                target_feature: target.0,
+                profile,
+                spine_points_mm: spine_points,
+            }))
+        }
+        FeatureKind::LoftCutSections => {
+            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let mut sections = Vec::new();
+            let mut i = 0;
+            loop {
+                let role = format!("section_{i}");
+                match resolve_profile_role(&feature.id, &feature.parameters, &role) {
+                    Ok(profile) => sections.push(profile),
+                    Err(_) => break,
+                }
+                i += 1;
+            }
+            let ruled = resolve_role(model, &feature.id, &feature.parameters, "ruled")
+                .map(|v: f64| v > 0.5)
+                .unwrap_or(false);
+            Ok(ExecutionIntent::Operation(PlannedOperation::LoftCut {
+                target_feature: target.0,
+                sections,
+                ruled,
+            }))
+        }
         FeatureKind::HoleBody => {
             let px = resolve_role(model, &feature.id, &feature.parameters, "pos_x")?;
             let py = resolve_role(model, &feature.id, &feature.parameters, "pos_y")?;

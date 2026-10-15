@@ -48,6 +48,10 @@ pub fn available_operations(model: &Model) -> Vec<FeatureKind> {
         // is its rotational counterpart and needs the same precondition.
         ops.push(FeatureKind::CutExtrude);
         ops.push(FeatureKind::RevolveCutPath);
+        // PART-013/015: sweep cut and loft cut consume a target feature the
+        // same way RevolveCut does.
+        ops.push(FeatureKind::SweepCutPath);
+        ops.push(FeatureKind::LoftCutSections);
         ops.push(FeatureKind::FilletEdges);
         ops.push(FeatureKind::ChamferEdges);
         ops.push(FeatureKind::HoleBody);
@@ -82,6 +86,9 @@ pub fn operation_name(kind: &FeatureKind) -> &'static str {
         FeatureKind::BooleanBody => "Boolean",
         FeatureKind::CutExtrude => "Cut Extrude",
         FeatureKind::RevolveCutPath => "Revolve Cut",
+        FeatureKind::WedgeBody => "Wedge",
+        FeatureKind::SweepCutPath => "Sweep Cut",
+        FeatureKind::LoftCutSections => "Loft Cut",
         FeatureKind::FilletEdges => "Fillet",
         FeatureKind::ChamferEdges => "Chamfer",
         FeatureKind::LoftSections => "Loft",

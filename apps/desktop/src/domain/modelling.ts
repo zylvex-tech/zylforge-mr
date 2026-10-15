@@ -82,6 +82,27 @@ export type ModellingOperation =
       axis_direction: Point3;
       angle_rad: number;
     }
+  /** The sweep counterpart of `cut_extrude`: sweep the profile, subtract from one named target. */
+  | {
+      op: "sweep_cut";
+      target_feature: string;
+      profile: ProfileValue;
+      spine_points_mm: Point3[];
+    }
+  /** The loft counterpart of `cut_extrude`: loft the sections, subtract from one named target. */
+  | {
+      op: "loft_cut";
+      target_feature: string;
+      sections: ProfileValue[];
+      ruled: boolean;
+    }
+  /** PART-006: the wedge primitive — right-triangle prism composed from the validated extrude path. */
+  | {
+      op: "create_wedge";
+      dx_mm: number;
+      dy_mm: number;
+      dz_mm: number;
+    }
   // Tier 1 modelling operations
   | {
       op: "hole_active";
@@ -297,6 +318,47 @@ export function validateModellingOperation(operation: ModellingOperation): strin
       }
       if (!isFiniteNumber(operation.angle_rad) || operation.angle_rad <= 0) {
         problems.push("The revolve-cut angle must be a positive number (in radians).");
+      }
+      break;
+    }
+    case "sweep_cut": {
+      if (typeof operation.target_feature !== "string" || operation.target_feature.trim() === "") {
+        problems.push("A sweep-cut must name the target body feature it cuts.");
+      }
+      problems.push(...validateProfile(operation.profile));
+      if (!Array.isArray(operation.spine_points_mm) || operation.spine_points_mm.length < 2) {
+        problems.push("A sweep-cut needs at least two spine points.");
+      } else if (operation.spine_points_mm.some((p) => !isPoint3(p))) {
+        problems.push("Every spine point needs three finite coordinates.");
+      }
+      break;
+    }
+    case "loft_cut": {
+      if (typeof operation.target_feature !== "string" || operation.target_feature.trim() === "") {
+        problems.push("A loft-cut must name the target body feature it cuts.");
+      }
+      if (!Array.isArray(operation.sections) || operation.sections.length < 2) {
+        problems.push("A loft-cut needs at least two cross-sections.");
+      } else {
+        operation.sections.forEach((section, i) => {
+          problems.push(...validateProfile(section).map((p) => `section ${i + 1}: ${p}`));
+        });
+      }
+      if (typeof operation.ruled !== "boolean") {
+        problems.push("The loft-cut ruled flag must be a boolean.");
+      }
+      break;
+    }
+    case "create_wedge": {
+      const dims = [
+        ["length (X leg)", operation.dx_mm],
+        ["width (Y leg)", operation.dy_mm],
+        ["height (Z extrude)", operation.dz_mm],
+      ] as const;
+      for (const [name, value] of dims) {
+        if (!isFiniteNumber(value) || value <= 0) {
+          problems.push(`The wedge ${name} must be a positive finite number.`);
+        }
       }
       break;
     }
@@ -802,6 +864,9 @@ export const NAME_TO_OP: Record<string, ModellingOperation["op"]> = {
   Revolve: "revolve_active",
   "Revolve Cut": "revolve_cut",
   // Tier 1 modelling operations
+  Wedge: "create_wedge",
+  "Sweep Cut": "sweep_cut",
+  "Loft Cut": "loft_cut",
   Hole: "hole_active",
   Shell: "shell_active",
   "Rect Pattern": "rect_pattern_active",

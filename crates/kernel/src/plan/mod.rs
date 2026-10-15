@@ -40,6 +40,10 @@ pub enum PlannedOperation {
     CreateBox { dx_mm: f64, dy_mm: f64, dz_mm: f64 },
     /// Cylinder of radius r_mm, height h_mm, spanning origin to (0, 0, h_mm).
     CreateCylinder { r_mm: f64, h_mm: f64 },
+    /// Wedge primitive (PART-006): a right-triangle profile (legs dx along X,
+    /// dy along Y) extruded dz along Z. cadrum has no native wedge, so the
+    /// geometry composes from the validated extrude path.
+    CreateWedge { dx_mm: f64, dy_mm: f64, dz_mm: f64 },
     /// Translate the active body by (dx, dy, dz) millimetres.
     TranslateActive { dx_mm: f64, dy_mm: f64, dz_mm: f64 },
     /// Extrude a closed planar profile along a vector.
@@ -111,6 +115,24 @@ pub enum PlannedOperation {
         axis_origin: [f64; 3],
         axis_direction: [f64; 3],
         angle_rad: f64,
+    },
+    /// Sweep a closed profile along a spine polyline and subtract the resulting
+    /// tool from the body attributed to `target_feature` (PART-013) — the sweep
+    /// counterpart of `CutExtrude`. The target is named by FEATURE so the
+    /// approved operation still denotes the same geometry after a restart.
+    SweepCut {
+        target_feature: String,
+        profile: crate::model::ProfileValue,
+        spine_points_mm: Vec<[f64; 3]>,
+    },
+    /// Loft between cross-section profiles and subtract the resulting tool from
+    /// the body attributed to `target_feature` (PART-015) — the loft
+    /// counterpart of `CutExtrude`.
+    LoftCut {
+        target_feature: String,
+        sections: Vec<crate::model::ProfileValue>,
+        #[serde(default)]
+        ruled: bool,
     },
     /// Drill a cylindrical hole into the active body. Compound: creates a
     /// cylinder, places it at `position` oriented along `direction`, then
@@ -359,6 +381,16 @@ impl PlannedOperation {
                 bytes.extend_from_slice(&r_mm.to_bits().to_be_bytes());
                 bytes.extend_from_slice(&h_mm.to_bits().to_be_bytes());
             }
+            PlannedOperation::CreateWedge {
+                dx_mm,
+                dy_mm,
+                dz_mm,
+            } => {
+                bytes.push(32);
+                bytes.extend_from_slice(&dx_mm.to_bits().to_be_bytes());
+                bytes.extend_from_slice(&dy_mm.to_bits().to_be_bytes());
+                bytes.extend_from_slice(&dz_mm.to_bits().to_be_bytes());
+            }
             PlannedOperation::TranslateActive {
                 dx_mm,
                 dy_mm,
@@ -467,6 +499,34 @@ impl PlannedOperation {
                     append_f64(&mut bytes, *v);
                 }
                 append_f64(&mut bytes, *angle_rad);
+            }
+            PlannedOperation::SweepCut {
+                target_feature,
+                profile,
+                spine_points_mm,
+            } => {
+                bytes.push(33);
+                append_len_prefixed(&mut bytes, target_feature.as_bytes());
+                append_profile(&mut bytes, profile);
+                bytes.extend_from_slice(&(spine_points_mm.len() as u32).to_be_bytes());
+                for point in spine_points_mm {
+                    for v in point {
+                        append_f64(&mut bytes, *v);
+                    }
+                }
+            }
+            PlannedOperation::LoftCut {
+                target_feature,
+                sections,
+                ruled,
+            } => {
+                bytes.push(34);
+                append_len_prefixed(&mut bytes, target_feature.as_bytes());
+                bytes.extend_from_slice(&(sections.len() as u32).to_be_bytes());
+                for profile in sections {
+                    append_profile(&mut bytes, profile);
+                }
+                bytes.push(if *ruled { 1 } else { 0 });
             }
             PlannedOperation::HoleActive {
                 position,
@@ -677,6 +737,19 @@ impl PlannedOperation {
                 trim(*h_mm),
                 trim(std::f64::consts::PI * r_mm * r_mm * h_mm),
             ),
+            PlannedOperation::CreateWedge {
+                dx_mm,
+                dy_mm,
+                dz_mm,
+            } => format!(
+                "Create a wedge: a right-triangle profile {} mm × {} mm extruded {} mm \
+                 along Z (origin-anchored). Expected volume {} mm³ — the kernel will \
+                 measure the real value on execution.",
+                trim(*dx_mm),
+                trim(*dy_mm),
+                trim(*dz_mm),
+                trim(dx_mm * dy_mm * dz_mm / 2.0),
+            ),
             PlannedOperation::TranslateActive { dx_mm, dy_mm, dz_mm } => format!(
                 "Translate the active body by ({}, {}, {}) mm — a rigid move of the \
                  current shape; the kernel will measure the real result on execution.",
@@ -858,6 +931,41 @@ impl PlannedOperation {
                     degrees,
                     trim(axis_origin[0]), trim(axis_origin[1]), trim(axis_origin[2]),
                     trim(axis_direction[0]), trim(axis_direction[1]), trim(axis_direction[2]),
+                )
+            }
+            PlannedOperation::SweepCut {
+                target_feature,
+                profile: _,
+                spine_points_mm,
+            } => {
+                let spine = spine_points_mm
+                    .iter()
+                    .map(|p| {
+                        format!(
+                            "({},{},{})",
+                            trim(p[0]), trim(p[1]), trim(p[2])
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("→");
+                format!(
+                    "Sweep-cut a closed profile along the spine {spine} through target \
+                     feature {target_feature}. The kernel will reject a non-intersecting \
+                     cut and measure the real result on execution."
+                )
+            }
+            PlannedOperation::LoftCut {
+                target_feature,
+                sections,
+                ruled,
+            } => {
+                let kind = if *ruled { "ruled" } else { "smooth" };
+                format!(
+                    "Loft-cut {} {} cross-sections through target feature {target_feature}. \
+                     The kernel will reject a non-intersecting cut and measure the real \
+                     result on execution.",
+                    sections.len(),
+                    kind,
                 )
             }
             PlannedOperation::HoleActive { position, direction, radius_mm, depth_mm, through_all } => {
@@ -1417,6 +1525,36 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
                 "plan:cylinder.volume",
             ));
         }
+        PlannedOperation::CreateWedge {
+            dx_mm,
+            dy_mm,
+            dz_mm,
+        } => {
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Length,
+                *dx_mm,
+                "mm",
+                "plan:wedge.length",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Length,
+                *dy_mm,
+                "mm",
+                "plan:wedge.width",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Height,
+                *dz_mm,
+                "mm",
+                "plan:wedge.height",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Volume,
+                dx_mm * dy_mm * dz_mm / 2.0,
+                "mm3",
+                "plan:wedge.volume",
+            ));
+        }
         PlannedOperation::TranslateActive { .. } => {
             // A rigid move does not change volume; no volume/dimension fact is
             // derived for it (the caller can measure the moved body directly).
@@ -1504,6 +1642,9 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
         | PlannedOperation::SweepActive { .. }
         | PlannedOperation::RevolveActive { .. }
         | PlannedOperation::RevolveCut { .. }
+        // Sweep/loft cuts are body-dependent (target-named) the same way.
+        | PlannedOperation::SweepCut { .. }
+        | PlannedOperation::LoftCut { .. }
         // Hole/shell/pattern/mirror depend on the input body shape.
         | PlannedOperation::HoleActive { .. }
         | PlannedOperation::ShellActive { .. }
@@ -1538,6 +1679,9 @@ fn modelling_needs_session(operation: &str) -> KernelError {
 fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
     match operation {
         PlannedOperation::ExtrudeProfile { .. } => "ExtrudeProfile",
+        PlannedOperation::CreateWedge { .. } => "CreateWedge",
+        PlannedOperation::SweepCut { .. } => "SweepCut",
+        PlannedOperation::LoftCut { .. } => "LoftCut",
         PlannedOperation::BooleanActive { .. } => "BooleanActive",
         PlannedOperation::CutExtrude { .. } => "CutExtrude",
         PlannedOperation::FilletActive { .. } => "FilletActive",
@@ -1638,6 +1782,83 @@ fn replay_modelling_operation(
             } => {
                 // Stateless: no existing body participates.
                 session.extrude(&to_session_profile(profile), *vector_mm)
+            }
+            PlannedOperation::CreateWedge {
+                dx_mm,
+                dy_mm,
+                dz_mm,
+            } => {
+                // PART-006: the wedge is the CAD-standard right-triangle
+                // prism, composed from the validated extrude path — a
+                // 3-point triangle (legs dx along X, dy along Y) extruded
+                // dz along Z. Stateless: no existing body participates.
+                let triangle = crate::model::ProfileValue::Polygon {
+                    points_mm: vec![
+                        [0.0, 0.0, 0.0],
+                        [*dx_mm, 0.0, 0.0],
+                        [0.0, *dy_mm, 0.0],
+                    ],
+                };
+                session.extrude(&to_session_profile(&triangle), [0.0, 0.0, *dz_mm])
+            }
+            PlannedOperation::SweepCut {
+                target_feature,
+                profile,
+                spine_points_mm,
+            } => {
+                // PART-013: sweep the cutting tool, then subtract it from the
+                // target body — the sweep counterpart of the RevolveCut arm.
+                let target = doc
+                    .bodies
+                    .iter()
+                    .find(|b| b.feature_id.as_deref() == Some(target_feature.as_str()))
+                    .ok_or_else(|| {
+                        KernelError::Planning(format!(
+                            "the sweep-cut target body for feature {target_feature} is not in \
+                             the document; regenerate the feature it depends on first"
+                        ))
+                    })?;
+                let target_path = scratch.stage("sweep-cut-target.step", &target.step_bytes)?;
+                session.import_step(&target_path)?;
+                let target_slot = require_slot(&session, "sweep-cut target")?;
+                session.sweep(&to_session_profile(profile), spine_points_mm)?;
+                let tool_slot = require_slot(&session, "sweep cutting tool")?;
+                session.boolean(
+                    geometry::occt_ffi::BooleanOp::Subtract,
+                    &tool_slot,
+                    Some(&target_slot),
+                )
+            }
+            PlannedOperation::LoftCut {
+                target_feature,
+                sections,
+                ruled,
+            } => {
+                // PART-015: loft the cutting tool from the cross-sections,
+                // then subtract it from the target body — the loft
+                // counterpart of the RevolveCut arm.
+                let target = doc
+                    .bodies
+                    .iter()
+                    .find(|b| b.feature_id.as_deref() == Some(target_feature.as_str()))
+                    .ok_or_else(|| {
+                        KernelError::Planning(format!(
+                            "the loft-cut target body for feature {target_feature} is not in \
+                             the document; regenerate the feature it depends on first"
+                        ))
+                    })?;
+                let target_path = scratch.stage("loft-cut-target.step", &target.step_bytes)?;
+                session.import_step(&target_path)?;
+                let target_slot = require_slot(&session, "loft-cut target")?;
+                let session_sections: Vec<_> =
+                    sections.iter().map(to_session_profile).collect();
+                session.loft(&session_sections, *ruled)?;
+                let tool_slot = require_slot(&session, "loft cutting tool")?;
+                session.boolean(
+                    geometry::occt_ffi::BooleanOp::Subtract,
+                    &tool_slot,
+                    Some(&target_slot),
+                )
             }
             PlannedOperation::BooleanActive { kind, tool_feature } => {
                 let target = require_active_body(doc, "boolean")?;
@@ -2202,8 +2423,12 @@ pub fn execute_isolated(
         )),
         // Planned and approvable; isolated v1 execution for these is not
         // implemented yet — `modelling_needs_session` is the single source of that
-        // message and names the path that does work.
+        // message and names the path that does work. CreateWedge composes from
+        // the extrude path, so it inherits ExtrudeProfile's session requirement.
         other @ (PlannedOperation::ExtrudeProfile { .. }
+        | PlannedOperation::CreateWedge { .. }
+        | PlannedOperation::SweepCut { .. }
+        | PlannedOperation::LoftCut { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
@@ -2385,6 +2610,9 @@ pub fn execute_with_document(
         // document's bodies. The result's STEP bytes come back with it, so the new
         // body is immediately usable as the input to the next operation.
         other @ (PlannedOperation::ExtrudeProfile { .. }
+        | PlannedOperation::CreateWedge { .. }
+        | PlannedOperation::SweepCut { .. }
+        | PlannedOperation::LoftCut { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
@@ -2473,8 +2701,12 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         )),
         // Planned and approvable; isolated v1 execution for these is not
         // implemented yet — `modelling_needs_session` is the single source of that
-        // message and names the path that does work.
+        // message and names the path that does work. CreateWedge composes from
+        // the extrude path, so it inherits ExtrudeProfile's session requirement.
         other @ (PlannedOperation::ExtrudeProfile { .. }
+        | PlannedOperation::CreateWedge { .. }
+        | PlannedOperation::SweepCut { .. }
+        | PlannedOperation::LoftCut { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
@@ -2595,8 +2827,12 @@ pub fn export_step_bytes_to_path(
         )),
         // Planned and approvable; isolated v1 execution for these is not
         // implemented yet — `modelling_needs_session` is the single source of that
-        // message and names the path that does work.
+        // message and names the path that does work. CreateWedge composes from
+        // the extrude path, so it inherits ExtrudeProfile's session requirement.
         other @ (PlannedOperation::ExtrudeProfile { .. }
+        | PlannedOperation::CreateWedge { .. }
+        | PlannedOperation::SweepCut { .. }
+        | PlannedOperation::LoftCut { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
@@ -2666,8 +2902,12 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         )),
         // Planned and approvable; isolated v1 execution for these is not
         // implemented yet — `modelling_needs_session` is the single source of that
-        // message and names the path that does work.
+        // message and names the path that does work. CreateWedge composes from
+        // the extrude path, so it inherits ExtrudeProfile's session requirement.
         other @ (PlannedOperation::ExtrudeProfile { .. }
+        | PlannedOperation::CreateWedge { .. }
+        | PlannedOperation::SweepCut { .. }
+        | PlannedOperation::LoftCut { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }

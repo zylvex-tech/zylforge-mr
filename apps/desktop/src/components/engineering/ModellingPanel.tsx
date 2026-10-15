@@ -58,6 +58,10 @@ export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = 
   { id: "sweep_active", label: "Sweep", hint: "Sweep a profile along a spine path." },
   { id: "revolve_active", label: "Revolve", hint: "Revolve a profile around an axis." },
   { id: "revolve_cut", label: "Revolve Cut", hint: "Revolve a profile and subtract it from one named body." },
+  // Wave D2 / Vertical B
+  { id: "create_wedge", label: "Wedge", hint: "Create a right-triangle wedge primitive (legs dx/dy, extruded dz)." },
+  { id: "sweep_cut", label: "Sweep Cut", hint: "Sweep a profile along a spine and subtract it from one named body." },
+  { id: "loft_cut", label: "Loft Cut", hint: "Loft between cross-sections and subtract it from one named body." },
   // Tier 1 modelling operations
   { id: "hole_active", label: "Hole", hint: "Drill a cylindrical hole in the active body." },
   { id: "shell_active", label: "Shell", hint: "Hollow out the active body leaving walls." },
@@ -231,6 +235,18 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
 
   // Revolve
   const [revolveAngle, setRevolveAngle] = useState("6.2832"); // 2π = full revolution
+
+  // Wave D2 / Vertical B
+  const [wedgeDx, setWedgeDx] = useState("80");
+  const [wedgeDy, setWedgeDy] = useState("40");
+  const [wedgeDz, setWedgeDz] = useState("30");
+  const [sweepCutTarget, setSweepCutTarget] = useState("");
+  const [sweepCutSpine, setSweepCutSpine] = useState("20,5,10;20,5,30;60,5,30");
+  const [sweepCutRadius, setSweepCutRadius] = useState("4");
+  const [loftCutTarget, setLoftCutTarget] = useState("");
+  const [loftCutR1, setLoftCutR1] = useState("6");
+  const [loftCutR2, setLoftCutR2] = useState("3");
+  const [loftCutRuled, setLoftCutRuled] = useState(true);
 
   // Hole
   const [holeRadius, setHoleRadius] = useState("5");
@@ -476,6 +492,38 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
           op: "sweep_active",
           profile: circleProfile(5),
           spine_points_mm: spinePoints,
+        };
+      }
+      case "create_wedge":
+        return {
+          op: "create_wedge",
+          dx_mm: num(wedgeDx),
+          dy_mm: num(wedgeDy),
+          dz_mm: num(wedgeDz),
+        };
+      case "sweep_cut": {
+        const spinePoints = sweepCutSpine
+          .split(";")
+          .map((p) => p.split(",").map(Number) as [number, number, number]);
+        return {
+          op: "sweep_cut",
+          target_feature: sweepCutTarget,
+          profile: circleProfile(num(sweepCutRadius)),
+          spine_points_mm: spinePoints,
+        };
+      }
+      case "loft_cut": {
+        const count = Math.max(2, Math.floor(num(loftSections)));
+        const r1 = num(loftCutR1);
+        const r2 = num(loftCutR2);
+        const sections = Array.from({ length: count }, (_, i) =>
+          circleProfile(r1 + ((r2 - r1) * i) / (count - 1), [50, 30, -5 + 20 * i]),
+        );
+        return {
+          op: "loft_cut",
+          target_feature: loftCutTarget,
+          sections,
+          ruled: loftCutRuled,
         };
       }
       case "revolve_active":
@@ -1023,6 +1071,127 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
           <p className="governance-note">
             Revolves the profile around the Z-axis through the origin and subtracts the tool from the
             named target body. The cut is refused if the tool does not intersect the target.
+          </p>
+        </div>
+      )}
+
+      {kind === "create_wedge" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Wedge</h3>
+          <label>
+            Length — X leg (mm)
+            <input
+              data-testid="wedge-dx"
+              value={wedgeDx}
+              onChange={(e) => setWedgeDx(e.target.value)}
+            />
+          </label>
+          <label>
+            Width — Y leg (mm)
+            <input
+              data-testid="wedge-dy"
+              value={wedgeDy}
+              onChange={(e) => setWedgeDy(e.target.value)}
+            />
+          </label>
+          <label>
+            Height — Z extrude (mm)
+            <input
+              data-testid="wedge-dz"
+              value={wedgeDz}
+              onChange={(e) => setWedgeDz(e.target.value)}
+            />
+          </label>
+          <p className="governance-note">
+            Creates a right-triangle wedge anchored at the origin: legs along +X and +Y, extruded
+            along +Z. The expected volume is half the bounding box.
+          </p>
+        </div>
+      )}
+
+      {kind === "sweep_cut" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Sweep Cut</h3>
+          <label>
+            Target feature
+            <input
+              data-testid="sweep-cut-target"
+              value={sweepCutTarget}
+              placeholder="f-plate"
+              onChange={(e) => setSweepCutTarget(e.target.value)}
+            />
+          </label>
+          <label>
+            Tool radius (mm) — circular profile
+            <input
+              data-testid="sweep-cut-radius"
+              value={sweepCutRadius}
+              onChange={(e) => setSweepCutRadius(e.target.value)}
+            />
+          </label>
+          <label>
+            Spine points — "x,y,z;x,y,z;…" (at least 2)
+            <input
+              data-testid="sweep-cut-spine"
+              value={sweepCutSpine}
+              onChange={(e) => setSweepCutSpine(e.target.value)}
+            />
+          </label>
+          <p className="governance-note">
+            Sweeps the circular tool profile along the spine polyline and subtracts it from the
+            named target body. The cut is refused if the tool does not intersect the target.
+          </p>
+        </div>
+      )}
+
+      {kind === "loft_cut" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Loft Cut</h3>
+          <label>
+            Target feature
+            <input
+              data-testid="loft-cut-target"
+              value={loftCutTarget}
+              placeholder="f-plate"
+              onChange={(e) => setLoftCutTarget(e.target.value)}
+            />
+          </label>
+          <label>
+            Section count (≥ 2)
+            <input
+              data-testid="loft-cut-sections"
+              value={loftSections}
+              onChange={(e) => setLoftSections(e.target.value)}
+            />
+          </label>
+          <label>
+            First section radius (mm)
+            <input
+              data-testid="loft-cut-r1"
+              value={loftCutR1}
+              onChange={(e) => setLoftCutR1(e.target.value)}
+            />
+          </label>
+          <label>
+            Last section radius (mm)
+            <input
+              data-testid="loft-cut-r2"
+              value={loftCutR2}
+              onChange={(e) => setLoftCutR2(e.target.value)}
+            />
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              data-testid="loft-cut-ruled"
+              checked={loftCutRuled}
+              onChange={(e) => setLoftCutRuled(e.target.checked)}
+            />{" "}
+            Ruled (straight) sections instead of smooth
+          </label>
+          <p className="governance-note">
+            Lofts between the circular cross-sections (interpolating intermediate radii) and
+            subtracts the tool from the named target body. Sections run along +Z from z=-5.
           </p>
         </div>
       )}

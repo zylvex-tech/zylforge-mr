@@ -249,6 +249,15 @@ pub enum FeatureKind {
     /// regeneration performs a real OCCT revolve followed by subtraction against
     /// the body the target feature produced.
     RevolveCutPath,
+    /// Wedge primitive (PART-006): a right-triangle prism. cadrum has no
+    /// native wedge; the geometry composes from the validated extrude path.
+    WedgeBody,
+    /// Sweep a profile along a spine and subtract the tool from an explicitly
+    /// referenced target body (PART-013). The sweep counterpart of CutExtrude.
+    SweepCutPath,
+    /// Loft between cross-sections and subtract the tool from an explicitly
+    /// referenced target body (PART-015). The loft counterpart of CutExtrude.
+    LoftCutSections,
     /// Drill a cylindrical hole through or into a body. Implemented as a
     /// positioned cylinder boolean-subtracted from the active body.
     HoleBody,
@@ -316,6 +325,11 @@ impl FeatureKind {
             FeatureKind::RevolvePath => Some("revolve"),
             // A revolve-cut is likewise compound: revolve + boolean.
             FeatureKind::RevolveCutPath => None,
+            // The wedge composes extrude; sweep/loft cuts are compound
+            // (sweep/loft + boolean).
+            FeatureKind::WedgeBody => Some("extrude"),
+            FeatureKind::SweepCutPath => None,
+            FeatureKind::LoftCutSections => None,
             FeatureKind::HoleBody => Some("hole"),
             FeatureKind::ShellBody => Some("shell"),
             FeatureKind::DraftAngle => Some("draft_angle"),
