@@ -112,12 +112,16 @@ jobs:
         id: artifacts
         shell: bash
         run: |
+          # This repo is a cargo WORKSPACE: with --target, tauri emits bundles
+          # under the WORKSPACE-ROOT target dir, not apps/desktop/src-tauri/target.
+          # Informational ls lines carry `|| true` so a missing MSI dir (targets
+          # "all" still only emits what the platform built) cannot kill the step.
           echo "=== Searching for build artifacts ==="
-          find apps/desktop/src-tauri/target -name "*.msi" -o -name "*.exe" -o -name "*.nsis" 2>/dev/null | head -20
+          find target/x86_64-pc-windows-msvc/release/bundle -name "*.msi" -o -name "*.exe" 2>/dev/null | head -20
           echo "=== Bundle directory ==="
-          ls -la apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/ 2>/dev/null || echo "Bundle dir not found"
-          ls -la apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/ 2>/dev/null || echo "NSIS dir not found"
-          ls -la apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/ 2>/dev/null || echo "MSI dir not found"
+          ls -la target/x86_64-pc-windows-msvc/release/bundle/ || true
+          ls -la target/x86_64-pc-windows-msvc/release/bundle/nsis/ || true
+          ls -la target/x86_64-pc-windows-msvc/release/bundle/msi/ || true
 
       - name: Upload NSIS installer
         if: success()
@@ -125,7 +129,7 @@ jobs:
         with:
           name: zylforge-windows-x64-installer
           path: |
-            apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
           retention-days: 30
           if-no-files-found: warn
 
@@ -135,6 +139,6 @@ jobs:
         with:
           name: zylforge-windows-x64-msi
           path: |
-            apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
+            target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
           retention-days: 30
           if-no-files-found: warn
