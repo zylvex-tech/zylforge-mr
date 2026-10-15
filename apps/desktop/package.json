@@ -15,8 +15,8 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.0.0",
-    "@tauri-apps/api": "^2.0.0",
-    "@tauri-apps/plugin-dialog": "^2.7.3",
+    "@tauri-apps/api": "2.11.1",
+    "@tauri-apps/plugin-dialog": "2.7",
     "@tauri-apps/plugin-shell": "^2.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -41,5 +41,8 @@
     "typescript": "^5.2.2",
     "vite": "^5.0.0",
     "vitest": "^4.1.10"
+  },
+  "overrides": {
+    "@tauri-apps/api": "2.11.1"
   }
 }
