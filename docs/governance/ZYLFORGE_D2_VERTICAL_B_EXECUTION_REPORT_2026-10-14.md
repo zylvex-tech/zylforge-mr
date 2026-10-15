@@ -41,7 +41,9 @@ was fixed:
    contained no matching esbuild entry — `npm ci` correctly refused
    (`EUSAGE: Missing: esbuild@0.28.2 from lock file`).
 
-2. **Release workflow invalid (0-second parse failures on EVERY push).**
+2b. **Windows clippy gate** (`cargo clippy --workspace --all-targets -- -D warnings`): ~45 pre-existing lints denied once the gate was finally reachable. Fixed by class — mechanical lints auto-fixed; dense-matrix index loops and proven typed signatures scoped-allowed with written justifications; two real fixes (SketchDeletion initializer, CreatedEdge import moved to the test module). Plus one newer-toolchain-only lint (rust 1.99 `chunks_exact_to_as_chunks`) and the Tauri **npm↔crate version alignment** (@tauri-apps/api 2.11.1 + overrides, plugin-dialog 2.7.3 vs Cargo's tauri 2.11.5 / dialog 2.7.3), and the installer-locate step's workspace-root paths.
+
+3. **Release workflow invalid (0-second parse failures on EVERY push).**
    `publish-cloudflare-r2` used the `secrets` context in a JOB-level `if`,
    and after that was fixed, in a STEP-level `if` — both are schema errors
    (`secrets` is available in step `env`/`run`, never in `if`). The workflow
@@ -79,7 +81,7 @@ was fixed:
 | Workflow | Before | After (as of `fa4f65c`) |
 |---|---|---|
 | CI (Linux frontend: registry check → npm ci → lint → test → build) | ❌ EUSAGE at install | **✅ SUCCESS** (runs 38555599410, 38569347478) |
-| Windows Production Build (sidecar + OCCT restore → cargo test --workspace → frontend tests → tauri build) | ❌ tauri resource missing / cadrum link error | 🟡 **IN PROGRESS at record depth** — the run for `fa4f65c` passed OCCT restore + sidecar build and is in the cargo/test phase; verdict appended below when complete |
+| Windows Production Build | ❌ tauri resource missing / cadrum link error | **✅ SUCCESS — every step green** (run for `ff8f9b8`: OCCT restore → sidecar → clippy → cargo test → frontend lint/tests/build → tauri production build → NSIS + MSI installers uploaded as artifacts). Six additional layers were exposed and fixed as each fell: clippy `-D warnings` (~45 lints, see §14), a newer-toolchain-only lint (`chunks_exact_to_as_chunks`), the Tauri npm↔crate version alignment (@tauri-apps/api pinned 2.11.1 + overrides, plugin-dialog 2.7.3), and the installer-locate paths (workspace-root target dir) |
 | Release | ❌ parse failure on every push | ✅ **No longer fires on push** (tag-only, now schema-valid; actionlint-clean). Its first tagged run remains UNVERIFIED — honest note: the tag path has not been exercised yet |
 
 Windows verification commits (in order): sidecar build step → OCCT release
@@ -155,7 +157,7 @@ the complete forensic map so implementation can start immediately:
 | Frontend suite | `npm run test` | **1076 passed / 0 failed, 122 files, 0 unhandled errors, exit 0** |
 | Frontend production build | `npm run build` | **succeeds** (built in ~22s) |
 | Hosted CI (Linux) | GitHub Actions run 38569347478 | **SUCCESS** |
-| Hosted Windows Build | run 38567248277 → fa4f65c run | see §6 (in progress at record depth) |
+| Hosted Windows Build | run for `ff8f9b8` (38660693039-era) | **SUCCESS — all 24 steps, installers uploaded** |
 | Rust kernel | unchanged since 2026-10-11 gate (kernel 928/0, src-tauri 113/0); no Rust source changed in this pass | stands |
 
 Registry gate: `python scripts/registry_check.py` — **347 rows, 0 malformed**
@@ -205,15 +207,17 @@ restated in §8.
 - `docs/governance/ZYLFORGE_PRODUCTION_CAPABILITY_UNIVERSE_V1.md` —
   reconciliation note
 - `scripts/registry_check.py` — new structural gate
+- `.github/workflows/build-windows.yml`, `release.yml` — clippy debt across
+  14 kernel/src-tauri source files (§14)
 - `.git/registry-repair-backup.csv` — pre-repair snapshot (untracked)
 
 ## 20. Remaining blockers
 
-1. **Windows Production Build verdict pending** (in progress at record
-   depth). The three previously identified failure layers are all fixed;
-   remaining risk is ordinary first-time cargo/tauri build variance on the
-   hosted runner. Verdict will be appended to this report when the run
-   completes.
+1. **RESOLVED — Windows Production Build is GREEN end-to-end** (run for
+   `ff8f9b8`): all 24 steps succeeded and real NSIS + MSI installers were
+   built and uploaded as workflow artifacts. Six stacked failure layers were
+   found and fixed (lockfile, workflow schema, sidecar, OCCT provisioning,
+   clippy debt, tauri version alignment, artifact paths).
 2. **Release workflow's tag path is unexercised** (parse-valid now; no tag
    pushed — pushing a tag is an owner decision).
 3. **D1.5 owner gate** — the owner manual persistence retest.
