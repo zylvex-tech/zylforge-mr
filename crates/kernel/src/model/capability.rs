@@ -52,6 +52,9 @@ pub fn available_operations(model: &Model) -> Vec<FeatureKind> {
         // same way RevolveCut does.
         ops.push(FeatureKind::SweepCutPath);
         ops.push(FeatureKind::LoftCutSections);
+        // PART-022/023: ribs and webs reinforce a target feature by union.
+        ops.push(FeatureKind::RibBody);
+        ops.push(FeatureKind::WebNetwork);
         ops.push(FeatureKind::FilletEdges);
         ops.push(FeatureKind::ChamferEdges);
         ops.push(FeatureKind::HoleBody);
@@ -89,6 +92,8 @@ pub fn operation_name(kind: &FeatureKind) -> &'static str {
         FeatureKind::WedgeBody => "Wedge",
         FeatureKind::SweepCutPath => "Sweep Cut",
         FeatureKind::LoftCutSections => "Loft Cut",
+        FeatureKind::RibBody => "Rib",
+        FeatureKind::WebNetwork => "Web",
         FeatureKind::FilletEdges => "Fillet",
         FeatureKind::ChamferEdges => "Chamfer",
         FeatureKind::LoftSections => "Loft",

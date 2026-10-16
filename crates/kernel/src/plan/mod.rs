@@ -134,6 +134,21 @@ pub enum PlannedOperation {
         #[serde(default)]
         ruled: bool,
     },
+    /// Rib (PART-022): extrude a closed profile by the rib thickness along the
+    /// given vector and boolean-UNION the thin solid with the target body —
+    /// a real reinforcement feature composed from validated extrude + union.
+    RibActive {
+        target_feature: String,
+        profile: crate::model::ProfileValue,
+        vector_mm: [f64; 3],
+    },
+    /// Web (PART-023): a rib NETWORK — each profile is extruded by the shared
+    /// thickness and unioned with the target body in sequence.
+    WebActive {
+        target_feature: String,
+        profiles: Vec<crate::model::ProfileValue>,
+        vector_mm: [f64; 3],
+    },
     /// Drill a cylindrical hole into the active body. Compound: creates a
     /// cylinder, places it at `position` oriented along `direction`, then
     /// boolean-subtracts. `through_all` ignores `depth_mm` and derives the tool
@@ -527,6 +542,33 @@ impl PlannedOperation {
                     append_profile(&mut bytes, profile);
                 }
                 bytes.push(if *ruled { 1 } else { 0 });
+            }
+            PlannedOperation::RibActive {
+                target_feature,
+                profile,
+                vector_mm,
+            } => {
+                bytes.push(35);
+                append_len_prefixed(&mut bytes, target_feature.as_bytes());
+                append_profile(&mut bytes, profile);
+                for v in vector_mm {
+                    append_f64(&mut bytes, *v);
+                }
+            }
+            PlannedOperation::WebActive {
+                target_feature,
+                profiles,
+                vector_mm,
+            } => {
+                bytes.push(36);
+                append_len_prefixed(&mut bytes, target_feature.as_bytes());
+                bytes.extend_from_slice(&(profiles.len() as u32).to_be_bytes());
+                for profile in profiles {
+                    append_profile(&mut bytes, profile);
+                }
+                for v in vector_mm {
+                    append_f64(&mut bytes, *v);
+                }
             }
             PlannedOperation::HoleActive {
                 position,
@@ -966,6 +1008,33 @@ impl PlannedOperation {
                      result on execution.",
                     sections.len(),
                     kind,
+                )
+            }
+            PlannedOperation::RibActive {
+                target_feature,
+                profile: _,
+                vector_mm,
+            } => {
+                let distance = vector_length(vector_mm);
+                format!(
+                    "Add a rib to target feature {target_feature}: extrude the profile \
+                     {} mm and union it with the body. The kernel will reject a \
+                     non-overlapping rib and measure the real result on execution.",
+                    trim(distance),
+                )
+            }
+            PlannedOperation::WebActive {
+                target_feature,
+                profiles,
+                vector_mm,
+            } => {
+                let distance = vector_length(vector_mm);
+                format!(
+                    "Add a web of {} rib profiles to target feature {target_feature}: each \
+                     profile is extruded {} mm and unioned with the body. The kernel will \
+                     reject a non-overlapping web and measure the real result on execution.",
+                    profiles.len(),
+                    trim(distance),
                 )
             }
             PlannedOperation::HoleActive { position, direction, radius_mm, depth_mm, through_all } => {
@@ -1645,6 +1714,9 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
         // Sweep/loft cuts are body-dependent (target-named) the same way.
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
+        // Ribs and webs depend on the target body they reinforce (union).
+        | PlannedOperation::RibActive { .. }
+        | PlannedOperation::WebActive { .. }
         // Hole/shell/pattern/mirror depend on the input body shape.
         | PlannedOperation::HoleActive { .. }
         | PlannedOperation::ShellActive { .. }
@@ -1690,6 +1762,8 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
         PlannedOperation::SweepActive { .. } => "SweepActive",
         PlannedOperation::RevolveActive { .. } => "RevolveActive",
         PlannedOperation::RevolveCut { .. } => "RevolveCut",
+        PlannedOperation::RibActive { .. } => "RibActive",
+        PlannedOperation::WebActive { .. } => "WebActive",
         PlannedOperation::CreateBox { .. } => "CreateBox",
         PlannedOperation::CreateCylinder { .. } => "CreateCylinder",
         PlannedOperation::TranslateActive { .. } => "TranslateActive",
@@ -1859,6 +1933,78 @@ fn replay_modelling_operation(
                     &tool_slot,
                     Some(&target_slot),
                 )
+            }
+            PlannedOperation::RibActive {
+                target_feature,
+                profile,
+                vector_mm,
+            } => {
+                // PART-022: extrude the rib profile to its thickness and
+                // boolean-UNION the thin solid with the target body.
+                let target = doc
+                    .bodies
+                    .iter()
+                    .find(|b| b.feature_id.as_deref() == Some(target_feature.as_str()))
+                    .ok_or_else(|| {
+                        KernelError::Planning(format!(
+                            "the rib target body for feature {target_feature} is not in \
+                             the document; regenerate the feature it depends on first"
+                        ))
+                    })?;
+                let target_path = scratch.stage("rib-target.step", &target.step_bytes)?;
+                session.import_step(&target_path)?;
+                let target_slot = require_slot(&session, "rib target")?;
+                session.extrude(&to_session_profile(profile), *vector_mm)?;
+                let tool_slot = require_slot(&session, "rib tool")?;
+                session.boolean(
+                    geometry::occt_ffi::BooleanOp::Union,
+                    &tool_slot,
+                    Some(&target_slot),
+                )
+            }
+            PlannedOperation::WebActive {
+                target_feature,
+                profiles,
+                vector_mm,
+            } => {
+                // PART-023: a web is a rib NETWORK — each profile is extruded
+                // to the shared thickness and unioned in sequence. The first
+                // rib unions with the target; each subsequent rib unions with
+                // the PREVIOUS union result (tracked by slot).
+                if profiles.is_empty() {
+                    return Err(KernelError::Planning(
+                        "WEB_REQUIRES_PROFILES: a web needs at least one rib profile".into(),
+                    ));
+                }
+                let target = doc
+                    .bodies
+                    .iter()
+                    .find(|b| b.feature_id.as_deref() == Some(target_feature.as_str()))
+                    .ok_or_else(|| {
+                        KernelError::Planning(format!(
+                            "the web target body for feature {target_feature} is not in \
+                             the document; regenerate the feature it depends on first"
+                        ))
+                    })?;
+                let target_path = scratch.stage("web-target.step", &target.step_bytes)?;
+                session.import_step(&target_path)?;
+                let mut running_slot = require_slot(&session, "web target")?;
+                let mut result = None;
+                for profile in profiles.iter() {
+                    session.extrude(&to_session_profile(profile), *vector_mm)?;
+                    let rib_slot = require_slot(&session, "web rib")?;
+                    result = Some(session.boolean(
+                        geometry::occt_ffi::BooleanOp::Union,
+                        &rib_slot,
+                        Some(&running_slot),
+                    )?);
+                    running_slot = require_slot(&session, "web running union")?;
+                }
+                result.ok_or_else(|| {
+                    KernelError::Geometry(
+                        "the web produced no result; the session cannot continue".into(),
+                    )
+                })
             }
             PlannedOperation::BooleanActive { kind, tool_feature } => {
                 let target = require_active_body(doc, "boolean")?;
@@ -2429,6 +2575,8 @@ pub fn execute_isolated(
         | PlannedOperation::CreateWedge { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
+        | PlannedOperation::RibActive { .. }
+        | PlannedOperation::WebActive { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
@@ -2613,6 +2761,8 @@ pub fn execute_with_document(
         | PlannedOperation::CreateWedge { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
+        | PlannedOperation::RibActive { .. }
+        | PlannedOperation::WebActive { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
@@ -2707,6 +2857,8 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         | PlannedOperation::CreateWedge { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
+        | PlannedOperation::RibActive { .. }
+        | PlannedOperation::WebActive { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
@@ -2833,6 +2985,8 @@ pub fn export_step_bytes_to_path(
         | PlannedOperation::CreateWedge { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
+        | PlannedOperation::RibActive { .. }
+        | PlannedOperation::WebActive { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
@@ -2908,6 +3062,8 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         | PlannedOperation::CreateWedge { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
+        | PlannedOperation::RibActive { .. }
+        | PlannedOperation::WebActive { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }

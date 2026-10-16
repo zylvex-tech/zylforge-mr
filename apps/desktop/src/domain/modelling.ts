@@ -96,6 +96,20 @@ export type ModellingOperation =
       sections: ProfileValue[];
       ruled: boolean;
     }
+  /** PART-022: rib — extrude the profile to its thickness and union with the named target. */
+  | {
+      op: "rib_active";
+      target_feature: string;
+      profile: ProfileValue;
+      vector_mm: Point3;
+    }
+  /** PART-023: web — a rib network; each profile is extruded and unioned in sequence. */
+  | {
+      op: "web_active";
+      target_feature: string;
+      profiles: ProfileValue[];
+      vector_mm: Point3;
+    }
   /** PART-006: the wedge primitive — right-triangle prism composed from the validated extrude path. */
   | {
       op: "create_wedge";
@@ -346,6 +360,44 @@ export function validateModellingOperation(operation: ModellingOperation): strin
       }
       if (typeof operation.ruled !== "boolean") {
         problems.push("The loft-cut ruled flag must be a boolean.");
+      }
+      break;
+    }
+    case "rib_active": {
+      if (typeof operation.target_feature !== "string" || operation.target_feature.trim() === "") {
+        problems.push("A rib must name the target body feature it reinforces.");
+      }
+      problems.push(...validateProfile(operation.profile));
+      if (!isPoint3(operation.vector_mm)) {
+        problems.push("The rib thickness vector needs three finite numbers.");
+      } else {
+        const [vx, vy, vz] = operation.vector_mm;
+        const length = Math.sqrt(vx * vx + vy * vy + vz * vz);
+        if (length < 0.01) {
+          problems.push("The rib thickness vector must not be zero-length.");
+        }
+      }
+      break;
+    }
+    case "web_active": {
+      if (typeof operation.target_feature !== "string" || operation.target_feature.trim() === "") {
+        problems.push("A web must name the target body feature it reinforces.");
+      }
+      if (!Array.isArray(operation.profiles) || operation.profiles.length === 0) {
+        problems.push("A web needs at least one rib profile.");
+      } else {
+        operation.profiles.forEach((p, i) => {
+          problems.push(...validateProfile(p).map((q) => `profile ${i + 1}: ${q}`));
+        });
+      }
+      if (!isPoint3(operation.vector_mm)) {
+        problems.push("The web thickness vector needs three finite numbers.");
+      } else {
+        const [vx, vy, vz] = operation.vector_mm;
+        const length = Math.sqrt(vx * vx + vy * vy + vz * vz);
+        if (length < 0.01) {
+          problems.push("The web thickness vector must not be zero-length.");
+        }
       }
       break;
     }
@@ -867,6 +919,8 @@ export const NAME_TO_OP: Record<string, ModellingOperation["op"]> = {
   Wedge: "create_wedge",
   "Sweep Cut": "sweep_cut",
   "Loft Cut": "loft_cut",
+  Rib: "rib_active",
+  Web: "web_active",
   Hole: "hole_active",
   Shell: "shell_active",
   "Rect Pattern": "rect_pattern_active",

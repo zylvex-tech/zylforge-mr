@@ -363,6 +363,39 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
                 ruled,
             }))
         }
+        FeatureKind::RibBody => {
+            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let profile = resolve_profile_role(&feature.id, &feature.parameters, "profile")?;
+            let vx = resolve_role(model, &feature.id, &feature.parameters, "vec_x")?;
+            let vy = resolve_role(model, &feature.id, &feature.parameters, "vec_y")?;
+            let vz = resolve_role(model, &feature.id, &feature.parameters, "vec_z")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::RibActive {
+                target_feature: target.0,
+                profile,
+                vector_mm: [vx, vy, vz],
+            }))
+        }
+        FeatureKind::WebNetwork => {
+            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let mut profiles = Vec::new();
+            let mut i = 0;
+            loop {
+                let role = format!("profile_{i}");
+                match resolve_profile_role(&feature.id, &feature.parameters, &role) {
+                    Ok(profile) => profiles.push(profile),
+                    Err(_) => break,
+                }
+                i += 1;
+            }
+            let vx = resolve_role(model, &feature.id, &feature.parameters, "vec_x")?;
+            let vy = resolve_role(model, &feature.id, &feature.parameters, "vec_y")?;
+            let vz = resolve_role(model, &feature.id, &feature.parameters, "vec_z")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::WebActive {
+                target_feature: target.0,
+                profiles,
+                vector_mm: [vx, vy, vz],
+            }))
+        }
         FeatureKind::HoleBody => {
             let px = resolve_role(model, &feature.id, &feature.parameters, "pos_x")?;
             let py = resolve_role(model, &feature.id, &feature.parameters, "pos_y")?;

@@ -162,6 +162,20 @@ pub enum AuthoredParameters {
         sections: Vec<ProfileValue>,
         ruled: bool,
     },
+    /// PART-022: rib — extrude a closed profile to its thickness and union
+    /// the thin solid with the named target body.
+    Rib {
+        target_feature: String,
+        profile: ProfileValue,
+        vector_mm: [f64; 3],
+    },
+    /// PART-023: web — a rib network; each profile is extruded to the shared
+    /// thickness and unioned with the named target body in sequence.
+    Web {
+        target_feature: String,
+        profiles: Vec<ProfileValue>,
+        vector_mm: [f64; 3],
+    },
     Hole {
         position: [f64; 3],
         direction: [f64; 3],
@@ -266,6 +280,8 @@ impl AuthoredParameters {
             AuthoredParameters::Wedge { .. } => FeatureKind::WedgeBody,
             AuthoredParameters::SweepCut { .. } => FeatureKind::SweepCutPath,
             AuthoredParameters::LoftCut { .. } => FeatureKind::LoftCutSections,
+            AuthoredParameters::Rib { .. } => FeatureKind::RibBody,
+            AuthoredParameters::Web { .. } => FeatureKind::WebNetwork,
             AuthoredParameters::Hole { .. } => FeatureKind::HoleBody,
             AuthoredParameters::Shell { .. } => FeatureKind::ShellBody,
             AuthoredParameters::RectPattern { .. } => FeatureKind::RectPattern,
@@ -289,6 +305,37 @@ impl AuthoredParameters {
     fn parameters(self) -> Vec<(String, ParameterValue)> {
         let lit = |v: f64| ParameterValue::literal(v);
         match self {
+            AuthoredParameters::Rib {
+                target_feature,
+                profile,
+                vector_mm,
+            } => vec![
+                (
+                    "target".into(),
+                    ParameterValue::feature_ref(FeatureId::from_string(target_feature)),
+                ),
+                ("profile".into(), ParameterValue::profile(profile)),
+                ("vec_x".into(), lit(vector_mm[0])),
+                ("vec_y".into(), lit(vector_mm[1])),
+                ("vec_z".into(), lit(vector_mm[2])),
+            ],
+            AuthoredParameters::Web {
+                target_feature,
+                profiles,
+                vector_mm,
+            } => {
+                let mut params = vec![(
+                    "target".into(),
+                    ParameterValue::feature_ref(FeatureId::from_string(target_feature)),
+                )];
+                for (i, profile) in profiles.into_iter().enumerate() {
+                    params.push((format!("profile_{i}"), ParameterValue::profile(profile)));
+                }
+                params.push(("vec_x".into(), lit(vector_mm[0])));
+                params.push(("vec_y".into(), lit(vector_mm[1])));
+                params.push(("vec_z".into(), lit(vector_mm[2])));
+                params
+            }
             AuthoredParameters::Extrude {
                 profile,
                 vector_mm,
@@ -654,6 +701,29 @@ impl AuthoredParameters {
     /// guess presented as a fact.
     pub fn label(&self) -> String {
         match self {
+            AuthoredParameters::Rib {
+                target_feature,
+                vector_mm,
+                ..
+            } => format!(
+                "Rib on {target_feature}, thickness {} mm",
+                (vector_mm[0] * vector_mm[0]
+                    + vector_mm[1] * vector_mm[1]
+                    + vector_mm[2] * vector_mm[2])
+                .sqrt()
+            ),
+            AuthoredParameters::Web {
+                target_feature,
+                profiles,
+                vector_mm,
+            } => format!(
+                "Web of {} ribs on {target_feature}, thickness {} mm",
+                profiles.len(),
+                (vector_mm[0] * vector_mm[0]
+                    + vector_mm[1] * vector_mm[1]
+                    + vector_mm[2] * vector_mm[2])
+                .sqrt()
+            ),
             AuthoredParameters::Extrude {
                 profile,
                 vector_mm,
@@ -938,6 +1008,23 @@ pub fn author_feature(
             )));
         }
     }
+    // PART-022/023: rib and web targets follow the same rule.
+    if let AuthoredParameters::Rib { target_feature, .. } = &parameters {
+        if !model.features.iter().any(|f| &f.id.0 == target_feature) {
+            return Err(ModelError::ReferenceInvalidated(format!(
+                "rib target feature {target_feature} does not exist in this model yet; \
+                 author the target body before the rib"
+            )));
+        }
+    }
+    if let AuthoredParameters::Web { target_feature, .. } = &parameters {
+        if !model.features.iter().any(|f| &f.id.0 == target_feature) {
+            return Err(ModelError::ReferenceInvalidated(format!(
+                "web target feature {target_feature} does not exist in this model yet; \
+                 author the target body before the web"
+            )));
+        }
+    }
     // CAD-013: a mirror bound to a work plane must name one that exists AND the
     // persisted plane coordinates must BE that plane's frame — otherwise the
     // document would claim a derivation it cannot re-check.
@@ -1043,6 +1130,24 @@ pub fn author_feature(
             slot: "target".into(),
         });
     }
+    if let AuthoredParameters::Rib {
+        ref target_feature, ..
+    } = parameters
+    {
+        feature.inputs.push(FeatureInput {
+            source_feature: FeatureId::from_string(target_feature.clone()),
+            slot: "target".into(),
+        });
+    }
+    if let AuthoredParameters::Web {
+        ref target_feature, ..
+    } = parameters
+    {
+        feature.inputs.push(FeatureInput {
+            source_feature: FeatureId::from_string(target_feature.clone()),
+            slot: "target".into(),
+        });
+    }
 
     for (role, value) in parameters.parameters() {
         feature.parameters.insert(role, value);
@@ -1061,6 +1166,24 @@ pub fn author_feature(
 /// authored feature.
 pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredParameters> {
     match operation {
+        PlannedOperation::RibActive {
+            target_feature,
+            profile,
+            vector_mm,
+        } => Some(AuthoredParameters::Rib {
+            target_feature: target_feature.clone(),
+            profile: profile.clone(),
+            vector_mm: *vector_mm,
+        }),
+        PlannedOperation::WebActive {
+            target_feature,
+            profiles,
+            vector_mm,
+        } => Some(AuthoredParameters::Web {
+            target_feature: target_feature.clone(),
+            profiles: profiles.clone(),
+            vector_mm: *vector_mm,
+        }),
         PlannedOperation::ExtrudeProfile {
             profile,
             vector_mm,

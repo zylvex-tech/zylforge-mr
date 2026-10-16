@@ -573,3 +573,109 @@ fn d2_suppressing_the_target_blocks_the_sweep_and_loft_cuts() {
         "loft cut must be blocked: {blocked:?}"
     );
 }
+
+// ── Wave D2 / Vertical C: rib and web authoring contracts ───────────────────
+
+fn rib(target: &str) -> AuthoredParameters {
+    AuthoredParameters::Rib {
+        target_feature: target.into(),
+        profile: ProfileValue::Polygon {
+            points_mm: vec![
+                [10.0, 5.0, 0.0],
+                [90.0, 5.0, 0.0],
+                [90.0, 5.0, 20.0],
+                [10.0, 5.0, 20.0],
+            ],
+        },
+        vector_mm: [0.0, 5.0, 0.0],
+    }
+}
+
+fn web(target: &str) -> AuthoredParameters {
+    AuthoredParameters::Web {
+        target_feature: target.into(),
+        profiles: vec![
+            ProfileValue::Polygon {
+                points_mm: vec![
+                    [10.0, 5.0, 0.0],
+                    [90.0, 5.0, 0.0],
+                    [90.0, 5.0, 20.0],
+                    [10.0, 5.0, 20.0],
+                ],
+            },
+            ProfileValue::Polygon {
+                points_mm: vec![
+                    [10.0, 45.0, 0.0],
+                    [90.0, 45.0, 0.0],
+                    [90.0, 45.0, 20.0],
+                    [10.0, 45.0, 20.0],
+                ],
+            },
+        ],
+        vector_mm: [0.0, 5.0, 0.0],
+    }
+}
+
+#[test]
+fn d2_rib_records_its_target_and_refuses_a_dangling_one() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-rib", rib("f-target"), OriginWitness::HumanAuthored).unwrap();
+    assert_eq!(
+        model.features[1].inputs,
+        vec![crate::model::FeatureInput {
+            source_feature: crate::model::FeatureId::from_string("f-target"),
+            slot: "target".into(),
+        }]
+    );
+    let error = author_feature(
+        &mut model,
+        "f-rib2",
+        rib("f-ghost"),
+        OriginWitness::HumanAuthored,
+    )
+    .expect_err("a rib target must exist before the rib");
+    assert!(
+        error.to_string().contains("REFERENCE_INVALIDATED"),
+        "got: {error}"
+    );
+}
+
+#[test]
+fn d2_rib_regenerates_into_the_approved_operation() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-rib", rib("f-target"), OriginWitness::HumanAuthored).unwrap();
+    let plan = crate::model::regenerate::build_plan(&model).unwrap();
+    match &plan
+        .intents
+        .iter()
+        .find(|(id, _)| id.0 == "f-rib")
+        .unwrap()
+        .1
+    {
+        crate::model::ExecutionIntent::Operation(PlannedOperation::RibActive {
+            target_feature,
+            vector_mm,
+            ..
+        }) => {
+            assert_eq!(target_feature, "f-target");
+            assert_eq!(vector_mm, &[0.0, 5.0, 0.0]);
+        }
+        other => panic!("expected RibActive intent, got {other:?}"),
+    }
+}
+
+#[test]
+fn d2_web_records_profiles_and_blocks_when_the_target_is_suppressed() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-web", web("f-target"), OriginWitness::HumanAuthored).unwrap();
+    // Both profile_0 and profile_1 roles must be present.
+    assert!(model.features[1].parameters.contains_key("profile_0"));
+    assert!(model.features[1].parameters.contains_key("profile_1"));
+    model.features[0].suppressed = true;
+    let plan = crate::model::regenerate::build_plan(&model).unwrap();
+    let blocked: Vec<_> = plan.blocked.iter().map(|id| id.0.as_str()).collect();
+    assert!(blocked.contains(&"f-web"), "web must be blocked: {blocked:?}");
+}

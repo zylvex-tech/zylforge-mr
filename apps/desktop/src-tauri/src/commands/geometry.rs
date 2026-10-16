@@ -325,6 +325,51 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
+        Op::RibActive {
+            target_feature,
+            profile,
+            vector_mm,
+        } => {
+            if target_feature.trim().is_empty() {
+                return Err("RIB_TARGET_MISSING: a rib must name the target body feature".into());
+            }
+            profile.validate().map_err(|e| e.to_string())?;
+            let length_sq =
+                vector_mm[0] * vector_mm[0] + vector_mm[1] * vector_mm[1] + vector_mm[2] * vector_mm[2];
+            if !length_sq.is_finite() || length_sq < 1e-12 {
+                return Err(
+                    "RIB_DEGENERATE_THICKNESS: the rib thickness vector must be finite and non-zero"
+                        .into(),
+                );
+            }
+            Ok(())
+        }
+        Op::WebActive {
+            target_feature,
+            profiles,
+            vector_mm,
+        } => {
+            if target_feature.trim().is_empty() {
+                return Err("WEB_TARGET_MISSING: a web must name the target body feature".into());
+            }
+            if profiles.is_empty() {
+                return Err("WEB_REQUIRES_PROFILES: a web needs at least one rib profile".into());
+            }
+            for (i, profile) in profiles.iter().enumerate() {
+                profile
+                    .validate()
+                    .map_err(|e| format!("profile {}: {}", i + 1, e))?;
+            }
+            let length_sq =
+                vector_mm[0] * vector_mm[0] + vector_mm[1] * vector_mm[1] + vector_mm[2] * vector_mm[2];
+            if !length_sq.is_finite() || length_sq < 1e-12 {
+                return Err(
+                    "WEB_DEGENERATE_THICKNESS: the web thickness vector must be finite and non-zero"
+                        .into(),
+                );
+            }
+            Ok(())
+        }
         Op::CreateBox { .. } | Op::CreateCylinder { .. } | Op::TranslateActive { .. } => Ok(()),
         Op::HoleActive {
             position,

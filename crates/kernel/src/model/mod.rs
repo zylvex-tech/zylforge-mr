@@ -258,6 +258,12 @@ pub enum FeatureKind {
     /// Loft between cross-sections and subtract the tool from an explicitly
     /// referenced target body (PART-015). The loft counterpart of CutExtrude.
     LoftCutSections,
+    /// Rib (PART-022): extrude a profile to its thickness and union the thin
+    /// solid with the referenced target body.
+    RibBody,
+    /// Web (PART-023): a rib network — each profile is extruded to the shared
+    /// thickness and unioned with the referenced target body in sequence.
+    WebNetwork,
     /// Drill a cylindrical hole through or into a body. Implemented as a
     /// positioned cylinder boolean-subtracted from the active body.
     HoleBody,
@@ -330,6 +336,9 @@ impl FeatureKind {
             FeatureKind::WedgeBody => Some("extrude"),
             FeatureKind::SweepCutPath => None,
             FeatureKind::LoftCutSections => None,
+            // Ribs/webs are compound: extrude + boolean union per profile.
+            FeatureKind::RibBody => None,
+            FeatureKind::WebNetwork => None,
             FeatureKind::HoleBody => Some("hole"),
             FeatureKind::ShellBody => Some("shell"),
             FeatureKind::DraftAngle => Some("draft_angle"),

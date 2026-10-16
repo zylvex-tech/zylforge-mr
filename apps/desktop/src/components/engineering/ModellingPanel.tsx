@@ -62,6 +62,9 @@ export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = 
   { id: "create_wedge", label: "Wedge", hint: "Create a right-triangle wedge primitive (legs dx/dy, extruded dz)." },
   { id: "sweep_cut", label: "Sweep Cut", hint: "Sweep a profile along a spine and subtract it from one named body." },
   { id: "loft_cut", label: "Loft Cut", hint: "Loft between cross-sections and subtract it from one named body." },
+  // Wave D2 / Vertical C
+  { id: "rib_active", label: "Rib", hint: "Extrude a thin profile and union it with the target body (reinforcement)." },
+  { id: "web_active", label: "Web", hint: "Add a network of thin ribs to the target body." },
   // Tier 1 modelling operations
   { id: "hole_active", label: "Hole", hint: "Drill a cylindrical hole in the active body." },
   { id: "shell_active", label: "Shell", hint: "Hollow out the active body leaving walls." },
@@ -247,6 +250,13 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
   const [loftCutR1, setLoftCutR1] = useState("6");
   const [loftCutR2, setLoftCutR2] = useState("3");
   const [loftCutRuled, setLoftCutRuled] = useState(true);
+  const [ribTarget, setRibTarget] = useState("");
+  const [ribThickness, setRibThickness] = useState("5");
+  const [ribDirection, setRibDirection] = useState("0,0,1");
+  const [webTarget, setWebTarget] = useState("");
+  const [webCount, setWebCount] = useState("2");
+  const [webThickness, setWebThickness] = useState("5");
+  const [webDirection, setWebDirection] = useState("0,0,1");
 
   // Hole
   const [holeRadius, setHoleRadius] = useState("5");
@@ -524,6 +534,32 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
           target_feature: loftCutTarget,
           sections,
           ruled: loftCutRuled,
+        };
+      }
+      case "rib_active": {
+        const vector = ribDirection
+          .split(",")
+          .map(Number) as [number, number, number];
+        return {
+          op: "rib_active",
+          target_feature: ribTarget,
+          profile: rectangleProfile(30, 10),
+          vector_mm: [vector[0] * num(ribThickness), vector[1] * num(ribThickness), vector[2] * num(ribThickness)],
+        };
+      }
+      case "web_active": {
+        const vector = webDirection
+          .split(",")
+          .map(Number) as [number, number, number];
+        const count = Math.max(1, Math.floor(num(webCount)));
+        const profiles = Array.from({ length: count }, (_, i) =>
+          rectangleProfile(30 + 10 * i, 10),
+        );
+        return {
+          op: "web_active",
+          target_feature: webTarget,
+          profiles,
+          vector_mm: [vector[0] * num(webThickness), vector[1] * num(webThickness), vector[2] * num(webThickness)],
         };
       }
       case "revolve_active":
@@ -1192,6 +1228,84 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
           <p className="governance-note">
             Lofts between the circular cross-sections (interpolating intermediate radii) and
             subtracts the tool from the named target body. Sections run along +Z from z=-5.
+          </p>
+        </div>
+      )}
+
+      {kind === "rib_active" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Rib</h3>
+          <label>
+            Target feature
+            <input
+              data-testid="rib-target"
+              value={ribTarget}
+              placeholder="f-base"
+              onChange={(e) => setRibTarget(e.target.value)}
+            />
+          </label>
+          <label>
+            Thickness (mm)
+            <input
+              data-testid="rib-thickness"
+              value={ribThickness}
+              onChange={(e) => setRibThickness(e.target.value)}
+            />
+          </label>
+          <label>
+            Direction (x,y,z)
+            <input
+              data-testid="rib-direction"
+              value={ribDirection}
+              onChange={(e) => setRibDirection(e.target.value)}
+            />
+          </label>
+          <p className="governance-note">
+            Extrudes a thin profile to the rib thickness and unions it with the named target body.
+            The union is refused if the rib does not touch the target.
+          </p>
+        </div>
+      )}
+
+      {kind === "web_active" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Web</h3>
+          <label>
+            Target feature
+            <input
+              data-testid="web-target"
+              value={webTarget}
+              placeholder="f-base"
+              onChange={(e) => setWebTarget(e.target.value)}
+            />
+          </label>
+          <label>
+            Rib count
+            <input
+              data-testid="web-count"
+              value={webCount}
+              onChange={(e) => setWebCount(e.target.value)}
+            />
+          </label>
+          <label>
+            Thickness (mm)
+            <input
+              data-testid="web-thickness"
+              value={webThickness}
+              onChange={(e) => setWebThickness(e.target.value)}
+            />
+          </label>
+          <label>
+            Direction (x,y,z)
+            <input
+              data-testid="web-direction"
+              value={webDirection}
+              onChange={(e) => setWebDirection(e.target.value)}
+            />
+          </label>
+          <p className="governance-note">
+            Unions a network of thin rib profiles with the named target body, each extruded to the
+            shared thickness.
           </p>
         </div>
       )}
