@@ -759,3 +759,116 @@ fn d2_thread_regenerates_into_the_approved_operation() {
         other => panic!("expected HelicalThread intent, got {other:?}"),
     }
 }
+
+// ── Wave D2 / Vertical F: feature reorder (PART-040) ────────────────────────
+
+#[test]
+fn d2_reorder_feature_resequences_authored_indices() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-plate", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-wedge", wedge(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-thread",
+        thread("f-plate"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    // Before: plate(0), wedge(1), thread(2).
+    assert_eq!(model.features[0].authored_index, 0);
+    assert_eq!(model.features[1].authored_index, 1);
+    assert_eq!(model.features[2].authored_index, 2);
+    // Move the wedge to index 0 (before the plate).
+    model
+        .reorder_feature(&crate::model::FeatureId::from_string("f-wedge"), 0)
+        .unwrap();
+    // The vec order changed and indices were re-sequenced 0..n.
+    assert_eq!(model.features[0].id.0, "f-wedge");
+    assert_eq!(model.features[0].authored_index, 0);
+    assert_eq!(model.features[1].id.0, "f-plate");
+    assert_eq!(model.features[1].authored_index, 1);
+    assert_eq!(model.features[2].id.0, "f-thread");
+    assert_eq!(model.features[2].authored_index, 2);
+}
+
+#[test]
+fn d2_reorder_to_same_position_is_a_noop() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-plate", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-wedge", wedge(), OriginWitness::HumanAuthored).unwrap();
+    let before = model.features.iter().map(|f| f.id.0.clone()).collect::<Vec<_>>();
+    model
+        .reorder_feature(&crate::model::FeatureId::from_string("f-plate"), 0)
+        .unwrap();
+    let after = model.features.iter().map(|f| f.id.0.clone()).collect::<Vec<_>>();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn d2_reorder_refuses_out_of_range_and_unknown_feature() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-plate", plate(), OriginWitness::HumanAuthored).unwrap();
+    let err = model
+        .reorder_feature(&crate::model::FeatureId::from_string("f-plate"), 5)
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("REORDER_INDEX_OUT_OF_RANGE"),
+        "got: {err}"
+    );
+    let err = model
+        .reorder_feature(&crate::model::FeatureId::from_string("f-ghost"), 0)
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("REORDER_FEATURE_NOT_FOUND"),
+        "got: {err}"
+    );
+}
+
+#[test]
+fn d2_reordered_model_regenerates_and_build_plan_still_succeeds() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-plate", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-wedge", wedge(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-thread",
+        thread("f-plate"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    // Move the thread to position 0 (before everything else).
+    model
+        .reorder_feature(&crate::model::FeatureId::from_string("f-thread"), 0)
+        .unwrap();
+    // build_plan still succeeds — the topological sort respects the
+    // dependency edge (the thread consumes the plate), so the thread still
+    // cannot precede its target even at authored_index 0.
+    let plan = crate::model::regenerate::build_plan(&model).unwrap();
+    assert_eq!(plan.intents.len(), 3);
+    assert!(
+        plan.order.iter().position(|id| id.0 == "f-thread").unwrap()
+            > plan.order.iter().position(|id| id.0 == "f-plate").unwrap(),
+        "the dependency edge forces plate before thread regardless of reorder"
+    );
+}
+
+/// Reordering INDEPENDENT features (no dependency edges between them) changes
+/// the execution order: the topological sort's only constraint is that inputs
+/// precede dependents, so the authored_index tie-break fully determines the
+/// sequence of unrelated features.
+#[test]
+fn d2_reorder_of_independent_features_changes_execution_order() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-box", wedge(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-plate", plate(), OriginWitness::HumanAuthored).unwrap();
+    // Before reorder: box(0), plate(1) — box comes first in the order.
+    let plan_before = crate::model::regenerate::build_plan(&model).unwrap();
+    assert_eq!(plan_before.order[0].0, "f-box");
+    // Move the plate to position 0.
+    model
+        .reorder_feature(&crate::model::FeatureId::from_string("f-plate"), 0)
+        .unwrap();
+    let plan_after = crate::model::regenerate::build_plan(&model).unwrap();
+    assert_eq!(plan_after.order[0].0, "f-plate");
+    assert_eq!(plan_after.order[1].0, "f-box");
+}

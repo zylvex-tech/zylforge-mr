@@ -516,6 +516,51 @@ impl Model {
         }
     }
 
+    /// Reorder a feature to a new position in the authoring order (PART-040).
+    ///
+    /// Re-sequences every `authored_index` so the features vec reads as the
+    /// new order with the named feature at `new_index`. Dependency validity
+    /// is the CALLER's responsibility: `build_plan` re-checks it after the
+    /// reorder, and a violation blocks the moved feature (matching the
+    /// suppression-blocking semantics already tested).
+    ///
+    /// Refused when `feature_id` is unknown or `new_index` is out of range.
+    pub fn reorder_feature(
+        &mut self,
+        feature_id: &FeatureId,
+        new_index: usize,
+    ) -> Result<(), ModelError> {
+        let feature_count = self.features.len();
+        if new_index >= feature_count {
+            return Err(ModelError::V3Schema(format!(
+                "REORDER_INDEX_OUT_OF_RANGE: new_index {new_index} is out of range for \
+                 {feature_count} features"
+            )));
+        }
+        let feature = self
+            .features
+            .iter_mut()
+            .find(|f| &f.id == feature_id)
+            .ok_or_else(|| {
+                ModelError::V3Schema(format!(
+                    "REORDER_FEATURE_NOT_FOUND: no feature '{feature_id}' in this model"
+                ))
+            })?;
+        let current = feature.authored_index;
+        if current == new_index {
+            return Ok(());
+        }
+        // Remove the feature from its current vec position, then insert it at
+        // the new vec position, then re-sequence authored_index to 0..n.
+        let removed = self.features.remove(current);
+        let insert_at = new_index.min(self.features.len());
+        self.features.insert(insert_at, removed);
+        for (i, f) in self.features.iter_mut().enumerate() {
+            f.authored_index = i;
+        }
+        Ok(())
+    }
+
     /// Look up a model-level parameter by id.
     pub fn parameter(&self, id: &ParameterId) -> Option<&Parameter> {
         self.parameters.iter().find(|p| &p.id == id)
