@@ -1,255 +1,253 @@
-# ZylForge D2 Vertical E — Split Body: Revised Design Plan
+# ZylForge D2 Vertical E — Split Body: Revised Design Plan (v2)
 
-**Date:** 2026-10-19 (revised from the initial Option A map after architectural review)
-**Status:** DESIGN DOCUMENT — awaiting owner approval. No source changes.
-**Approved direction:** Option A — primary + secondary bodies with roles.
-**This revision resolves:** body identity, geometric contract, atomicity, downstream
-resolution, persistence compatibility, determinism, and lifecycle — the eight areas the
-advisor identified.
+**Date:** 2026-10-19 (second revision — addresses the advisor's four corrections)
+**Status:** DESIGN DOCUMENT — no source changes. Stop and request owner approval before implementation.
+**Approved direction:** Option A — primary + secondary bodies with roles. SplitFace (PART-029) DEFERRED.
+**Design resolution:** explicit `body_key` field (not compound FeatureId strings). Legacy feature-based references preserved.
 
 ---
 
 ## 1. Verified current architecture
 
-### 1.1 Body identity
+### 1.1 Document body identity
 
 `DocumentBody.id: String` is minted by `next_body_id()` as `"body_{count + 1}"` — a
-sequential counter. Deterministic given the same operation sequence. Bodies are stored in
-`GeometryDocument.bodies: Vec<DocumentBody>`.
+sequential counter. `DocumentBody` has NO `deny_unknown_fields`, so adding a
+`#[serde(default)]` field is backward-compatible.
 
-`DocumentBody.feature_id: Option<String>` links a body to its producing feature. Downstream
-operations resolve a target body via:
+Downstream operations resolve a target body by scanning `doc.bodies` for the first entry
+whose `feature_id` matches:
 
 ```rust
 doc.bodies.iter().find(|b| b.feature_id.as_deref() == Some(target_feature))
 ```
 
-This finds the **first** match. After a split producing two bodies with the same
-`feature_id`, the second piece would be unreachable via this lookup.
+After a split producing two bodies with the same `feature_id`, this lookup returns only
+the first match — the second piece becomes unreachable.
 
 ### 1.2 FeatureInput (dependency tracking)
 
 `Feature { inputs: Vec<FeatureInput> }` where `FeatureInput { source_feature: FeatureId,
-slot: String }`. The `derive_dependencies` function extracts edges from these, and
-`deterministic_order` runs Kahn's algorithm using `(authored_index, id)` as the tie-break.
-A feature is **blocked** when any transitive input is suppressed.
+slot: String }`. The `derive_dependencies` function extracts dependency edges from these
+inputs, and `deterministic_order` runs Kahn's topological sort using `(authored_index,
+FeatureId)` as the deterministic tie-break. A feature is **blocked** when any transitive
+input is suppressed.
 
 ### 1.3 Regeneration path (single-body assumption)
 
 `replay_modelling_operation(operation, doc) -> KernelResult<(ShapeData, Vec<u8>)>` returns
 exactly one shape + STEP bytes. The caller stamps one `DocumentBody` with
 `feature_id = Some(feature_id)` and calls `doc.set_active(body)`. This single-body return
-type is the architectural constraint.
+type is the architectural constraint that split must work within (or explicitly extend).
 
 ### 1.4 serde / schema compatibility
 
 `DocumentBody` uses `#[derive(Serialize, Deserialize)]` **without** `deny_unknown_fields` —
-adding a new `#[serde(default)]` field is backward-compatible (old JSON parses, new field
-absent = default). The `ApprovedOperation` IPC boundary **does** use `deny_unknown_fields`,
-but split does not add fields to `ApprovedOperation`.
+adding a new `#[serde(default)]` field is backward-compatible (old JSON parses with the
+new field absent = default value).
+
+`ApprovedOperation` at the IPC boundary **does** use `deny_unknown_fields`, but split does
+not add fields to `ApprovedOperation` (the split's parameters are inside
+`PlannedOperation::SplitBody`).
 
 `authored_index` is serialized in the v3 JSON (`serde_v3.rs:104`) and deserialized at
-`serde_v3.rs:484` — it survives save/reopen. A re-sequenced set of indices therefore
-persists correctly.
+`serde_v3.rs:484` — it survives save/reopen.
 
 ---
 
-## 2. The eight design decisions (resolved)
+## 2. Design corrections (addressing the advisor's four issues)
 
-### Decision 1 — Body identity: introduce `body_key`, keep `feature_id` as the group link
+### Correction 1 — Exact body resolution: no silent fallback
 
-**Problem:** both split outputs share `feature_id`; the existing `.find()` returns only the
-first, silently hiding the second.
+**Rule:** when a downstream feature provides a `body_key`, that key must resolve to
+exactly one body in the document. If it does not, return `BODY_KEY_NOT_FOUND: {key}` —
+a typed error. **Never** fall back to feature_id matching after an explicit body_key
+lookup fails. Feature_id-based resolution remains available only for features that do
+not specify a `body_key` (legacy compatibility).
 
-**Resolution:** add a deterministic `body_key: String` to `DocumentBody`. The key is
-`"{feature_id}:{role}"` — e.g. `"f-split:piece_a"`. For existing single-body features, the
-key is just the `feature_id` (role defaults to `"primary"`, not appended for brevity).
+**Ambiguity detection:** when two bodies share the same `feature_id` and a downstream
+feature uses feature_id-based resolution (no `body_key`), the resolver returns
+`AMBIGUOUS_BODY_REFERENCE { feature_id }` — the caller must disambiguate.
 
-| DocumentBody field | Role in the identity model |
-|---|---|
-| `id: String` | Worker-slot tracking (transient, unchanged) |
-| `feature_id: Option<String>` | Group link: which feature produced this body |
-| `body_key: String` | **NEW** — unique within the document, deterministic, persisted |
-| `produced_by_role: Option<String>` | **NEW** — `"primary"`, `"piece_a"`, `"piece_b"` |
+**Implementation:** `resolve_body(doc, body_key: Option<&str>, feature_id: &str)` — a
+single function that replaces the scattered `.find()` calls. Called by the replay arms
+and by downstream feature resolution.
 
-**Downstream resolution:** `FeatureInput.source_feature` is widened from `FeatureId` to a
-`BodyRef` enum:
+### Correction 2 — Legacy body-key initialization: deterministic normalization
+
+**Where:** in `replay_modelling_operation`, after loading the document from persistence
+and before any operation executes. The normalization function:
 
 ```rust
-pub enum BodyRef {
-    ByFeature(FeatureId),          // resolves to the first body with this feature_id (backward compat)
-    ByKey(String),                 // resolves to the body with this exact body_key
+fn normalize_body_keys(doc: &mut GeometryDocument) {
+    for body in &mut doc.bodies {
+        if body.body_key.is_empty() {
+            // Legacy bodies: derive from feature_id (which is unique per
+            // feature in the pre-split world), or from the body id.
+            body.body_key = body.feature_id.clone()
+                .unwrap_or_else(|| body.id.clone());
+        }
+    }
 }
 ```
 
-A downstream boolean targeting the second split piece uses `BodyRef::ByKey("f-split:piece_b")`.
-A downstream boolean targeting an ordinary feature uses `BodyRef::ByFeature(f-plate)` —
-identical to today. `derive_dependencies` extracts the `FeatureId` from either variant so the
-dependency graph is unchanged.
+This is called once when a document is loaded (in the replay/execution entry point),
+NOT on every deserialization (to keep serde clean). It is deterministic: the same
+document always produces the same body_keys. Pre-split features get their `feature_id`
+as their key (which is what the existing feature_id-based resolution already finds);
+post-split bodies from a previous session get their persisted `body_key`.
 
-**Not doing in this iteration:** persistent globally-unique body UUIDs (that is Option C
-territory). `body_key` is a document-scoped string, deterministic from the feature id + role.
+**Tests:** missing keys on legacy documents → normalized to feature_id; a document with
+explicit body_keys → preserved unchanged; a document with mixed legacy and explicit
+keys → each body's key preserved; repeated normalization is idempotent.
 
-### Decision 2 — Geometric contract
+### Correction 3 — Geometric construction
 
-**Inputs:**
-- `target_feature: String` — the feature to split.
-- `plane_origin: [f64; 3]` — a point on the splitting plane.
-- `plane_normal: [f64; 3]` — the plane normal (must be non-zero, finite).
+**Coordinate frame and plane basis:**
 
-**Algorithm:**
-1. Compute the target body's bounding box from `ShapeData.mesh.bounds_mm`.
-2. Build a tool box centred on `plane_origin`, oriented by `plane_normal`, with dimensions
-   = bounding-box extent × 3 in each axis (guaranteed to fully contain the target).
-3. Boolean-intersect: tool ∩ target = piece on the positive-normal side.
-4. Boolean-subtract: target − piece = piece on the negative-normal side.
+Given `plane_origin: [f64; 3]` and `plane_normal: [f64; 3]` (normalized to unit length):
 
-**Geometric invariants (tested):**
-- piece_a.volume + piece_b.volume ≈ target.volume (within OCCT tolerance).
-- Both pieces are watertight (OCCT boolean validity check).
-- Neither piece is the zero solid (volume > tolerance).
-- The plane does not pass tangent to the target (if it does, one piece is degenerate —
-  this is a typed refusal, not a silent pass-through).
+1. Choose the "least aligned" world axis: the axis whose absolute dot product with the
+   normal is smallest. This avoids the degenerate case where the normal is parallel to
+   the chosen axis.
+2. Compute the plane's tangent: `u = normalize(cross(normal, least_aligned_axis))`.
+3. Compute the plane's bitangent: `v = cross(normal, u)`.
+4. The tool box is centred at `plane_origin`, with:
+   - Half-extent along the normal: `target_bbox_diagonal / 2` (covers the full target
+     on both sides of the plane).
+   - Half-extent along u and v: `target_bbox_diagonal` each (the box fully contains the
+     target's projection onto the plane).
 
-**Typed failures:**
-- `SPLIT_PLANE_NONINTERSECTING`: the plane does not intersect the target (no cut possible).
-- `SPLIT_DEGENERATE_PIECE`: one piece has zero volume (tangent plane).
-- `SPLIT_PLANE_INVALID`: non-finite or zero-length normal.
-- `SPLIT_TARGET_MISSING`: the target body is not in the document.
+**Proof of coverage:** the target's bounding box has diagonal `D`. The tool box extends
+`D/2` along the normal from `plane_origin` in both directions. Any point of the target
+is at distance ≤ D/2 from `plane_origin` (because the bounding box contains the target
+and the box is centred at the plane origin). The tool box extends D/2 along the normal
+from the plane origin, so any target point within D/2 of the plane origin along the
+normal is inside the tool box. The u and v half-extents of D each also cover the
+target's lateral extent. Therefore, the tool box fully encloses the target volume.
 
-**Not doing:** multi-piece splits (three or more disconnected solids). If OCCT's cut
-produces more than two pieces, the extra pieces are recorded in an honest note but not
-tracked as separate document bodies.
+**Tangency detection:** after the intersect, check `piece_a.volume_mm3`. If it is below
+an OCCT-specific epsilon (1e-6 mm³), the plane is tangent — return
+`SPLIT_DEGENERATE_PIECE` without mutating the document.
 
-### Decision 3 — Atomic regeneration
+**Multiple disconnected solids:** OCCT's boolean cut may produce a compound if the
+target is already disconnected. The current architecture tracks one body per feature
+output. If the intersect result has `ShapeData.is_watertight == false` or the topology
+summary reports more solids than expected, return `SPLIT_AMBIGUOUS_RESULT` with the
+measured topology. The extra solids are not silently discarded.
 
-**Problem:** if the intersect succeeds but the subtract fails, the document must not contain
-a partial split.
+**Volume conservation check:** after both booleans, assert that
+`piece_a.volume + piece_b.volume` is within 1% of the original target volume. A larger
+discrepancy indicates an OCCT boolean failure — return `SPLIT_VOLUME_MISMATCH` as a
+typed error. The document is not mutated.
 
-**Resolution:** both pieces are computed inside the existing
-`replay_modelling_operation` closure, which already has the all-or-nothing pattern:
-if any step fails, the closure returns an error, the caller does NOT mutate the document,
-and the scratch directory (with the partial STEP files) is cleaned up by `Drop`.
-The document is only mutated after the closure returns `Ok`.
+### Decision 4 — Atomic replay (failure-injection proof)
 
-**Proof:** the existing `ReplayScratch::drop` implementation (line ~1746 of plan/mod.rs)
-removes the scratch directory on scope exit. The document mutation happens at
-`doc.set_active(body)` which is only reached if the closure returned `Ok(shape)`.
+The replay closure computes both pieces inside the `result` closure. The document is
+mutated only after the closure returns `Ok`. If either boolean fails, the closure
+returns `Err`, and the caller skips the `doc.set_active(body)` / `doc.bodies.push(...)`
+calls. The pre-split document state is preserved unchanged.
 
-### Decision 4 — Downstream resolution
-
-`FeatureInput` gains an optional `body_key: Option<String>` field (`#[serde(default)]`).
-When present, body resolution first filters `doc.bodies` by `body_key == body_key`, then
-falls back to `feature_id` matching (backward compat for existing documents that have no
-`body_key`). When absent, resolution is unchanged (first match by `feature_id`).
-
-This means a downstream feature can explicitly target `"f-split:piece_b"` by setting
-`body_key = "f-split:piece_b"` in its FeatureInput. Without it, the resolution would
-silently pick the first matching body — the ambiguity the advisor correctly identified.
-
-**Suppression cascade:** suppressing the split feature blocks both pieces (they share the
-same `feature_id` in `feature.inputs[]`). A downstream feature targeting `piece_b` via
-`body_key` is also blocked because the split feature is its transitive dependency. This is
-the existing cascade semantics — no change needed.
-
-### Decision 5 — Persistence
-
-- `body_key` and `produced_by_role` are `#[serde(default)]` — old documents parse
-  unchanged (fields absent = defaults).
-- The `FeatureInput.body_key` field is `#[serde(default)]` — same.
-- **Compatibility matrix tested:**
-  - Old document → new binary: parses (unknown fields ignored by serde_json's default
-    behaviour for structs without `deny_unknown_fields`).
-  - New document → new binary → save → reopen: body_key and role survive (serde
-    round-trip, tested).
-  - New document with split → save → reopen: both bodies present with their roles.
-- Older binaries reading newer documents: serde_json by default **ignores unknown fields**
-  during deserialization, so an old binary reading a document with `body_key` would drop
-  that field — the body would still load but without its role tag. This is the honest
-  limitation; it is the standard forward-compatibility trade-off.
-
-### Decision 6 — Determinism (separated into two guarantees)
-
-- **Geometric determinism:** repeated `build_plan` + replay with the same inputs produces
-  shapes whose volumes, bounding boxes, and topology counts match within OCCT tolerance.
-  Tested by comparing `ShapeData` fields across two runs.
-- **Serialization determinism:** NOT guaranteed at the byte level (OCCT STEP output
-  contains timestamps and internal entity ordering that may vary). The existing pipeline
-  serializes to STEP for persistence and re-imports for the next operation — the geometry
-  is equivalent even if the bytes differ. The fingerprint is computed from the model
-  definition (authored parameters + kinds), not from STEP bytes, so it IS deterministic.
-
-### Decision 7 — Lifecycle (undo, redo, suppression, failure)
-
-- **Undo/redo:** the existing undo stack snapshots the full document (all bodies). A split
-  undo restores the pre-split state including the single pre-split body and its STEP bytes.
-  No new undo infrastructure needed.
-- **Suppression:** suppressing the split feature removes both pieces from the plan's
-  evaluable set. Downstream features referencing either piece via `body_key` are blocked
-  (the `body_key` contains the split feature's id as a prefix, and the existing
-  `depends_on_any` transitively traces through `feature.inputs[]`).
-- **Failed regeneration:** the typed error propagates to the feature's `error` field; the
-  document retains the last successfully regenerated state.
-
-### Decision 8 — Acceptance criteria (each mapped to a test)
-
-| # | Criterion | Test |
-|---|---|---|
-| 1 | Split produces two addressable bodies | Kernel: author target + split, build_plan returns 2 bodies in doc after replay |
-| 2 | Both survive save/reopen/regeneration | Kernel: serde_v3 round-trip of the split document, build_plan succeeds |
-| 3 | Downstream targets either piece | Kernel: RibActive with `body_key` targeting `piece_b` resolves correctly |
-| 4 | Roles deterministic | Kernel: two regenerations produce the same role assignment |
-| 5 | Invalid references fail typed | Kernel: FeatureInput with nonexistent `body_key` → typed error |
-| 6 | Suppression cascade | Kernel: suppress split → downstream blocked (existing pattern) |
-| 7 | Undo restores pre-split state | Kernel: undo stack snapshot/restore |
-| 8 | Single-body features unaffected | Kernel: existing suite passes unchanged |
-| 9 | Old documents parse | Kernel: serde_v3 round-trip without `body_key` / `produced_by_role` |
-| 10 | Repeated regeneration is consistent | Kernel: build_plan twice, compare intents |
+**Failure-injection test:** create a target body, submit a split with a valid plane,
+but use a `plane_normal` that causes the intersect to produce an empty result. Verify
+that:
+- The closure returns `Err`.
+- `doc.bodies` still contains exactly the original body (no partial split artifacts).
+- `doc.active_body_id` is unchanged.
+- No new STEP bytes appear in the document.
 
 ---
 
-## 3. Implementation phases (approved-scope only)
+## 3. Revised execution algorithm
 
-### Phase 1 — Document + model types (no IPC change)
+```
+Input: target_feature (String), plane_origin (Point3), plane_normal (Vector3)
+Output: two DocumentBody entries (piece_a, piece_b), both attributed to the split feature
 
-`DocumentBody` gains `body_key` and `produced_by_role`. `FeatureInput` gains optional
-`body_key`. `PlannedOperation` gains `SplitBody`. Tests: serde round-trip, old-doc
-compatibility, kernel-only split execution.
+1. Resolve target body: find by feature_id in doc.bodies.
+   → SPLIT_TARGET_MISSING if not found.
 
-### Phase 2 — Kernel execution + validation
+2. Normalize the plane normal to unit length.
+   → SPLIT_PLANE_INVALID if non-finite or zero-length.
 
-`replay_modelling_operation` arm for SplitBody. Target validation, typed geometric
-failures. Tests: volume conservation, watertightness, typed failures, downstream
-resolution.
+3. Compute the target body's bounding-box diagonal D from ShapeData.mesh.bounds_mm.
 
-### Phase 3 — IPC + frontend
+4. Build the tool: a box centred at plane_origin, aligned to (normal, u, v),
+   with half-extents = D/2 along the normal and D each along u and v.
+   This box fully contains the target on both sides of the plane.
 
-`validate_modelling_operation` arm, ModellingPanel Split tool, domain modelling.ts type +
-validation. Tests: IPC validation, frontend integration.
+5. Import target STEP into the worker session.
 
-## 4. Files that would change
+6. Create the tool box in the worker session (create_box + transform).
 
-| File | Nature of change |
-|---|---|
-| `crates/kernel/src/plan/mod.rs` | DocumentBody fields, PlannedOperation variant, canonical bytes, replay arm, summary, facts, name |
-| `crates/kernel/src/model/mod.rs` | FeatureKind::SplitBody, FeatureInput.body_key |
-| `crates/kernel/src/model/authoring.rs` | AuthoredParameters::Split, roles, label, kind map, target validation, inputs push |
-| `crates/kernel/src/model/regenerate.rs` | Intent arm |
-| `crates/kernel/src/model/serde_v3.rs` | Kind names |
-| `crates/kernel/src/model/capability.rs` | Ops push + label |
-| `apps/desktop/src-tauri/src/commands/geometry.rs` | validate_modelling_operation arm |
-| `apps/desktop/src/domain/modelling.ts` | Type + validation + name map |
-| `apps/desktop/src/components/engineering/ModellingPanel.tsx` | Split tool UI |
+7. Boolean-intersect: tool ∩ target = piece_a (positive-normal side).
+   → SPLIT_NONINTERSECTING if the result is empty.
+
+8. Boolean-subtract: target − piece_a = piece_b (negative-normal side).
+   → SPLIT_NONINTERSECTING if the result is empty.
+
+9. Measure both pieces:
+   - volume > OCCT_EPSILON for both (else SPLIT_DEGENERATE_PIECE).
+   - volume_a + volume_b ≈ target.volume (within 1%, else SPLIT_VOLUME_MISMATCH).
+
+10. Both pieces are valid — stamp with body_keys:
+    piece_a body_key = "{target_feature}:piece_a"
+    piece_b body_key = "{target_feature}:piece_b"
+
+11. Return both shapes + STEP bytes to the caller.
+```
+
+## 4. Acceptance tests (each mapped to an automated test)
+
+| # | Criterion | Test type | Test name |
+|---|---|---|---|
+| 1 | Split produces two addressable bodies | Kernel | `d2e_split_produces_two_addressable_bodies` |
+| 2 | Both survive save/reopen/regeneration | Kernel | `d2e_split_bodies_survive_save_reopen` |
+| 3 | Downstream targets either piece | Kernel | `d2e_downstream_targets_split_piece` |
+| 4 | Roles deterministic across regeneration | Kernel | `d2e_split_roles_deterministic` |
+| 5 | Invalid references fail typed | Kernel | `d2e_invalid_body_key_refused` |
+| 6 | Suppression cascade | Kernel | `d2e_suppressing_split_blocks_downstream` |
+| 7 | Undo restores pre-split state | Kernel | `d2e_undo_restores_pre_split` |
+| 8 | Single-body features unaffected | Regression | existing suite passes |
+| 9 | Old documents parse | Kernel | `d2e_legacy_document_parses` |
+| 10 | Repeated regeneration consistent | Kernel | `d2e_split_regeneration_consistent` |
+| 11 | Volume conservation | Kernel | `d2e_split_volume_conservation` |
+| 12 | Tangent plane → degenerate refusal | Kernel | `d2e_split_tangent_plane_refused` |
+| 13 | Missing target → typed error | Kernel | `d2e_split_missing_target` |
+| 14 | Legacy body-key normalization | Kernel | `d2e_legacy_body_keys_normalized` |
+| 15 | Ambiguous feature_id reference → typed error | Kernel | `d2e_ambiguous_body_reference_detected` |
+| 16 | Atomic failure: document unchanged on boolean failure | Kernel | `d2e_split_atomic_on_failure` |
+| 17 | IPC: non-finite plane coordinates refused | IPC | `split_body_over_ipc_validates_plane` |
+| 18 | Frontend: studio tool emits correct op | Frontend | `split_body_tool_emits_correct_op` |
+
+Tests 1–10 are kernel-side (pure model + plan layer, no worker needed for the model
+tests; worker needed for the geometry-execution tests). Tests 11–16 use the replay
+closure with a real session. Tests 17–18 are IPC and frontend tests.
 
 ## 5. Unresolved decisions (for the owner)
 
-1. **SplitFace (PART-029):** defer to a follow-up after SplitBody is proven, or implement
-   together? SplitFace requires face-level topology identification (the known OCCT
-   edge-identity defect territory) and does not produce a new body — different enough from
-   SplitBody to warrant its own design pass.
-2. **`FeatureInput` widening:** adding `body_key: Option<String>` to `FeatureInput` is a
-   serde-compatible change but widens the struct for every feature. The alternative is a
-   role prefix convention on `source_feature` (e.g. `"f-split:piece_b"` as a compound
-   FeatureId), which avoids the struct change but introduces string parsing into the
-   dependency resolution. The explicit field is cleaner; the compound id avoids a schema
-   change.
+1. **Multiple disconnected solids from one cut:** OCCT's boolean may return a compound
+   of two or more solids if the target shape has internal voids or non-manifold
+   topology. The current design refuses ambiguous results (typed error), but a future
+   enhancement could track each solid as a separate body. This is an OCCT-level
+   limitation that requires a topology-count check after each boolean.
+2. **SplitFace (PART-029):** deferred. Face-level splitting requires stable face
+   identification across regeneration — the known OCCT topology-naming defect makes
+   this unreliable. Revisit after SplitBody passes runtime acceptance.
+3. **body_key format for deeply nested features:** if a feature is itself the result of
+   a split (e.g. split of a split), the body_key becomes
+   `"f-split-inner:piece_a:piece_a"`. The format is recursive but unbounded. A depth
+   limit or a rename-on-split policy may be needed for deeply nested operations.
+
+---
+
+## 6. Implementation sequence (after owner approval)
+
+1. **Kernel document + model types** — `DocumentBody.body_key` +
+   `produced_by_role`, `FeatureInput.body_key`, `FeatureKind::SplitBody`,
+   `AuthoredParameters::Split`, `PlannedOperation::SplitBody`, serde round-trip.
+2. **Kernel execution** — replay arm, normalization pass, atomic test.
+3. **IPC validation** — `validate_modelling_operation` arm.
+4. **Frontend** — ModellingPanel Split tool, domain type.
+5. **Full gate suite** — kernel, src-tauri, vitest, tsc.
+6. **Runtime observation** — installed app journey.
