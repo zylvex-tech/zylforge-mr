@@ -679,3 +679,83 @@ fn d2_web_records_profiles_and_blocks_when_the_target_is_suppressed() {
     let blocked: Vec<_> = plan.blocked.iter().map(|id| id.0.as_str()).collect();
     assert!(blocked.contains(&"f-web"), "web must be blocked: {blocked:?}");
 }
+
+
+// ── Wave D2 / Vertical D: helical thread authoring contracts ────────────────
+
+fn thread(target: &str) -> AuthoredParameters {
+    AuthoredParameters::HelicalThread {
+        target_feature: target.into(),
+        radius_mm: 12.0,
+        pitch_mm: 2.0,
+        height_mm: 20.0,
+        ridge_depth_mm: 0.6,
+    }
+}
+
+#[test]
+fn d2_thread_records_its_target_and_refuses_a_dangling_one() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-shaft", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-thread",
+        thread("f-shaft"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    assert_eq!(
+        model.features[1].inputs,
+        vec![crate::model::FeatureInput {
+            source_feature: crate::model::FeatureId::from_string("f-shaft"),
+            slot: "target".into(),
+        }]
+    );
+    let error = author_feature(
+        &mut model,
+        "f-thread2",
+        thread("f-ghost"),
+        OriginWitness::HumanAuthored,
+    )
+    .expect_err("a thread target must exist before the thread");
+    assert!(
+        error.to_string().contains("REFERENCE_INVALIDATED"),
+        "got: {error}"
+    );
+}
+
+#[test]
+fn d2_thread_regenerates_into_the_approved_operation() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-shaft", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-thread",
+        thread("f-shaft"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    let plan = crate::model::regenerate::build_plan(&model).unwrap();
+    match &plan
+        .intents
+        .iter()
+        .find(|(id, _)| id.0 == "f-thread")
+        .unwrap()
+        .1
+    {
+        crate::model::ExecutionIntent::Operation(PlannedOperation::HelicalThread {
+            target_feature,
+            radius_mm,
+            pitch_mm,
+            height_mm,
+            ridge_depth_mm,
+        }) => {
+            assert_eq!(target_feature, "f-shaft");
+            assert_eq!(
+                (*radius_mm, *pitch_mm, *height_mm, *ridge_depth_mm),
+                (12.0, 2.0, 20.0, 0.6)
+            );
+        }
+        other => panic!("expected HelicalThread intent, got {other:?}"),
+    }
+}

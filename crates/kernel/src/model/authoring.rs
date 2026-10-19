@@ -176,6 +176,17 @@ pub enum AuthoredParameters {
         profiles: Vec<ProfileValue>,
         vector_mm: [f64; 3],
     },
+    /// PART-017: helical thread RIDGE representation — a triangular profile
+    /// swept along a polyline approximation of a helix and unioned with the
+    /// named target body. Real swept geometry; not a manufactured-thread
+    /// profile (no flank angles/tolerances/classes).
+    HelicalThread {
+        target_feature: String,
+        radius_mm: f64,
+        pitch_mm: f64,
+        height_mm: f64,
+        ridge_depth_mm: f64,
+    },
     Hole {
         position: [f64; 3],
         direction: [f64; 3],
@@ -282,6 +293,7 @@ impl AuthoredParameters {
             AuthoredParameters::LoftCut { .. } => FeatureKind::LoftCutSections,
             AuthoredParameters::Rib { .. } => FeatureKind::RibBody,
             AuthoredParameters::Web { .. } => FeatureKind::WebNetwork,
+            AuthoredParameters::HelicalThread { .. } => FeatureKind::HelicalThreadRidge,
             AuthoredParameters::Hole { .. } => FeatureKind::HoleBody,
             AuthoredParameters::Shell { .. } => FeatureKind::ShellBody,
             AuthoredParameters::RectPattern { .. } => FeatureKind::RectPattern,
@@ -336,6 +348,22 @@ impl AuthoredParameters {
                 params.push(("vec_z".into(), lit(vector_mm[2])));
                 params
             }
+            AuthoredParameters::HelicalThread {
+                target_feature,
+                radius_mm,
+                pitch_mm,
+                height_mm,
+                ridge_depth_mm,
+            } => vec![
+                (
+                    "target".into(),
+                    ParameterValue::feature_ref(FeatureId::from_string(target_feature)),
+                ),
+                ("radius_mm".into(), lit(radius_mm)),
+                ("pitch_mm".into(), lit(pitch_mm)),
+                ("height_mm".into(), lit(height_mm)),
+                ("ridge_depth_mm".into(), lit(ridge_depth_mm)),
+            ],
             AuthoredParameters::Extrude {
                 profile,
                 vector_mm,
@@ -724,6 +752,15 @@ impl AuthoredParameters {
                     + vector_mm[2] * vector_mm[2])
                 .sqrt()
             ),
+            AuthoredParameters::HelicalThread {
+                target_feature,
+                radius_mm,
+                pitch_mm,
+                height_mm,
+                ..
+            } => format!(
+                "Helical thread on {target_feature}: R{radius_mm} P{pitch_mm} L{height_mm} mm"
+            ),
             AuthoredParameters::Extrude {
                 profile,
                 vector_mm,
@@ -1025,6 +1062,15 @@ pub fn author_feature(
             )));
         }
     }
+    // PART-017: the thread target follows the same rule.
+    if let AuthoredParameters::HelicalThread { target_feature, .. } = &parameters {
+        if !model.features.iter().any(|f| &f.id.0 == target_feature) {
+            return Err(ModelError::ReferenceInvalidated(format!(
+                "thread target feature {target_feature} does not exist in this model yet; \
+                 author the target body before the thread"
+            )));
+        }
+    }
     // CAD-013: a mirror bound to a work plane must name one that exists AND the
     // persisted plane coordinates must BE that plane's frame — otherwise the
     // document would claim a derivation it cannot re-check.
@@ -1148,6 +1194,15 @@ pub fn author_feature(
             slot: "target".into(),
         });
     }
+    if let AuthoredParameters::HelicalThread {
+        ref target_feature, ..
+    } = parameters
+    {
+        feature.inputs.push(FeatureInput {
+            source_feature: FeatureId::from_string(target_feature.clone()),
+            slot: "target".into(),
+        });
+    }
 
     for (role, value) in parameters.parameters() {
         feature.parameters.insert(role, value);
@@ -1166,6 +1221,19 @@ pub fn author_feature(
 /// authored feature.
 pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredParameters> {
     match operation {
+        PlannedOperation::HelicalThread {
+            target_feature,
+            radius_mm,
+            pitch_mm,
+            height_mm,
+            ridge_depth_mm,
+        } => Some(AuthoredParameters::HelicalThread {
+            target_feature: target_feature.clone(),
+            radius_mm: *radius_mm,
+            pitch_mm: *pitch_mm,
+            height_mm: *height_mm,
+            ridge_depth_mm: *ridge_depth_mm,
+        }),
         PlannedOperation::RibActive {
             target_feature,
             profile,

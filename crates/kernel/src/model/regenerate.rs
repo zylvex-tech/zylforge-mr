@@ -396,6 +396,20 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
                 vector_mm: [vx, vy, vz],
             }))
         }
+        FeatureKind::HelicalThreadRidge => {
+            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let radius = resolve_role(model, &feature.id, &feature.parameters, "radius_mm")?;
+            let pitch = resolve_role(model, &feature.id, &feature.parameters, "pitch_mm")?;
+            let height = resolve_role(model, &feature.id, &feature.parameters, "height_mm")?;
+            let depth = resolve_role(model, &feature.id, &feature.parameters, "ridge_depth_mm")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::HelicalThread {
+                target_feature: target.0,
+                radius_mm: radius,
+                pitch_mm: pitch,
+                height_mm: height,
+                ridge_depth_mm: depth,
+            }))
+        }
         FeatureKind::HoleBody => {
             let px = resolve_role(model, &feature.id, &feature.parameters, "pos_x")?;
             let py = resolve_role(model, &feature.id, &feature.parameters, "pos_y")?;

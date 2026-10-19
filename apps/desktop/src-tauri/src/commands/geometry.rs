@@ -370,6 +370,37 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
+        Op::HelicalThread {
+            target_feature,
+            radius_mm,
+            pitch_mm,
+            height_mm,
+            ridge_depth_mm,
+        } => {
+            if target_feature.trim().is_empty() {
+                return Err(
+                    "THREAD_TARGET_MISSING: a thread must name the target body feature".into(),
+                );
+            }
+            for (name, v) in [
+                ("radius", *radius_mm),
+                ("pitch", *pitch_mm),
+                ("height", *height_mm),
+            ] {
+                if !v.is_finite() || v <= 0.0 {
+                    return Err(format!(
+                        "THREAD_INVALID_{name}: the thread {name} must be a positive finite number"
+                    ));
+                }
+            }
+            if !ridge_depth_mm.is_finite() || *ridge_depth_mm < 0.0 {
+                return Err(
+                    "THREAD_INVALID_RIDGE: the ridge depth must be a non-negative finite number"
+                        .into(),
+                );
+            }
+            Ok(())
+        }
         Op::CreateBox { .. } | Op::CreateCylinder { .. } | Op::TranslateActive { .. } => Ok(()),
         Op::HoleActive {
             position,

@@ -149,6 +149,17 @@ pub enum PlannedOperation {
         profiles: Vec<crate::model::ProfileValue>,
         vector_mm: [f64; 3],
     },
+    /// Helical thread RIDGE (PART-017): a triangular profile swept along a
+    /// polyline approximation of a helix (12 points/revolution) and unioned
+    /// with the target. A REPRESENTATION - real swept geometry, not a
+    /// manufactured-thread profile.
+    HelicalThread {
+        target_feature: String,
+        radius_mm: f64,
+        pitch_mm: f64,
+        height_mm: f64,
+        ridge_depth_mm: f64,
+    },
     /// Drill a cylindrical hole into the active body. Compound: creates a
     /// cylinder, places it at `position` oriented along `direction`, then
     /// boolean-subtracts. `through_all` ignores `depth_mm` and derives the tool
@@ -381,6 +392,19 @@ impl PlannedOperation {
         let mut bytes = Vec::with_capacity(32);
         bytes.extend_from_slice(b"zylforge.geometry.v1\0");
         match self {
+            PlannedOperation::HelicalThread {
+                target_feature,
+                radius_mm,
+                pitch_mm,
+                height_mm,
+                ridge_depth_mm,
+            } => {
+                bytes.push(37);
+                append_len_prefixed(&mut bytes, target_feature.as_bytes());
+                for v in [*radius_mm, *pitch_mm, *height_mm, *ridge_depth_mm] {
+                    append_f64(&mut bytes, v);
+                }
+            }
             PlannedOperation::CreateBox {
                 dx_mm,
                 dy_mm,
@@ -760,6 +784,19 @@ impl PlannedOperation {
     /// deterministic-verification concerns).
     pub fn summary(&self) -> String {
         match self {
+            PlannedOperation::HelicalThread {
+                target_feature,
+                radius_mm,
+                pitch_mm,
+                height_mm,
+                ridge_depth_mm,
+            } => format!(
+                "Cut a helical thread representation on target feature {target_feature}: \n                 radius {} mm, pitch {} mm, length {} mm, ridge depth {} mm. The kernel \n                 will measure the real result on execution.",
+                trim(*radius_mm),
+                trim(*pitch_mm),
+                trim(*height_mm),
+                trim(*ridge_depth_mm),
+            ),
             PlannedOperation::CreateBox {
                 dx_mm,
                 dy_mm,
@@ -1714,6 +1751,7 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
         // Sweep/loft cuts are body-dependent (target-named) the same way.
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
+        | PlannedOperation::HelicalThread { .. }
         // Ribs and webs depend on the target body they reinforce (union).
         | PlannedOperation::RibActive { .. }
         | PlannedOperation::WebActive { .. }
@@ -1763,6 +1801,7 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
         PlannedOperation::RevolveActive { .. } => "RevolveActive",
         PlannedOperation::RevolveCut { .. } => "RevolveCut",
         PlannedOperation::RibActive { .. } => "RibActive",
+        PlannedOperation::HelicalThread { .. } => "HelicalThread",
         PlannedOperation::WebActive { .. } => "WebActive",
         PlannedOperation::CreateBox { .. } => "CreateBox",
         PlannedOperation::CreateCylinder { .. } => "CreateCylinder",
@@ -2005,6 +2044,78 @@ fn replay_modelling_operation(
                         "the web produced no result; the session cannot continue".into(),
                     )
                 })
+            }
+            PlannedOperation::HelicalThread {
+                target_feature,
+                radius_mm,
+                pitch_mm,
+                height_mm,
+                ridge_depth_mm,
+            } => {
+                // PART-017: a helical thread RIDGE — a triangular profile
+                // swept along a polyline approximation of a helix (12 points
+                // per revolution), then unioned with the target body. The
+                // ridge is a REPRESENTATION: real swept geometry, but not a
+                // manufactured-thread profile (no flank angles, tolerances or
+                // thread classes — recorded in the registry row).
+                if *height_mm <= 0.0
+                    || *pitch_mm <= 0.0
+                    || *radius_mm <= 0.0
+                    || *ridge_depth_mm < 0.0
+                {
+                    return Err(KernelError::Planning(
+                        "THREAD_INVALID_PARAMETERS: radius/pitch/height must be positive and \
+                         ridge depth non-negative"
+                            .into(),
+                    ));
+                }
+                let target = doc
+                    .bodies
+                    .iter()
+                    .find(|b| b.feature_id.as_deref() == Some(target_feature.as_str()))
+                    .ok_or_else(|| {
+                        KernelError::Planning(format!(
+                            "the thread target body for feature {target_feature} is not in \
+                             the document; regenerate the feature it depends on first"
+                        ))
+                    })?;
+                let target_path = scratch.stage("thread-target.step", &target.step_bytes)?;
+                session.import_step(&target_path)?;
+                let target_slot = require_slot(&session, "thread target")?;
+                // Helical polyline: 12 points per revolution, climbing pitch/12 per point.
+                const POINTS_PER_REV: usize = 12;
+                let total_turns = (height_mm / pitch_mm).ceil() as usize;
+                let mut spine = Vec::with_capacity(total_turns * POINTS_PER_REV + 1);
+                let steps = total_turns * POINTS_PER_REV;
+                for i in 0..=steps {
+                    let t = i as f64 / POINTS_PER_REV as f64;
+                    let angle = t * std::f64::consts::TAU;
+                    let z = (i as f64 / POINTS_PER_REV as f64) * pitch_mm;
+                    if z > *height_mm {
+                        break;
+                    }
+                    spine.push([
+                        radius_mm * angle.cos(),
+                        radius_mm * angle.sin(),
+                        z,
+                    ]);
+                }
+                // Triangular ridge profile at the spine start, in the XY plane
+                // facing outward: apex at radius+depth, base straddling the radius.
+                let ridge = crate::model::ProfileValue::Polygon {
+                    points_mm: vec![
+                        [*radius_mm - ridge_depth_mm / 2.0, 0.0, 0.0],
+                        [*radius_mm + ridge_depth_mm / 2.0, 0.0, 0.0],
+                        [*radius_mm, 0.0, *ridge_depth_mm],
+                    ],
+                };
+                session.sweep(&to_session_profile(&ridge), &spine)?;
+                let tool_slot = require_slot(&session, "thread ridge")?;
+                session.boolean(
+                    geometry::occt_ffi::BooleanOp::Union,
+                    &tool_slot,
+                    Some(&target_slot),
+                )
             }
             PlannedOperation::BooleanActive { kind, tool_feature } => {
                 let target = require_active_body(doc, "boolean")?;
@@ -2577,6 +2688,7 @@ pub fn execute_isolated(
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
         | PlannedOperation::WebActive { .. }
+        | PlannedOperation::HelicalThread { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
@@ -2763,6 +2875,7 @@ pub fn execute_with_document(
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
         | PlannedOperation::WebActive { .. }
+        | PlannedOperation::HelicalThread { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
@@ -2859,6 +2972,7 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
         | PlannedOperation::WebActive { .. }
+        | PlannedOperation::HelicalThread { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
@@ -2987,6 +3101,7 @@ pub fn export_step_bytes_to_path(
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
         | PlannedOperation::WebActive { .. }
+        | PlannedOperation::HelicalThread { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }
@@ -3064,6 +3179,7 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
         | PlannedOperation::WebActive { .. }
+        | PlannedOperation::HelicalThread { .. }
         | PlannedOperation::BooleanActive { .. }
         | PlannedOperation::CutExtrude { .. }
         | PlannedOperation::FilletActive { .. }

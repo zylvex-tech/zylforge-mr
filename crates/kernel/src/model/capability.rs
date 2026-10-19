@@ -55,6 +55,8 @@ pub fn available_operations(model: &Model) -> Vec<FeatureKind> {
         // PART-022/023: ribs and webs reinforce a target feature by union.
         ops.push(FeatureKind::RibBody);
         ops.push(FeatureKind::WebNetwork);
+        // PART-017: the helical thread ridge is a representation feature.
+        ops.push(FeatureKind::HelicalThreadRidge);
         ops.push(FeatureKind::FilletEdges);
         ops.push(FeatureKind::ChamferEdges);
         ops.push(FeatureKind::HoleBody);
@@ -94,6 +96,7 @@ pub fn operation_name(kind: &FeatureKind) -> &'static str {
         FeatureKind::LoftCutSections => "Loft Cut",
         FeatureKind::RibBody => "Rib",
         FeatureKind::WebNetwork => "Web",
+        FeatureKind::HelicalThreadRidge => "Helical Thread",
         FeatureKind::FilletEdges => "Fillet",
         FeatureKind::ChamferEdges => "Chamfer",
         FeatureKind::LoftSections => "Loft",

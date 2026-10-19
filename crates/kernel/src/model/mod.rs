@@ -258,6 +258,10 @@ pub enum FeatureKind {
     /// Loft between cross-sections and subtract the tool from an explicitly
     /// referenced target body (PART-015). The loft counterpart of CutExtrude.
     LoftCutSections,
+    /// Helical thread RIDGE (PART-017): a triangular profile swept along a
+    /// polyline approximation of a helix and unioned with the referenced
+    /// target body. A representation, not a manufactured thread.
+    HelicalThreadRidge,
     /// Rib (PART-022): extrude a profile to its thickness and union the thin
     /// solid with the referenced target body.
     RibBody,
@@ -336,6 +340,8 @@ impl FeatureKind {
             FeatureKind::WedgeBody => Some("extrude"),
             FeatureKind::SweepCutPath => None,
             FeatureKind::LoftCutSections => None,
+            // The thread ridge is compound: helical sweep + union.
+            FeatureKind::HelicalThreadRidge => None,
             // Ribs/webs are compound: extrude + boolean union per profile.
             FeatureKind::RibBody => None,
             FeatureKind::WebNetwork => None,

@@ -65,6 +65,7 @@ export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = 
   // Wave D2 / Vertical C
   { id: "rib_active", label: "Rib", hint: "Extrude a thin profile and union it with the target body (reinforcement)." },
   { id: "web_active", label: "Web", hint: "Add a network of thin ribs to the target body." },
+  { id: "helical_thread", label: "Thread", hint: "Add a helical thread ridge representation to a cylindrical body." },
   // Tier 1 modelling operations
   { id: "hole_active", label: "Hole", hint: "Drill a cylindrical hole in the active body." },
   { id: "shell_active", label: "Shell", hint: "Hollow out the active body leaving walls." },
@@ -253,6 +254,11 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
   const [ribTarget, setRibTarget] = useState("");
   const [ribThickness, setRibThickness] = useState("5");
   const [ribDirection, setRibDirection] = useState("0,0,1");
+  const [threadTarget, setThreadTarget] = useState("");
+  const [threadRadius, setThreadRadius] = useState("12");
+  const [threadPitch, setThreadPitch] = useState("2");
+  const [threadHeight, setThreadHeight] = useState("20");
+  const [threadRidge, setThreadRidge] = useState("0.6");
   const [webTarget, setWebTarget] = useState("");
   const [webCount, setWebCount] = useState("2");
   const [webThickness, setWebThickness] = useState("5");
@@ -547,6 +553,15 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
           vector_mm: [vector[0] * num(ribThickness), vector[1] * num(ribThickness), vector[2] * num(ribThickness)],
         };
       }
+      case "helical_thread":
+        return {
+          op: "helical_thread",
+          target_feature: threadTarget,
+          radius_mm: num(threadRadius),
+          pitch_mm: num(threadPitch),
+          height_mm: num(threadHeight),
+          ridge_depth_mm: num(threadRidge),
+        };
       case "web_active": {
         const vector = webDirection
           .split(",")
@@ -1263,6 +1278,58 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
           <p className="governance-note">
             Extrudes a thin profile to the rib thickness and unions it with the named target body.
             The union is refused if the rib does not touch the target.
+          </p>
+        </div>
+      )}
+
+      {kind === "helical_thread" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Helical Thread</h3>
+          <label>
+            Target feature
+            <input
+              data-testid="thread-target"
+              value={threadTarget}
+              placeholder="f-shaft"
+              onChange={(e) => setThreadTarget(e.target.value)}
+            />
+          </label>
+          <label>
+            Radius (mm)
+            <input
+              data-testid="thread-radius"
+              value={threadRadius}
+              onChange={(e) => setThreadRadius(e.target.value)}
+            />
+          </label>
+          <label>
+            Pitch (mm)
+            <input
+              data-testid="thread-pitch"
+              value={threadPitch}
+              onChange={(e) => setThreadPitch(e.target.value)}
+            />
+          </label>
+          <label>
+            Threaded length (mm)
+            <input
+              data-testid="thread-height"
+              value={threadHeight}
+              onChange={(e) => setThreadHeight(e.target.value)}
+            />
+          </label>
+          <label>
+            Ridge depth (mm)
+            <input
+              data-testid="thread-ridge"
+              value={threadRidge}
+              onChange={(e) => setThreadRidge(e.target.value)}
+            />
+          </label>
+          <p className="governance-note">
+            Sweeps a triangular ridge along a helical path (12 points per revolution) and unions
+            it with the named cylindrical body. This is a thread REPRESENTATION: real swept
+            geometry, not a manufactured-thread profile.
           </p>
         </div>
       )}

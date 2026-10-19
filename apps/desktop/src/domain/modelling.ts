@@ -110,6 +110,15 @@ export type ModellingOperation =
       profiles: ProfileValue[];
       vector_mm: Point3;
     }
+  /** PART-017: helical thread RIDGE representation unioned with the named target. */
+  | {
+      op: "helical_thread";
+      target_feature: string;
+      radius_mm: number;
+      pitch_mm: number;
+      height_mm: number;
+      ridge_depth_mm: number;
+    }
   /** PART-006: the wedge primitive — right-triangle prism composed from the validated extrude path. */
   | {
       op: "create_wedge";
@@ -360,6 +369,24 @@ export function validateModellingOperation(operation: ModellingOperation): strin
       }
       if (typeof operation.ruled !== "boolean") {
         problems.push("The loft-cut ruled flag must be a boolean.");
+      }
+      break;
+    }
+    case "helical_thread": {
+      if (typeof operation.target_feature !== "string" || operation.target_feature.trim() === "") {
+        problems.push("A thread must name the target body feature it reinforces.");
+      }
+      for (const [name, value] of [
+        ["radius", operation.radius_mm],
+        ["pitch", operation.pitch_mm],
+        ["height", operation.height_mm],
+      ] as const) {
+        if (!isFiniteNumber(value) || value <= 0) {
+          problems.push(`The thread ${name} must be a positive finite number.`);
+        }
+      }
+      if (!isFiniteNumber(operation.ridge_depth_mm) || operation.ridge_depth_mm < 0) {
+        problems.push("The thread ridge depth must be a non-negative finite number.");
       }
       break;
     }
@@ -920,6 +947,7 @@ export const NAME_TO_OP: Record<string, ModellingOperation["op"]> = {
   "Sweep Cut": "sweep_cut",
   "Loft Cut": "loft_cut",
   Rib: "rib_active",
+  Thread: "helical_thread",
   Web: "web_active",
   Hole: "hole_active",
   Shell: "shell_active",
