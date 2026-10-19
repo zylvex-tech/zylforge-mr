@@ -192,6 +192,7 @@ fn sample_model() -> Model {
     f2.inputs.push(crate::model::FeatureInput {
         source_feature: fid("f1"),
         slot: "body".into(),
+            body_key: None,
     });
 
     // f3: cylinder, depends on f2.
@@ -204,6 +205,7 @@ fn sample_model() -> Model {
     f3.inputs.push(crate::model::FeatureInput {
         source_feature: fid("f2"),
         slot: "body".into(),
+            body_key: None,
     });
 
     // f4: translate, depends on f3.
@@ -217,6 +219,7 @@ fn sample_model() -> Model {
     f4.inputs.push(crate::model::FeatureInput {
         source_feature: fid("f3"),
         slot: "body".into(),
+            body_key: None,
     });
 
     model.features.push(f1);
@@ -323,12 +326,14 @@ fn f1_dependency_cycle_detected() {
     a.inputs.push(crate::model::FeatureInput {
         source_feature: fid("b"),
         slot: "x".into(),
+            body_key: None,
     });
     let mut b = Feature::new(fid("b"), FeatureKind::PrimitiveBox);
     b.authored_index = 1;
     b.inputs.push(crate::model::FeatureInput {
         source_feature: fid("a"),
         slot: "x".into(),
+            body_key: None,
     });
     model.features.push(a);
     model.features.push(b);
@@ -732,6 +737,7 @@ fn regeneration_v3_box_translate_preserves_geometry() {
     tx.inputs.push(crate::model::FeatureInput {
         source_feature: fid("f-box"),
         slot: "body".into(),
+            body_key: None,
     });
 
     model.features = vec![box_f, tx];

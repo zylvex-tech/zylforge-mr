@@ -426,6 +426,11 @@ pub struct FeatureError {
 pub struct FeatureInput {
     pub source_feature: FeatureId,
     pub slot: String,
+    /// PART-028 prep: explicit body-key for multi-body features. When set, the
+    /// downstream feature targets the body with this exact key (e.g. a specific
+    /// split piece). When absent, resolution falls back to feature_id matching.
+    #[serde(default)]
+    pub body_key: Option<String>,
 }
 
 /// Provenance of a feature (origin + timestamp). Excluded from the model

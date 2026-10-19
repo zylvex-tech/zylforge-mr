@@ -225,6 +225,7 @@ mod tests {
         input_child.inputs.push(FeatureInput {
             source_feature: fid("f-base"),
             slot: "profile".into(),
+            body_key: None,
         });
         let mut param_child = feature("f-param-child", 2);
         param_child.parameters.insert(
@@ -274,6 +275,7 @@ mod tests {
         selfy.inputs.push(FeatureInput {
             source_feature: fid("f-selfy"),
             slot: "profile".into(),
+            body_key: None,
         });
         selfy.source_refs.push(EntityRef::generated(
             fid("f-selfy"),
@@ -286,10 +288,12 @@ mod tests {
         twice.inputs.push(FeatureInput {
             source_feature: fid("f-base"),
             slot: "profile".into(),
+            body_key: None,
         });
         twice.inputs.push(FeatureInput {
             source_feature: fid("f-base"),
             slot: "tool".into(),
+            body_key: None,
         });
 
         let m = model_with(vec![feature("f-base", 2), selfy, twice]);
@@ -322,6 +326,7 @@ mod tests {
         by_input.inputs.push(FeatureInput {
             source_feature: fid("f-ghost"),
             slot: "profile".into(),
+            body_key: None,
         });
         let mut by_param = feature("f-by-param", 0);
         by_param.parameters.insert(
@@ -360,11 +365,13 @@ mod tests {
         b.inputs.push(FeatureInput {
             source_feature: fid("f-a"),
             slot: "profile".into(),
+            body_key: None,
         });
         let mut c = feature("f-c", 2);
         c.inputs.push(FeatureInput {
             source_feature: fid("f-b"),
             slot: "profile".into(),
+            body_key: None,
         });
         // Independent features with authored indices interleaved between the
         // chain members: they must slot in by authored index.
@@ -396,11 +403,13 @@ mod tests {
         x.inputs.push(FeatureInput {
             source_feature: fid("f-y"),
             slot: "profile".into(),
+            body_key: None,
         });
         let mut y = feature("f-y", 1);
         y.inputs.push(FeatureInput {
             source_feature: fid("f-x"),
             slot: "profile".into(),
+            body_key: None,
         });
         let m = model_with(vec![x, y, feature("f-ok", 2)]);
 
@@ -424,11 +433,13 @@ mod tests {
         b.inputs.push(FeatureInput {
             source_feature: fid("f-a"),
             slot: "profile".into(),
+            body_key: None,
         });
         let mut c = feature("f-c", 2);
         c.inputs.push(FeatureInput {
             source_feature: fid("f-b"),
             slot: "profile".into(),
+            body_key: None,
         });
         let m = model_with(vec![feature("f-a", 0), b, c, feature("f-z", 3)]);
 

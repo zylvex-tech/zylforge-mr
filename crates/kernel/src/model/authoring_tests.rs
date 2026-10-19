@@ -30,6 +30,7 @@ fn definition_integrity_authoring_records_the_explicit_boolean_tool_input() {
         vec![crate::model::FeatureInput {
             source_feature: crate::model::FeatureId::from_string("tool"),
             slot: "tool".into(),
+            body_key: None,
         }]
     );
     model.features[0].suppressed = true;
@@ -88,6 +89,7 @@ fn revolve_cut_records_its_target_as_an_explicit_input_dependency() {
         vec![crate::model::FeatureInput {
             source_feature: crate::model::FeatureId::from_string("f-target"),
             slot: "target".into(),
+            body_key: None,
         }]
     );
     model.features[0].suppressed = true;
@@ -453,6 +455,7 @@ fn d2_sweep_cut_records_its_target_and_refuses_a_dangling_one() {
         vec![crate::model::FeatureInput {
             source_feature: crate::model::FeatureId::from_string("f-target"),
             slot: "target".into(),
+            body_key: None,
         }]
     );
     // A dangling target is refused at authoring, like every other cut.
@@ -626,6 +629,7 @@ fn d2_rib_records_its_target_and_refuses_a_dangling_one() {
         vec![crate::model::FeatureInput {
             source_feature: crate::model::FeatureId::from_string("f-target"),
             slot: "target".into(),
+            body_key: None,
         }]
     );
     let error = author_feature(
@@ -709,6 +713,7 @@ fn d2_thread_records_its_target_and_refuses_a_dangling_one() {
         vec![crate::model::FeatureInput {
             source_feature: crate::model::FeatureId::from_string("f-shaft"),
             slot: "target".into(),
+            body_key: None,
         }]
     );
     let error = author_feature(

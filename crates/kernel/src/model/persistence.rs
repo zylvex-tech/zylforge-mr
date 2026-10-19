@@ -298,6 +298,7 @@ mod tests {
         tx.inputs.push(crate::model::FeatureInput {
             source_feature: FeatureId::from_string("f-box"),
             slot: "body".into(),
+            body_key: None,
         });
 
         model.features = vec![box_f, tx];
@@ -593,6 +594,7 @@ mod tests {
         tx_b.inputs.push(crate::model::FeatureInput {
             source_feature: FeatureId::from_string("f-box"),
             slot: "body".into(),
+            body_key: None,
         });
         model_b.features = vec![box_b, tx_b];
 

@@ -1138,6 +1138,7 @@ pub fn author_feature(
         feature.inputs.push(FeatureInput {
             source_feature: FeatureId::from_string(tool_feature.clone()),
             slot: "tool".into(),
+            body_key: None,
         });
     }
     if let AuthoredParameters::CutExtrude {
@@ -1147,6 +1148,7 @@ pub fn author_feature(
         feature.inputs.push(FeatureInput {
             source_feature: FeatureId::from_string(target_feature.clone()),
             slot: "target".into(),
+            body_key: None,
         });
     }
     if let AuthoredParameters::RevolveCut {
@@ -1156,6 +1158,7 @@ pub fn author_feature(
         feature.inputs.push(FeatureInput {
             source_feature: FeatureId::from_string(target_feature.clone()),
             slot: "target".into(),
+            body_key: None,
         });
     }
     if let AuthoredParameters::SweepCut {
@@ -1165,6 +1168,7 @@ pub fn author_feature(
         feature.inputs.push(FeatureInput {
             source_feature: FeatureId::from_string(target_feature.clone()),
             slot: "target".into(),
+            body_key: None,
         });
     }
     if let AuthoredParameters::LoftCut {
@@ -1174,6 +1178,7 @@ pub fn author_feature(
         feature.inputs.push(FeatureInput {
             source_feature: FeatureId::from_string(target_feature.clone()),
             slot: "target".into(),
+            body_key: None,
         });
     }
     if let AuthoredParameters::Rib {
@@ -1183,6 +1188,7 @@ pub fn author_feature(
         feature.inputs.push(FeatureInput {
             source_feature: FeatureId::from_string(target_feature.clone()),
             slot: "target".into(),
+            body_key: None,
         });
     }
     if let AuthoredParameters::Web {
@@ -1192,6 +1198,7 @@ pub fn author_feature(
         feature.inputs.push(FeatureInput {
             source_feature: FeatureId::from_string(target_feature.clone()),
             slot: "target".into(),
+            body_key: None,
         });
     }
     if let AuthoredParameters::HelicalThread {
@@ -1201,6 +1208,7 @@ pub fn author_feature(
         feature.inputs.push(FeatureInput {
             source_feature: FeatureId::from_string(target_feature.clone()),
             slot: "target".into(),
+            body_key: None,
         });
     }
 

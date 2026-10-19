@@ -464,6 +464,7 @@ fn feature_from_value(v: &Value) -> ModelResult<Feature> {
             feature.inputs.push(crate::model::FeatureInput {
                 source_feature: FeatureId::from_string(source),
                 slot,
+                body_key: None,
             });
         }
     }
