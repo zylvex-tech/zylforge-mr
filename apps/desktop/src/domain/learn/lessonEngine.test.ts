@@ -236,6 +236,53 @@ describe("lessonEngine — state machine over the first lesson", () => {
     expect(state.completed).toBe(true);
   });
 
+  it("PAUSE blocks submissions; RESUME restores the awaiting phase", () => {
+    let state = walkTo("pick-tool");
+    state = transitionLesson(state, firstLesson, { type: "PAUSE" });
+    expect(state.paused).toBe(true);
+    state = transitionLesson(state, firstLesson, {
+      type: "SUBMIT",
+      doc: docOne,
+      selectedTool: "circle",
+    });
+    // Paused: the submission is ignored, not silently advanced.
+    expect(state.attempts).toBe(0);
+    state = transitionLesson(state, firstLesson, { type: "RESUME" });
+    expect(state.paused).toBe(false);
+    state = transitionLesson(state, firstLesson, {
+      type: "SUBMIT",
+      doc: docOne,
+      selectedTool: "circle",
+    });
+    expect(state.phase).toBe("CORRECT");
+  });
+
+  it("REPLAY_STEP re-enters the current step without counting an attempt", () => {
+    let state = walkTo("pick-tool");
+    state = transitionLesson(state, firstLesson, { type: "SUBMIT", doc: docOne, selectedTool: "circle" });
+    expect(state.phase).toBe("CORRECT");
+    const historyBefore = state.history.length;
+    state = transitionLesson(state, firstLesson, { type: "REPLAY_STEP" });
+    expect(state.history.length).toBe(historyBefore);
+    expect(state.attempts).toBe(1); // unchanged — a replay is not an attempt
+  });
+
+  it("EXIT preserves step and history; RESUME semantics still apply after reopen", () => {
+    let state = walkTo("pick-tool");
+    state = transitionLesson(state, firstLesson, { type: "EXIT" });
+    expect(state.exited).toBe(true);
+    expect(state.stepIndex).toBe(2); // pick-tool index, preserved
+    expect(state.history.length).toBe(0); // nothing was submitted before exit
+    // Reopening (a fresh mount restoring the persisted state) continues.
+    state = { ...state, exited: false };
+    state = transitionLesson(state, firstLesson, {
+      type: "SUBMIT",
+      doc: docOne,
+      selectedTool: "circle",
+    });
+    expect(state.phase).toBe("CORRECT");
+  });
+
   it("evaluateStep guards: a validation step without a document fails honestly", () => {
     const step = firstLesson.steps.find((s) => s.id === "draw-second")!;
     const result = evaluateStep(step, undefined);

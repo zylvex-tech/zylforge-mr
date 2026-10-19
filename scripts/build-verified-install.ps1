@@ -11,6 +11,10 @@ Write-Host "provenance: build $sha at $($env:ZLF_BUILD_TIME)"
 $installer = 'C:\Projects\zylforge-mr\target\release\bundle\nsis\ZylForge Desktop_0.1.0_x64-setup.exe'
 if (-not (Test-Path $installer)) { throw "installer missing" }
 $installDir = 'C:\Projects\zylforge-mr\.verified-install'
+# Stop a running app before deleting the dir; a missing process is fine.
+# (taskkill writes to native stderr even on success, which PS 7.3+ turns into
+# a NativeCommandError under ErrorActionPreference=Stop — use Stop-Process.)
+Get-Process zylforge-desktop -ErrorAction SilentlyContinue | Stop-Process -Force
 if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir }
 New-Item -ItemType Directory -Path $installDir -Force | Out-Null
 Start-Process -FilePath $installer -ArgumentList "/S", "/D=$installDir" -Wait

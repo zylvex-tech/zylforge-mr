@@ -12,6 +12,11 @@
 2. **Status values** follow `STATUS_VOCABULARY.md` (internal ladder) mapped onto the governance directive's non-collapsed ladder. Status is a floor claim: TESTED implies IMPLEMENTED; UI_WIRED implies TESTED; RUNTIME_VERIFIED implies UI_WIRED. A capability can carry multiple evidence fields (implementation/test/UI/runtime) rather than one misleading status.
 3. A FeatureKind enum, palette item, kernel op, or passing unit test **never proves** UI wiring; a passing test never proves runtime execution. Only recorded runtime journeys prove RUNTIME_VERIFIED.
 4. No marketing totals. The count below is the **result of architecture**: **334 canonical capabilities across 28 domains**. Duplicate UI aliases were merged; materially different engineering operations were separated.
+   **RECONCILIATION (2026-10-14):** this document is the 2026-09-29 architecture snapshot. The machine-readable authority is
+   `ZYLFORGE_PRODUCTION_CAPABILITY_REGISTRY_V1.csv`, which now carries **347 unique capability IDs across the same 28 domains**
+   (+13 later additions, chiefly the D1.5 REF-014..018 reference/datum rows and D2 planning rows). Every registry ID exists in this
+   document's domain taxonomy; nothing was deleted. When the two disagree, the REGISTRY wins - it is parsed, gated
+   (`scripts/registry_check.py` in CI) and advanced only on evidence; this narrative snapshot is not.
 5. Every row answers: what is it, what exists today, what it depends on, when to build it, and how it will be proven.
 
 ## Domain table
