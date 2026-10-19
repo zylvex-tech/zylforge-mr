@@ -31,6 +31,8 @@ export type LessonStep = {
   requiresTool?: string;
   /** For action/validation steps: what the engine checks. */
   validate?: LessonValidation;
+  /** Route into the real engineering workspace for this step (rendered as a link). */
+  workbenchHref?: string;
   hints: string[];
   /** Maximum attempts before hints are surfaced automatically. */
   maxAttempts?: number;
@@ -86,6 +88,10 @@ export type LessonEvent =
   | { type: "RETRY" }
   | { type: "ADVANCE" }
   | { type: "COMPLETE" }
+  | { type: "PAUSE" }
+  | { type: "RESUME" }
+  | { type: "REPLAY_STEP" }
+  | { type: "EXIT" }
   | { type: "RESET" };
 
 export type LessonAttempt = {
@@ -101,6 +107,10 @@ export type LessonMachineState = {
   history: LessonAttempt[];
   hintShown: boolean;
   completed: boolean;
+  /** Set while the learner (or narration) paused the lesson. */
+  paused: boolean;
+  /** Exit records where the learner stopped, without discarding progress. */
+  exited: boolean;
   lastReason?: string;
 };
 
@@ -111,6 +121,8 @@ export const initialLessonState: LessonMachineState = {
   history: [],
   hintShown: false,
   completed: false,
+  paused: false,
+  exited: false,
 };
 
 /** Total ordered steps of a lesson. */
@@ -157,9 +169,11 @@ export function transitionLesson(
       // attempt: the learner fixes the document and checks again — that loop
       // is the core retry experience, so no forced RETRY event in between.
       const submittable =
-        state.phase === "AWAITING_STUDENT_ACTION" ||
-        state.phase === "INCORRECT" ||
-        state.phase === "HINT_AVAILABLE";
+        !state.paused &&
+        !state.exited &&
+        (state.phase === "AWAITING_STUDENT_ACTION" ||
+          state.phase === "INCORRECT" ||
+          state.phase === "HINT_AVAILABLE");
       if (!submittable || !step) return state;
       const result = evaluateStep(step, event.doc, event.selectedTool);
       const attempts = state.attempts + 1;
@@ -195,7 +209,14 @@ export function transitionLesson(
       if (state.phase !== "INCORRECT" && state.phase !== "HINT_AVAILABLE") return state;
       return { ...state, phase: "AWAITING_STUDENT_ACTION", lastReason: undefined };
     case "ADVANCE": {
-      if (state.phase !== "CORRECT") return state;
+      // CORRECT: a validated step moves on. INTRODUCTION / DEMONSTRATING:
+      // explanation and demonstration steps carry no completion criteria —
+      // the learner's explicit Continue advances them (never a timer).
+      const advanceable =
+        state.phase === "CORRECT" ||
+        state.phase === "INTRODUCTION" ||
+        state.phase === "DEMONSTRATING";
+      if (!advanceable || state.paused) return state;
       const next = state.stepIndex + 1;
       if (next >= lesson.steps.length) {
         return { ...state, phase: "COMPLETED", completed: true };
@@ -208,6 +229,29 @@ export function transitionLesson(
     }
     case "COMPLETE":
       return { ...state, phase: "COMPLETED", completed: true };
+    case "PAUSE":
+      if (state.paused || state.completed) return state;
+      return { ...state, paused: true };
+    case "RESUME":
+      if (!state.paused) return state;
+      return { ...state, paused: false };
+    case "REPLAY_STEP":
+      // Replay re-enters the CURRENT step from its beginning: attempts and
+      // history are preserved (a replay is not an attempt), hints reset.
+      return {
+        ...state,
+        paused: false,
+        phase: lesson.steps[state.stepIndex]?.kind === "demonstration"
+          ? "DEMONSTRATING"
+          : "AWAITING_STUDENT_ACTION",
+        hintShown: false,
+        lastReason: undefined,
+      };
+    case "EXIT":
+      // Exit records where the learner stopped. Progress (history, stepIndex)
+      // is preserved so the Studio can offer resume; nothing is discarded.
+      if (state.completed) return state;
+      return { ...state, exited: true, paused: false };
     case "RESET":
       return { ...initialLessonState };
     default:
@@ -309,4 +353,40 @@ export function allChecks(...checks: SketchCheck[]): SketchCheck {
     }
     return { pass: true };
   };
+}
+
+
+// ---------------------------------------------------------------------------
+// Lesson context adapter (Safeguard 1: engine decoupled from any editor)
+// ---------------------------------------------------------------------------
+//
+// The real sketch workspace provides this read-only contract. The engine and
+// every lesson validate against THIS interface — never against a concrete
+// editor class — so future lessons can teach modelling, simulation or
+// manufacturing by supplying a different context, without engine changes.
+
+export interface LessonContext {
+  /** The tool the learner currently has selected in the real workspace. */
+  getActiveTool(): string | null;
+  /** A read-only snapshot of the real sketch document, or null when none is open. */
+  getSketchSnapshot(): SketchDocSnapshot | null;
+}
+
+/** Submit the current step using a context adapter (convenience for hosts). */
+export function submitFromContext(
+  state: LessonMachineState,
+  lesson: Lesson,
+  context: LessonContext,
+): LessonMachineState {
+  const snapshot = context.getSketchSnapshot();
+  if (snapshot === null) {
+    // No open document: still run the step so tool-selection steps can pass
+    // and geometry steps fail with the honest "no sketch document" reason.
+    return transitionLesson(state, lesson, { type: "SUBMIT", doc: { points: [], segments: [] } });
+  }
+  return transitionLesson(state, lesson, {
+    type: "SUBMIT",
+    doc: snapshot,
+    selectedTool: context.getActiveTool() ?? undefined,
+  });
 }

@@ -5,6 +5,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import "./styles.css";
 import "./shell.css";
 import "./industrial.css";
+import "./components/education/lessonStudio.css";
 
 // Root boundary: ApplicationShell's inner boundary only covers routed content,
 // so a render error in the shell itself used to unmount the whole WebView

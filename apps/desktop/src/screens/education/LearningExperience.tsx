@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { useExperience } from "../../contexts/ExperienceContext";
 import { LEARNING_MODULES } from "../../domain/learningModules";
 import { ModuleGrid } from "../../components/education/ModuleLibrary";
+import { LessonStudio } from "../../components/education/LessonStudio";
+import { FIRST_LESSON } from "../../domain/learn/lessons/firstConcentricCircles";
 import {
   BADGE_LABELS,
   summarizeCompletion,
@@ -66,6 +68,15 @@ function LearningExperience() {
         steps, a worked example with real numbers, a self-check quiz with answer keys, and a
         verification exercise that checks your computed answer. Everything runs locally.
       </p>
+
+      <section className="screen-section" aria-label="Learning Studio">
+        <h2 className="section-title">Learning Studio</h2>
+        <p className="screen-domain">
+          Guided interactive lessons validated against your real sketch — your work in the Sketch
+          workbench is checked live here.
+        </p>
+        <LessonStudio lesson={FIRST_LESSON} />
+      </section>
 
       <section className="screen-section">
         <h2 className="section-title">Module library</h2>

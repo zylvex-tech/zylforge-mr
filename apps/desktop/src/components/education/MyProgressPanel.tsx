@@ -6,6 +6,8 @@ import {
   summarizeCompletion,
   useEducationProgress,
 } from "../../domain/education/progressStore";
+import { useLessonProgress } from "../../domain/learn/lessonProgress";
+import { STUDIO_LESSONS } from "../../domain/learn/lessonCatalog";
 import { useLearnProgress } from "../../domain/learn/learnProgressStore";
 import { computePathCompletion } from "../../domain/learn/pathProgress";
 import {
@@ -156,6 +158,42 @@ function MyProgressPanel() {
             );
           })}
         </div>
+      </section>
+
+      <section className="screen-section" aria-label="Learning Studio progress">
+        <h2 className="section-title">Learning Studio lessons</h2>
+        {STUDIO_LESSONS.length === 0 ? (
+          <p className="screen-domain">No Studio lessons are registered yet.</p>
+        ) : (
+          <div className="studio-progress-list">
+            {STUDIO_LESSONS.map((lesson) => {
+              const record = useLessonProgress((s2) => s2.byLessonId[lesson.id]);
+              if (!record?.opened) {
+                return (
+                  <p key={lesson.id} className="screen-domain">
+                    {lesson.title} — not started
+                  </p>
+                );
+              }
+              return (
+                <div key={lesson.id} className="studio-progress-row">
+                  <strong>{lesson.title}</strong>
+                  <span className="studio-progress-chips">
+                    <span className="studio-chip">opened</span>
+                    {record.stepReached > 0 && (
+                      <span className="studio-chip">reached step {record.stepReached + 1}</span>
+                    )}
+                    {record.validationPassed && <span className="studio-chip pass">validation passed</span>}
+                    {record.completed && <span className="studio-chip pass">completed</span>}
+                  </span>
+                  {record.lastReason && !record.completed && (
+                    <span className="studio-progress-reason">last check: {record.lastReason}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       <div className="screen-footnote">

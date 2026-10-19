@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { LEARNING_MODULES } from "../../domain/learningModules";
+import { STUDIO_LESSONS } from "../../domain/learn/lessonCatalog";
 import {
   BADGE_LABELS,
   summarizeCompletion,
@@ -147,6 +148,22 @@ function CourseManagementPanel() {
           {overallPercent}% complete · {overall.completed}/{overall.total} modules ·{" "}
           {earnedBadges.length} badges earned (this device&apos;s recorded progress)
         </p>
+        {/* Learning Studio lessons (education overhaul): the stable assignment
+            targets. Lecturers reference these IDs when directing students to a
+            lesson; students open the lesson from the Education landing and
+            their validation/completion progress is recorded per lesson id. */}
+        <div className="studio-lesson-assignments" aria-label="Learning Studio lessons available for assignment">
+          <span className="field-label">Learning Studio lessons (assignable by ID)</span>
+          <ul className="studio-lesson-list">
+            {STUDIO_LESSONS.map((lesson) => (
+              <li key={lesson.id} className="studio-lesson-row">
+                <span className="studio-lesson-title">{lesson.title}</span>
+                <code className="studio-lesson-id">{lesson.id}</code>
+                <span className="studio-lesson-meta">~{lesson.estimatedMinutes} min</span>
+              </li>
+            ))}
+          </ul>
+        </div>
         {courses.length === 0 ? (
           <div className="empty-state">
             <strong>No courses yet</strong>

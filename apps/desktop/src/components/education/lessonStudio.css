@@ -1,0 +1,313 @@
+/* Learning Studio (education overhaul) — extends the existing ZylForge panel
+   conventions. One restrained education accent token; no new framework. */
+
+.lesson-studio {
+  --zf-edu-accent: #c85cd6; /* controlled magenta: active guidance only */
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--zf-surface-panel, #101826);
+  padding: 14px;
+  margin: 12px 0;
+}
+
+.lesson-studio-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.lesson-studio-title {
+  margin: 0 0 2px;
+  font-size: 16px;
+}
+
+.lesson-studio-objective {
+  margin: 0;
+  color: var(--zf-text-secondary, #9fb4c4);
+  font-size: 12px;
+}
+
+.lesson-studio-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lesson-phase-badge {
+  border: 1px solid var(--zf-border-default);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11px;
+  color: var(--zf-edu-accent);
+}
+
+.lesson-phase-badge.paused {
+  color: #e0a83c;
+}
+
+.lesson-progress-chip {
+  font-size: 11px;
+  color: var(--zf-text-secondary, #9fb4c4);
+}
+
+.lesson-narration-toggle {
+  font-size: 11px;
+  color: var(--zf-text-secondary, #9fb4c4);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.lesson-studio-progress {
+  display: flex;
+  gap: 4px;
+  margin: 10px 0;
+}
+
+.lesson-progress-seg {
+  height: 4px;
+  flex: 1;
+  border-radius: 2px;
+  background: var(--zf-border-default, #223244);
+}
+
+.lesson-progress-seg.done {
+  background: #00d4c8;
+}
+
+.lesson-progress-seg.current {
+  background: var(--zf-edu-accent);
+}
+
+.lesson-studio-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 230px;
+  gap: 14px;
+}
+
+@media (max-width: 900px) {
+  .lesson-studio-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.lesson-instruction-panel {
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--radius-lg);
+  padding: 12px;
+  background: var(--zf-surface-panel-sunken, #0c141e);
+}
+
+.lesson-step-kind {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--zf-edu-accent);
+}
+
+.lesson-step-title {
+  margin: 4px 0 6px;
+  font-size: 14px;
+}
+
+.lesson-step-instruction {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--zf-text-primary, #d7e4ee);
+}
+
+.lesson-workbench-link {
+  display: inline-block;
+  margin-bottom: 8px;
+}
+
+.lesson-action-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+
+.lesson-live-hint {
+  font-size: 11px;
+  color: var(--zf-text-secondary, #9fb4c4);
+}
+
+.lesson-feedback {
+  border-radius: var(--radius-lg);
+  padding: 8px 10px;
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+.lesson-feedback.pass {
+  border: 1px solid #1f6f5c;
+  background: rgba(0, 212, 200, 0.08);
+  color: #7fe3d8;
+}
+
+.lesson-feedback.fail {
+  border: 1px solid #7a3b3b;
+  background: rgba(224, 92, 92, 0.08);
+  color: #f0b9b9;
+}
+
+.lesson-hints {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: #e8d9a8;
+}
+
+.lesson-studio-controls {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.lesson-side-panel {
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--radius-lg);
+  padding: 10px;
+  background: var(--zf-surface-panel-sunken, #0c141e);
+  font-size: 12px;
+}
+
+.lesson-step-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+
+.lesson-step-list li {
+  padding: 3px 0;
+  color: var(--zf-text-secondary, #9fb4c4);
+}
+
+.lesson-step-list li.current {
+  color: var(--zf-edu-accent);
+  font-weight: 600;
+}
+
+.lesson-step-list li.done {
+  color: #6fd3a8;
+  text-decoration: line-through;
+}
+
+.lesson-objectives h5 {
+  margin: 6px 0 4px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--zf-text-secondary, #9fb4c4);
+}
+
+.lesson-objectives ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+/* Demonstration figure — clearly labelled as guided animation, not live CAD. */
+.lesson-demo {
+  margin: 10px 0;
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.lesson-demo-caption {
+  font-size: 11px;
+  color: var(--zf-text-secondary, #9fb4c4);
+  padding: 4px 8px;
+  border-top: 1px solid var(--zf-border-default);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lesson-studio * {
+    animation-duration: 0.001s !important;
+    transition-duration: 0.001s !important;
+  }
+}
+
+/* Institution-facing lesson assignment and progress display */
+.studio-lesson-assignments {
+  margin-top: 10px;
+}
+
+.studio-lesson-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.studio-lesson-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.studio-lesson-title {
+  color: var(--zf-text-primary, #d7e4ee);
+}
+
+.studio-lesson-id {
+  font-family: monospace;
+  font-size: 11px;
+  color: var(--zf-edu-accent, #c85cd6);
+}
+
+.studio-lesson-meta {
+  color: var(--zf-text-secondary, #9fb4c4);
+  font-size: 11px;
+}
+
+.studio-progress-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.studio-progress-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--radius-lg);
+  padding: 10px;
+}
+
+.studio-progress-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.studio-chip {
+  border: 1px solid var(--zf-border-default);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--zf-text-secondary, #9fb4c4);
+}
+
+.studio-chip.pass {
+  border-color: #1f6f5c;
+  color: #7fe3d8;
+}
+
+.studio-progress-reason {
+  font-size: 12px;
+  color: var(--zf-text-secondary, #9fb4c4);
+}
