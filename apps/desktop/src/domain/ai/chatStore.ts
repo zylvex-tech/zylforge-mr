@@ -83,6 +83,10 @@ export type AiChatRequest = {
   messages: AiChatRequestMessage[];
   temperature: number;
   tools?: AiToolDefinition[];
+  /** Maximum output tokens (kernel default: 8192). */
+  max_output_tokens?: number;
+  /** Model context window in tokens — used for pre-send overflow validation. */
+  context_window_tokens?: number;
 };
 
 /** Wire response of `ai_chat_send` — snake_case keys match the kernel. */
@@ -830,6 +834,10 @@ export function buildChatRequest(
   }
   const request: AiChatRequest = { provider, model, messages: out, temperature };
   if (tools.length > 0) request.tools = tools;
+  // Context-window configuration: the kernel validates the estimated input
+  // token count against this window before the provider is called.
+  request.max_output_tokens = 8192;
+  request.context_window_tokens = 131072; // 128K tokens — the conservative default
   return request;
 }
 

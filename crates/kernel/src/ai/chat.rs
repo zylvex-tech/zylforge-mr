@@ -75,10 +75,34 @@ pub const MAX_IMAGES_PER_MESSAGE: usize = 8;
 /// Per-image cap: 4 MiB decoded ⇒ ceil(4 MiB / 3) × 4 base64 characters.
 pub const MAX_IMAGE_BASE64_CHARS: usize = 5_592_408;
 
+/// Default maximum output tokens. Providers whose API requires an explicit
+/// `max_tokens` use this value when the request does not specify one.
+/// 8192 is generous enough for detailed engineering responses while staying
+/// within every supported provider's output ceiling.
+pub const DEFAULT_MAX_OUTPUT_TOKENS: u32 = 8192;
+
+/// Rough token estimation: ~4 characters per token for English text (a
+/// widely-used heuristic). This is intentionally conservative — it may
+/// over-estimate for code/JSON (which tokenizes more efficiently) but will
+/// not under-count in a way that silently overflows the context window.
+pub fn estimate_tokens(text: &str) -> usize {
+    text.len().div_ceil(4)
+}
+
+/// Estimated total tokens for a chat request (messages + system prompt).
+pub fn estimate_request_tokens(messages: &[ChatMessage]) -> usize {
+    messages
+        .iter()
+        .map(|m| estimate_tokens(&m.content))
+        .sum()
+}
+
 /// A chat completion request. `provider`/`model` are optional overrides;
 /// `temperature` must be finite and within `[0, 2]`; `tools` (when present)
 /// advertises kernel-executable functions the model may call instead of
-/// replying with prose.
+/// replying with prose. `max_output_tokens` overrides the default output
+/// budget; `context_window_tokens` documents the model's context limit for
+/// pre-send validation (informational — the provider enforces the real limit).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChatRequest {
@@ -88,6 +112,15 @@ pub struct ChatRequest {
     pub temperature: f64,
     #[serde(default)]
     pub tools: Vec<ToolDefinition>,
+    /// Maximum output tokens the model may generate. When absent, the
+    /// provider uses `DEFAULT_MAX_OUTPUT_TOKENS`.
+    #[serde(default)]
+    pub max_output_tokens: Option<u32>,
+    /// The model's context window in tokens (input + output), used for
+    /// pre-send validation. Informational only — the provider enforces the
+    /// real limit. When absent, no client-side context check is performed.
+    #[serde(default)]
+    pub context_window_tokens: Option<u64>,
 }
 
 /// A function the model may call. `parameters` is a JSON Schema object
@@ -594,6 +627,22 @@ impl super::AiRuntime {
     /// Complete a chat over the resolved provider and stamp honest provenance.
     pub fn chat(&self, request: &ChatRequest) -> KernelResult<ChatReply> {
         validate_chat_request(request).map_err(|e| KernelError::AiInference(e.to_string()))?;
+
+        // Pre-send context-size check: estimate the input token count and
+        // compare it against the declared context window (when provided).
+        // This catches oversized requests before the provider rejects them
+        // with a generic error.
+        if let Some(window) = request.context_window_tokens {
+            let estimated = estimate_request_tokens(&request.messages);
+            if estimated > window as usize {
+                return Err(KernelError::AiInference(format!(
+                    "AI_CONTEXT_EXCEEDED: estimated input tokens ({estimated}) exceed the \
+                     model's context window ({window} tokens). Reduce the prompt length, \
+                     trim conversation history, or use a model with a larger context window."
+                )));
+            }
+        }
+
         let (provider, descriptor) = self.resolve_chat_provider(request.provider.as_deref())?;
 
         let started = Instant::now();
@@ -785,7 +834,7 @@ fn stream_request(
             let (system, messages) = split_system_messages(request);
             let mut body = json!({
                 "model": model.clone().filter(|m| !m.trim().is_empty()).unwrap_or(cfg.model),
-                "max_tokens": 1024,
+                "max_tokens": request.max_output_tokens.unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS),
                 "temperature": request.temperature,
                 "messages": messages,
                 "stream": false,
@@ -1135,6 +1184,8 @@ mod tests {
                 .collect(),
             temperature,
             tools: Vec::new(),
+            max_output_tokens: None,
+            context_window_tokens: None,
         }
     }
 
@@ -1728,6 +1779,8 @@ mod image_tests {
             messages,
             temperature: 0.7,
             tools: Vec::new(),
+            max_output_tokens: None,
+            context_window_tokens: None,
         }
     }
 
