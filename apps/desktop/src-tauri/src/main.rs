@@ -3341,6 +3341,8 @@ mod tests {
                 .collect(),
             temperature: 0.7,
             tools: Vec::new(),
+            max_output_tokens: None,
+            context_window_tokens: None,
         }
     }
 
@@ -4511,6 +4513,7 @@ mod tests {
         tx.inputs.push(zylforge_kernel::model::FeatureInput {
             source_feature: zylforge_kernel::model::FeatureId::from_string("f-box"),
             slot: "body".into(),
+            body_key: None,
         });
 
         model.features = vec![box_f, tx];
@@ -4558,6 +4561,7 @@ mod tests {
         fillet.inputs.push(zylforge_kernel::model::FeatureInput {
             source_feature: zylforge_kernel::model::FeatureId::from_string("f-ext"),
             slot: "body".into(),
+            body_key: None,
         });
 
         model.features = vec![ext, fillet];
