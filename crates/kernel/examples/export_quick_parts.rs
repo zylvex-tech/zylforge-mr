@@ -183,7 +183,7 @@ fn main() {
         let authority = ApprovalAuthority::generate();
         let mut doc = GeometryDocument::default();
         let mut shape: Option<ShapeData> = None;
-        for (index, (feature, operation)) in recipe(id).into_iter().enumerate() {
+        for (feature, operation) in recipe(id).into_iter() {
             let feature_id = format!("qp-img-{id}-{feature}");
             let mut plan = OperationPlan::for_operation(operation, format!("quick parts image: {id}/{feature}"));
             authorize_plan(&mut plan, &authority).expect("plan must authorize");
