@@ -129,3 +129,6 @@ config.toml
 
 # Local OCCT/IGES build tree
 /vendor/occt-build-iges/
+
+# Quick Parts image intermediates (regenerable: cargo run --example export_quick_parts)
+/docs/media/quick-parts/mesh/

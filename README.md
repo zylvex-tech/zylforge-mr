@@ -33,13 +33,34 @@ today.** This section is a status, not a claim.
 
 The verified engineering vertical is available in the Tauri desktop app:
 
-- **Parametric modelling** — sketch profiles (polygon/circle), extrude, boolean
-  union/subtract/intersect, fillet, chamfer, loft (smooth/ruled blending between
-  2+ cross-sections), and sweep (profile along a polyline spine), all executed on
-  the real OCCT 8.0.0 kernel in an isolated worker process. Loft and sweep are
-  validated with end-to-end geometry tests. 11 session capabilities, 9 AI tool
-  calls. Known limitation: circle profiles in loft/sweep need a center position
-  field — use polygon sections for now.
+- **Quick Parts — one-click parametric parts** — six built-in recipes (drilled
+  plate, bearing block, flange, stepped shaft, corner bracket, spacer tube) that
+  author real features into the session model and replay them through the
+  kernel's feature-attributed regeneration. Every part is one undo unit, saves
+  and reopens natively, and its features remain individually editable. The
+  catalogue images below are rendered from the actual OCCT tessellations, not
+  drawn by hand:
+
+![Quick Parts catalogue — six one-click parametric parts](docs/media/quick-parts/catalog.svg)
+
+- **Parametric modelling** — sketch profiles (polygon/circle/ellipse/spline),
+  extrude, cut-extrude, boolean union/subtract/intersect, fillet, chamfer,
+  loft, sweep, revolve, revolve-cut, sweep-cut, loft-cut, hole (through-all),
+  shell, rectangular/circular patterns, mirror, rib/web, helical thread
+  representation, wedge, sphere/cone/torus primitives, scale/rotate/offset —
+  all executed on the real OCCT 8.0.0 kernel in an isolated worker process.
+  Bodies are feature-attributed, so chained cuts and booleans resolve their
+  targets by feature identity, and multi-body documents are supported.
+- **Feature history** — authored features persist in a fingerprinted v3
+  document: reorder, suppress, per-parameter editing with atomic fail-closed
+  regeneration, and undo/redo wired through the shell.
+- **Sketcher with a real constraint solver** — line/circle/arc/rectangle/slot/
+  polygon tools, geometric constraints (coincident, concentric, collinear,
+  midpoint, symmetric, equal-length, tangent, perpendicular, parallel, horizontal,
+  vertical), rank-evidenced degrees-of-freedom with a six-state solve taxonomy
+  (FullyConstrained / UnderConstrained / OverConstrained / Conflicting /
+  NonConverged / Indeterminate), set-level conflict identification, constraint
+  inference and prevention, and sketch-level editing with undo.
 - **The document loop** — a saved model reopens and re-plans identically: the
   definition fingerprint AND the approval parameter hash survive. Approval
   tokens are HMAC-bound to every parameter, including profiles and edge
@@ -69,10 +90,28 @@ OpenAI-compatible, Anthropic, and local Ollama adapters.
 See [`docs/PRODUCTION_STATUS.md`](docs/PRODUCTION_STATUS.md) for the
 executable status and explicit release blockers.
 
-**Not yet built, and not claimed:** FEA/structural analysis, CAM/G-code,
-a workshop capability graph, sketch *constraints* (profiles are authored
-numerically), and cross-platform clients. These appear in the roadmap, never
-in feature lists.
+**Not yet built, and not claimed:** FEA/structural analysis beyond an initial
+verified thermal slice (structural bending/modal have documented, honest
+failures on Tet4+CG), CAM beyond kernel-tested toolpath/feeds slices (no
+postprocessor), assembly modelling beyond the data model, face-level direct
+manipulation in the viewport (drag-a-face modelling — the modelling surface is
+form/parameter-driven today), and cross-platform clients. These appear in the
+roadmap, never in feature lists.
+
+### Regenerating the Quick Parts images
+
+The catalogue SVGs are derived evidence — re-runnable end to end from source:
+
+```bash
+cargo build -p zylforge-step-parser
+cargo run -p zylforge-kernel --example export_quick_parts   # real OCCT meshes -> docs/media/quick-parts/mesh/
+node scripts/render-quick-parts.mjs                          # meshes -> SVGs (face-grouped painter shading)
+```
+
+The exporter executes the same `PlannedOperation` chains the workbench authors
+and prints each step's kernel-measured volume; the drilled plate, bearing
+block, flange, spacer tube and shaft volumes match their closed-form values
+exactly.
 
 ## Release history (verified engineering state)
 
@@ -80,11 +119,16 @@ ZylForge's engineering work is released under an internal release-governance
 model. Recent verified releases:
 
 ```text
+2026-10   Quick Parts (one-click parametric parts), AI Copilot context window fix,
+          Learning Studio, D2 verticals (slot/wedge/sweep-cut/loft-cut/rib/web/
+          helical thread, feature reorder, multi-body foundation)
+2026-10   Wave D1: sketch constraint solver, rank-evidenced DOF + six-state
+          taxonomy, sketch editing + undo, native save/reopen regeneration
+2026-09   Wave D0: production core loop (project store, save/reopen, undo/redo,
+          feature history, parameter editing) — owner-accepted
+2026-09   Engineering spine: measurement, engineering package (drawings/BOM),
+          institution governance, release certificates
 8412e56   Modelling engine, parametric document loop, keyed security, N1/N3
-e2d8c92   Modelling / Submission Review / Release panels wired into navigation
-0d281e2   Typed constraint evaluator + real engineering fact feed
-271504c   Engineering Evaluation Workspace (author → evaluate → evidence)
-309c0fe   Engineering Decision & Release Authority (durable, audit-bound)
 ```
 
 The authoritative capability classification (VERIFIED / IMPLEMENTED-PARTIAL /
@@ -125,16 +169,19 @@ verdict. Key fixes applied during the walkthrough:
 ```
 zylforge-mr/
 ├── crates/
-│   ├── kernel/               # Rust core: geometry + modelling, constraints, decisions,
+│   ├── kernel/               # Rust core: geometry + modelling, sketch solver, constraints,
 │   │                         #   provenance/authoring, release certificates, AI, institution
 │   ├── step-parser/          # Isolated geometry worker (v1 CLI + v2 NDJSON session)
+│   ├── daemon/               # Local MCP daemon (port 8787)
 │   └── release-verifier/     # Shop-floor release certificate verifier (offline CLI)
 ├── apps/
-│   └── desktop/              # Tauri desktop app (the shipped client)
+│   ├── desktop/              # Tauri desktop app (the shipped client)
+│   └── web/                  # Marketing site
+├── mcp/zylforge-mcp/         # Universal MCP server (propose-only tools)
 ├── assets/models/            # Sample STEP fixtures
-├── docs/                     # Architecture, capability matrix, production status
+├── docs/                     # Architecture, capability matrix, governance registry
 ├── vendor/occt-8.0.0/        # Vendored OCCT headers/libs
-├── scripts/                  # Build/deploy automation
+├── scripts/                  # Build/deploy automation + image renderers
 └── Cargo.toml                # Workspace root
 ```
 

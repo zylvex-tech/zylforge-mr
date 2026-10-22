@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 460" width="460" height="460" role="img">
+  <polygon points="55.20,212.48 66.64,213.18 66.64,204.62" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="55.20,212.48 55.20,221.05 66.64,213.18" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="66.64,204.62 284.02,63.77 284.02,55.20" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="66.64,204.62 66.64,213.18 284.02,63.77" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="284.02,55.20 364.02,141.87 364.02,133.30" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="284.02,55.20 284.02,63.77 364.02,141.87" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="66.64,213.18 55.20,326.70 66.64,318.84" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="66.64,213.18 55.20,221.05 55.20,326.70" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="135.20,404.80 146.64,396.94 66.64,318.84" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="135.20,404.80 66.64,318.84 55.20,326.70" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="137.04,336.17 137.04,281.91 66.64,213.18" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="137.04,336.17 66.64,213.18 66.64,318.84" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="146.64,396.94 146.64,345.54 137.04,336.17" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="146.64,396.94 137.04,336.17 66.64,318.84" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="146.64,345.54 219.10,241.48 209.50,232.11" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="146.64,345.54 209.50,232.11 137.04,336.17" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="66.64,213.18 137.04,281.91 209.50,232.11" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="364.02,141.87 209.50,232.11 219.10,241.48" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="284.02,63.77 66.64,213.18 209.50,232.11" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="284.02,63.77 209.50,232.11 364.02,141.87" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <polygon points="209.50,232.11 137.04,281.91 137.04,336.17" fill="rgb(0,74,70)" stroke="rgb(0,74,70)" stroke-width="0.5" stroke-linejoin="round"/>
+  <text x="230" y="440" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="17" font-weight="600" fill="#1f2937">Corner Bracket</text>
+</svg>
+
