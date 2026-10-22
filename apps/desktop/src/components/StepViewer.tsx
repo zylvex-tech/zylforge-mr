@@ -5,6 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { parseShapeResult, type ShapeResult } from "./engineering/geometry-contract";
 import EngineeringViewport, { type ViewportHandle, type ViewportState } from "./engineering/EngineeringViewport";
 import ModellingPanel from "./engineering/ModellingPanel";
+import QuickParts from "./engineering/QuickParts";
 import RecentProjects from "./RecentProjects";
 import FeatureHistoryPanel from "./engineering/FeatureHistoryPanel";
 import { notifyEngineeringStateChanged, useProjectStatusStore } from "../domain/projectStatus";
@@ -29,7 +30,7 @@ import { resetMeasuredMetricDisplay } from "../domain/measuredMetrics";
 import { validateStepUpload } from "../domain/uploadValidation";
 import { liveControlState, parseAiCapabilities, textIntentSummary, voiceControlState } from "../domain/aiCapabilities";
 import { isSpeechRecognitionAvailable } from "../domain/ai/voice";
-import { publishLoadedShape } from "../domain/loadedShapeStore";
+import { publishLoadedShape, useLoadedShape } from "../domain/loadedShapeStore";
 import { pushNotification } from "../domain/notifications";
 import { isTauriRuntime } from "../domain/ai/runtime";
 import { nativeProjectFileDialogService, unavailableProjectFileDialogService } from "../domain/projectFileDialog";
@@ -87,6 +88,16 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const [newProjectRequested, setNewProjectRequested] = useState(false);
+  // Publishers outside this component's imperative flows (Quick Parts, the AI
+  // bridge) push the current model into the shared slot; adopting it keeps the
+  // workbench canvas on the same real geometry. The reference check stops the
+  // mirror from re-setting a shape this component published itself.
+  const sharedLoadedShape = useLoadedShape((s) => s.shape);
+  useEffect(() => {
+    if (sharedLoadedShape && sharedLoadedShape !== loadedShape) {
+      setLoadedShape(sharedLoadedShape);
+    }
+  }, [sharedLoadedShape, loadedShape]);
   // When the session loses its model, the measured readouts must go back to
   // their placeholders — stale numbers next to a "No model" viewport present
   // a model that no longer exists.
@@ -2122,6 +2133,15 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
 
           <p id="geometry-detail" className="detail-line mono">&nbsp;</p>
           <p id="topology-detail" className="detail-line mono">&nbsp;</p>
+
+          <details className="modelling-panel-section" open>
+            <summary className="load-divider" role="separator" style={{ cursor: "pointer" }}>
+              Quick Parts — one-click models
+            </summary>
+            <div style={{ padding: "4px 0" }}>
+              <QuickParts invoke={invoke} />
+            </div>
+          </details>
 
           <details className="modelling-panel-section">
             <summary className="load-divider" role="separator" style={{ cursor: "pointer" }}>
