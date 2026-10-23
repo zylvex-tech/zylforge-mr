@@ -83,18 +83,20 @@ export default function QuickPartsParamEditor({
 
   function handleBuild() {
     if (!selectedId) return;
-    const recipe = QUICK_PART_PARAMETRIC[selectedId](params[selectedId]);
+    const builder = QUICK_PART_PARAMETRIC[selectedId];
+    if (!builder) return;
+    const recipe = builder(params[selectedId] as any);
     onBuild(recipe);
   }
 
   function handleParamChange(id: string, key: string, value: number) {
+    const current = params[id];
     setParams((p) => ({
       ...p,
-      [id]: {
-        ...p[id],
-        [key]: value,
-      },
-    }));
+      [id]: current
+        ? Object.assign({}, current, { [key]: value })
+        : { [key]: value },
+    }) as any);
   }
 
   return (

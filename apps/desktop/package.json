@@ -39,8 +39,8 @@
     "jsdom": "^30.0.1",
     "playwright": "^1.62.1",
     "typescript": "^5.2.2",
-    "vite": "^5.0.0",
-    "vitest": "^4.1.10"
+    "vite": "^7.0.0",
+    "vitest": "4.1.10"
   },
   "overrides": {
     "@tauri-apps/api": "2.11.1"
