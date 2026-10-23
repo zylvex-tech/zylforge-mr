@@ -8,6 +8,7 @@ import {
   type QuickPartRecipe,
   type QuickPartResult,
 } from "../../domain/quickParts";
+import QuickPartsParamEditor from "./QuickPartsParamEditor";
 import { publishLoadedShape } from "../../domain/loadedShapeStore";
 import { viewportActions } from "../../store/useViewportStore";
 import {
@@ -69,6 +70,25 @@ export default function QuickParts({ invoke }: { invoke: InvokeFn }) {
 
   const busy = buildingId !== null;
 
+  async function handleBuildFromParams(recipe: QuickPartRecipe): Promise<void> {
+    setBuildingId(recipe.id);
+    setResult(null);
+    setError(null);
+    try {
+      const outcome = await buildQuickPart(invoke, recipe, setProgress);
+      publishLoadedShape(outcome.shape);
+      viewportActions.confirm(outcome.shape, null);
+      notifyEngineeringStateChanged();
+      void useProjectStatusStore.getState().refresh();
+      setResult(outcome);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBuildingId(null);
+      setProgress(null);
+    }
+  }
+
   return (
     <section className="qp-section" aria-label="Quick Parts">
       <div className="section-block-head">
@@ -77,6 +97,16 @@ export default function QuickParts({ invoke }: { invoke: InvokeFn }) {
           One click builds a complete parametric part — every feature recorded, real OCCT geometry on screen.
         </p>
       </div>
+
+      <QuickPartsParamEditor
+        onSelectRecipe={() => {
+          // When a recipe is selected from the param editor, update the UI to show
+          // the default recipe's name/desc, but don't build yet
+          setResult(null);
+          setError(null);
+        }}
+        onBuild={handleBuildFromParams}
+      />
 
       <div className="qp-grid">
         {QUICK_PART_RECIPES.map((recipe) => (
