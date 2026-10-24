@@ -4,11 +4,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { parseShapeResult, type ShapeResult } from "./engineering/geometry-contract";
 import EngineeringViewport, { type ViewportHandle, type ViewportState } from "./engineering/EngineeringViewport";
+import ExtrudeDepthHandle from "./engineering/ExtrudeDepthHandle";
+import { findExtrudeDepthTarget, type DepthTargetRow, type ExtrudeDepthTarget } from "../domain/depthDrag";
+import { INITIAL_CAMERA } from "./engineering/viewport-math";
 import ModellingPanel from "./engineering/ModellingPanel";
 import QuickParts from "./engineering/QuickParts";
 import RecentProjects from "./RecentProjects";
 import FeatureHistoryPanel from "./engineering/FeatureHistoryPanel";
-import { notifyEngineeringStateChanged, useProjectStatusStore } from "../domain/projectStatus";
+import { notifyEngineeringStateChanged, UNDO_STATE_CHANGED_EVENT, useProjectStatusStore } from "../domain/projectStatus";
 import { registerProjectSaveHandler, saveCurrentProject } from "../domain/projectSave";
 import { onCommand } from "../domain/commandBus";
 import { buildNativeRecoverySnapshot, parseNativeRecoverySnapshots, type NativeRecoverySnapshot } from "../domain/nativeRecovery";
@@ -108,6 +111,33 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     if (loadedShape === null) resetMeasuredMetricDisplay(document);
     else writeMeasuredMetricDisplay(document, loadedShape);
   }, [loadedShape]);
+
+  // Direct manipulation (SLICE 3.1): the last successful +Z extrusion is the
+  // feature the viewport's depth handle edits. The target re-derives from the
+  // kernel's own feature history on every engineering-state change (including
+  // the handle's own edits), so the depth shown is always the kernel's value.
+  const [depthTarget, setDepthTarget] = useState<ExtrudeDepthTarget | null>(null);
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let cancelled = false;
+    const reload = (): void => {
+      invoke<string>("get_feature_history")
+        .then((raw) => {
+          if (cancelled) return;
+          const parsed: unknown = JSON.parse(raw);
+          setDepthTarget(findExtrudeDepthTarget(Array.isArray(parsed) ? (parsed as DepthTargetRow[]) : []));
+        })
+        .catch(() => {
+          if (!cancelled) setDepthTarget(null);
+        });
+    };
+    reload();
+    window.addEventListener(UNDO_STATE_CHANGED_EVENT, reload);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(UNDO_STATE_CHANGED_EVENT, reload);
+    };
+  }, []);
   useEffect(() => {
     const $ = <T extends HTMLElement>(sel: string): T => {
       const el = document.querySelector<T>(sel);
@@ -2109,7 +2139,22 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
               file is the secondary action. */}
           <div id="geometry-badges" className="badges" aria-live="polite"></div>
 
-          <EngineeringViewport ref={viewportRef} shape={loadedShape} initialState={viewportState} onStateChange={setViewportState} />
+          <EngineeringViewport
+            ref={viewportRef}
+            shape={loadedShape}
+            initialState={viewportState}
+            onStateChange={setViewportState}
+            overlay={
+              loadedShape && depthTarget ? (
+                <ExtrudeDepthHandle
+                  shape={loadedShape}
+                  camera={viewportState?.camera ?? INITIAL_CAMERA}
+                  target={depthTarget}
+                  invoke={invoke}
+                />
+              ) : null
+            }
+          />
 
           <div className="metrics" aria-label="Measured properties">
             <div className="metric">

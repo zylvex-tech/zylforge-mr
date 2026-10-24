@@ -1,0 +1,78 @@
+/* ExtrudeDepthHandle — drag square riding the model's Z-span top.
+   The host spans the viewport section (pointer-transparent); the handle
+   itself is absolutely positioned at canvas coordinates plus the canvas
+   offset within the section. */
+
+.extrude-depth-host {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.extrude-depth-handle {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transform: translate(-50%, -50%);
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--zf-accent, #00d4c8) 70%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--zf-surface-panel-raised, #0b1220) 88%, transparent);
+  color: var(--zf-text-primary, #e6f1f5);
+  font-size: 11px;
+  font-family: var(--mono-font, ui-monospace, monospace);
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  pointer-events: auto;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.35);
+}
+
+.extrude-depth-handle:focus-visible {
+  outline: 2px solid var(--zf-focus-ring, #00d4c8);
+  outline-offset: 2px;
+}
+
+.extrude-depth-handle-glyph {
+  color: var(--zf-accent, #00d4c8);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.extrude-depth-handle-value {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.extrude-depth-handle-feature {
+  color: var(--zf-text-secondary, #8aa3b0);
+  font-size: 10px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.extrude-depth-handle-status {
+  font-size: 10px;
+  color: var(--zf-text-secondary, #8aa3b0);
+  max-width: 260px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.extrude-depth-handle.busy {
+  opacity: 0.65;
+  cursor: progress;
+}
+
+.extrude-depth-handle.failed {
+  border-color: color-mix(in srgb, #ff6b6b 70%, transparent);
+}
+
+.extrude-depth-handle.failed .extrude-depth-handle-status {
+  color: #ff9b9b;
+}

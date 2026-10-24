@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { selectEntity, type SelectedEntity } from "./selection";
 import { computeFaceGeometricKey, type FaceData, type ShapeResult } from "./geometry-contract";
 import { buildModelTree } from "./model-tree";
@@ -8,7 +8,7 @@ import "./EngineeringViewport.css";
 
 export type ViewportSelection = { kind: "face" | "edge"; id: string; faceKey?: string } | null;
 export type ViewportState = { camera: Camera; selection: ViewportSelection };
-type Props = { shape: ShapeResult | null; initialState?: ViewportState; onStateChange?: (state: ViewportState) => void };
+type Props = { shape: ShapeResult | null; initialState?: ViewportState; onStateChange?: (state: ViewportState) => void; /** Optional overlay rendered inside the viewport section (e.g. the extrude-depth drag handle). */ overlay?: ReactNode };
 type Hit = { kind: "face" | "edge"; id: string; depth: number };
 
 /** Imperative API the workbench uses to honour viewport/selection commands
@@ -41,7 +41,7 @@ function createProgram(gl: WebGLRenderingContext): WebGLProgram {
   return program;
 }
 
-export default forwardRef<ViewportHandle, Props>(function EngineeringViewport({ shape, initialState, onStateChange }, ref) {
+export default forwardRef<ViewportHandle, Props>(function EngineeringViewport({ shape, initialState, onStateChange, overlay }, ref) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cameraRef = useRef<Camera>(initialState?.camera ?? { ...INITIAL_CAMERA });
   const dragRef = useRef<{ x: number; y: number; moved: boolean; mode: "orbit" | "pan" } | null>(null);
@@ -369,5 +369,6 @@ export default forwardRef<ViewportHandle, Props>(function EngineeringViewport({ 
         {selected.kind === "face" ? <div><dt>Boundary edges</dt><dd>{selected.entity.edge_ids.length}</dd></div> : <><div><dt>Length</dt><dd>{selected.entity.length_mm.toFixed(3)} mm</dd></div><div><dt>Closed curve</dt><dd>{selected.entity.is_closed ? "Yes" : "No"}</dd></div></>}
       </dl>
     </aside>}
+    {overlay}
   </section>;
 });
