@@ -2148,7 +2148,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
               Modelling Operations
             </summary>
             <div style={{ padding: "4px 0" }}>
-              <ModellingPanel invoke={invoke} />
+              <ModellingPanel invoke={invoke} viewportShape={loadedShape} />
             </div>
           </details>
 

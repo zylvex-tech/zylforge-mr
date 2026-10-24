@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SketchProvider } from "../../contexts/SketchContext";
+import { useViewportStore } from "../../store/useViewportStore";
+import type { ShapeResult } from "./geometry-contract";
 import ModellingPanel from "./ModellingPanel";
 
 // The approval gate is what these tests are really about: no geometry may be built
@@ -649,5 +651,203 @@ describe("ModellingPanel — defect fixes (D-06, D-07)", () => {
     // And the refetch result applies: with only Extrude available, the other
     // buttons are hidden again (proof the second response was consumed).
     await waitFor(() => expect(screen.queryByTestId("op-create_sphere")).toBeNull());
+  });
+});
+
+describe("ModellingPanel — sketch on face", () => {
+  // A unit cube mesh with per-triangle face ids (the kernel/viewport
+  // convention), all faces wound outward. Faces 1..6 = -Z,+Z,-Y,+Y,-X,+X.
+  function makeCubeShape(): ShapeResult {
+    const v: [number, number, number][] = [
+      [0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],
+      [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1],
+    ];
+    return {
+      source_file: "test.cad",
+      volume_mm3: 1,
+      area_mm2: 6,
+      center_mm: [0.5, 0.5, 0.5],
+      bounding_box_mm: [0, 1, 0, 1, 0, 1],
+      is_valid: true,
+      is_watertight: true,
+      face_count: 6,
+      edge_count: 12,
+      faces: [],
+      edges: [],
+      topology: {
+        edge_incidence_checked: true,
+        boundary_edge_count: 0,
+        non_manifold_edge_count: 0,
+        invalid_reference_count: 0,
+        closed_shell: true,
+        orientation_consistency: "consistent",
+      },
+      mesh: {
+        schema_version: 1,
+        vertices: v,
+        normals: v,
+        indices: [
+          0, 2, 1, 0, 3, 2, // bottom -Z
+          4, 5, 6, 4, 6, 7, // top +Z
+          0, 1, 5, 0, 5, 4, // front -Y
+          2, 3, 7, 2, 7, 6, // back +Y
+          0, 7, 3, 0, 4, 7, // left -X
+          1, 2, 6, 1, 6, 5, // right +X
+        ],
+        face_ids: [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6],
+        edges: [],
+        bounds_mm: [0, 1, 0, 1, 0, 1],
+      },
+    };
+  }
+
+  /** A folded pair of triangles under one face id — planarity fails. */
+  function makeBentShape(): ShapeResult {
+    const cube = makeCubeShape();
+    const mesh = cube.mesh as NonNullable<ShapeResult["mesh"]>;
+    return {
+      ...cube,
+      mesh: {
+        ...mesh,
+        indices: [0, 1, 2, 0, 5, 7],
+        face_ids: [1, 1],
+      },
+    };
+  }
+
+  const FACE_PLANE_PLAN = JSON.stringify({
+    plan_id: "plan-face-1",
+    request: "work plane derived from a selected face",
+    operation: { op: "create_work_plane", origin: [0.5, 0.5, 0], normal: [0, 0, -1] },
+    summary: "Work plane at (0.5, 0.5, 0) with normal (0, 0, -1).",
+    approval_token: { signature: "feedface" },
+  });
+
+  function dispatchInvoke(overrides: Partial<Record<string, unknown>> = {}) {
+    // Mirrors the real backend: once a feature is authored, the document
+    // fetch lists it — so the plane select can render the new option.
+    let recordedPlaneId: string | null = null;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- must satisfy the generic InvokeFn
+    return vi.fn(async (cmd: string, args?: Record<string, unknown>): Promise<any> => {
+      if (cmd === "author_model_feature") {
+        const request = (args as { request: { feature_id: string } }).request;
+        if (String(request.feature_id).startsWith("face-plane-")) {
+          recordedPlaneId = request.feature_id;
+        }
+      }
+      if (cmd in overrides) {
+        const value = overrides[cmd];
+        if (value instanceof Error) throw value;
+        return value;
+      }
+      switch (cmd) {
+        case "model_available_operations":
+          return '["Extrude","Work Plane"]';
+        case "plan_modelling_operation":
+          return FACE_PLANE_PLAN;
+        case "author_model_feature":
+          return AUTHORING;
+        case "submission_model_document":
+          return JSON.stringify({
+            features: recordedPlaneId
+              ? [
+                  {
+                    id: recordedPlaneId,
+                    kind: { kind: "work_plane" },
+                    parameters: {
+                      origin_x: { type: "literal", number: 0.5 },
+                      origin_y: { type: "literal", number: 0.5 },
+                      origin_z: { type: "literal", number: 0 },
+                      normal_x: { type: "literal", number: 0 },
+                      normal_y: { type: "literal", number: 0 },
+                      normal_z: { type: "literal", number: -1 },
+                    },
+                  },
+                ]
+              : [],
+          });
+        default:
+          throw new Error(`unexpected command ${cmd}`);
+      }
+    });
+  }
+
+  afterEach(() => {
+    useViewportStore.getState().setSelection(null);
+  });
+
+  it("records a work plane from the selected face through the gated pipeline and attaches the sketch to it", async () => {
+    const invoke = dispatchInvoke();
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} viewportShape={makeCubeShape()} />
+      </SketchProvider>
+    );
+    useViewportStore.getState().setSelection({ kind: "face", id: "1" });
+
+    const button = await screen.findByTestId("sketch-on-face");
+    expect(button.textContent).toContain("Use Face 1 as sketch plane");
+    fireEvent.click(button);
+
+    await waitFor(() => expect(screen.getByTestId("face-plane-status").textContent).toContain("recorded on face 1"));
+
+    const planArgs = invoke.mock.calls.find(([cmd]) => cmd === "plan_modelling_operation");
+    expect(planArgs).toBeTruthy();
+    const operation = (planArgs![1] as { operation: Record<string, unknown> }).operation;
+    expect(operation.op).toBe("create_work_plane");
+    expect(operation.origin).toEqual([0.5, 0.5, 0]);
+    expect(operation.normal).toEqual([0, 0, -1]);
+
+    const authorCalls = invoke.mock.calls
+      .filter(([cmd]) => cmd === "author_model_feature")
+      .map(([, args]) => (args as { request: Record<string, unknown> }).request);
+    expect(authorCalls).toHaveLength(1);
+    const featureId = String(authorCalls[0].feature_id);
+    expect(featureId.startsWith("face-plane-")).toBe(true);
+    expect(authorCalls[0].student_modified).toBe(true);
+    expect(authorCalls[0].ai_proposed).toBe(false);
+
+    // The sketch plane select now carries the recorded plane.
+    expect((screen.getByTestId("sketch-plane") as HTMLSelectElement).value).toBe(featureId);
+  });
+
+  it("explains why a non-planar face cannot host a sketch, instead of offering a button", async () => {
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={dispatchInvoke()} viewportShape={makeBentShape()} />
+      </SketchProvider>
+    );
+    useViewportStore.getState().setSelection({ kind: "face", id: "1" });
+
+    const note = await screen.findByTestId("face-plane-unavailable");
+    expect(note.textContent).toContain("cannot host a sketch");
+    expect(note.textContent).toContain("not planar");
+    expect(screen.queryByTestId("sketch-on-face")).toBeNull();
+  });
+
+  it("offers nothing when no face is selected", () => {
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={dispatchInvoke()} viewportShape={makeCubeShape()} />
+      </SketchProvider>
+    );
+    expect(screen.queryByTestId("sketch-on-face")).toBeNull();
+    expect(screen.queryByTestId("face-plane-unavailable")).toBeNull();
+  });
+
+  it("reports the kernel's refusal instead of attaching a plane when planning fails", async () => {
+    const invoke = dispatchInvoke({ plan_modelling_operation: new Error("PLANE_INVALID") });
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} viewportShape={makeCubeShape()} />
+      </SketchProvider>
+    );
+    useViewportStore.getState().setSelection({ kind: "face", id: "1" });
+
+    fireEvent.click(await screen.findByTestId("sketch-on-face"));
+    await waitFor(() =>
+      expect(screen.getByTestId("face-plane-status").textContent).toContain("Could not record the face plane"),
+    );
+    expect((screen.getByTestId("sketch-plane") as HTMLSelectElement).value).toBe("");
   });
 });

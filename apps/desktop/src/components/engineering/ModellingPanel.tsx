@@ -1,6 +1,9 @@
 import { useState, useEffect, useMemo } from "react";
 import { DATUM_PLANES, isDatumPlaneId } from "../../domain/datums";
 import { useSketch } from "../../contexts/SketchContext";
+import { deriveFaceFrame } from "../../domain/facePlane";
+import { useViewportStore } from "../../store/useViewportStore";
+import type { ShapeResult } from "./geometry-contract";
 import {
   notifyEngineeringStateChanged,
   useProjectStatusStore,
@@ -179,7 +182,7 @@ function parseWorkPlanes(raw: string): WorkPlaneEntry[] {
   return planes;
 }
 
-export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
+export default function ModellingPanel({ invoke, viewportShape }: { invoke: InvokeFn; viewportShape?: ShapeResult | null }) {
   const [kind, setKind] = useState<OperationKind>("extrude_profile");
   const [state, setState] = useState<PlanState>({ phase: "authoring" });
 
@@ -339,8 +342,8 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
   const [wpSupport, setWpSupport] = useState("");
   const [wpOffset, setWpOffset] = useState("10");
 
-  const loadWorkPlanes = (): void => {
-    if (workPlanes !== null) return; // already resolved, including a failed lookup
+  const loadWorkPlanes = (force = false): void => {
+    if (!force && workPlanes !== null) return; // already resolved, including a failed lookup
     try {
       const result = invoke<string>("submission_model_document");
       if (result && typeof (result as Promise<string>).then === "function") {
@@ -377,6 +380,65 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
     else delete metadata.attachedPlane;
     setCurrentSketch({ ...currentSketch, metadata });
   };
+
+  // Sketch-on-face: when the viewport has a face selected and the panel holds
+  // the mesh it came from, derive that face's plane frame. The frame is only
+  // offered — the kernel still derives and verifies the plane at plan time;
+  // the renderer never asserts a position the mesh cannot support.
+  const viewportSelection = useViewportStore((s) => s.selection);
+  const facePlane = useMemo<{ faceId: string; origin: Point3; normal: Point3 } | { faceId: string; error: string } | null>(() => {
+    if (!viewportShape || !viewportSelection || viewportSelection.kind !== "face") return null;
+    const numeric = Number(viewportSelection.id);
+    if (!Number.isFinite(numeric)) return null;
+    try {
+      const frame = deriveFaceFrame(viewportShape, numeric);
+      return { faceId: viewportSelection.id, origin: frame.origin, normal: frame.z };
+    } catch (reason) {
+      return { faceId: viewportSelection.id, error: reason instanceof Error ? reason.message : String(reason) };
+    }
+  }, [viewportShape, viewportSelection]);
+
+  const [facePlaneBusy, setFacePlaneBusy] = useState(false);
+  const [facePlaneMessage, setFacePlaneMessage] = useState<string | null>(null);
+
+  // The whole point is that the plane enters the model through the same
+  // gated pipeline as any other feature: planned by the kernel, recorded by
+  // authoring, and only then selected as the sketch's support. Nothing here
+  // writes geometry directly.
+  async function sketchOnFace(): Promise<void> {
+    if (!facePlane || "error" in facePlane || facePlaneBusy) return;
+    setFacePlaneBusy(true);
+    setFacePlaneMessage(null);
+    try {
+      const operation: ModellingOperation = {
+        op: "create_work_plane",
+        origin: facePlane.origin,
+        normal: facePlane.normal,
+      };
+      await invoke<string>("plan_modelling_operation", { operation });
+      const featureId = `face-plane-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      await invoke<string>("author_model_feature", {
+        request: {
+          feature_id: featureId,
+          operation,
+          ai_proposed: false,
+          student_modified: true,
+        },
+      });
+      // The plane list is cached after its first fetch; force a refetch so the
+      // freshly recorded plane is listed, then attach the sketch to it.
+      loadWorkPlanes(true);
+      chooseSketchPlane(featureId);
+      setCapabilityEpoch((epoch) => epoch + 1);
+      setFacePlaneMessage(
+        `Plane ${featureId} recorded on face ${facePlane.faceId}. Sketch on it, then Extrude or Cut Extrude with this plane selected — the profile is resolved onto the face.`,
+      );
+    } catch (reason) {
+      setFacePlaneMessage(`Could not record the face plane: ${errorText(reason)}`);
+    } finally {
+      setFacePlaneBusy(false);
+    }
+  }
 
   // Fetch available operations from the capability graph whenever the model
   // changes OR a build completes (capabilityEpoch). Name→id mapping is the
@@ -910,8 +972,8 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
             <select
               data-testid="sketch-plane"
               value={sketchPlane}
-              onFocus={loadWorkPlanes}
-              onPointerDown={loadWorkPlanes}
+              onFocus={() => loadWorkPlanes()}
+              onPointerDown={() => loadWorkPlanes()}
               onChange={(e) => chooseSketchPlane(e.target.value)}
             >
               <option value="">Model space (no plane)</option>
@@ -936,6 +998,36 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
               ? "The profile is read on that plane, and the kernel resolves it onto model space when the operation is planned."
               : "Drawn in model space: the profile's own coordinates are the model's."}
           </p>
+          {/* Sketch-on-face: offered only when the viewport selection is a face
+              the panel can see mesh data for. A non-planar face names the
+              reason instead of a button. */}
+          {facePlane && !("error" in facePlane) && (
+            <div className="face-plane-row">
+              <button
+                type="button"
+                data-testid="sketch-on-face"
+                onClick={sketchOnFace}
+                disabled={facePlaneBusy}
+              >
+                {facePlaneBusy
+                  ? "Recording face plane…"
+                  : `Use Face ${facePlane.faceId} as sketch plane`}
+              </button>
+              <span className="governance-note">
+                origin ({facePlane.origin.map(fmtMm).join(", ")}) · normal ({facePlane.normal.map(fmtMm).join(", ")})
+              </span>
+            </div>
+          )}
+          {facePlane && "error" in facePlane && (
+            <p className="governance-note" data-testid="face-plane-unavailable">
+              Face {facePlane.faceId} cannot host a sketch: {facePlane.error}
+            </p>
+          )}
+          {facePlaneMessage && (
+            <p className="governance-note" data-testid="face-plane-status">
+              {facePlaneMessage}
+            </p>
+          )}
           {profileShape === "rectangle" ? (
             <>
               <label>
@@ -1528,8 +1620,8 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
             <select
               data-testid="mirror-plane"
               value={mirrorPlane}
-              onFocus={loadWorkPlanes}
-              onPointerDown={loadWorkPlanes}
+              onFocus={() => loadWorkPlanes()}
+              onPointerDown={() => loadWorkPlanes()}
               onChange={(e) => setMirrorPlane(e.target.value)}
             >
               <option value="">Explicit plane (below)</option>
@@ -1613,8 +1705,8 @@ export default function ModellingPanel({ invoke }: { invoke: InvokeFn }) {
                 <select
                   data-testid="wp-support"
                   value={wpSupport}
-                  onFocus={loadWorkPlanes}
-                  onPointerDown={loadWorkPlanes}
+                  onFocus={() => loadWorkPlanes()}
+                  onPointerDown={() => loadWorkPlanes()}
                   onChange={(e) => setWpSupport(e.target.value)}
                 >
                   <option value="">Base XY plane</option>
