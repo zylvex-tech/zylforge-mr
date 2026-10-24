@@ -26,7 +26,7 @@ import {
 import { useOptionalSketch } from "../contexts/SketchContext";
 import type { SketchDocument } from "./engineering/SketchCanvas";
 import { parseProjectOpenResult, parseProjectOperationError, projectErrorMessage, projectSourceNeedsConfirmation } from "../domain/projectOpen";
-import { resetMeasuredMetricDisplay } from "../domain/measuredMetrics";
+import { resetMeasuredMetricDisplay, writeMeasuredMetricDisplay } from "../domain/measuredMetrics";
 import { validateStepUpload } from "../domain/uploadValidation";
 import { liveControlState, parseAiCapabilities, textIntentSummary, voiceControlState } from "../domain/aiCapabilities";
 import { isSpeechRecognitionAvailable } from "../domain/ai/voice";
@@ -98,12 +98,15 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       setLoadedShape(sharedLoadedShape);
     }
   }, [sharedLoadedShape, loadedShape]);
-  // When the session loses its model, the measured readouts must go back to
-  // their placeholders — stale numbers next to a "No model" viewport present
-  // a model that no longer exists.
+  // The measured readouts must always agree with loadedShape. A null model
+  // returns them to their placeholders — stale numbers next to a "No model"
+  // viewport present a model that no longer exists — and a shape adopted
+  // from outside the file-load path (Quick Parts, the AI bridge) rewrites
+  // them with that shape's measurements, because the file-load path is not
+  // the only way the viewport's model changes anymore.
   useEffect(() => {
-    if (loadedShape !== null) return;
-    resetMeasuredMetricDisplay(document);
+    if (loadedShape === null) resetMeasuredMetricDisplay(document);
+    else writeMeasuredMetricDisplay(document, loadedShape);
   }, [loadedShape]);
   useEffect(() => {
     const $ = <T extends HTMLElement>(sel: string): T => {
