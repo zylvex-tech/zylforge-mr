@@ -42,6 +42,47 @@ use zylforge_kernel::geometry::session::SessionClient;
 const MAX_REQUESTS_PER_WINDOW: u32 = 200;
 const RATE_WINDOW_SECS: u64 = 1;
 
+/// Every kernel-executable `PlannedOperation` tag (mirrors the kernel's enum,
+/// which the MCP's `PLANNED_OPERATION_TAGS` also mirrors). One source of truth
+/// for BOTH the operations listing and the plan-endpoint gate — the two lists
+/// previously drifted apart (revolve_cut and the six Wave-D2 ops were missing
+/// from the gate), which would reject a legitimate proposal with a 400.
+const KNOWN_OPERATION_TAGS: [&str; 33] = [
+    "create_box",
+    "create_cylinder",
+    "create_sphere",
+    "create_cone",
+    "create_torus",
+    "translate_active",
+    "rotate_active",
+    "scale_active",
+    "offset_active",
+    "sew_active",
+    "clean_active",
+    "extrude_profile",
+    "boolean_active",
+    "fillet_active",
+    "chamfer_active",
+    "loft_active",
+    "sweep_active",
+    "revolve_active",
+    "revolve_cut",
+    "hole_active",
+    "shell_active",
+    "draft_angle",
+    "rect_pattern_active",
+    "circ_pattern_active",
+    "mirror_active",
+    "create_work_plane",
+    "create_work_axis",
+    "create_wedge",
+    "sweep_cut",
+    "loft_cut",
+    "rib_active",
+    "web_active",
+    "helical_thread",
+];
+
 /// Middleware-equivalent gate: returns an error response if auth is required and
 /// the supplied bearer token is missing or incorrect. Called at the top of each
 /// protected handler (kept explicit rather than a Tower layer so the failure
@@ -235,34 +276,7 @@ async fn health() -> impl IntoResponse {
 
 /// GET /v1/model/operations — list every kernel-executable operation tag.
 async fn model_list_operations() -> impl IntoResponse {
-    Json(serde_json::json!([
-        "create_box",
-        "create_cylinder",
-        "create_sphere",
-        "create_cone",
-        "create_torus",
-        "translate_active",
-        "rotate_active",
-        "scale_active",
-        "offset_active",
-        "sew_active",
-        "clean_active",
-        "extrude_profile",
-        "boolean_active",
-        "fillet_active",
-        "chamfer_active",
-        "loft_active",
-        "sweep_active",
-        "revolve_active",
-        "hole_active",
-        "shell_active",
-        "draft_angle",
-        "rect_pattern_active",
-        "circ_pattern_active",
-        "mirror_active",
-        "create_work_plane",
-        "create_work_axis",
-    ]))
+    Json(serde_json::json!(KNOWN_OPERATION_TAGS.to_vec()))
 }
 
 /// GET /v1/model/document — return the current geometry document state.
@@ -304,34 +318,7 @@ async fn model_plan(
         .and_then(|v| v.as_str())
         .unwrap_or("");
 
-    let known_ops = [
-        "create_box",
-        "create_cylinder",
-        "create_sphere",
-        "create_cone",
-        "create_torus",
-        "translate_active",
-        "rotate_active",
-        "scale_active",
-        "offset_active",
-        "sew_active",
-        "clean_active",
-        "extrude_profile",
-        "boolean_active",
-        "fillet_active",
-        "chamfer_active",
-        "loft_active",
-        "sweep_active",
-        "revolve_active",
-        "hole_active",
-        "shell_active",
-        "draft_angle",
-        "rect_pattern_active",
-        "circ_pattern_active",
-        "mirror_active",
-        "create_work_plane",
-        "create_work_axis",
-    ];
+    let known_ops = KNOWN_OPERATION_TAGS;
 
     if !known_ops.contains(&op_tag) {
         error!("unknown operation tag: {op_tag}");
@@ -813,38 +800,21 @@ mod tests {
 
     #[test]
     fn known_ops_list_is_complete() {
-        let known_ops = [
-            "create_box",
-            "create_cylinder",
-            "create_sphere",
-            "create_cone",
-            "create_torus",
-            "translate_active",
-            "rotate_active",
-            "scale_active",
-            "offset_active",
-            "sew_active",
-            "clean_active",
-            "extrude_profile",
-            "boolean_active",
-            "fillet_active",
-            "chamfer_active",
-            "loft_active",
-            "sweep_active",
-            "revolve_active",
-            "hole_active",
-            "shell_active",
-            "draft_angle",
-            "rect_pattern_active",
-            "circ_pattern_active",
-            "mirror_active",
-            "create_work_plane",
-            "create_work_axis",
-        ];
+        // The gate and the listing share KNOWN_OPERATION_TAGS, so the real
+        // invariant is coverage of every kernel-executable op: 33 tags
+        // including revolve_cut and the six Wave-D2 verticals.
         assert_eq!(
-            known_ops.len(),
-            26,
-            "known_ops must list exactly 26 operations"
+            KNOWN_OPERATION_TAGS.len(),
+            33,
+            "KNOWN_OPERATION_TAGS must list exactly 33 operations"
+        );
+        assert!(
+            KNOWN_OPERATION_TAGS.contains(&"revolve_cut"),
+            "revolve_cut is a real kernel op and must be accepted by the gate"
+        );
+        assert!(
+            KNOWN_OPERATION_TAGS.contains(&"helical_thread"),
+            "Wave-D2 vertical ops must be accepted by the gate"
         );
     }
 

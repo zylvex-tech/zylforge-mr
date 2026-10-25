@@ -235,6 +235,77 @@ export function canonicalBytes(op: PlannedOperation): Buffer {
       vec3(parts, op.origin);
       vec3(parts, op.direction);
       break;
+    case "create_sphere":
+      parts.push(u8(18), f64be(op.r_mm));
+      break;
+    case "create_cone":
+      parts.push(u8(19), f64be(op.r1_mm), f64be(op.r2_mm), f64be(op.h_mm));
+      break;
+    case "create_torus":
+      parts.push(u8(20), f64be(op.r_major_mm), f64be(op.r_minor_mm));
+      break;
+    case "scale_active":
+      parts.push(u8(21), f64be(op.factor));
+      break;
+    case "rotate_active":
+      parts.push(u8(22));
+      vec3(parts, op.axis_origin);
+      vec3(parts, op.axis_direction);
+      parts.push(f64be(op.angle_rad));
+      break;
+    case "offset_active":
+      parts.push(u8(23), f64be(op.offset_mm));
+      break;
+    case "sew_active":
+      parts.push(u8(24), f64be(op.tolerance_mm));
+      break;
+    case "clean_active":
+      parts.push(u8(25));
+      break;
+    case "draft_angle":
+      parts.push(u8(26), u32be(op.face_ids.length));
+      for (const id of op.face_ids) {
+        parts.push(u64be(id));
+      }
+      parts.push(f64be(op.angle_rad));
+      vec3(parts, op.pull_direction);
+      break;
+    case "create_wedge":
+      parts.push(u8(32), f64be(op.dx_mm), f64be(op.dy_mm), f64be(op.dz_mm));
+      break;
+    case "sweep_cut":
+      parts.push(u8(33), lenPrefixed(Buffer.from(op.target_feature, "utf8")));
+      appendProfile(parts, op.profile);
+      parts.push(u32be(op.spine_points_mm.length));
+      for (const p of op.spine_points_mm) {
+        vec3(parts, p);
+      }
+      break;
+    case "loft_cut":
+      parts.push(u8(34), lenPrefixed(Buffer.from(op.target_feature, "utf8")));
+      parts.push(u32be(op.sections.length));
+      for (const section of op.sections) {
+        appendProfile(parts, section);
+      }
+      parts.push(u8(op.ruled ? 1 : 0));
+      break;
+    case "rib_active":
+      parts.push(u8(35), lenPrefixed(Buffer.from(op.target_feature, "utf8")));
+      appendProfile(parts, op.profile);
+      vec3(parts, op.vector_mm);
+      break;
+    case "web_active":
+      parts.push(u8(36), lenPrefixed(Buffer.from(op.target_feature, "utf8")));
+      parts.push(u32be(op.profiles.length));
+      for (const profile of op.profiles) {
+        appendProfile(parts, profile);
+      }
+      vec3(parts, op.vector_mm);
+      break;
+    case "helical_thread":
+      parts.push(u8(37), lenPrefixed(Buffer.from(op.target_feature, "utf8")));
+      parts.push(f64be(op.radius_mm), f64be(op.pitch_mm), f64be(op.height_mm), f64be(op.ridge_depth_mm));
+      break;
   }
   return Buffer.concat(parts);
 }

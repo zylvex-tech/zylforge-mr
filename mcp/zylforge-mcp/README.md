@@ -47,14 +47,26 @@ human can confirm the thing approved is exactly the thing proposed.
 
 ## Tool catalog
 
-31 tools. **Read** = safe, returns results directly. **Propose** = mutating, returns an
-`approval_required` envelope (human approves in-app).
+46 tools: 33 propose-only modelling tools (every kernel-executable operation)
+plus 13 read/executable tools. **Read** = safe, returns results directly.
+**Propose** = mutating, returns an `approval_required` envelope (human
+approves in-app).
 
 | Tool | Mode | Kernel operation / IPC |
 |------|------|------------------------|
 | `zylforge_model_create_box` | Propose | `create_box` |
 | `zylforge_model_create_cylinder` | Propose | `create_cylinder` |
+| `zylforge_model_create_sphere` | Propose | `create_sphere` |
+| `zylforge_model_create_cone` | Propose | `create_cone` |
+| `zylforge_model_create_torus` | Propose | `create_torus` |
+| `zylforge_model_create_wedge` | Propose | `create_wedge` |
 | `zylforge_model_translate` | Propose | `translate_active` |
+| `zylforge_model_rotate_active` | Propose | `rotate_active` |
+| `zylforge_model_scale_active` | Propose | `scale_active` |
+| `zylforge_model_offset_active` | Propose | `offset_active` |
+| `zylforge_model_sew_active` | Propose | `sew_active` |
+| `zylforge_model_clean_active` | Propose | `clean_active` |
+| `zylforge_model_draft_angle` | Propose | `draft_angle` |
 | `zylforge_model_extrude_profile` | Propose | `extrude_profile` |
 | `zylforge_model_boolean` | Propose | `boolean_active` (union/subtract/intersect) |
 | `zylforge_model_fillet` | Propose | `fillet_active` |
@@ -62,14 +74,21 @@ human can confirm the thing approved is exactly the thing proposed.
 | `zylforge_model_loft` | Propose | `loft_active` |
 | `zylforge_model_sweep` | Propose | `sweep_active` |
 | `zylforge_model_revolve` | Propose | `revolve_active` |
-| `zylforge_model_hole` | Propose | `hole_active` |
+| `zylforge_model_revolve_cut` | Propose | `revolve_cut` |
+| `zylforge_model_sweep_cut` | Propose | `sweep_cut` |
+| `zylforge_model_loft_cut` | Propose | `loft_cut` |
+| `zylforge_model_rib_active` | Propose | `rib_active` |
+| `zylforge_model_web_active` | Propose | `web_active` |
+| `zylforge_model_helical_thread` | Propose | `helical_thread` (ridge representation) |
+| `zylforge_model_hole` | Propose | `hole_active` (through-all capable) |
 | `zylforge_model_shell` | Propose | `shell_active` |
 | `zylforge_model_rect_pattern` | Propose | `rect_pattern_active` |
 | `zylforge_model_circ_pattern` | Propose | `circ_pattern_active` |
 | `zylforge_model_mirror` | Propose | `mirror_active` |
 | `zylforge_model_work_plane` | Propose | `create_work_plane` |
 | `zylforge_model_work_axis` | Propose | `create_work_axis` |
-| `zylforge_model_list_operations` | Read | `model_available_operations` |
+| `zylforge_release_issue_certificate` | Propose | `release_issue_certificate` (Ed25519) |
+| `zylforge_model_list_operations` | Read | `model_available_operations` (33 tags) |
 | `zylforge_model_get_document` | Read | `get_geometry_document` |
 | `zylforge_fea_supported_check` | Read | `fea_supported_check` |
 | `zylforge_fea_mesh_generate` | Read | `fea_mesh_generate` |
@@ -82,7 +101,12 @@ human can confirm the thing approved is exactly the thing proposed.
 | `zylforge_measure_point_distance` | Read | `measure_point_distance` |
 | `zylforge_measure_edge_angle` | Read | `measure_edge_angle` |
 | `zylforge_release_verify_certificate` | Read | `release_verify_certificate` (Ed25519) |
-| `zylforge_release_issue_certificate` | Propose | `release_issue_certificate` (Ed25519) |
+
+The 15 newest tools' provenance hashes are **cross-language pinned**: the
+kernel test `plan::tests::mcp_canonical_hash_vectors_match` recomputes the
+Rust `geometry_params_hash` for the same operations and asserts it equals the
+TypeScript encoder's output — the two encoders can no longer drift apart
+silently.
 
 Materials in the library: `a36`, `6061-t6`, `7075-t6`, `304-stainless`, `ti-6al-4v`
 (each with E in Pa, ν, ρ in kg/m³, and yield in Pa).
@@ -130,7 +154,7 @@ Inspect interactively with `npx @modelcontextprotocol/inspector node dist/index.
 
 **Real now**
 - A compiling, type-checked (`tsc --noEmit` → 0 errors), runnable MCP server over stdio.
-- All 31 tools registered with Zod-validated inputs and MCP annotations.
+- All 46 tools registered with Zod-validated inputs and MCP annotations.
 - Governance enforced: mutating tools return `approval_required`; they cannot execute.
 - Provenance hashing that is a byte-exact port of the kernel's canonical encoding.
 - The mock bridge returns correctly-shaped data; real arithmetic where it is honest

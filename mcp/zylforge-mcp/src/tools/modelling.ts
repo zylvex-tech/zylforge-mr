@@ -311,6 +311,194 @@ export function registerModellingTools(server: McpServer, bridge: KernelBridge):
     build: (a) => ({ op: "create_work_axis", origin: a.origin, direction: a.direction }),
   });
 
+  // Tier 2 primitives (kernel discriminants 18–20)
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_create_sphere",
+    title: "Propose: create sphere",
+    description: `Propose a sphere of radius r_mm centred at the origin. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: { r_mm: positiveMm("Sphere radius") },
+    build: (a) => ({ op: "create_sphere", r_mm: a.r_mm }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_create_cone",
+    title: "Propose: create cone",
+    description: `Propose a cone along +Z with base radius r1_mm, top radius r2_mm and height h_mm (frustum when r2 differs). ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      r1_mm: positiveMm("Base radius"),
+      r2_mm: z.number().finite().min(0).describe("Top radius in mm (0 = full cone)."),
+      h_mm: positiveMm("Height"),
+    },
+    build: (a) => ({ op: "create_cone", r1_mm: a.r1_mm, r2_mm: a.r2_mm, h_mm: a.h_mm }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_create_torus",
+    title: "Propose: create torus",
+    description: `Propose a torus centred at the origin (axis +Z) with major radius r_major_mm and minor (tube) radius r_minor_mm. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      r_major_mm: positiveMm("Major radius"),
+      r_minor_mm: positiveMm("Minor (tube) radius"),
+    },
+    build: (a) => ({ op: "create_torus", r_major_mm: a.r_major_mm, r_minor_mm: a.r_minor_mm }),
+  });
+
+  // Tier 2 body transforms (21–23)
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_scale_active",
+    title: "Propose: scale active body",
+    description: `Propose scaling the active body uniformly by a factor (> 0). ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: { factor: z.number().finite().positive().describe("Uniform scale factor (> 0).") },
+    build: (a) => ({ op: "scale_active", factor: a.factor }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_rotate_active",
+    title: "Propose: rotate active body",
+    description: `Propose rotating the active body by angle_rad around an axis (origin + non-zero direction). ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      axis_origin: Vec3Schema.describe("Axis origin in mm."),
+      axis_direction: Vec3Schema.describe("Axis direction (non-zero)."),
+      angle_rad: z.number().finite().describe("Rotation angle in radians (non-zero to have effect)."),
+    },
+    build: (a) => ({
+      op: "rotate_active",
+      axis_origin: a.axis_origin,
+      axis_direction: a.axis_direction,
+      angle_rad: a.angle_rad,
+    }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_offset_active",
+    title: "Propose: offset active body",
+    description: `Propose offsetting every face of the active body by offset_mm (positive grows, negative shrinks). ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      offset_mm: z
+        .number()
+        .finite()
+        .refine((v) => v !== 0, "the offset must be non-zero")
+        .describe("Offset distance in mm (sign = direction)."),
+    },
+    build: (a) => ({ op: "offset_active", offset_mm: a.offset_mm }),
+  });
+
+  // Topology repair (24–25)
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_sew_active",
+    title: "Propose: sew active body",
+    description: `Propose sewing/healing topology gaps in the active body within a tolerance (mm). ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: { tolerance_mm: positiveMm("Sew tolerance") },
+    build: (a) => ({ op: "sew_active", tolerance_mm: a.tolerance_mm }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_clean_active",
+    title: "Propose: clean active body",
+    description: `Propose removing degenerate topology (zero-length edges, null faces) from the active body. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {},
+    build: () => ({ op: "clean_active" }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_draft_angle",
+    title: "Propose: draft angle",
+    description: `Propose tapering the given faces of the active body by angle_rad for mold release, along a pull direction. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      face_ids: z.array(z.number().int().nonnegative()).min(1, "select at least one face").describe("Face ids to draft."),
+      angle_rad: z.number().finite().positive().describe("Draft angle in radians (> 0)."),
+      pull_direction: Vec3Schema.describe("Mold pull direction."),
+    },
+    build: (a) => ({ op: "draft_angle", face_ids: a.face_ids, angle_rad: a.angle_rad, pull_direction: a.pull_direction }),
+  });
+
+  // Wave D2 verticals (32–37)
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_create_wedge",
+    title: "Propose: create wedge",
+    description: `Propose a right-triangle wedge: legs dx_mm (X) and dy_mm (Y) extruded dz_mm along Z. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      dx_mm: positiveMm("Leg along X"),
+      dy_mm: positiveMm("Leg along Y"),
+      dz_mm: positiveMm("Extrusion along Z"),
+    },
+    build: (a) => ({ op: "create_wedge", dx_mm: a.dx_mm, dy_mm: a.dy_mm, dz_mm: a.dz_mm }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_sweep_cut",
+    title: "Propose: sweep cut",
+    description: `Propose sweeping a profile along a 2+ point spine and subtracting the tool from one NAMED target body. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      target_feature: z.string().min(1).describe("Feature id of the body to cut."),
+      profile: ProfileSchema,
+      spine_points_mm: z.array(Vec3Schema).min(2, "a sweep needs at least 2 spine points"),
+    },
+    build: (a) => ({
+      op: "sweep_cut",
+      target_feature: a.target_feature,
+      profile: a.profile,
+      spine_points_mm: a.spine_points_mm,
+    }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_loft_cut",
+    title: "Propose: loft cut",
+    description: `Propose lofting between 2+ cross-sections and subtracting the tool from one NAMED target body. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      target_feature: z.string().min(1).describe("Feature id of the body to cut."),
+      sections: z.array(ProfileSchema).min(2, "a loft needs at least 2 cross-sections"),
+      ruled: z.boolean().default(false).describe("Ruled (straight) vs smooth blending."),
+    },
+    build: (a) => ({ op: "loft_cut", target_feature: a.target_feature, sections: a.sections, ruled: a.ruled }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_rib_active",
+    title: "Propose: rib",
+    description: `Propose a rib: extrude a closed profile by vector_mm and UNION the thin solid with one NAMED target body. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      target_feature: z.string().min(1).describe("Feature id of the body the rib reinforces."),
+      profile: ProfileSchema,
+      vector_mm: Vec3Schema.describe("Rib extrusion vector in mm."),
+    },
+    build: (a) => ({ op: "rib_active", target_feature: a.target_feature, profile: a.profile, vector_mm: a.vector_mm }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_web_active",
+    title: "Propose: web",
+    description: `Propose a web network: each of 1+ profiles is extruded by the shared vector and unioned with one NAMED target body in sequence. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      target_feature: z.string().min(1).describe("Feature id of the body the web reinforces."),
+      profiles: z.array(ProfileSchema).min(1, "a web needs at least one profile"),
+      vector_mm: Vec3Schema.describe("Shared web extrusion vector in mm."),
+    },
+    build: (a) => ({ op: "web_active", target_feature: a.target_feature, profiles: a.profiles, vector_mm: a.vector_mm }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_helical_thread",
+    title: "Propose: helical thread",
+    description: `Propose a helical thread RIDGE on one NAMED body: a triangular profile swept along a 12-points-per-revolution helix polyline and unioned. A REPRESENTATION of a thread, not a manufactured thread profile. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      target_feature: z.string().min(1).describe("Feature id of the cylindrical body to thread."),
+      radius_mm: positiveMm("Thread radius"),
+      pitch_mm: positiveMm("Thread pitch"),
+      height_mm: positiveMm("Threaded height"),
+      ridge_depth_mm: positiveMm("Ridge depth"),
+    },
+    build: (a) => ({
+      op: "helical_thread",
+      target_feature: a.target_feature,
+      radius_mm: a.radius_mm,
+      pitch_mm: a.pitch_mm,
+      height_mm: a.height_mm,
+      ridge_depth_mm: a.ridge_depth_mm,
+    }),
+  });
+
   // -- Read-only modelling tools -----------------------------------------
 
   server.registerTool(

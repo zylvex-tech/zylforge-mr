@@ -115,7 +115,29 @@ export type PlannedOperation =
       offset_mm?: number;
       support_plane?: string;
     }
-  | { op: "create_work_axis"; origin: Vec3; direction: Vec3 };
+  | { op: "create_work_axis"; origin: Vec3; direction: Vec3 }
+  | { op: "create_sphere"; r_mm: number }
+  | { op: "create_cone"; r1_mm: number; r2_mm: number; h_mm: number }
+  | { op: "create_torus"; r_major_mm: number; r_minor_mm: number }
+  | { op: "scale_active"; factor: number }
+  | { op: "rotate_active"; axis_origin: Vec3; axis_direction: Vec3; angle_rad: number }
+  | { op: "offset_active"; offset_mm: number }
+  | { op: "sew_active"; tolerance_mm: number }
+  | { op: "clean_active" }
+  | { op: "draft_angle"; face_ids: number[]; angle_rad: number; pull_direction: Vec3 }
+  | { op: "create_wedge"; dx_mm: number; dy_mm: number; dz_mm: number }
+  | { op: "sweep_cut"; target_feature: string; profile: ProfileValue; spine_points_mm: Vec3[] }
+  | { op: "loft_cut"; target_feature: string; sections: ProfileValue[]; ruled: boolean }
+  | { op: "rib_active"; target_feature: string; profile: ProfileValue; vector_mm: Vec3 }
+  | { op: "web_active"; target_feature: string; profiles: ProfileValue[]; vector_mm: Vec3 }
+  | {
+      op: "helical_thread";
+      target_feature: string;
+      radius_mm: number;
+      pitch_mm: number;
+      height_mm: number;
+      ridge_depth_mm: number;
+    };
 
 /** Every kernel-executable `op` tag, in kernel order. */
 export const PLANNED_OPERATION_TAGS: readonly PlannedOperation["op"][] = [
@@ -137,6 +159,21 @@ export const PLANNED_OPERATION_TAGS: readonly PlannedOperation["op"][] = [
   "mirror_active",
   "create_work_plane",
   "create_work_axis",
+  "create_sphere",
+  "create_cone",
+  "create_torus",
+  "scale_active",
+  "rotate_active",
+  "offset_active",
+  "sew_active",
+  "clean_active",
+  "draft_angle",
+  "create_wedge",
+  "sweep_cut",
+  "loft_cut",
+  "rib_active",
+  "web_active",
+  "helical_thread",
 ] as const;
 
 /** A summary of one persisted body in the stateful geometry document. */
@@ -484,5 +521,35 @@ export function summarizeOperation(op: PlannedOperation): string {
       return `Create a reference work plane at (${op.origin.join(", ")}) normal (${op.normal.join(", ")}). No geometry produced.`;
     case "create_work_axis":
       return `Create a reference work axis at (${op.origin.join(", ")}) direction (${op.direction.join(", ")}). No geometry produced.`;
+    case "create_sphere":
+      return `Create a sphere of radius ${n(op.r_mm)} mm centred at the origin.`;
+    case "create_cone":
+      return `Create a cone along +Z: base radius ${n(op.r1_mm)} mm, top radius ${n(op.r2_mm)} mm, height ${n(op.h_mm)} mm.`;
+    case "create_torus":
+      return `Create a torus at the origin: major radius ${n(op.r_major_mm)} mm, minor radius ${n(op.r_minor_mm)} mm, axis +Z.`;
+    case "scale_active":
+      return `Scale the active body uniformly by factor ${n(op.factor)}.`;
+    case "rotate_active":
+      return `Rotate the active body ${(op.angle_rad * 180) / Math.PI} deg about (${op.axis_direction.join(", ")}) at (${op.axis_origin.join(", ")}).`;
+    case "offset_active":
+      return `Offset every face of the active body by ${n(op.offset_mm)} mm (negative shrinks).`;
+    case "sew_active":
+      return `Sew/heal topology gaps in the active body within ${n(op.tolerance_mm)} mm tolerance.`;
+    case "clean_active":
+      return `Clean degenerate topology (zero-length edges, null faces) from the active body.`;
+    case "draft_angle":
+      return `Draft ${op.face_ids.length} face(s) by ${(op.angle_rad * 180) / Math.PI} deg, pull direction (${op.pull_direction.join(", ")}).`;
+    case "create_wedge":
+      return `Create a right-triangle wedge with legs ${n(op.dx_mm)}×${n(op.dy_mm)} mm extruded ${n(op.dz_mm)} mm.`;
+    case "sweep_cut":
+      return `Sweep-cut a ${op.profile.profile} profile along a ${op.spine_points_mm.length}-point spine, subtracting from "${op.target_feature}".`;
+    case "loft_cut":
+      return `Loft-cut between ${op.sections.length} cross-sections (${op.ruled ? "ruled" : "smooth"}), subtracting from "${op.target_feature}".`;
+    case "rib_active":
+      return `Add a rib to "${op.target_feature}": extrude a ${op.profile.profile} profile by (${op.vector_mm.join(", ")}) mm and union.`;
+    case "web_active":
+      return `Add a web network of ${op.profiles.length} profile(s) to "${op.target_feature}", extruded by (${op.vector_mm.join(", ")}) mm.`;
+    case "helical_thread":
+      return `Add a helical thread ridge (representation) to "${op.target_feature}": radius ${n(op.radius_mm)} mm, pitch ${n(op.pitch_mm)} mm, height ${n(op.height_mm)} mm, ridge depth ${n(op.ridge_depth_mm)} mm.`;
   }
 }
