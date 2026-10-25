@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Outlet, Link, useNavigate } from "react-router-dom";
 import ScrollTopOnRouteChange from "./ScrollTopOnRouteChange";
 import NotificationToasts from "./NotificationToasts";
+import { contextHelpPath, isHelpRoute } from "../domain/helpTopics";
 import { invoke } from "@tauri-apps/api/core";
 import MainNavigation from "./MainNavigation";
 import ProjectSwitcher from "./ProjectSwitcher";
@@ -124,6 +125,21 @@ function ApplicationShell() {
   // Keyboard shortcuts. Ctrl+K opens the palette; Ctrl+O / Ctrl+S / Ctrl+N
   // resolve through the same command registry the menus use, so the shell
   // honours exactly the same shortcuts the menu items display.
+  // F1 opens CONTEXT-sensitive help for the active route (benchmark parity
+  // with SolidWorks/Inventor: help lands on the article for what you are
+  // doing, and inside help F1 is left to the browser).
+  useEffect(() => {
+    const onF1 = (e: KeyboardEvent) => {
+      if (e.key !== "F1") return;
+      e.preventDefault();
+      const route = window.location.hash.replace(/^#/, "") || window.location.pathname;
+      if (isHelpRoute(route)) return;
+      navigate(contextHelpPath(route));
+    };
+    window.addEventListener("keydown", onF1);
+    return () => window.removeEventListener("keydown", onF1);
+  }, [navigate]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const shortcut = shortcutFromKeyboardEvent(e);

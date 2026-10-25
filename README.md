@@ -83,6 +83,28 @@ The verified engineering vertical is available in the Tauri desktop app:
   institution key; typed constraint evaluation with explicit UNKNOWN handling.
 - **Reproducibility** — STEP export is byte-reproducible; an institution can
   independently re-derive a part and compare digests.
+- **Parametric Quick Parts editor** — the six one-click recipes are also
+  parameter-driven: change plate width, bore radius or tube length in the
+  parameter editor and build the exact variant.
+- **Sketch on a face** — pick a planar face in the viewport; its frame is
+  derived from the kernel's own mesh, a work-plane feature is authored through
+  the same gated plan→approve pipeline as any other feature, and the kernel
+  verifies the plane at plan and regeneration time. Non-planar faces are
+  refused with the reason.
+- **Direct manipulation, first milestone** — an extrude-depth drag handle
+  rides the model in the viewport: drag along the model Z axis's screen
+  direction and the last extrusion's depth changes through the kernel's
+  fail-closed edit (undo captured server-side), then the model replays
+  through real OCCT. The number changes live during the drag; the geometry is
+  never faked mid-gesture.
+- **MCP server, 46 tools** — 33 propose-only modelling tools covering EVERY
+  kernel-executable operation (primitives, transforms, extrude/revolve/sweep/
+  loft and their cuts, rib/web/thread, patterns, reference geometry) plus 13
+  read/executable tools (FEA mesh/analysis, CAM toolpaths and feeds, materials,
+  measurement, certificate verification). Proposals carry a provenance hash
+  byte-identical to the kernel's canonical encoding — cross-language pinned by
+  `plan::tests::mcp_canonical_hash_vectors_match`. Execution stays in-app:
+  the MCP never receives an approval token.
 
 The native AI registry supports an honest offline template plus configured
 OpenAI-compatible, Anthropic, and local Ollama adapters.
@@ -94,9 +116,10 @@ executable status and explicit release blockers.
 verified thermal slice (structural bending/modal have documented, honest
 failures on Tet4+CG), CAM beyond kernel-tested toolpath/feeds slices (no
 postprocessor), assembly modelling beyond the data model, face-level direct
-manipulation in the viewport (drag-a-face modelling — the modelling surface is
-form/parameter-driven today), and cross-platform clients. These appear in the
-roadmap, never in feature lists.
+modelling beyond the extrude-depth handle (move/offset/rotate/delete-heal/
+replace-face are D2-G), and cross-platform clients. These appear in the
+roadmap and the [Full Build Master Plan](docs/governance/ZYLFORGE_FULL_BUILD_MASTER_PLAN_2026-10-24.md),
+never in feature lists.
 
 ### Regenerating the Quick Parts images
 
@@ -119,6 +142,11 @@ ZylForge's engineering work is released under an internal release-governance
 model. Recent verified releases:
 
 ```text
+2026-10   Full Build Master Plan (348-capability inventory, engine map, MCP 46-tool
+          surface with cross-language hash pinning), help search + F1 context help +
+          constraints reference, education content fixes
+2026-10   Direct manipulation milestone (extrude-depth drag handle), sketch-on-face,
+          parametric Quick Parts editor, metrics-truth fix, Truth OS concept
 2026-10   Quick Parts (one-click parametric parts), AI Copilot context window fix,
           Learning Studio, D2 verticals (slot/wedge/sweep-cut/loft-cut/rib/web/
           helical thread, feature reorder, multi-body foundation)
@@ -177,7 +205,8 @@ zylforge-mr/
 ├── apps/
 │   ├── desktop/              # Tauri desktop app (the shipped client)
 │   └── web/                  # Marketing site
-├── mcp/zylforge-mcp/         # Universal MCP server (propose-only tools)
+├── mcp/zylforge-mcp/         # Universal MCP server (33 propose-only modelling
+│                             #   tools + 13 read/executable tools; approval stays in-app)
 ├── assets/models/            # Sample STEP fixtures
 ├── docs/                     # Architecture, capability matrix, governance registry
 ├── vendor/occt-8.0.0/        # Vendored OCCT headers/libs
@@ -191,15 +220,14 @@ zylforge-mr/
 # Build first: geometry tests spawn the zylforge-step-parser binary
 cargo build --workspace
 
-# Kernel tests. Measured 2026-09-17 on Windows (final regression, committed
-# tree): 608 pass, 1 fail of 609 lib tests. The single failure is IGES
-# round-trip geometry fidelity, not infrastructure: both shapes now import
-# (a box round-trips at 0.0000% volume error), but a filleted boolean part
-# drifts 2.2555% against a 2% assertion. The assertion was NOT loosened to
-# hide it. See docs/audit/T2_1B_R2_DURABLE_CXX_BRIDGE_CLOSURE.md §9.
+# Kernel tests. Measured 2026-10-24: 944 lib tests pass (includes the
+# MCP/kernel canonical hash cross-language vectors). The historical IGES
+# round-trip caveat was resolved 2026-09-17; see
+# docs/audit/T2_1B_R2_DURABLE_CXX_BRIDGE_CLOSURE.md for the record.
 cargo test -p zylforge-kernel --lib
 
-# Daemon tests (6: ops list, provenance hash, distance, serialization)
+# Daemon tests (6: ops list + gate completeness, provenance hash, distance,
+# serialization)
 cargo test -p zylforge-daemon
 
 # Subprocess session tests (PR1–PR11, real worker). Slow (~12 min debug):
@@ -212,9 +240,12 @@ cargo test -p zylforge-desktop -- --test-threads=1
 # Release verifier
 cargo test -p zylforge-verify
 
-# Frontend (569 tests across 80 files as measured 2026-09-17).
-# tsc is part of the build.
-cd apps/desktop && npm test
+# Frontend (measured 2026-10-24: 1165 tests pass across 128 files, via
+# `pnpm test` in apps/desktop). tsc is part of the build.
+cd apps/desktop && pnpm test
+
+# MCP server (typecheck, build, offline selftest exercising all 46 tools)
+cd mcp/zylforge-mcp && pnpm typecheck && pnpm build && node dist/index.js --selftest
 ```
 
 ## Guiding questions (when in doubt)

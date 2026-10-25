@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import HelpSearch from "./HelpSearch";
 
 function Tutorials() {
   return (
@@ -8,6 +9,7 @@ function Tutorials() {
         <p className="help-subtitle">Learn ZylForge step by step</p>
       </div>
       <div className="help-content">
+        <HelpSearch />
         <section className="help-section">
           <h2>Getting Started</h2>
           <ul className="help-list">
@@ -39,6 +41,20 @@ function Tutorials() {
             <li><Link to="/help/tutorials/student-start">Student Getting Started</Link></li>
             <li><Link to="/help/tutorials/instructor-start">Instructor Getting Started</Link></li>
             <li><Link to="/help/tutorials/admin-start">Institution Administrator Getting Started</Link></li>
+          </ul>
+        </section>
+        <section className="help-section">
+          <h2>Sketch Constraints Reference</h2>
+          <ul className="help-list">
+            <li><Link to="/help/constraints/overview">Overview — reading the solver</Link></li>
+            <li><Link to="/help/constraints/coincident">Coincident</Link></li>
+            <li><Link to="/help/constraints/tangent">Tangent</Link></li>
+            <li><Link to="/help/constraints/parallel-perpendicular">Parallel and Perpendicular</Link></li>
+            <li><Link to="/help/constraints/horizontal-vertical">Horizontal and Vertical</Link></li>
+            <li><Link to="/help/constraints/distance-angle">Distance and Angle</Link></li>
+            <li><Link to="/help/constraints/radius-diameter-equal">Radius, Diameter and Equal Length</Link></li>
+            <li><Link to="/help/constraints/relation-constraints">Concentric, Collinear, Midpoint, Symmetric</Link></li>
+            <li><Link to="/help/constraints/fix-point-fully-constrained">Fix Point and the Fully Constrained Sketch</Link></li>
           </ul>
         </section>
       </div>

@@ -56,7 +56,7 @@ export const EDUCATION_SCREENS: EducationScreenDef[] = [
       "The main education landing: module library with progress tracking, earned badges, and direct access to the live OCCT workbench for hands-on 3D exercises.",
     status: "live",
     capabilities: [
-      { label: "Module library", description: "6 interactive learning modules with steps, examples, quizzes, and verification exercises.", status: "live" },
+      { label: "Module library", description: "9 interactive learning modules with steps, examples, quizzes, and verification exercises.", status: "live" },
       { label: "Progress tracking", description: "Local-first progress persistence via education_store; survives reloads.", status: "live" },
       { label: "Competency badges", description: "Badges earned from genuine recorded achievement — never granted for free.", status: "live" },
       { label: "Kernel-backed tasks", description: "Hands-on steps that pass only when the OCCT kernel's measurement matches.", status: "live" },
@@ -72,7 +72,7 @@ export const EDUCATION_SCREENS: EducationScreenDef[] = [
       "Browse and start all available learning modules. Each module has numbered steps with real teaching content, worked examples, self-check quizzes, and verification exercises.",
     status: "live",
     capabilities: [
-      { label: "6 learning modules", description: "CAD Sketching, STEP Import, GD&T, Materials, Machining, FEA — all with real content.", status: "live" },
+      { label: "9 learning modules", description: "CAD Sketching, STEP Import, GD&T, Materials, Machining, FEA, Booleans, Export & Collaboration, AI-Assisted Engineering — all with real content.", status: "live" },
       { label: "Step-by-step lessons", description: "Each module has 5-8 numbered steps with concept text and worked examples.", status: "live" },
       { label: "Quiz with answer keys", description: "3-5 questions per module with explanations for every correct answer.", status: "live" },
       { label: "Verification exercises", description: "Compute a value and check it against the expected answer with tolerance.", status: "live" },

@@ -659,10 +659,10 @@ export const MDF_LESSONS: Lesson[] = [
         "Read a basic tolerance specification",
         "Describe how tolerance affects fit and function",
       ]},
-      { type: "theory", content: "A **nominal dimension** is the target size (e.g. 50 mm). The **actual dimension** is what is manufactured (e.g. 50.02 mm). The **tolerance** is the允许 variation (e.g. ±0.05 mm).\n\n**Fits and tolerances:**\n- **Clearance fit**: the shaft is always smaller than the hole (parts can move)\n- **Interference fit**: the shaft is always larger than the hole (parts are pressed together)\n- **Transition fit**: the shaft may be larger or smaller (precision assembly)\n\nGeneral tolerances (ISO 2768):\n- ±0.2 mm for lengths up to 30 mm\n- ±0.3 mm for lengths 30–120 mm\n- ±0.5 mm for lengths 120–400 mm" },
+      { type: "theory", content: "A **nominal dimension** is the target size (e.g. 50 mm). The **actual dimension** is what is manufactured (e.g. 50.02 mm). The **tolerance** is the allowed variation (e.g. ±0.05 mm).\n\n**Fits and tolerances:**\n- **Clearance fit**: the shaft is always smaller than the hole (parts can move)\n- **Interference fit**: the shaft is always larger than the hole (parts are pressed together)\n- **Transition fit**: the shaft may be larger or smaller (precision assembly)\n\nGeneral tolerances (ISO 2768):\n- ±0.2 mm for lengths up to 30 mm\n- ±0.3 mm for lengths 30–120 mm\n- ±0.5 mm for lengths 120–400 mm" },
       { type: "standards-note", content: "ISO 2768-1 defines general tolerances for linear and angular dimensions. ASME Y14.5 defines GD&T for the US market.", standard: "ISO 2768-1:1989" },
       { type: "summary", content: "Tolerances define the acceptable range of manufacturing variation. General tolerances follow standards like ISO 2768.", takeaways: [
-        "Nominal = target, actual = manufactured, tolerance =允许 variation",
+        "Nominal = target, actual = manufactured, tolerance = allowed variation",
         "Clearance, interference, and transition fits",
         "ISO 2768 defines general tolerances",
       ]},
