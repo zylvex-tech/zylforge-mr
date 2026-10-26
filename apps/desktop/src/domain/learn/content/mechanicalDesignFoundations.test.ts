@@ -4,10 +4,11 @@
 // that breaks an assessment fails here, not in front of a student.
 
 import { describe, expect, it } from "vitest";
-import { ALL_MDF_LESSONS, type Lesson } from "./mechanicalDesignFoundations";
+import { ALL_MDF_LESSONS } from "./mechanicalDesignFoundations";
+import type { Lesson } from "../learnModel";
 
 function allLessons(): Lesson[] {
-  return ALL_MDF_LESSONS;
+  return ALL_MDF_LESSONS as Lesson[];
 }
 
 describe("MDF content — assessments contract", () => {
