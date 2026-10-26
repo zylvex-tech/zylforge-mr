@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
+import ZylMindTutor from "./ZylMindTutor";
 import { useLearnProgress } from "../../domain/learn/learnProgressStore";
 import { computePathCompletion } from "../../domain/learn/pathProgress";
 import {
@@ -130,13 +131,11 @@ function LearnHome() {
         </Link>
       </section>
 
-      {/* ZylMind Tutor */}
+      {/* ZylMind Tutor — wired to the real AI chat pipeline (EDU-003/F4) */}
       <section className="learn-section">
         <h2>ZylMind Tutor</h2>
         <p>Ask questions, get explanations, and test your understanding. ZylMind adapts to your current lesson context.</p>
-        <div className="learn-tutor-placeholder">
-          <span>Ask ZylMind a question</span>
-        </div>
+        <ZylMindTutor />
       </section>
     </div>
   );

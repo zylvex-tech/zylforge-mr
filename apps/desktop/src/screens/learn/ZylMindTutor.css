@@ -1,0 +1,27 @@
+/* ZylMindTutor — Learn home tutor surface. */
+.zylmind-tutor { display: flex; flex-direction: column; gap: 8px; }
+.zylmind-transcript {
+  display: flex; flex-direction: column; gap: 6px;
+  max-height: 240px; overflow-y: auto;
+  padding: 8px; border: 1px solid var(--zf-border-default); border-radius: 8px;
+  background: var(--zf-surface-panel-sunken, transparent);
+}
+.zylmind-bubble { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 6px; font-size: 12.5px; }
+.zylmind-bubble.user { background: color-mix(in srgb, var(--zf-accent, #00d4c8) 10%, transparent); align-self: flex-end; }
+.zylmind-bubble.assistant { background: color-mix(in srgb, var(--zf-text-primary) 6%, transparent); align-self: flex-start; }
+.zylmind-role { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--zf-text-secondary); }
+.zylmind-typing { font-size: 11px; color: var(--zf-text-secondary); padding: 4px 8px; }
+.zylmind-input-row { display: flex; gap: 8px; }
+.zylmind-input-row input {
+  flex: 1; padding: 8px 12px; font-size: 13px;
+  border: 1px solid var(--zf-border-default); border-radius: 8px;
+  background: var(--zf-surface-panel); color: var(--zf-text-primary);
+}
+.zylmind-input-row input:focus { outline: 2px solid var(--zf-focus-ring); outline-offset: -2px; }
+.zylmind-input-row button {
+  padding: 0 16px; min-height: 34px; border-radius: 8px;
+  border: 1px solid var(--zf-accent, #00d4c8); color: var(--zf-accent, #00d4c8);
+  background: transparent; font-weight: 700; cursor: pointer;
+}
+.zylmind-input-row button:disabled { opacity: 0.5; cursor: default; }
+.zylmind-error { color: #ff9b9b; font-size: 12px; }
