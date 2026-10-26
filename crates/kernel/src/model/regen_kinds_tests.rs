@@ -30,6 +30,7 @@ use super::*;
 use crate::approval::ApprovalAuthority;
 use crate::model::regenerate::{regenerate_model, RegenerationResult};
 use crate::model::serde_v3::{from_v3_document, to_v3_document};
+use crate::model::ProjectId;
 use std::f64::consts::{PI, TAU};
 use std::path::Path;
 
@@ -1131,4 +1132,121 @@ fn regen_import_step_measures_the_sample_asset() {
     assert_volume_near(volume, 6_000.0, 0.01, "imported 10×20×30 box");
     assert!(watertight, "imported box must be watertight");
     assert_eq!(faces, 6, "imported box has six faces");
+}
+
+// ===========================================================================
+// D2-E / PART-028: SplitBody
+// ===========================================================================
+
+/// SplitBody (PART-028): a 100×80×20 box split by the z=10 plane (normal +Z)
+/// must regenerate into TWO addressable bodies — piece_a (positive side,
+/// 100×80×10 = 80000 mm³) and piece_b (negative side, 80000 mm³) — replacing
+/// the target, conserving volume exactly, and stamping the deterministic
+/// body_keys downstream features reference. This is the acceptance test the
+/// design plan names `d2e_split_produces_two_addressable_bodies` plus
+/// `d2e_split_roles_deterministic` and `d2e_split_volume_conservation`.
+#[test]
+fn regen_split_body_produces_two_addressable_pieces() {
+    let split = feature(
+        "f-split",
+        FeatureKind::SplitBody,
+        1,
+        &[
+            ("target", ParameterValue::feature_ref(fid("f-box"))),
+            ("plane_origin_x", lit(0.0)),
+            ("plane_origin_y", lit(0.0)),
+            ("plane_origin_z", lit(10.0)),
+            ("plane_normal_x", lit(0.0)),
+            ("plane_normal_y", lit(0.0)),
+            ("plane_normal_z", lit(1.0)),
+        ],
+    );
+    let result = regenerate(&model(vec![
+        box_feature("f-box", 0, 100.0, 80.0, 20.0),
+        split,
+    ]));
+    let doc = &result.document;
+
+    // The target is REPLACED by its two pieces (three bodies would
+    // double-count the volume).
+    assert_eq!(doc.bodies.len(), 2, "split must leave exactly two bodies");
+    let piece_a = doc
+        .bodies
+        .iter()
+        .find(|b| b.body_key == "f-split:piece_a")
+        .expect("piece_a body_key must exist");
+    let piece_b = doc
+        .bodies
+        .iter()
+        .find(|b| b.body_key == "f-split:piece_b")
+        .expect("piece_b body_key must exist");
+
+    // Deterministic roles, both attributed to the split feature.
+    assert_eq!(piece_a.produced_by_role.as_deref(), Some("piece_a"));
+    assert_eq!(piece_b.produced_by_role.as_deref(), Some("piece_b"));
+    assert_eq!(piece_a.feature_id.as_deref(), Some("f-split"));
+    assert_eq!(piece_b.feature_id.as_deref(), Some("f-split"));
+
+    // Closed-form halves: the z=10 plane bisects the 20 mm box exactly.
+    assert_volume_near(piece_a.shape.volume_mm3, 80_000.0, 0.005, "split piece_a");
+    assert_volume_near(piece_b.shape.volume_mm3, 80_000.0, 0.005, "split piece_b");
+    // Volume conservation: the pieces sum to the original 160000 mm³.
+    assert_volume_near(
+        piece_a.shape.volume_mm3 + piece_b.shape.volume_mm3,
+        160_000.0,
+        0.01,
+        "split volume conservation",
+    );
+    assert!(piece_a.shape.is_watertight && piece_b.shape.is_watertight);
+
+    // piece_a is the active body (deterministic positive-side-first rule).
+    let active = doc.active_body().expect("active body after split");
+    assert_eq!(active.body_key, "f-split:piece_a");
+
+    // Both pieces carry real STEP bytes a later operation can re-ingest.
+    assert!(!piece_a.step_bytes.is_empty() && !piece_b.step_bytes.is_empty());
+}
+
+/// Splitting at a TANGENT plane (flush with the top face) must fail closed and
+/// leave the caller's pre-split state untouched (the atomicity contract:
+/// design `d2e_split_tangent_plane_refused` + `d2e_split_atomic_on_failure`).
+/// The refusal surfaces from the boolean layer (the intersect has no common
+/// volume) OR from the split's own degeneracy check — both are typed,
+/// fail-closed, and mutate nothing.
+#[test]
+fn regen_split_tangent_plane_fails_closed_and_changes_nothing() {
+    let doc = to_v3_document(
+        &ProjectId::from_string("p-regen-kind"),
+        &model(vec![
+            box_feature("f-box", 0, 100.0, 80.0, 20.0),
+            feature(
+                "f-split",
+                FeatureKind::SplitBody,
+                1,
+                &[
+                    ("target", ParameterValue::feature_ref(fid("f-box"))),
+                    ("plane_origin_x", lit(0.0)),
+                    ("plane_origin_y", lit(0.0)),
+                    // Exactly the top face: the positive-side tool touches but
+                    // does not overlap the target — a degenerate split.
+                    ("plane_origin_z", lit(20.0)),
+                    ("plane_normal_x", lit(0.0)),
+                    ("plane_normal_y", lit(0.0)),
+                    ("plane_normal_z", lit(1.0)),
+                ],
+            ),
+        ]),
+    );
+    let reopened = from_v3_document(&doc).expect("v3 document must reopen");
+    let authority = ApprovalAuthority::generate();
+    let err = regenerate_model(&reopened, &authority)
+        .expect_err("a tangent split must fail closed");
+    assert!(
+        err.to_string().contains("BOOLEAN_FAILED")
+            || err.to_string().contains("SPLIT_DEGENERATE_PIECE")
+            || err.to_string().contains("SPLIT_"),
+        "got: {err}"
+    );
+    // Fail-closed regeneration returns no document at all — the caller's
+    // pre-split state is the unchanged source of truth by construction.
 }

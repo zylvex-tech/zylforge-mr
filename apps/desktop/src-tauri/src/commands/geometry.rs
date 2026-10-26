@@ -583,6 +583,34 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
+        // D2-E (PART-028): the split plane must be finite with a non-zero
+        // normal, and the target must be named — an anonymous split cannot be
+        // replayed deterministically.
+        Op::SplitBody {
+            target_feature,
+            plane_origin,
+            plane_normal,
+        } => {
+            if target_feature.trim().is_empty() {
+                return Err(
+                    "SPLIT_TARGET_MISSING: a split must name the target body feature".into(),
+                );
+            }
+            if !plane_origin.iter().all(|v| v.is_finite())
+                || !plane_normal.iter().all(|v| v.is_finite())
+            {
+                return Err(
+                    "SPLIT_PLANE_INVALID: the plane origin and normal must be finite".into(),
+                );
+            }
+            let len_sq = plane_normal[0] * plane_normal[0]
+                + plane_normal[1] * plane_normal[1]
+                + plane_normal[2] * plane_normal[2];
+            if len_sq < 1e-12 {
+                return Err("SPLIT_PLANE_INVALID: the plane normal must be non-zero".into());
+            }
+            Ok(())
+        }
     }
 }
 

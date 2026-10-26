@@ -187,6 +187,14 @@ pub enum AuthoredParameters {
         height_mm: f64,
         ridge_depth_mm: f64,
     },
+    /// Split one named body into two pieces with a plane (PART-028, D2-E).
+    /// piece_a is the positive-normal side, piece_b the negative side; both
+    /// are addressed downstream by body_key.
+    Split {
+        target_feature: String,
+        plane_origin: [f64; 3],
+        plane_normal: [f64; 3],
+    },
     Hole {
         position: [f64; 3],
         direction: [f64; 3],
@@ -294,6 +302,7 @@ impl AuthoredParameters {
             AuthoredParameters::Rib { .. } => FeatureKind::RibBody,
             AuthoredParameters::Web { .. } => FeatureKind::WebNetwork,
             AuthoredParameters::HelicalThread { .. } => FeatureKind::HelicalThreadRidge,
+            AuthoredParameters::Split { .. } => FeatureKind::SplitBody,
             AuthoredParameters::Hole { .. } => FeatureKind::HoleBody,
             AuthoredParameters::Shell { .. } => FeatureKind::ShellBody,
             AuthoredParameters::RectPattern { .. } => FeatureKind::RectPattern,
@@ -363,6 +372,22 @@ impl AuthoredParameters {
                 ("pitch_mm".into(), lit(pitch_mm)),
                 ("height_mm".into(), lit(height_mm)),
                 ("ridge_depth_mm".into(), lit(ridge_depth_mm)),
+            ],
+            AuthoredParameters::Split {
+                target_feature,
+                plane_origin,
+                plane_normal,
+            } => vec![
+                (
+                    "target".into(),
+                    ParameterValue::feature_ref(FeatureId::from_string(target_feature)),
+                ),
+                ("plane_origin_x".into(), lit(plane_origin[0])),
+                ("plane_origin_y".into(), lit(plane_origin[1])),
+                ("plane_origin_z".into(), lit(plane_origin[2])),
+                ("plane_normal_x".into(), lit(plane_normal[0])),
+                ("plane_normal_y".into(), lit(plane_normal[1])),
+                ("plane_normal_z".into(), lit(plane_normal[2])),
             ],
             AuthoredParameters::Extrude {
                 profile,
@@ -761,6 +786,15 @@ impl AuthoredParameters {
             } => format!(
                 "Helical thread on {target_feature}: R{radius_mm} P{pitch_mm} L{height_mm} mm"
             ),
+            AuthoredParameters::Split {
+                target_feature,
+                plane_origin,
+                plane_normal,
+            } => format!(
+                "Split {target_feature} at ({}, {}, {}) normal ({}, {}, {})",
+                plane_origin[0], plane_origin[1], plane_origin[2],
+                plane_normal[0], plane_normal[1], plane_normal[2],
+            ),
             AuthoredParameters::Extrude {
                 profile,
                 vector_mm,
@@ -1071,6 +1105,30 @@ pub fn author_feature(
             )));
         }
     }
+    // D2-E (PART-028): the split target must already exist, and the plane
+    // must be finite with a non-zero normal - a bad plane is refused at
+    // authoring, not discovered mid-replay.
+    if let AuthoredParameters::Split {
+        target_feature,
+        plane_origin,
+        plane_normal,
+    } = &parameters
+    {
+        if !model.features.iter().any(|f| &f.id.0 == target_feature) {
+            return Err(ModelError::ReferenceInvalidated(format!(
+                "split target feature {target_feature} does not exist in this model yet; \
+                 author the target body before the split"
+            )));
+        }
+        if !plane_origin.iter().all(|v| v.is_finite())
+            || !plane_normal.iter().all(|v| v.is_finite())
+            || plane_normal.iter().map(|v| v * v).sum::<f64>() < 1e-18
+        {
+            // The typed NotFinite error carries the SPLIT_PLANE_INVALID prefix
+            // context through this function's message wrapper.
+            return Err(ModelError::NotFinite);
+        }
+    }
     // CAD-013: a mirror bound to a work plane must name one that exists AND the
     // persisted plane coordinates must BE that plane's frame — otherwise the
     // document would claim a derivation it cannot re-check.
@@ -1211,6 +1269,19 @@ pub fn author_feature(
             body_key: None,
         });
     }
+    // D2-E: the split consumes its target; downstream features address the
+    // PIECES by body_key ("{split_feature}:piece_a"), captured per downstream
+    // feature, not here.
+    if let AuthoredParameters::Split {
+        ref target_feature, ..
+    } = parameters
+    {
+        feature.inputs.push(FeatureInput {
+            source_feature: FeatureId::from_string(target_feature.clone()),
+            slot: "target".into(),
+            body_key: None,
+        });
+    }
 
     for (role, value) in parameters.parameters() {
         feature.parameters.insert(role, value);
@@ -1241,6 +1312,15 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
             pitch_mm: *pitch_mm,
             height_mm: *height_mm,
             ridge_depth_mm: *ridge_depth_mm,
+        }),
+        PlannedOperation::SplitBody {
+            target_feature,
+            plane_origin,
+            plane_normal,
+        } => Some(AuthoredParameters::Split {
+            target_feature: target_feature.clone(),
+            plane_origin: *plane_origin,
+            plane_normal: *plane_normal,
         }),
         PlannedOperation::RibActive {
             target_feature,

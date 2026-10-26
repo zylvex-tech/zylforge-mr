@@ -306,6 +306,11 @@ export function canonicalBytes(op: PlannedOperation): Buffer {
       parts.push(u8(37), lenPrefixed(Buffer.from(op.target_feature, "utf8")));
       parts.push(f64be(op.radius_mm), f64be(op.pitch_mm), f64be(op.height_mm), f64be(op.ridge_depth_mm));
       break;
+    case "split_body":
+      parts.push(u8(38), lenPrefixed(Buffer.from(op.target_feature, "utf8")));
+      vec3(parts, op.plane_origin);
+      vec3(parts, op.plane_normal);
+      break;
   }
   return Buffer.concat(parts);
 }

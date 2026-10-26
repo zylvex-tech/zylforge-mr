@@ -87,6 +87,8 @@ export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = 
   { id: "sew_active", label: "Sew", hint: "Heal topology gaps in the active body." },
   { id: "clean_active", label: "Clean", hint: "Remove degenerate topology." },
   { id: "draft_angle", label: "Draft", hint: "Taper faces for mold requirements." },
+  // Wave D2 / Vertical E
+  { id: "split_body", label: "Split Body", hint: "Split one named body into two pieces with a plane (D2-E)." },
 ];
 
 /** Read the kernel's plan JSON defensively; a malformed plan is never approved. */
@@ -329,6 +331,16 @@ export default function ModellingPanel({ invoke, viewportShape }: { invoke: Invo
   const [waDirX, setWaDirX] = useState("0");
   const [waDirY, setWaDirY] = useState("0");
   const [waDirZ, setWaDirZ] = useState("1");
+
+  // Split Body (D2-E): the plane is origin + normal; piece_a is the
+  // positive-normal side of the target, piece_b the negative side.
+  const [splitTarget, setSplitTarget] = useState("");
+  const [splitOriginX, setSplitOriginX] = useState("0");
+  const [splitOriginY, setSplitOriginY] = useState("0");
+  const [splitOriginZ, setSplitOriginZ] = useState("10");
+  const [splitNormalX, setSplitNormalX] = useState("0");
+  const [splitNormalY, setSplitNormalY] = useState("0");
+  const [splitNormalZ, setSplitNormalZ] = useState("1");
 
   // CAD-013 — work-plane attachment and offset planes.
   //
@@ -752,6 +764,13 @@ export default function ModellingPanel({ invoke, viewportShape }: { invoke: Invo
           face_ids: [],
           angle_rad: num(revolveAngle) || 0.2618,
           pull_direction: [0, 0, -1],
+        };
+      case "split_body":
+        return {
+          op: "split_body",
+          target_feature: splitTarget.trim(),
+          plane_origin: [num(splitOriginX), num(splitOriginY), num(splitOriginZ)],
+          plane_normal: [num(splitNormalX), num(splitNormalY), num(splitNormalZ)],
         };
       default:
         return { op: "create_sphere", r_mm: 10 };
@@ -1769,6 +1788,43 @@ export default function ModellingPanel({ invoke, viewportShape }: { invoke: Invo
           </label>
           <p className="governance-note">
             Create a reference work axis (no geometry produced). Used as a construction reference.
+          </p>
+        </div>
+      )}
+
+      {kind === "split_body" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Split Body</h3>
+          <label>
+            Target feature
+            <input
+              data-testid="split-target-feature"
+              value={splitTarget}
+              placeholder="f-plate"
+              onChange={(e) => setSplitTarget(e.target.value)}
+            />
+          </label>
+          <label>
+            Plane origin
+            <div className="coord-row">
+              <input data-testid="split-origin-x" value={splitOriginX} onChange={(e) => setSplitOriginX(e.target.value)} placeholder="X" />
+              <input data-testid="split-origin-y" value={splitOriginY} onChange={(e) => setSplitOriginY(e.target.value)} placeholder="Y" />
+              <input data-testid="split-origin-z" value={splitOriginZ} onChange={(e) => setSplitOriginZ(e.target.value)} placeholder="Z" />
+            </div>
+          </label>
+          <label>
+            Plane normal
+            <div className="coord-row">
+              <input data-testid="split-normal-x" value={splitNormalX} onChange={(e) => setSplitNormalX(e.target.value)} placeholder="dx" />
+              <input data-testid="split-normal-y" value={splitNormalY} onChange={(e) => setSplitNormalY(e.target.value)} placeholder="dy" />
+              <input data-testid="split-normal-z" value={splitNormalZ} onChange={(e) => setSplitNormalZ(e.target.value)} placeholder="dz" />
+            </div>
+          </label>
+          <p className="governance-note">
+            The body splits into <strong>piece_a</strong> (positive-normal side) and{" "}
+            <strong>piece_b</strong> (negative side) — two bodies you can target separately
+            (e.g. <code>f-split:piece_a</code>). The kernel verifies volume conservation
+            before anything changes; a tangent plane is refused.
           </p>
         </div>
       )}

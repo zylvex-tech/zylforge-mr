@@ -253,6 +253,16 @@ pub enum PlannedOperation {
         angle_rad: f64,
         pull_direction: [f64; 3],
     },
+    /// D2-E (PART-028): split one named body into two pieces with a plane.
+    /// The plane is origin + unit normal; `piece_a` is the positive-normal
+    /// side, `piece_b` the negative side. Both pieces carry the producing
+    /// feature's id and distinct `body_key`s, so downstream features address
+    /// exactly the piece they mean.
+    SplitBody {
+        target_feature: String,
+        plane_origin: [f64; 3],
+        plane_normal: [f64; 3],
+    },
 }
 
 /// Append a length-prefixed byte field.
@@ -770,6 +780,20 @@ impl PlannedOperation {
                     append_f64(&mut bytes, *v);
                 }
             }
+            PlannedOperation::SplitBody {
+                target_feature,
+                plane_origin,
+                plane_normal,
+            } => {
+                bytes.push(38);
+                append_len_prefixed(&mut bytes, target_feature.as_bytes());
+                for v in plane_origin {
+                    append_f64(&mut bytes, *v);
+                }
+                for v in plane_normal {
+                    append_f64(&mut bytes, *v);
+                }
+            }
         }
         bytes
     }
@@ -1217,6 +1241,20 @@ impl PlannedOperation {
                     trim(pull_direction[0]), trim(pull_direction[1]), trim(pull_direction[2]),
                 )
             },
+            PlannedOperation::SplitBody { target_feature, plane_origin, plane_normal } => {
+                let degrees = f64::atan2(plane_normal[1], plane_normal[0]) * 180.0
+                    / std::f64::consts::PI;
+                format!(
+                    "Split body \"{}\" with the plane through ({}, {}, {}) — the result is TWO \
+                     bodies: piece_a on the positive-normal side, piece_b on the negative side. \
+                     Plane normal ({}, {}, {}), heading {:.0}° in XY. The kernel will verify \
+                     volume conservation and measure both pieces on execution.",
+                    target_feature,
+                    trim(plane_origin[0]), trim(plane_origin[1]), trim(plane_origin[2]),
+                    trim(plane_normal[0]), trim(plane_normal[1]), trim(plane_normal[2]),
+                    degrees,
+                )
+            },
         }
     }
 }
@@ -1352,6 +1390,20 @@ pub struct DocumentBody {
     /// (for bodies loaded from old documents).
     #[serde(default)]
     pub topology_digest: String,
+    /// D2-E (PART-028): deterministic multi-body identity. After a split, TWO
+    /// bodies share one `feature_id` — this key is what makes each piece
+    /// addressable (`"{feature}:piece_a"` / `"{feature}:piece_b"`). Empty for
+    /// legacy documents until `normalize_body_keys` runs (it then becomes the
+    /// feature_id, which is unique in the pre-split world). Downstream
+    /// features resolve by body_key FIRST; feature_id matching is the legacy
+    /// path and refuses ambiguity.
+    #[serde(default)]
+    pub body_key: String,
+    /// D2-E: the semantic role this body plays for its producing feature
+    /// (`"piece_a"` = positive-normal side of the split plane, `"piece_b"` =
+    /// negative side). `None` for single-output features.
+    #[serde(default)]
+    pub produced_by_role: Option<String>,
 }
 
 /// The stateful engineering document: a registry of named bodies plus the active
@@ -1770,7 +1822,10 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
         | PlannedOperation::DraftAngle { .. }
         // Work planes/axes are metadata — no geometric facts.
         | PlannedOperation::CreateWorkPlane { .. }
-        | PlannedOperation::CreateWorkAxis { .. } => {}
+        | PlannedOperation::CreateWorkAxis { .. }
+        // D2-E: a split's piece volumes are only known post-execution; no
+        // analytic fact is claimed.
+        | PlannedOperation::SplitBody { .. } => {}
     }
     facts
 }
@@ -1822,6 +1877,7 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
         PlannedOperation::SewActive { .. } => "SewActive",
         PlannedOperation::CleanActive => "CleanActive",
         PlannedOperation::DraftAngle { .. } => "DraftAngle",
+        PlannedOperation::SplitBody { .. } => "SplitBody",
     }
 }
 
@@ -2478,6 +2534,276 @@ fn require_active_body<'a>(
     })
 }
 
+/// D2-E: fill in `body_key` for bodies from pre-split (legacy) documents.
+///
+/// Deterministic normalization, run when a document enters the replay /
+/// execution path — NOT in serde, so deserialization stays a pure data
+/// operation. Legacy bodies (empty key) take their feature_id (unique in the
+/// pre-split world), or their body id when no feature produced them. Bodies
+/// that already carry a key — including persisted split pieces — are left
+/// untouched, so the function is idempotent.
+pub fn normalize_body_keys(doc: &mut GeometryDocument) {
+    for body in &mut doc.bodies {
+        if body.body_key.is_empty() {
+            body.body_key = body
+                .feature_id
+                .clone()
+                .unwrap_or_else(|| body.id.clone());
+        }
+    }
+}
+
+/// D2-E: resolve a body by its document-wide reference.
+///
+/// A reference that equals some body's `body_key` resolves to EXACTLY that
+/// body — the post-split addressing path, with no silent fallback. Otherwise
+/// the reference is a legacy feature_id: it must match exactly one body,
+/// because after a split two bodies share a feature_id and guessing one
+/// would be geometry roulette.
+pub fn resolve_named_body<'a>(
+    doc: &'a GeometryDocument,
+    reference: &str,
+) -> KernelResult<&'a DocumentBody> {
+    if let Some(body) = doc.bodies.iter().find(|b| b.body_key == reference) {
+        return Ok(body);
+    }
+    let mut matches = doc
+        .bodies
+        .iter()
+        .filter(|b| b.feature_id.as_deref() == Some(reference));
+    match (matches.next(), matches.next()) {
+        (Some(body), None) => Ok(body),
+        (Some(_), Some(_)) => Err(KernelError::Planning(format!(
+            "AMBIGUOUS_BODY_REFERENCE: \"{reference}\" matches more than one body \
+             (a split produced two bodies with this feature_id) — address the piece \
+             by its body_key (\"{reference}:piece_a\" or \"{reference}:piece_b\")"
+        ))),
+        (None, _) => Err(KernelError::Planning(format!(
+            "SPLIT_TARGET_MISSING: no body in the document is named \"{reference}\""
+        ))),
+    }
+}
+
+/// D2-E (PART-028): execute an approved split through the real OCCT worker.
+///
+/// Geometric construction (design v2 §3): a tool box aligned to the split
+/// plane's (normal, u, v) frame fully contains the target on both sides, so
+/// `intersect` yields the positive-normal piece and `subtract` the negative
+/// one. Volume conservation and degeneracy are VERIFIED before the document
+/// is touched — on any failure the document is unchanged (atomic).
+///
+/// On success the target body is REPLACED by its two pieces (keeping the
+/// original would double-count its volume), `piece_a` becomes active, and
+/// both pieces carry the producing feature's id plus distinct body_keys —
+/// `{feature}:piece_a` / `{feature}:piece_b` — and their roles.
+fn execute_split_body(
+    doc: &mut GeometryDocument,
+    feature_id: &str,
+    target_feature: &str,
+    plane_origin: [f64; 3],
+    plane_normal: [f64; 3],
+) -> KernelResult<isolated_parser::ShapeData> {
+    if !plane_origin.iter().all(|v| v.is_finite())
+        || !plane_normal.iter().all(|v| v.is_finite())
+    {
+        return Err(KernelError::Planning(
+            "SPLIT_PLANE_INVALID: the plane origin and normal must be finite numbers".into(),
+        ));
+    }
+    let normal_length = vector_length(&plane_normal);
+    if normal_length < 1e-9 {
+        return Err(KernelError::Planning(
+            "SPLIT_PLANE_INVALID: the plane normal must be non-zero".into(),
+        ));
+    }
+    let n = [
+        plane_normal[0] / normal_length,
+        plane_normal[1] / normal_length,
+        plane_normal[2] / normal_length,
+    ];
+
+    // Resolve the target BEFORE any worker work: a bad reference is a planning
+    // error and must not pay for an OCCT session.
+    normalize_body_keys(doc);
+    let target = resolve_named_body(doc, target_feature)?.clone();
+    let target_volume = target.shape.volume_mm3;
+
+    // Coverage extent: the target's bounding-box diagonal fully contains the
+    // target on both sides of the plane (design proof, Correction 3).
+    let [xmin, ymin, zmin, xmax, ymax, zmax] = target.shape.bounding_box_mm;
+    let diagonal = ((xmax - xmin).powi(2) + (ymax - ymin).powi(2) + (zmax - zmin).powi(2)).sqrt();
+    if !diagonal.is_finite() || diagonal <= 0.0 {
+        return Err(KernelError::Planning(
+            "SPLIT_TARGET_INVALID: the target body has no measurable extent".into(),
+        ));
+    }
+
+    let scratch = ReplayScratch::new()?;
+    let mut session = geometry::session::SessionClient::start(None)?;
+
+    let result = (|| -> KernelResult<(
+        isolated_parser::ShapeData,
+        Vec<u8>,
+        isolated_parser::ShapeData,
+        Vec<u8>,
+    )> {
+        let target_path = scratch.stage("split-target.step", &target.step_bytes)?;
+        session.import_step(&target_path)?;
+        let target_slot = require_slot(&session, "split target")?;
+
+        // Tool box, axis-aligned and CENTRED at the origin first: half-extents
+        // D along u and v (local X/Y), D/2 along the normal (local Z).
+        session.create_box(2.0 * diagonal, 2.0 * diagonal, diagonal)?;
+        session.transform(-diagonal, -diagonal, -diagonal / 2.0)?;
+        let centred_slot = require_slot(&session, "centred split tool")?;
+
+        // Rotate the box's local +Z onto the plane normal. The rotation axis
+        // is cross(z, n); when z and n are (anti)parallel the cross product
+        // degenerates and the rotation is 0 (or exactly π about X for −Z).
+        let z_axis = [0.0f64, 0.0, 1.0];
+        let cross = [
+            z_axis[1] * n[2] - z_axis[2] * n[1],
+            z_axis[2] * n[0] - z_axis[0] * n[2],
+            z_axis[0] * n[1] - z_axis[1] * n[0],
+        ];
+        let cross_len = vector_length(&cross);
+        let dot = (z_axis[0] * n[0] + z_axis[1] * n[1] + z_axis[2] * n[2]).clamp(-1.0, 1.0);
+        if cross_len >= 1e-9 {
+            session.rotate(
+                [0.0, 0.0, 0.0],
+                [cross[0] / cross_len, cross[1] / cross_len, cross[2] / cross_len],
+                dot.acos(),
+                Some(&centred_slot),
+            )?;
+        } else if dot < 0.0 {
+            session.rotate(
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                std::f64::consts::PI,
+                Some(&centred_slot),
+            )?;
+        }
+        // The rotation (when it happened) left the aligned tool active.
+        let aligned_slot = require_slot(&session, "aligned split tool")?;
+
+        // Place the tool so it spans ONLY the positive-normal side of the
+        // plane: along the normal it reaches from plane_origin to
+        // plane_origin + D (the box is D thick in local Z, centred D/2 above
+        // the plane), which is always past the target's far side; laterally
+        // the D half-extents cover the target's projection. A tool centred ON
+        // the plane would swallow the whole target (intersect = target,
+        // subtract = empty) — that is a coverage box, not a splitting tool.
+        session.transform(
+            plane_origin[0] + (diagonal / 2.0) * n[0],
+            plane_origin[1] + (diagonal / 2.0) * n[1],
+            plane_origin[2] + (diagonal / 2.0) * n[2],
+        )?;
+        let tool_slot = require_slot(&session, "placed split tool")?;
+        let _ = aligned_slot;
+
+        // piece_a = tool ∩ target (positive-normal side). Capture its slot —
+        // the next boolean will retarget the session's active slot.
+        let piece_a = session.boolean(
+            geometry::occt_ffi::BooleanOp::Intersect,
+            &tool_slot,
+            Some(&target_slot),
+        )?;
+        let piece_a_slot = require_slot(&session, "split piece_a")?;
+
+        // piece_b = target − tool (negative-normal side).
+        let piece_b = session.boolean(
+            geometry::occt_ffi::BooleanOp::Subtract,
+            &tool_slot,
+            Some(&target_slot),
+        )?;
+        let piece_b_slot = require_slot(&session, "split piece_b")?;
+
+        // Verified acceptance: both pieces must be real single solids.
+        const OCCT_EPSILON_MM3: f64 = 1e-6;
+        if piece_a.volume_mm3.abs() < OCCT_EPSILON_MM3
+            || piece_b.volume_mm3.abs() < OCCT_EPSILON_MM3
+        {
+            return Err(KernelError::Planning(
+                "SPLIT_DEGENERATE_PIECE: the plane touches the target only tangentially \
+                 (one piece has no volume); nothing was split"
+                    .into(),
+            ));
+        }
+        if !piece_a.is_watertight || !piece_b.is_watertight {
+            return Err(KernelError::Planning(
+                "SPLIT_AMBIGUOUS_RESULT: a piece is not a single watertight solid \
+                 (disconnected results are refused, not silently discarded)"
+                    .into(),
+            ));
+        }
+        // Volume conservation within 1%: a bigger discrepancy means an OCCT
+        // boolean failed silently and the split must not be recorded.
+        let sum = piece_a.volume_mm3 + piece_b.volume_mm3;
+        let drift = (sum - target_volume).abs() / target_volume.max(1e-9);
+        if drift > 0.01 {
+            return Err(KernelError::Planning(format!(
+                "SPLIT_VOLUME_MISMATCH: pieces sum to {sum:.3} mm³ against a target of \
+                 {target_volume:.3} mm³ ({:.2}% drift) — the booleans failed and the \
+                 document is unchanged",
+                drift * 100.0
+            )));
+        }
+
+        // Serialize both pieces by their held slots.
+        let out_a = scratch.path("split-piece-a.step");
+        session.serialize_to(&out_a, Some(&piece_a_slot))?;
+        let bytes_a = std::fs::read(&out_a).map_err(|e| {
+            KernelError::Geometry(format!("could not read split piece_a STEP: {e}"))
+        })?;
+        let out_b = scratch.path("split-piece-b.step");
+        session.serialize_to(&out_b, Some(&piece_b_slot))?;
+        let bytes_b = std::fs::read(&out_b).map_err(|e| {
+            KernelError::Geometry(format!("could not read split piece_b STEP: {e}"))
+        })?;
+
+        Ok((piece_a, bytes_a, piece_b, bytes_b))
+    })();
+
+    session.close()?;
+    let (piece_a_shape, piece_a_bytes, piece_b_shape, piece_b_bytes) = result?;
+
+    // Both pieces proven — NOW the document is mutated. The target body is
+    // replaced by its pieces; piece_a becomes the active body (deterministic
+    // role order: positive side first).
+    let removed_ids: Vec<String> = vec![target.id.clone()];
+    doc.bodies.retain(|b| !removed_ids.contains(&b.id));
+    let key_a = format!("{feature_id}:piece_a");
+    let key_b = format!("{feature_id}:piece_b");
+    let body_a = DocumentBody {
+        id: doc.next_body_id(),
+        label: format!("Split piece_a ← {target_feature}"),
+        step_bytes: piece_a_bytes,
+        topology_digest: geometry::topology_summary(&piece_a_shape).topology_digest,
+        shape: piece_a_shape.clone(),
+        feature_id: Some(feature_id.to_string()),
+        body_key: key_a,
+        produced_by_role: Some("piece_a".to_string()),
+    };
+    let body_b = DocumentBody {
+        id: doc.next_body_id(),
+        label: format!("Split piece_b ← {target_feature}"),
+        step_bytes: piece_b_bytes,
+        topology_digest: geometry::topology_summary(&piece_b_shape).topology_digest,
+        shape: piece_b_shape,
+        feature_id: Some(feature_id.to_string()),
+        body_key: key_b,
+        produced_by_role: Some("piece_b".to_string()),
+    };
+    doc.bodies.push(body_a);
+    doc.bodies.push(body_b);
+    doc.active_body_id = doc
+        .bodies
+        .iter()
+        .find(|b| b.produced_by_role.as_deref() == Some("piece_a"))
+        .map(|b| b.id.clone());
+    Ok(piece_a_shape)
+}
+
 fn require_slot(session: &geometry::session::SessionClient, role: &str) -> KernelResult<String> {
     session.active_slot().map(|s| s.to_string()).ok_or_else(|| {
         KernelError::Geometry(format!(
@@ -2707,7 +3033,8 @@ pub fn execute_isolated(
         | PlannedOperation::OffsetActive { .. }
         | PlannedOperation::SewActive { .. }
         | PlannedOperation::CleanActive
-        | PlannedOperation::DraftAngle { .. }) => {
+        | PlannedOperation::DraftAngle { .. }
+        | PlannedOperation::SplitBody { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         // Work planes and axes are metadata — no geometry produced.
@@ -2738,6 +3065,26 @@ pub fn execute_with_document(
 ) -> KernelResult<isolated_parser::ShapeData> {
     verify_approved_payload(approved, authority)?;
     match &approved.operation {
+        // D2-E (PART-028): a split produces TWO bodies, so it never flows
+        // through the single-result replay group. Its dedicated executor
+        // verifies volume conservation and degeneracy BEFORE the document is
+        // touched, replaces the target with its two keyed pieces, and returns
+        // piece_a (the new active body) for the renderer. On this raw path the
+        // pieces are keyed by the plan id; the feature-attributed path
+        // (`execute_feature_with_document`) keys them by the FEATURE id, so a
+        // regenerated document reproduces exactly the keys its downstream
+        // features reference.
+        PlannedOperation::SplitBody {
+            target_feature,
+            plane_origin,
+            plane_normal,
+        } => execute_split_body(
+            doc,
+            &format!("{}#split", approved.plan_id),
+            target_feature,
+            *plane_origin,
+            *plane_normal,
+        ),
         PlannedOperation::CreateBox {
             dx_mm,
             dy_mm,
@@ -2751,6 +3098,8 @@ pub fn execute_with_document(
                 label,
                 step_bytes,
                 topology_digest: geometry::topology_summary(&shape).topology_digest,
+                body_key: String::new(),
+                produced_by_role: None,
                 shape: shape.clone(),
                 // Created outside a parametric model; no feature produced it.
                 feature_id: None,
@@ -2766,6 +3115,8 @@ pub fn execute_with_document(
                 label,
                 step_bytes,
                 topology_digest: geometry::topology_summary(&shape).topology_digest,
+                body_key: String::new(),
+                produced_by_role: None,
                 shape: shape.clone(),
                 // Created outside a parametric model; no feature produced it.
                 feature_id: None,
@@ -2785,6 +3136,8 @@ pub fn execute_with_document(
                 label,
                 step_bytes,
                 topology_digest: geometry::topology_summary(&shape).topology_digest,
+                body_key: String::new(),
+                produced_by_role: None,
                 shape: shape.clone(),
                 feature_id: None,
             });
@@ -2808,6 +3161,8 @@ pub fn execute_with_document(
                 label,
                 step_bytes,
                 topology_digest: geometry::topology_summary(&shape).topology_digest,
+                body_key: String::new(),
+                produced_by_role: None,
                 shape: shape.clone(),
                 feature_id: None,
             });
@@ -2829,6 +3184,8 @@ pub fn execute_with_document(
                 label,
                 step_bytes,
                 topology_digest: geometry::topology_summary(&shape).topology_digest,
+                body_key: String::new(),
+                produced_by_role: None,
                 shape: shape.clone(),
                 feature_id: None,
             });
@@ -2860,6 +3217,8 @@ pub fn execute_with_document(
                 label,
                 step_bytes,
                 topology_digest: geometry::topology_summary(&shape).topology_digest,
+                body_key: String::new(),
+                produced_by_role: None,
                 shape: shape.clone(),
                 // Created outside a parametric model; no feature produced it.
                 feature_id: None,
@@ -2902,6 +3261,8 @@ pub fn execute_with_document(
                 label: other.summary(),
                 step_bytes,
                 topology_digest: geometry::topology_summary(&shape).topology_digest,
+                body_key: String::new(),
+                produced_by_role: None,
                 shape: shape.clone(),
                 // Set by the model-driven caller that knows which feature this was;
                 // a directly-executed operation has no feature identity.
@@ -2932,6 +3293,26 @@ pub fn execute_feature_with_document(
     doc: &mut GeometryDocument,
     feature_id: &str,
 ) -> KernelResult<isolated_parser::ShapeData> {
+    // D2-E: a split's two pieces are keyed by THIS feature's id, so the
+    // regenerated document reproduces exactly the keys its downstream
+    // features reference ("{feature}:piece_a" / "{feature}:piece_b") across
+    // save/reopen. The raw path inside execute_with_document cannot know the
+    // feature id, so the intercept happens here, after the same token check.
+    if let PlannedOperation::SplitBody {
+        target_feature,
+        plane_origin,
+        plane_normal,
+    } = &approved.operation
+    {
+        verify_approved_payload(approved, authority)?;
+        return execute_split_body(
+            doc,
+            feature_id,
+            target_feature,
+            *plane_origin,
+            *plane_normal,
+        );
+    }
     let shape = execute_with_document(approved, authority, doc)?;
     if let Some(id) = doc.active_body_id.clone() {
         if let Some(body) = doc.bodies.iter_mut().find(|b| b.id == id) {
@@ -2991,7 +3372,8 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         | PlannedOperation::OffsetActive { .. }
         | PlannedOperation::SewActive { .. }
         | PlannedOperation::CleanActive
-        | PlannedOperation::DraftAngle { .. }) => {
+        | PlannedOperation::DraftAngle { .. }
+        | PlannedOperation::SplitBody { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
@@ -3120,7 +3502,8 @@ pub fn export_step_bytes_to_path(
         | PlannedOperation::OffsetActive { .. }
         | PlannedOperation::SewActive { .. }
         | PlannedOperation::CleanActive
-        | PlannedOperation::DraftAngle { .. }) => {
+        | PlannedOperation::DraftAngle { .. }
+        | PlannedOperation::SplitBody { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
@@ -3198,7 +3581,8 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         | PlannedOperation::OffsetActive { .. }
         | PlannedOperation::SewActive { .. }
         | PlannedOperation::CleanActive
-        | PlannedOperation::DraftAngle { .. }) => {
+        | PlannedOperation::DraftAngle { .. }
+        | PlannedOperation::SplitBody { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         // Metadata-only: no geometry to export.
@@ -5641,6 +6025,14 @@ mod tests {
                 ridge_depth_mm: 1.0,
             }
         );
+        record!(
+            "split_body",
+            PlannedOperation::SplitBody {
+                target_feature: "f-plate".into(),
+                plane_origin: [0.0, 0.0, 10.0],
+                plane_normal: [0.0, 0.0, 1.0],
+            }
+        );
 
         // The kernel computes these independently; the constants are what the
         // TypeScript canonical encoder produced. A mismatch means the two
@@ -5661,6 +6053,7 @@ mod tests {
             ("rib_active", "d96f93009656b0c9dd72b8bfe20c6cddd453b350dccfe258dceb38cf64ecfaf1"),
             ("web_active", "9884643827780fe4e16d1981d280b554c57ff3475e34e44ba6aca6946ab851b1"),
             ("helical_thread", "eee866a9c8f03377a362b99fc7e11570a57ffd90c598f2d235a22fc354f64ea2"),
+            ("split_body", "e7b503b5e1e69fad8296390ddaa7d0a5265b5dd42422c53ccdd7404eb23b488e"),
         ];
         for (name, expected_hash) in expected {
             let actual = vectors
@@ -5671,5 +6064,132 @@ mod tests {
                 "MCP/kernel hash divergence for {name}: the two canonical encoders no longer agree"
             );
         }
+    }
+
+    // ── D2-E (PART-028): document-layer body-key contracts ─────────────────
+
+    /// A minimal legacy body: no body_key / produced_by_role in the JSON at
+    /// all, exactly what a pre-split document serializes.
+    fn legacy_document_json() -> &'static str {
+        r#"{
+            "bodies": [
+                {
+                    "id": "body_1",
+                    "label": "Plate",
+                    "step_bytes": [],
+                    "shape": {
+                        "volume_mm3": 120000.0,
+                        "area_mm2": 16000.0,
+                        "center_mm": [0.0, 0.0, 7.5],
+                        "bounding_box_mm": [0.0, 0.0, 0.0, 100.0, 80.0, 15.0],
+                        "is_watertight": true,
+                        "face_count": 6,
+                        "edge_count": 12,
+                        "faces": [],
+                        "edges": [],
+                        "mesh": {
+                        "schema_version": 1,
+                        "vertices": [],
+                        "normals": [],
+                        "indices": [],
+                        "face_ids": [],
+                        "edges": [],
+                        "bounds_mm": [0.0, 0.0, 0.0, 100.0, 80.0, 15.0]
+                    },
+                        "source_file": "legacy"
+                    },
+                    "feature_id": "f-plate",
+                    "topology_digest": ""
+                }
+            ],
+            "active_body_id": "body_1"
+        }"#
+    }
+
+    #[test]
+    fn d2e_legacy_document_parses() {
+        // serde(default) must accept a pre-split document verbatim.
+        let doc: GeometryDocument =
+            serde_json::from_str(legacy_document_json()).expect("legacy document must parse");
+        assert_eq!(doc.bodies[0].body_key, "");
+        assert_eq!(doc.bodies[0].produced_by_role, None);
+    }
+
+    #[test]
+    fn d2e_legacy_body_keys_normalized() {
+        let mut doc: GeometryDocument = serde_json::from_str(legacy_document_json()).unwrap();
+        normalize_body_keys(&mut doc);
+        assert_eq!(doc.bodies[0].body_key, "f-plate");
+        // Idempotent: a second pass changes nothing.
+        normalize_body_keys(&mut doc);
+        assert_eq!(doc.bodies[0].body_key, "f-plate");
+        // Explicit keys (e.g. persisted split pieces) are preserved.
+        doc.bodies[0].body_key = "f-split:piece_a".into();
+        normalize_body_keys(&mut doc);
+        assert_eq!(doc.bodies[0].body_key, "f-split:piece_a");
+    }
+
+    #[test]
+    fn d2e_body_without_feature_keys_by_body_id() {
+        let mut doc: GeometryDocument = serde_json::from_str(legacy_document_json()).unwrap();
+        doc.bodies[0].feature_id = None;
+        normalize_body_keys(&mut doc);
+        assert_eq!(doc.bodies[0].body_key, "body_1");
+    }
+
+    fn two_piece_document() -> GeometryDocument {
+        // A post-split document: two bodies, one feature_id, distinct keys.
+        let mut doc: GeometryDocument = serde_json::from_str(legacy_document_json()).unwrap();
+        doc.bodies[0].feature_id = Some("f-split".into());
+        doc.bodies[0].body_key = "f-split:piece_a".into();
+        doc.bodies[0].produced_by_role = Some("piece_a".into());
+        let piece_b = DocumentBody {
+            id: "body_2".into(),
+            label: "piece_b".into(),
+            step_bytes: Vec::new(),
+            shape: doc.bodies[0].shape.clone(),
+            feature_id: Some("f-split".into()),
+            topology_digest: String::new(),
+            body_key: "f-split:piece_b".into(),
+            produced_by_role: Some("piece_b".into()),
+        };
+        doc.bodies.push(piece_b);
+        doc
+    }
+
+    #[test]
+    fn d2e_ambiguous_body_reference_detected() {
+        let doc = two_piece_document();
+        // Legacy feature_id resolution now matches TWO bodies — must refuse.
+        let err = resolve_named_body(&doc, "f-split").expect_err("ambiguous reference");
+        assert!(
+            err.to_string().contains("AMBIGUOUS_BODY_REFERENCE"),
+            "got: {err}"
+        );
+        // Body-key resolution stays exact.
+        let a = resolve_named_body(&doc, "f-split:piece_a").expect("piece_a resolves");
+        assert_eq!(a.produced_by_role.as_deref(), Some("piece_a"));
+        let b = resolve_named_body(&doc, "f-split:piece_b").expect("piece_b resolves");
+        assert_eq!(b.produced_by_role.as_deref(), Some("piece_b"));
+    }
+
+    #[test]
+    fn d2e_invalid_body_key_refused() {
+        let doc = two_piece_document();
+        let err = resolve_named_body(&doc, "f-split:piece_c").expect_err("no such key");
+        assert!(
+            err.to_string().contains("SPLIT_TARGET_MISSING"),
+            "got: {err}"
+        );
+    }
+
+    #[test]
+    fn d2e_unique_legacy_feature_id_still_resolves() {
+        let mut doc: GeometryDocument = serde_json::from_str(legacy_document_json()).unwrap();
+        normalize_body_keys(&mut doc);
+        // Single-body documents (the entire pre-split world) keep working
+        // through plain feature_id references.
+        let body = resolve_named_body(&doc, "f-plate").expect("unique feature id resolves");
+        assert_eq!(body.id, "body_1");
     }
 }

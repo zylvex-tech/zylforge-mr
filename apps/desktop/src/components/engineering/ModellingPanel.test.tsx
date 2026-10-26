@@ -332,6 +332,53 @@ describe("ModellingPanel — local validation blocks a doomed round trip", () =>
     expect(screen.getByTestId("plan")).toHaveProperty("disabled", false);
   });
 
+  // D2-E (PART-028) design acceptance #18: the split tool emits the correct
+  // operation — named target, finite plane, positive-side convention.
+  it("split tool refuses an unnamed target and plans the exact split_body op", async () => {
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce('["Extrude","Split Body"]')
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          plan_id: "plan-split",
+          request: "split",
+          operation: { op: "split_body" },
+          summary: "Split body f-plate with the plane through (0, 0, 10).",
+          approval_token: { signature: "cafe" },
+        }),
+      );
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
+    fireEvent.click(screen.getByTestId("op-split_body"));
+
+    // No target named yet: the plan button is disabled with the named problem.
+    expect(screen.getByTestId("problems").textContent).toContain("must name the target");
+    expect(screen.getByTestId("plan")).toHaveProperty("disabled", true);
+
+    // Name the target and set a z=10 plane (defaults: origin (0,0,10), +Z).
+    fireEvent.change(screen.getByTestId("split-target-feature"), { target: { value: "f-plate" } });
+    expect(screen.queryByTestId("problems")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("plan"));
+    await waitFor(() => expect(screen.getByTestId("approve")).toBeTruthy());
+    const planned = invoke.mock.calls.find(([cmd]) => cmd === "plan_modelling_operation");
+    expect(planned).toBeTruthy();
+    const op = (planned![1] as { operation: Record<string, unknown> }).operation;
+    expect(op.op).toBe("split_body");
+    expect(op.target_feature).toBe("f-plate");
+    expect(op.plane_origin).toEqual([0, 0, 10]);
+    expect(op.plane_normal).toEqual([0, 0, 1]);
+
+    // A zero-length normal is refused with the named problem.
+    fireEvent.change(screen.getByTestId("split-normal-z"), { target: { value: "0" } });
+    fireEvent.change(screen.getByTestId("split-normal-y"), { target: { value: "0" } });
+    fireEvent.change(screen.getByTestId("split-normal-x"), { target: { value: "0" } });
+    expect(screen.getByTestId("problems").textContent).toContain("zero-length");
+  });
+
   it("offers a Z-plane edge selection for blends, so no transient ids are involved", () => {
     render(
       <SketchProvider>

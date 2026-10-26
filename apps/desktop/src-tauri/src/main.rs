@@ -88,6 +88,8 @@ fn load_step_multi_file(state: State<'_, AppState>, path: String) -> Result<Stri
                 shape: shape_data,
                 feature_id: None,
                 topology_digest: String::new(),
+                body_key: String::new(),
+                produced_by_role: None,
             };
             doc.bodies.push(body);
         }
@@ -2227,6 +2229,13 @@ fn main() {
     tauri::Builder::default()
         .setup(|app| {
             app.manage(startup::build_app_state()?);
+            // MCP bridge (AI-013): start the local geometry daemon so MCP
+            // clients get REAL OCCT data out of the box. Best-effort — the
+            // app is fully functional without it (Tauri IPC is the primary
+            // path); the MCP falls back to its labelled mock bridge when the
+            // daemon is absent. ZYLFORGE_DAEMON_PORT wins; an already-listening
+            // port is reused (dev-loop restarts, a user-started daemon).
+            spawn_daemon_sidecar(app.handle().clone());
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())
@@ -2347,6 +2356,86 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Start `zylforge-daemon` (bundled next to the app exe) on port 8787 unless
+/// one already answers. Logs the outcome; never fails the app.
+fn spawn_daemon_sidecar(app: tauri::AppHandle) {
+    use std::net::TcpStream;
+
+    let port: u16 = std::env::var("ZYLFORGE_DAEMON_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(8787);
+
+    // Already running? (dev loop restarts, or the user started one.)
+    if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+        log_info(&format!("daemon sidecar: port {port} already answering; reusing"));
+        return;
+    }
+
+    // Tauri installs externalBins under their target-suffixed name
+    // (zylforge-daemon-<triple>[.exe]); the plain name only exists in a dev
+    // tree. Accept either, preferring the installed one.
+    let exe = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .and_then(|dir| {
+            let ext = if cfg!(windows) { ".exe" } else { "" };
+            let arch = std::env::consts::ARCH;
+            let triples: &[&str] = match std::env::consts::OS {
+                "windows" => &["pc-windows-msvc", "pc-windows-gnu"],
+                "macos" => &["apple-darwin"],
+                _ => &["unknown-linux-gnu", "unknown-linux-musl"],
+            };
+            let mut candidates: Vec<std::path::PathBuf> = triples
+                .iter()
+                .map(|t| dir.join(format!("zylforge-daemon-{arch}-{t}{ext}")))
+                .collect();
+            candidates.push(dir.join(format!("zylforge-daemon{ext}")));
+            candidates.into_iter().find(|c| c.is_file())
+        });
+    let exe = match exe {
+        Some(path) => path,
+        None => {
+            log_info("daemon sidecar: zylforge-daemon binary not bundled; MCP uses its mock bridge");
+            return;
+        }
+    };
+
+    let mut command = std::process::Command::new(&exe);
+    command
+        .env("ZYLFORGE_DAEMON_PORT", port.to_string())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    // Detach so the daemon's lifecycle is independent of the app: the app
+    // never blocks on it, and a daemon left listening is reused, not duplicated.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x00000200;
+        const DETACHED_PROCESS: u32 = 0x00000008;
+        command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
+    match command.spawn() {
+        Ok(child) => log_info(&format!(
+            "daemon sidecar: started pid {} on port {port}",
+            child.id()
+        )),
+        Err(e) => log_info(&format!(
+            "daemon sidecar: could not start ({e}); MCP uses its mock bridge"
+        )),
+    }
+    let _ = app;
+}
+
+/// Tracing-free info log that works before any logger exists: stderr in dev,
+/// silent in release (the daemon's health endpoint is the observable).
+fn log_info(message: &str) {
+    if cfg!(debug_assertions) {
+        eprintln!("[zylforge] {message}");
+    }
 }
 
 #[cfg(test)]

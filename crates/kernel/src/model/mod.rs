@@ -262,6 +262,9 @@ pub enum FeatureKind {
     /// polyline approximation of a helix and unioned with the referenced
     /// target body. A representation, not a manufactured thread.
     HelicalThreadRidge,
+    /// Split one named body into two pieces with a plane (PART-028, D2-E).
+    /// Produces TWO bodies addressed by body_key (`:piece_a` / `:piece_b`).
+    SplitBody,
     /// Rib (PART-022): extrude a profile to its thickness and union the thin
     /// solid with the referenced target body.
     RibBody,
@@ -342,6 +345,9 @@ impl FeatureKind {
             FeatureKind::LoftCutSections => None,
             // The thread ridge is compound: helical sweep + union.
             FeatureKind::HelicalThreadRidge => None,
+            // A split is executed by its own two-boolean executor, not one
+            // worker op.
+            FeatureKind::SplitBody => None,
             // Ribs/webs are compound: extrude + boolean union per profile.
             FeatureKind::RibBody => None,
             FeatureKind::WebNetwork => None,

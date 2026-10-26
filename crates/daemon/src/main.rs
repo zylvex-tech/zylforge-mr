@@ -47,7 +47,7 @@ const RATE_WINDOW_SECS: u64 = 1;
 /// for BOTH the operations listing and the plan-endpoint gate — the two lists
 /// previously drifted apart (revolve_cut and the six Wave-D2 ops were missing
 /// from the gate), which would reject a legitimate proposal with a 400.
-const KNOWN_OPERATION_TAGS: [&str; 33] = [
+const KNOWN_OPERATION_TAGS: [&str; 34] = [
     "create_box",
     "create_cylinder",
     "create_sphere",
@@ -81,6 +81,7 @@ const KNOWN_OPERATION_TAGS: [&str; 33] = [
     "rib_active",
     "web_active",
     "helical_thread",
+    "split_body",
 ];
 
 /// Middleware-equivalent gate: returns an error response if auth is required and
@@ -805,8 +806,8 @@ mod tests {
         // including revolve_cut and the six Wave-D2 verticals.
         assert_eq!(
             KNOWN_OPERATION_TAGS.len(),
-            33,
-            "KNOWN_OPERATION_TAGS must list exactly 33 operations"
+            34,
+            "KNOWN_OPERATION_TAGS must list exactly 34 operations"
         );
         assert!(
             KNOWN_OPERATION_TAGS.contains(&"revolve_cut"),

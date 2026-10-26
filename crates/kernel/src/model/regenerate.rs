@@ -410,6 +410,20 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
                 ridge_depth_mm: depth,
             }))
         }
+        FeatureKind::SplitBody => {
+            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let ox = resolve_role(model, &feature.id, &feature.parameters, "plane_origin_x")?;
+            let oy = resolve_role(model, &feature.id, &feature.parameters, "plane_origin_y")?;
+            let oz = resolve_role(model, &feature.id, &feature.parameters, "plane_origin_z")?;
+            let nx = resolve_role(model, &feature.id, &feature.parameters, "plane_normal_x")?;
+            let ny = resolve_role(model, &feature.id, &feature.parameters, "plane_normal_y")?;
+            let nz = resolve_role(model, &feature.id, &feature.parameters, "plane_normal_z")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::SplitBody {
+                target_feature: target.0,
+                plane_origin: [ox, oy, oz],
+                plane_normal: [nx, ny, nz],
+            }))
+        }
         FeatureKind::HoleBody => {
             let px = resolve_role(model, &feature.id, &feature.parameters, "pos_x")?;
             let py = resolve_role(model, &feature.id, &feature.parameters, "pos_y")?;
@@ -800,6 +814,8 @@ fn execute_import_step(
         label: format!("Import {path}"),
         step_bytes,
         topology_digest: topo.topology_digest,
+        body_key: String::new(),
+        produced_by_role: None,
         shape,
         feature_id: Some(feature_id.0.clone()),
     })

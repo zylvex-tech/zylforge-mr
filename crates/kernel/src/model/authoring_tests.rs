@@ -877,3 +877,125 @@ fn d2_reorder_of_independent_features_changes_execution_order() {
     assert_eq!(plan_after.order[0].0, "f-plate");
     assert_eq!(plan_after.order[1].0, "f-box");
 }
+
+// ── Wave D2 / Vertical E: split body authoring contracts (PART-028) ────────
+
+fn split(target: &str) -> AuthoredParameters {
+    AuthoredParameters::Split {
+        target_feature: target.into(),
+        plane_origin: [0.0, 0.0, 10.0],
+        plane_normal: [0.0, 0.0, 1.0],
+    }
+}
+
+#[test]
+fn d2e_split_records_its_target_and_refuses_a_dangling_one() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-split", split("f-target"), OriginWitness::HumanAuthored).unwrap();
+    assert_eq!(
+        model.features[1].inputs,
+        vec![crate::model::FeatureInput {
+            source_feature: crate::model::FeatureId::from_string("f-target"),
+            slot: "target".into(),
+            body_key: None,
+        }]
+    );
+    // All seven roles persist: the feature reference plus the six plane literals.
+    for role in [
+        "target",
+        "plane_origin_x",
+        "plane_origin_y",
+        "plane_origin_z",
+        "plane_normal_x",
+        "plane_normal_y",
+        "plane_normal_z",
+    ] {
+        assert!(
+            model.features[1].parameters.contains_key(role),
+            "split must persist role {role}"
+        );
+    }
+    let error = author_feature(
+        &mut model,
+        "f-split2",
+        split("f-ghost"),
+        OriginWitness::HumanAuthored,
+    )
+    .expect_err("a split target must exist before the split");
+    assert!(
+        error.to_string().contains("REFERENCE_INVALIDATED"),
+        "got: {error}"
+    );
+}
+
+#[test]
+fn d2e_split_refuses_an_invalid_plane() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    let zero_normal = AuthoredParameters::Split {
+        target_feature: "f-target".into(),
+        plane_origin: [0.0, 0.0, 10.0],
+        plane_normal: [0.0, 0.0, 0.0],
+    };
+    let error = author_feature(&mut model, "f-split", zero_normal, OriginWitness::HumanAuthored)
+        .expect_err("a zero-length plane normal must be refused at authoring");
+    assert!(
+        error.to_string().contains("NOT_FINITE"),
+        "got: {error}"
+    );
+}
+
+#[test]
+fn d2e_split_regenerates_into_the_approved_operation() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-split", split("f-target"), OriginWitness::HumanAuthored).unwrap();
+    let plan = crate::model::regenerate::build_plan(&model).unwrap();
+    match &plan
+        .intents
+        .iter()
+        .find(|(id, _)| id.0 == "f-split")
+        .unwrap()
+        .1
+    {
+        crate::model::ExecutionIntent::Operation(PlannedOperation::SplitBody {
+            target_feature,
+            plane_origin,
+            plane_normal,
+        }) => {
+            assert_eq!(target_feature, "f-target");
+            assert_eq!(plane_origin, &[0.0, 0.0, 10.0]);
+            assert_eq!(plane_normal, &[0.0, 0.0, 1.0]);
+        }
+        other => panic!("expected SplitBody intent, got {other:?}"),
+    }
+}
+
+#[test]
+fn d2e_split_round_trips_through_the_v3_document() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-split", split("f-target"), OriginWitness::HumanAuthored).unwrap();
+    let doc = crate::model::serde_v3::to_v3_document(
+        &crate::model::ProjectId::from_string("p1"),
+        &model,
+    );
+    let reopened = crate::model::serde_v3::from_v3_document(&doc).unwrap();
+    assert_eq!(reopened.features[1].kind, crate::model::FeatureKind::SplitBody);
+    assert!(
+        reopened.features[1].parameters.contains_key("plane_normal_z"),
+        "the split plane roles must survive save/reopen"
+    );
+}
+
+#[test]
+fn d2e_suppressing_the_target_blocks_the_split() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-split", split("f-target"), OriginWitness::HumanAuthored).unwrap();
+    model.features[0].suppressed = true;
+    let plan = crate::model::regenerate::build_plan(&model).unwrap();
+    let blocked: Vec<_> = plan.blocked.iter().map(|id| id.0.as_str()).collect();
+    assert!(blocked.contains(&"f-split"), "split must be blocked: {blocked:?}");
+}

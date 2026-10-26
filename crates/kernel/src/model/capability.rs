@@ -57,6 +57,8 @@ pub fn available_operations(model: &Model) -> Vec<FeatureKind> {
         ops.push(FeatureKind::WebNetwork);
         // PART-017: the helical thread ridge is a representation feature.
         ops.push(FeatureKind::HelicalThreadRidge);
+        // PART-028 (D2-E): split a named body into two addressable pieces.
+        ops.push(FeatureKind::SplitBody);
         ops.push(FeatureKind::FilletEdges);
         ops.push(FeatureKind::ChamferEdges);
         ops.push(FeatureKind::HoleBody);
@@ -97,6 +99,7 @@ pub fn operation_name(kind: &FeatureKind) -> &'static str {
         FeatureKind::RibBody => "Rib",
         FeatureKind::WebNetwork => "Web",
         FeatureKind::HelicalThreadRidge => "Helical Thread",
+        FeatureKind::SplitBody => "Split Body",
         FeatureKind::FilletEdges => "Fillet",
         FeatureKind::ChamferEdges => "Chamfer",
         FeatureKind::LoftSections => "Loft",

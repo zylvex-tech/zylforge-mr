@@ -171,7 +171,15 @@ export type ModellingOperation =
   | { op: "offset_active"; offset_mm: number }
   | { op: "sew_active"; tolerance_mm: number }
   | { op: "clean_active" }
-  | { op: "draft_angle"; face_ids: number[]; angle_rad: number; pull_direction: Point3 };
+  | { op: "draft_angle"; face_ids: number[]; angle_rad: number; pull_direction: Point3 }
+  | {
+      /** D2-E (PART-028): split one named body into two pieces with a plane.
+       *  piece_a is the positive-normal side, piece_b the negative side. */
+      op: "split_body";
+      target_feature: string;
+      plane_origin: Point3;
+      plane_normal: Point3;
+    };
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -657,6 +665,23 @@ export function validateModellingOperation(operation: ModellingOperation): strin
       }
       break;
     }
+    case "split_body": {
+      if (typeof operation.target_feature !== "string" || operation.target_feature.trim() === "") {
+        problems.push("A split must name the target body feature.");
+      }
+      if (!isPoint3(operation.plane_origin)) {
+        problems.push("The split plane origin needs three finite numbers.");
+      }
+      if (!isPoint3(operation.plane_normal)) {
+        problems.push("The split plane normal needs three finite numbers.");
+      } else {
+        const [nx, ny, nz] = operation.plane_normal;
+        if (Math.sqrt(nx * nx + ny * ny + nz * nz) < 1e-6) {
+          problems.push("The split plane normal must not be zero-length.");
+        }
+      }
+      break;
+    }
   }
 
   return problems;
@@ -966,6 +991,7 @@ export const NAME_TO_OP: Record<string, ModellingOperation["op"]> = {
   Sew: "sew_active",
   Clean: "clean_active",
   Draft: "draft_angle",
+  "Split Body": "split_body",
 };
 
 /**

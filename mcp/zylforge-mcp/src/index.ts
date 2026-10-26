@@ -84,8 +84,8 @@ async function selftest(): Promise<void> {
   checks.push(`modelling propose → ${box.status}, hash ${box.provenance_hash.slice(0, 12)}…`);
 
   const ops = await bridge.modelListOperations();
-  if (ops.length !== 33) {
-    throw new Error(`expected 33 kernel operations, got ${ops.length}`);
+  if (ops.length !== 34) {
+    throw new Error(`expected 34 kernel operations, got ${ops.length}`);
   }
   checks.push(`list_operations → ${ops.length} ops`);
 

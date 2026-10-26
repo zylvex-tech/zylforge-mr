@@ -1,2 +1,5 @@
+# Single-package workspace manifest: pnpm 12 keeps its settings HERE (not in
+# package.json), and requires a valid `packages` list even for a lone package.
+packages: ["."]
 allowBuilds:
   esbuild: true

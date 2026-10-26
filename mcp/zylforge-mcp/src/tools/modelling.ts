@@ -479,6 +479,23 @@ export function registerModellingTools(server: McpServer, bridge: KernelBridge):
   });
 
   registerModellingTool(server, bridge, {
+    name: "zylforge_model_split_body",
+    title: "Propose: split body",
+    description: `Propose splitting one NAMED body into two pieces with a plane (origin + non-zero normal). The result is TWO bodies: piece_a on the positive-normal side, piece_b on the negative side, each addressable by body_key ("{split}:piece_a" / "{split}:piece_b"). The kernel verifies volume conservation before anything changes. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      target_feature: z.string().min(1).describe("Feature id of the body to split."),
+      plane_origin: Vec3Schema.describe("A point on the split plane, in mm."),
+      plane_normal: Vec3Schema.describe("Plane normal (non-zero); piece_a is the positive side."),
+    },
+    build: (a) => ({
+      op: "split_body",
+      target_feature: a.target_feature,
+      plane_origin: a.plane_origin,
+      plane_normal: a.plane_normal,
+    }),
+  });
+
+  registerModellingTool(server, bridge, {
     name: "zylforge_model_helical_thread",
     title: "Propose: helical thread",
     description: `Propose a helical thread RIDGE on one NAMED body: a triangular profile swept along a 12-points-per-revolution helix polyline and unioned. A REPRESENTATION of a thread, not a manufactured thread profile. ${PROPOSE_ONLY_NOTE}`,
