@@ -297,6 +297,10 @@ export const MDF_LESSONS: Lesson[] = [
         { title: "Why Iteration Matters", content: "No complex design is correct on the first attempt. The cost of changes increases exponentially as you move downstream. A sketch change costs minutes; a manufacturing change costs weeks. This is why engineers invest heavily in up-front design." },
       ]},
       { type: "engineering-note", content: "In ZylForge, you can iterate rapidly: sketch → extrude → measure → modify → re-measure. The kernel validates every change against real geometry.", variant: "tip" },
+      { type: "knowledge-check", questions: [
+        { id: "kc-dp-1", prompt: "Why do engineers invest heavily in up-front design?", kind: "single-choice", options: ["Downstream changes cost exponentially more", "It is required by ISO standards", "CAD software cannot edit later stages"], correctIndices: [0], explanation: "The lesson states a sketch change costs minutes while a manufacturing change costs weeks - change cost grows downstream." },
+        { id: "kc-dp-2", prompt: "Discovering a flaw during Build & Test that sends you back to Detailed Design is a failure of the process.", kind: "true-false", options: ["True", "False"], correctIndices: [1], explanation: "Iteration is the process working as designed - each stage may reveal issues that send you back." },
+      ]},
       { type: "summary", content: "The engineering design process is a structured, iterative cycle that moves from problem definition to validated solution. CAD is the primary tool for the detailed design stage.", takeaways: [
         "Design is iterative, not linear",
         "Early decisions have the highest leverage",
@@ -328,6 +332,10 @@ export const MDF_LESSONS: Lesson[] = [
       ]},
       { type: "theory", content: "ZylForge uses a right-handed coordinate system with the origin at (0, 0, 0):\n\n- **XY plane** (Z-up): the default sketch plane, like a table surface\n- **XZ plane** (Y-up): the front view\n- **YZ plane** (X-up): the side view\n\nWhen you create a sketch on the XY plane, a point sketched at (50, 25) becomes the 3D point (50, 25, 0)." },
       { type: "common-mistake", mistake: "Assuming all CAD systems use the same up-axis convention. Some use Y-up, others use Z-up.", correction: "ZylForge uses Z-up (right-handed). Always check the coordinate display in the viewport." },
+      { type: "knowledge-check", questions: [
+        { id: "kc-cs-1", prompt: "ZylForge's model space is best described as:", kind: "single-choice", options: ["Right-handed, Z-up", "Left-handed, Y-up", "Right-handed, Y-up", "Cylindrical"], correctIndices: [0], explanation: "ZylForge uses a right-handed Z-up system - stated in this lesson's theory." },
+        { id: "kc-cs-2", prompt: "The origin is the point where all three coordinate axes meet, with coordinates (0, 0, 0).", kind: "true-false", options: ["True", "False"], correctIndices: [0], explanation: "The origin is the fixed reference point of the coordinate system." },
+      ]},
       { type: "summary", content: "Coordinate systems provide the mathematical framework for all geometry. ZylForge uses a right-handed Z-up system with three primary reference planes.", takeaways: [
         "World coordinates define absolute position",
         "Local/sketch coordinates are relative to the active plane",
@@ -355,6 +363,10 @@ export const MDF_LESSONS: Lesson[] = [
       { type: "theory", content: "ZylForge uses **millimetres (mm)** as the internal unit for all geometry. This is the standard convention in mechanical CAD:\n\n| Quantity | SI Unit | Common CAD Unit |\n|----------|---------|------------------|\n| Length | metre (m) | millimetre (mm) |\n| Force | newton (N) | newton (N) |\n| Pressure | pascal (Pa) | megapascal (MPa) |\n| Mass | kilogram (kg) | kilogram (kg) |\n\nAll kernel measurements (volume, area, bounding box) are in mm, mm², and mm³." },
       { type: "engineering-note", content: "Always verify the unit system of imported STEP files. Mismatched units are a common source of engineering errors.", variant: "warning" },
       { type: "numeric-exercise", problem: "A rod is 1.5 metres long. What is its length in millimetres?", expectedValue: 1500, tolerance: 0.1, unit: "mm", hint: "1 metre = 1000 millimetres", explanation: "1.5 m × 1000 mm/m = 1500 mm" },
+      { type: "knowledge-check", questions: [
+        { id: "kc-uc-1", prompt: "A STEP file authored in inches imports into ZylForge. What must you verify?", kind: "single-choice", options: ["Unit consistency - ZylForge works in millimetres internally", "Nothing - units convert automatically and reliably", "Only the file extension"], correctIndices: [0], explanation: "The lesson's rule: always verify unit consistency when importing external data." },
+        { id: "kc-uc-2", prompt: "Mixing millimetres and inches in one calculation can move a decimal point a factor of 25.4.", kind: "true-false", options: ["True", "False"], correctIndices: [0], explanation: "One inch is 25.4 mm - a unit mix-up scales every dimension by that factor." },
+      ]},
       { type: "summary", content: "ZylForge uses millimetres internally. Always verify unit consistency when importing external data.", takeaways: [
         "ZylForge internal unit: millimetre (mm)",
         "All kernel measurements are in mm-based units",
@@ -382,6 +394,10 @@ export const MDF_LESSONS: Lesson[] = [
       { type: "theory", content: "ZylForge provides three default reference planes:\n\n- **XY plane** (Top): like looking down at a table. The default for new sketches.\n- **XZ plane** (Front): like looking at the front face of a building.\n- **YZ plane** (Side): like looking at the side of a building.\n\nThe plane you choose determines the orientation of your part in 3D space. A bracket sketched on the XY plane will stand upright; the same bracket on the XZ plane will lie flat." },
       { type: "engineering-note", content: "Choose the plane that represents the most natural orientation of the part in its assembled position. This simplifies downstream assembly and drawing.", variant: "tip" },
       { type: "interactive-3d", instruction: "ZylForge displays the three reference planes in the viewport. The XY plane is highlighted as the default sketch plane. Click 'Fit' to see the full model.", cameraPreset: "fit" },
+      { type: "knowledge-check", questions: [
+        { id: "kc-sp-1", prompt: "The three default sketch planes in ZylForge are:", kind: "single-choice", options: ["XY, XZ and YZ", "Top, Front and Isometric view", "Red, Green and Blue workplanes"], correctIndices: [0], explanation: "The XY, XZ and YZ planes are the default homes for 2D sketches." },
+        { id: "kc-sp-2", prompt: "Your choice of initial sketch plane affects part orientation and downstream workflow.", kind: "true-false", options: ["True", "False"], correctIndices: [0], explanation: "Plane selection affects orientation and downstream workflow - the lesson's summary." },
+      ]},
       { type: "summary", content: "The three default planes (XY, XZ, YZ) provide homes for 2D sketches in 3D space. Plane selection affects part orientation and downstream workflow.", takeaways: [
         "XY plane is the default sketch plane",
         "Plane choice determines part orientation",
@@ -417,6 +433,10 @@ export const MDF_LESSONS: Lesson[] = [
         { id: "q-primitives-1", prompt: "How many geometric parameters define a circle?", kind: "single-choice", options: ["1 (radius only)", "2 (center + radius)", "3 (center + radius + rotation)", "4 (two endpoints)"], correctIndices: [1], explanation: "A circle is defined by its center point (2 coordinates in 2D) and a radius (1 value). In CAD, this is typically expressed as center + radius." },
         { id: "q-primitives-2", prompt: "A rectangle in a CAD sketch is technically composed of:", kind: "single-choice", options: ["One polyline entity", "Four line entities connected at endpoints", "Two dimension constraints", "A single closed-loop entity"], correctIndices: [1], explanation: "Under the hood, a rectangle is four lines connected at their endpoints. The 'rectangle' tool is a convenience that creates these four lines automatically." },
       ]},
+      { type: "knowledge-check", questions: [
+        { id: "kc-spr-1", prompt: "The three fundamental sketch primitives are:", kind: "single-choice", options: ["Lines, arcs and circles", "Rectangles, slots and polygons", "Splines, ellipses and points"], correctIndices: [0], explanation: "Complex profiles decompose into lines, arcs and circles." },
+        { id: "kc-spr-2", prompt: "A rectangle drawn with the rectangle tool is stored as four independent line entities - it cannot be edited as constraints later.", kind: "true-false", options: ["True", "False"], correctIndices: [1], explanation: "A rectangle is a shortcut for constrained lines - horizontal/vertical relations and dimensions still apply." },
+      ]},
       { type: "summary", content: "Lines, arcs, and circles are the three fundamental sketch primitives. All complex profiles decompose into combinations of these three.", takeaways: [
         "Line: two endpoints",
         "Circle: center + radius",
@@ -445,6 +465,10 @@ export const MDF_LESSONS: Lesson[] = [
       { type: "theory", content: "There are two categories of constraints:\n\n**Geometric constraints** fix relationships without numbers:\n- Horizontal / Vertical — a line is perfectly aligned to an axis\n- Coincident — two points occupy the same location\n- Tangent — a line touches a circle/arc at exactly one point\n- Parallel — two lines never intersect\n- Perpendicular — two lines meet at 90°\n\n**Dimensional constraints** fix numeric size:\n- A line that must be 50 mm long\n- A circle with diameter 12 mm\n- An angle of 45° between two lines\n\nA **fully defined** sketch has exactly enough constraints to lock every degree of freedom. The shape cannot wiggle or resize. In ZylForge, fully-defined geometry is indicated by a color change." },
       { type: "engineering-note", content: "Over-constraining creates contradictions the solver cannot resolve. Under-constraining leaves geometry that can drift unexpectedly. Aim for exactly fully constrained.", variant: "important" },
       { type: "numeric-exercise", problem: "A rectangle is defined by two lines (width and height). Each line has 2 endpoints (4 points total, 8 DOF in 2D). How many constraints are needed to fully define the rectangle?", expectedValue: 6, tolerance: 0, unit: "constraints", hint: "4 corner coincident constraints + 1 horizontal + 1 vertical = 6 constraints for a rectangle", explanation: "4 points × 2 DOF = 8 DOF. But we can fix 2 DOF by pinning one corner to the origin. That leaves 6 DOF, requiring 6 constraints: 4 coincident (corners) + 1 horizontal (top/bottom edge) + 1 vertical (side edge)." },
+      { type: "knowledge-check", questions: [
+        { id: "kc-con-1", prompt: "What does 'fully defined' mean for a sketch?", kind: "single-choice", options: ["No remaining degrees of freedom - the solver has nothing free to move", "Every line is horizontal or vertical", "The sketch has at least one dimension"], correctIndices: [0], explanation: "A fully defined sketch has zero remaining DOF - it regenerates identically every time." },
+        { id: "kc-con-2", prompt: "Geometric constraints fix RELATIONSHIPS (e.g. parallel, tangent) while dimensional constraints fix SIZES.", kind: "true-false", options: ["True", "False"], correctIndices: [0], explanation: "That division is the lesson's core distinction." },
+      ]},
       { type: "summary", content: "Constraints lock geometry to exact size and position. Geometric constraints fix relationships; dimensional constraints fix sizes. A fully defined sketch has no remaining degrees of freedom.", takeaways: [
         "Geometric constraints: horizontal, vertical, coincident, tangent, parallel, perpendicular",
         "Dimensional constraints: length, diameter, angle",
@@ -473,6 +497,10 @@ export const MDF_LESSONS: Lesson[] = [
       { type: "engineering-note", content: "ZylForge checks profile closure automatically when you attempt to extrude. If the profile is open, the system highlights the gap.", variant: "info" },
       { type: "knowledge-check", questions: [
         { id: "q-closed-1", prompt: "Which of these is a closed profile?", kind: "single-choice", options: ["A single line", "A U-shape (3 connected lines)", "A triangle (3 connected lines forming a loop)", "Two separate circles"], correctIndices: [2], explanation: "A triangle is a closed loop — every endpoint connects to another, forming an unbroken boundary. A U-shape has two open endpoints." },
+      ]},
+      { type: "knowledge-check", questions: [
+        { id: "kc-cp-1", prompt: "What makes a profile valid for solid extrusion?", kind: "single-choice", options: ["A continuous loop with no gaps", "At least four line segments", "Exactly one circle"], correctIndices: [0], explanation: "A closed profile is a continuous loop with no gaps - the extruder needs an inside and an outside." },
+        { id: "kc-cp-2", prompt: "A profile with two line endpoints 0.001 mm apart is effectively closed and safe to extrude.", kind: "true-false", options: ["True", "False"], correctIndices: [1], explanation: "A gap is a gap - the kernel refuses it rather than guessing; close the loop explicitly." },
       ]},
       { type: "summary", content: "Closed profiles are required for solid extrusion. A closed profile is a continuous loop with no gaps.", takeaways: [
         "Closed profiles form unbroken loops",
@@ -514,6 +542,10 @@ export const MDF_LESSONS: Lesson[] = [
       { type: "workbench-task", instruction: "Create a rectangular box 50 × 30 × 20 mm in the ZylForge Engineering workbench. Verify the volume matches 30,000 mm³.", kernelValidated: true, expectations: [
         { kind: "volume", value: 30000, tolerance: 1 },
       ]},
+      { type: "knowledge-check", questions: [
+        { id: "kc-ex-1", prompt: "A 50 mm x 40 mm rectangle extruded 10 mm produces a volume of:", kind: "single-choice", options: ["20,000 mm3 (area x depth)", "2,000 mm3", "50 x 10 = 500 mm3"], correctIndices: [0], explanation: "Volume = area x depth = (50x40) x 10 = 20,000 mm3 - the lesson's formula." },
+        { id: "kc-ex-2", prompt: "Extruding the same profile to a NEGATIVE depth mirrors the solid to the other side of the sketch plane rather than failing.", kind: "true-false", options: ["True", "False"], correctIndices: [0], explanation: "The extrusion vector's direction (sign) determines the side; the kernel extrudes along the given vector." },
+      ]},
       { type: "summary", content: "Extrusion sweeps a 2D profile along a straight path to create a 3D solid. Volume = area × depth for simple extrusions.", takeaways: [
         "Extrusion creates solids from 2D profiles",
         "Volume = cross-section area × depth",
@@ -549,6 +581,10 @@ export const MDF_LESSONS: Lesson[] = [
       { type: "knowledge-check", questions: [
         { id: "q-bool-1", prompt: "If Body A has volume 50,000 mm³ and Body B has volume 10,000 mm³, what is the volume after Boolean Subtract (A minus B)?", kind: "single-choice", options: ["60,000 mm³", "50,000 mm³", "40,000 mm³", "10,000 mm³"], correctIndices: [2], explanation: "Subtract removes Body B's material from Body A: 50,000 − 10,000 = 40,000 mm³. This assumes the bodies overlap (B is inside A)." },
       ]},
+      { type: "knowledge-check", questions: [
+        { id: "kc-bool-1", prompt: "In a ZylForge boolean, which body is the TARGET?", kind: "single-choice", options: ["The active body", "The tool body", "The newer body", "The larger body"], correctIndices: [0], explanation: "The active body is the target; the tool body modifies it." },
+        { id: "kc-bool-2", prompt: "Subtracting the tool from the target can legitimately produce NO solid - for example when the cut removes all material.", kind: "true-false", options: ["True", "False"], correctIndices: [0], explanation: "The boolean layer refuses such results as typed failures - they are real geometric outcomes, not crashes." },
+      ]},
       { type: "summary", content: "Boolean operations (union, subtract, intersect) combine or modify solid bodies. The active body is the target; the tool body modifies it.", takeaways: [
         "Union: combine two bodies",
         "Subtract: remove tool from active",
@@ -579,6 +615,10 @@ export const MDF_LESSONS: Lesson[] = [
         { kind: "face-count", value: 6, tolerance: 0 },
         { kind: "edge-count", value: 12, tolerance: 0 },
       ]},
+      { type: "knowledge-check", questions: [
+        { id: "kc-step-1", prompt: "Why does ZylForge parse STEP files in an isolated process?", kind: "single-choice", options: ["Safety - a malformed file cannot corrupt the app", "Speed - isolation is always faster", "Licensing"], correctIndices: [0], explanation: "Isolated parsing protects the app from bad files; the kernel then validates the geometry." },
+        { id: "kc-step-2", prompt: "After importing a STEP file, ZylForge reports the kernel's own measurements (volume, watertightness) rather than trusting the file's metadata.", kind: "true-false", options: ["True", "False"], correctIndices: [0], explanation: "The kernel measures the real geometry on import - no metadata is trusted." },
+      ]},
       { type: "summary", content: "STEP is the universal CAD exchange format. ZylForge uses isolated parsing for safety and validates geometry with the kernel.", takeaways: [
         "STEP files contain B-rep geometry and topology",
         "ZylForge parses in an isolated sidecar process",
@@ -605,6 +645,10 @@ export const MDF_LESSONS: Lesson[] = [
       ]},
       { type: "theory", content: "An **assembly** is a collection of rigid body instances, each positioned in 3D space and constrained by mate relationships.\n\n**Components**: each component references a feature from the model tree and has a 4×4 transform (position + orientation).\n\n**Mate constraints**:\n- **Coincident**: two faces share the same plane\n- **Parallel**: two faces are parallel but not coincident\n- **Perpendicular**: two faces meet at 90°\n- **Distance**: two faces are separated by a fixed distance\n- **Angle**: two faces are at a specific angle\n\nThe **assembly solver** iterates to satisfy all constraints, producing a solved placement for each component." },
       { type: "engineering-note", content: "ZylForge uses stable geometric keys for face references in assemblies, ensuring constraints survive save/reload.", variant: "tip" },
+      { type: "knowledge-check", questions: [
+        { id: "kc-asm-1", prompt: "How does the assembly solver reach the final component positions?", kind: "single-choice", options: ["It iterates to satisfy all mate constraints", "Components are placed manually and frozen", "Positions come from file order"], correctIndices: [0], explanation: "The solver iterates to satisfy all constraints simultaneously." },
+        { id: "kc-asm-2", prompt: "Adding MORE constraints to an assembly can make it over-constrained, just like a sketch.", kind: "true-false", options: ["True", "False"], correctIndices: [0], explanation: "The same DOF logic applies: redundant or conflicting constraints are reported, not silently solved." },
+      ]},
       { type: "summary", content: "Assemblies position and constrain multiple components. The solver iterates to satisfy all mate constraints.", takeaways: [
         "Components are rigid body instances with transforms",
         "Mate constraints define geometric relationships",
@@ -635,6 +679,10 @@ export const MDF_LESSONS: Lesson[] = [
         { symbol: "F", meaning: "Applied force", unit: "N" },
         { symbol: "A", meaning: "Cross-sectional area", unit: "mm²" },
       ]},
+      { type: "knowledge-check", questions: [
+        { id: "kc-mat-1", prompt: "A design that must not deflect more than 0.1 mm under load is:", kind: "single-choice", options: ["Stiffness-limited", "Strength-limited", "Weight-limited"], correctIndices: [0], explanation: "A deflection limit is a stiffness criterion; a fracture/yield limit is strength." },
+        { id: "kc-mat-2", prompt: "A stiffer material is always a stronger material.", kind: "true-false", options: ["True", "False"], correctIndices: [1], explanation: "Stiffness (resisting deflection) and strength (resisting failure) are independent properties - the lesson's core point." },
+      ]},
       { type: "summary", content: "Material selection balances stiffness, strength, weight, and cost. The design may be stiffness-limited or strength-limited depending on the application.", takeaways: [
         "Young's Modulus (E) = stiffness",
         "Yield Strength (σ_y) = strength",
@@ -661,6 +709,10 @@ export const MDF_LESSONS: Lesson[] = [
       ]},
       { type: "theory", content: "A **nominal dimension** is the target size (e.g. 50 mm). The **actual dimension** is what is manufactured (e.g. 50.02 mm). The **tolerance** is the allowed variation (e.g. ±0.05 mm).\n\n**Fits and tolerances:**\n- **Clearance fit**: the shaft is always smaller than the hole (parts can move)\n- **Interference fit**: the shaft is always larger than the hole (parts are pressed together)\n- **Transition fit**: the shaft may be larger or smaller (precision assembly)\n\nGeneral tolerances (ISO 2768):\n- ±0.2 mm for lengths up to 30 mm\n- ±0.3 mm for lengths 30–120 mm\n- ±0.5 mm for lengths 120–400 mm" },
       { type: "standards-note", content: "ISO 2768-1 defines general tolerances for linear and angular dimensions. ASME Y14.5 defines GD&T for the US market.", standard: "ISO 2768-1:1989" },
+      { type: "knowledge-check", questions: [
+        { id: "kc-dt-1", prompt: "The difference between nominal and actual dimension is covered by:", kind: "single-choice", options: ["The tolerance - the allowed variation", "The safety factor", "The surface finish"], correctIndices: [0], explanation: "Tolerance = the allowed variation around the nominal target." },
+        { id: "kc-dt-2", prompt: "ISO 2768 general tolerances mean every dimension must carry an explicit tolerance callout on the drawing.", kind: "true-false", options: ["True", "False"], correctIndices: [1], explanation: "General tolerances apply WITHOUT individual callouts - that is their purpose; tighter features still get explicit callouts." },
+      ]},
       { type: "summary", content: "Tolerances define the acceptable range of manufacturing variation. General tolerances follow standards like ISO 2768.", takeaways: [
         "Nominal = target, actual = manufactured, tolerance = allowed variation",
         "Clearance, interference, and transition fits",
