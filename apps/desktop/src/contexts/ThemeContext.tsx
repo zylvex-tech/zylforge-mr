@@ -7,6 +7,7 @@ import {
   THEME_TOKENS,
   type ThemeId,
 } from "../domain/theme";
+import { applyIndToZf } from "../domain/indToZf";
 
 const THEME_STORAGE_KEY = "zf-theme";
 const FONT_SCALE_KEY = "zf-font-scale";
@@ -112,6 +113,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     applyTheme(theme);
+    // Branding unification: the legacy --ind-* names become aliases of the
+    // themed --zf-* tokens, so every theme restyles the WHOLE app. The
+    // aliases re-install with each theme because applyTheme rewrites the
+    // underlying --zf-* values, not the aliases.
+    applyIndToZf(document.documentElement);
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
   }, [theme]);
 
