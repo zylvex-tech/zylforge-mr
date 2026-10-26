@@ -926,3 +926,30 @@ describe("D1.3 solver status rendering", () => {
     expect(detail).not.toContain("jointly unsatisfied");
   });
 });
+
+// ── SKETCH-007: the ellipse's solver boundary is stated, not hidden ─────────
+
+describe("canvasDocToSolveRequest — ellipse entities", () => {
+  it("participates the centre point but marks the axes unconstrained", () => {
+    const doc = {
+      points: [
+        { id: "p-c", x: 10, y: 10, fixed: false },
+        { id: "p1", x: 0, y: 0, fixed: false },
+        { id: "p2", x: 20, y: 0, fixed: false },
+      ],
+      segments: [
+        { id: "s-e", type: "ellipse", center: "p-c", aMm: 8, bMm: 4 },
+        { id: "s-l", type: "line", p1: "p1", p2: "p2" },
+      ],
+      constraints: [],
+    } as any;
+    const { request, unsupported } = canvasDocToSolveRequest(doc);
+    // The centre point IS in the solve request (coincident/distance apply).
+    expect(request.points.some((p: any) => p.x === 10 && p.y === 10)).toBe(true);
+    // And the ellipse is reported with the exact boundary.
+    const entry = unsupported.find((u: any) => u.type === "ellipse");
+    expect(entry).toBeTruthy();
+    expect(entry.reasonCode).toBe("axes_unconstrained");
+    expect(entry.reason).toContain("semi-major");
+  });
+});

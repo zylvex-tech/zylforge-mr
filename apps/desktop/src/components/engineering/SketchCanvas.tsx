@@ -42,7 +42,12 @@ export type SketchSegment =
   | { id: string; type: "projected_line"; p1: string; p2: string; sourceId: string }
   | { id: string; type: "arc"; center: string; start: string; end: string; clockwise: boolean }
   | { id: string; type: "circle"; center: string; radius: number }
-  | { id: string; type: "spline"; controlPoints: string[] };
+  | { id: string; type: "spline"; controlPoints: string[] }
+  // SKETCH-007: axis-aligned ellipse. The CENTRE is a solver point
+  // (coincident / distance / concentric apply to it); the semi-axes are
+  // numeric entity parameters — they are reported as unsupported-by-solver
+  // with that exact reason, never silently claimed as constrained.
+  | { id: string; type: "ellipse"; center: string; aMm: number; bMm: number };
 
 export type SketchConstraint =
   | { type: "horizontal"; segmentId: string }
@@ -122,6 +127,7 @@ export type SketchTool =
   | "spline"
   | "slot"
   | "polygon"
+  | "ellipse"
   | "dimension"
   | "trim"
   | "extend"
@@ -402,6 +408,15 @@ function documentToSVG(doc: SketchDocument, width: number, height: number): stri
         const center = pointMap.get(seg.center);
         if (center) {
           parts.push(`  <circle cx="${center.x}" cy="${center.y}" r="${seg.radius}" />`);
+        }
+        break;
+      }
+      case "ellipse": {
+        const center = pointMap.get(seg.center);
+        if (center) {
+          parts.push(
+            `  <ellipse cx="${center.x}" cy="${center.y}" rx="${seg.aMm}" ry="${seg.bMm}" />`,
+          );
         }
         break;
       }
@@ -1816,6 +1831,24 @@ export function SketchCanvas({
           }));
           break;
         }
+        case "ellipse": {
+          // SKETCH-007: the drag rectangle defines both semi-axes — the
+          // x-extent is the semi-major, the y-extent the semi-minor. A drag
+          // that collapses either axis is not an ellipse and is refused.
+          const a = Math.abs(x - drawing.startX);
+          const b = Math.abs(y - drawing.startY);
+          if (a < 1e-6 || b < 1e-6) break;
+          undoStackRef.current.beforeMutation(doc, "draw ellipse");
+          syncUndoStatus();
+          const centerId = newId();
+          const segId = newId();
+          updateDoc((prev) => ({
+            ...prev,
+            points: [...prev.points, { id: centerId, x: drawing.startX, y: drawing.startY, fixed: false }],
+            segments: [...prev.segments, { id: segId, type: "ellipse", center: centerId, aMm: a, bMm: b }],
+          }));
+          break;
+        }
         case "slot": {
           // Wave D2 / SKETCH-008: the drag defines the two ARC CENTRES; the
           // rim radius starts at the tool default and is edited like any
@@ -2272,6 +2305,7 @@ export function SketchCanvas({
     { id: "arc", label: "Arc", icon: "◠" },
     { id: "circle", label: "Circle", icon: "○" },
     { id: "spline", label: "Spline", icon: "∿" },
+    { id: "ellipse", label: "Ellipse", icon: "⬬" },
     // Wave D2 / Vertical A: kernel-authored entity primitives.
     { id: "slot", label: "Slot", icon: "▮" },
     { id: "polygon", label: "Polygon", icon: "⬡" },

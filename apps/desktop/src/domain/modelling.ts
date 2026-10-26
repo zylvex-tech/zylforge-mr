@@ -870,7 +870,8 @@ export function sketchToProfile(doc: SketchDocLike | null | undefined): SketchPr
   const nonLines = doc.segments.filter((s) => s.type !== "line");
 
   if (nonLines.length > 0) {
-    // A lone circle is a first-class kernel profile; every other combination is named.
+    // A lone circle, ellipse or spline is a first-class kernel profile;
+    // every other combination is named.
     if (doc.segments.length === 1 && nonLines[0].type === "circle") {
       const circle = nonLines[0];
       const center = pointById.get(circle.center);
@@ -888,11 +889,57 @@ export function sketchToProfile(doc: SketchDocLike | null | undefined): SketchPr
         },
       };
     }
+    // SKETCH-007: a lone ellipse extrudes through the kernel's real
+    // high-resolution ellipse profile (Gate 8).
+    if (doc.segments.length === 1 && nonLines[0].type === "ellipse") {
+      const ellipse = nonLines[0];
+      const center = pointById.get(ellipse.center);
+      if (!center) return fail("The ellipse's centre point is missing from the sketch.");
+      if (!Number.isFinite(center.x) || !Number.isFinite(center.y)) {
+        return fail("The ellipse centre needs finite coordinates before it can reach the kernel.");
+      }
+      if (!(ellipse.aMm > 0.01) || !(ellipse.bMm > 0.01)) {
+        return fail("Both ellipse semi-axes must be at least 0.01 mm.");
+      }
+      return {
+        ok: true,
+        profile: {
+          profile: "ellipse",
+          a_mm: ellipse.aMm,
+          b_mm: ellipse.bMm,
+          normal: [0, 0, 1],
+          center_mm: [center.x, center.y, 0],
+        },
+      };
+    }
+    // SKETCH-009: a lone spline extrudes through the kernel's control-point
+    // spline profile (degree 3, clamped-default knots and unit weights on
+    // the kernel side). The spline must have 2+ finite control points.
+    if (doc.segments.length === 1 && nonLines[0].type === "spline") {
+      const spline = nonLines[0];
+      const points = spline.controlPoints
+        .map((id) => pointById.get(id))
+        .filter((p): p is NonNullable<typeof p> => Boolean(p));
+      if (points.length < 2) {
+        return fail("A spline profile needs at least 2 control points present in the sketch.");
+      }
+      if (!points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) {
+        return fail("Every spline control point needs finite coordinates before it can reach the kernel.");
+      }
+      return {
+        ok: true,
+        profile: {
+          profile: "spline",
+          control_points_mm: points.map((p) => [p.x, p.y, 0] as Point3),
+          degree: Math.min(3, points.length - 1),
+        },
+      };
+    }
     const kinds = Array.from(new Set(nonLines.map((s) => s.type))).join(", ");
     if (lines.length === 0) {
-      return fail(`This sketch holds only ${kinds} geometry — extrusion accepts a line-only closed loop or a single circle.`);
+      return fail(`This sketch holds only ${kinds} geometry — extrusion accepts a line-only closed loop or a single circle, ellipse or spline.`);
     }
-    return fail(`This sketch mixes lines with ${kinds} geometry — only a line-only closed loop or a single circle can be extruded yet.`);
+    return fail(`This sketch mixes lines with ${kinds} geometry — only a line-only closed loop or a single circle, ellipse or spline can be extruded yet.`);
   }
 
   if (lines.length < MIN_PROFILE_POINTS) {

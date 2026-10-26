@@ -315,7 +315,7 @@ export type SketchSolveResult = {
  */
 export type UnsupportedSketchEntity = {
   id: string;
-  type: "arc" | "spline";
+  type: "arc" | "spline" | "ellipse";
   reason: string;
   /**
    * Why this entity was excluded (Wave D1.1). Optional so pre-D1 callers that
@@ -329,7 +329,7 @@ export type UnsupportedSketchEntity = {
    *   centre (derived radius 0). These are refused, never reinterpreted; a full
    *   circle remains a `circle` segment.
    */
-  reasonCode?: "unsupported" | "degenerate";
+  reasonCode?: "unsupported" | "degenerate" | "axes_unconstrained";
 };
 
 /**
@@ -641,6 +641,18 @@ export function canvasDocToSolveRequest(
         reasonCode: "unsupported",
         reason:
           "the kernel solver represents lines, circles and arcs only; this spline did not participate in the solve",
+      });
+    } else if (seg.type === "ellipse") {
+      // SKETCH-007: the ellipse's CENTRE is an ordinary solver point and
+      // fully participates; its semi-axes are numeric entity parameters the
+      // solver does not constrain. That boundary is stated, not hidden —
+      // a solve verdict never claims the axes were verified.
+      unsupported.push({
+        id: seg.id,
+        type: "ellipse",
+        reasonCode: "axes_unconstrained",
+        reason:
+          "the ellipse centre participates in the solve as a point; its semi-major and semi-minor axes are numeric parameters the solver does not constrain",
       });
     }
   }

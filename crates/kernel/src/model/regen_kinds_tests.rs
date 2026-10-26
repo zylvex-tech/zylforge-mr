@@ -471,6 +471,37 @@ fn regen_extrude_profile_measures_prism_volume() {
     assert!(watertight, "extruded prism must be watertight");
 }
 
+/// SKETCH-007 (Gate 8): a lone ellipse profile extrudes through the real
+/// OCCT path as a high-resolution (64-gon) prism. Closed-form target
+/// π·a·b·h = π·30·12·10 ≈ 11309.73 mm³; the 64-gon polygonal approximation
+/// is within ~0.16% of the true ellipse area, so a 1% tolerance proves the
+/// real geometry without overfitting the discretisation.
+#[test]
+fn regen_extrude_ellipse_profile_measures_near_pi_ab_h() {
+    let (volume, _, watertight, _) = active_geometry(&model(vec![feature(
+        "f-ell",
+        FeatureKind::ExtrudeProfile,
+        0,
+        &[
+            (
+                "profile",
+                ParameterValue::profile(ProfileValue::Ellipse {
+                    a_mm: 30.0,
+                    b_mm: 12.0,
+                    normal: [0.0, 0.0, 1.0],
+                    center_mm: [0.0, 0.0, 0.0],
+                }),
+            ),
+            ("dx_mm", lit(0.0)),
+            ("dy_mm", lit(0.0)),
+            ("dz_mm", lit(10.0)),
+        ],
+    )]));
+    let target = PI * 30.0 * 12.0 * 10.0;
+    assert_volume_near(volume, target, 0.01, "extruded 30×12 ellipse ×10");
+    assert!(watertight, "extruded ellipse prism must be watertight");
+}
+
 #[test]
 fn regen_loft_sections_measures_frustum_volume() {
     // Ruled loft of a 20×20 square (z=0) to a 40×40 square (z=30):

@@ -817,3 +817,85 @@ describe("Wave D2 / Vertical B — domain validation", () => {
     expect(problems.join(" ")).toContain("positive finite number");
   });
 });
+
+// ── SKETCH-007/009: lone ellipse and spline sketches export as profiles ─────
+
+describe("sketchToProfile — ellipse and spline entities", () => {
+  const centerPoint = { id: "p-c", x: 20, y: 10, fixed: false };
+
+  it("exports a lone ellipse as the kernel ellipse profile", () => {
+    const doc = {
+      points: [centerPoint],
+      segments: [{ id: "s-e", type: "ellipse", center: "p-c", aMm: 30, bMm: 12 }],
+      constraints: [],
+    } as unknown as Parameters<typeof sketchToProfile>[0];
+    const result = sketchToProfile(doc);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.profile).toEqual({
+        profile: "ellipse",
+        a_mm: 30,
+        b_mm: 12,
+        normal: [0, 0, 1],
+        center_mm: [20, 10, 0],
+      });
+    }
+  });
+
+  it("refuses an ellipse with a degenerate axis", () => {
+    const doc = {
+      points: [centerPoint],
+      segments: [{ id: "s-e", type: "ellipse", center: "p-c", aMm: 0, bMm: 12 }],
+      constraints: [],
+    } as unknown as Parameters<typeof sketchToProfile>[0];
+    const result = sketchToProfile(doc);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.problems.join(" ")).toContain("0.01 mm");
+  });
+
+  it("exports a lone spline as the kernel control-point spline profile", () => {
+    const doc = {
+      points: [
+        { id: "p0", x: 0, y: 0, fixed: false },
+        { id: "p1", x: 10, y: 5, fixed: false },
+        { id: "p2", x: 20, y: 0, fixed: false },
+        { id: "p3", x: 30, y: 8, fixed: false },
+      ],
+      segments: [{ id: "s-s", type: "spline", controlPoints: ["p0", "p1", "p2", "p3"] }],
+      constraints: [],
+    } as unknown as Parameters<typeof sketchToProfile>[0];
+    const result = sketchToProfile(doc);
+    expect(result.ok).toBe(true);
+    if (result.ok && result.profile.profile === "spline") {
+      expect(result.profile.control_points_mm).toEqual([
+        [0, 0, 0],
+        [10, 5, 0],
+        [20, 0, 0],
+        [30, 8, 0],
+      ]);
+      expect(result.profile.degree).toBe(3);
+    } else if (result.ok) {
+      throw new Error(`expected a spline profile, got ${result.profile.profile}`);
+    }
+  });
+
+  it("still refuses mixed line+ellipse sketches with the expanded, honest message", () => {
+    const doc = {
+      points: [
+        centerPoint,
+        { id: "p1", x: 0, y: 0, fixed: false },
+        { id: "p2", x: 5, y: 0, fixed: false },
+      ],
+      segments: [
+        { id: "s-l", type: "line", p1: "p1", p2: "p2" },
+        { id: "s-e", type: "ellipse", center: "p-c", aMm: 30, bMm: 12 },
+      ],
+      constraints: [],
+    } as unknown as Parameters<typeof sketchToProfile>[0];
+    const result = sketchToProfile(doc);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.problems.join(" ")).toContain("ellipse");
+    }
+  });
+});
