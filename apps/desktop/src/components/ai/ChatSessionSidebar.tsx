@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSessionStore, type ChatSessionMeta } from "../../domain/ai/sessionStore";
 import { useChatStore } from "../../domain/ai/chatStore";
+import "./ChatSessionSidebar.css";
 
 interface ChatSessionSidebarProps {
   onExportSession?: (sessionId: string, format: "markdown" | "json") => void;
