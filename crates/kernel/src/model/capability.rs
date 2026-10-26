@@ -59,6 +59,8 @@ pub fn available_operations(model: &Model) -> Vec<FeatureKind> {
         ops.push(FeatureKind::HelicalThreadRidge);
         // PART-028 (D2-E): split a named body into two addressable pieces.
         ops.push(FeatureKind::SplitBody);
+        // PART-036 (D2-F): pattern a named body along a 3D path.
+        ops.push(FeatureKind::PathPattern);
         ops.push(FeatureKind::FilletEdges);
         ops.push(FeatureKind::ChamferEdges);
         ops.push(FeatureKind::HoleBody);
@@ -100,6 +102,7 @@ pub fn operation_name(kind: &FeatureKind) -> &'static str {
         FeatureKind::WebNetwork => "Web",
         FeatureKind::HelicalThreadRidge => "Helical Thread",
         FeatureKind::SplitBody => "Split Body",
+        FeatureKind::PathPattern => "Path Pattern",
         FeatureKind::FilletEdges => "Fillet",
         FeatureKind::ChamferEdges => "Chamfer",
         FeatureKind::LoftSections => "Loft",

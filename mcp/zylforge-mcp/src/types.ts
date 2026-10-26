@@ -143,6 +143,11 @@ export type PlannedOperation =
       target_feature: string;
       plane_origin: Vec3;
       plane_normal: Vec3;
+    }
+  | {
+      op: "path_pattern_active";
+      target_feature: string;
+      path_points_mm: Vec3[];
     };
 
 /** Every kernel-executable `op` tag, in kernel order. */
@@ -181,6 +186,7 @@ export const PLANNED_OPERATION_TAGS: readonly PlannedOperation["op"][] = [
   "web_active",
   "helical_thread",
   "split_body",
+  "path_pattern_active",
 ] as const;
 
 /** A summary of one persisted body in the stateful geometry document. */
@@ -560,5 +566,7 @@ export function summarizeOperation(op: PlannedOperation): string {
       return `Add a helical thread ridge (representation) to "${op.target_feature}": radius ${n(op.radius_mm)} mm, pitch ${n(op.pitch_mm)} mm, height ${n(op.height_mm)} mm, ridge depth ${n(op.ridge_depth_mm)} mm.`;
     case "split_body":
       return `Split "${op.target_feature}" with the plane through (${op.plane_origin.join(", ")}) normal (${op.plane_normal.join(", ")}) — the result is TWO bodies (piece_a positive side, piece_b negative side).`;
+    case "path_pattern_active":
+      return `Pattern "${op.target_feature}" along a ${op.path_points_mm.length}-point path — one translated copy per point (first = original), unioned into one body.`;
   }
 }

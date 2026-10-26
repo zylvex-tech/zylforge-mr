@@ -89,6 +89,7 @@ export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = 
   { id: "draft_angle", label: "Draft", hint: "Taper faces for mold requirements." },
   // Wave D2 / Vertical E
   { id: "split_body", label: "Split Body", hint: "Split one named body into two pieces with a plane (D2-E)." },
+  { id: "path_pattern_active", label: "Path Pattern", hint: "Pattern one named body along a 3D path (D2-F, translated copies unioned)." },
 ];
 
 /** Read the kernel's plan JSON defensively; a malformed plan is never approved. */
@@ -341,6 +342,11 @@ export default function ModellingPanel({ invoke, viewportShape }: { invoke: Invo
   const [splitNormalX, setSplitNormalX] = useState("0");
   const [splitNormalY, setSplitNormalY] = useState("0");
   const [splitNormalZ, setSplitNormalZ] = useState("1");
+
+  // Path Pattern (D2-F): one point per line "x, y, z"; point 0 is the
+  // original position.
+  const [pathTarget, setPathTarget] = useState("");
+  const [pathPoints, setPathPoints] = useState("0, 0, 0\n100, 0, 0\n200, 0, 0");
 
   // CAD-013 — work-plane attachment and offset planes.
   //
@@ -772,6 +778,18 @@ export default function ModellingPanel({ invoke, viewportShape }: { invoke: Invo
           plane_origin: [num(splitOriginX), num(splitOriginY), num(splitOriginZ)],
           plane_normal: [num(splitNormalX), num(splitNormalY), num(splitNormalZ)],
         };
+      case "path_pattern_active": {
+        const points = pathPoints
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0)
+          .map((line) => line.split(",").map((c) => num(c.trim())));
+        return {
+          op: "path_pattern_active",
+          target_feature: pathTarget.trim(),
+          path_points_mm: points as Point3[],
+        };
+      }
       default:
         return { op: "create_sphere", r_mm: 10 };
     }
@@ -1825,6 +1843,35 @@ export default function ModellingPanel({ invoke, viewportShape }: { invoke: Invo
             <strong>piece_b</strong> (negative side) — two bodies you can target separately
             (e.g. <code>f-split:piece_a</code>). The kernel verifies volume conservation
             before anything changes; a tangent plane is refused.
+          </p>
+        </div>
+      )}
+
+      {kind === "path_pattern_active" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Path Pattern</h3>
+          <label>
+            Target feature
+            <input
+              data-testid="path-target-feature"
+              value={pathTarget}
+              placeholder="f-plate"
+              onChange={(e) => setPathTarget(e.target.value)}
+            />
+          </label>
+          <label>
+            Path points (one per line: x, y, z — point 1 is the original position)
+            <textarea
+              data-testid="path-points"
+              rows={4}
+              value={pathPoints}
+              onChange={(e) => setPathPoints(e.target.value)}
+            />
+          </label>
+          <p className="governance-note">
+            Each path point adds a translated copy of the target, unioned into one body.
+            Copies must <strong>touch or overlap</strong> — disjoint instances are refused by
+            the kernel (a pattern must stay one solid). Orientation-following is not applied.
           </p>
         </div>
       )}

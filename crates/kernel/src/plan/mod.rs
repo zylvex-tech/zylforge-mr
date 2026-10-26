@@ -263,6 +263,15 @@ pub enum PlannedOperation {
         plane_origin: [f64; 3],
         plane_normal: [f64; 3],
     },
+    /// D2-F (PART-036): pattern one named body along a 3D path. One instance
+    /// per path point: the first point places the original, each later point
+    /// adds a TRANSLATED copy (delta = point[i] − point[0]) unioned into one
+    /// body. Translation-only by design — orientation-following is recorded
+    /// future scope, not silently approximated.
+    PathPatternActive {
+        target_feature: String,
+        path_points_mm: Vec<[f64; 3]>,
+    },
 }
 
 /// Append a length-prefixed byte field.
@@ -794,6 +803,19 @@ impl PlannedOperation {
                     append_f64(&mut bytes, *v);
                 }
             }
+            PlannedOperation::PathPatternActive {
+                target_feature,
+                path_points_mm,
+            } => {
+                bytes.push(39);
+                append_len_prefixed(&mut bytes, target_feature.as_bytes());
+                bytes.extend_from_slice(&(path_points_mm.len() as u32).to_be_bytes());
+                for point in path_points_mm {
+                    for v in point {
+                        append_f64(&mut bytes, *v);
+                    }
+                }
+            }
         }
         bytes
     }
@@ -1255,6 +1277,14 @@ impl PlannedOperation {
                     degrees,
                 )
             },
+            PlannedOperation::PathPatternActive { target_feature, path_points_mm } => format!(
+                "Path pattern: {} instances of \"{}\" along a {}-point path (translated copies \
+                 unioned into one body; orientation-following is not applied). The kernel will \
+                 measure the real result on execution.",
+                path_points_mm.len(),
+                target_feature,
+                path_points_mm.len(),
+            ),
         }
     }
 }
@@ -1825,7 +1855,9 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
         | PlannedOperation::CreateWorkAxis { .. }
         // D2-E: a split's piece volumes are only known post-execution; no
         // analytic fact is claimed.
-        | PlannedOperation::SplitBody { .. } => {}
+        | PlannedOperation::SplitBody { .. }
+        // D2-F: instance count is authorial metadata, not a geometry fact.
+        | PlannedOperation::PathPatternActive { .. } => {}
     }
     facts
 }
@@ -1878,6 +1910,7 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
         PlannedOperation::CleanActive => "CleanActive",
         PlannedOperation::DraftAngle { .. } => "DraftAngle",
         PlannedOperation::SplitBody { .. } => "SplitBody",
+        PlannedOperation::PathPatternActive { .. } => "PathPatternActive",
     }
 }
 
@@ -1969,6 +2002,60 @@ fn replay_modelling_operation(
                     ],
                 };
                 session.extrude(&to_session_profile(&triangle), [0.0, 0.0, *dz_mm])
+            }
+            PlannedOperation::PathPatternActive {
+                target_feature,
+                path_points_mm,
+            } => {
+                // D2-F (PART-036): import-copy + translate + union fold. The
+                // first path point is the original position; every later point
+                // adds a copy translated by (point − point[0]) and unions it
+                // into the running body. Orientation-following is NOT applied
+                // — the summary says so and no rotation is silently guessed.
+                if path_points_mm.len() < 2 {
+                    return Err(KernelError::Planning(
+                        "PATH_PATTERN_REQUIRES_PATH: a path pattern needs at least 2 path points"
+                            .into(),
+                    ));
+                }
+                // The replay view is immutable; normalize a local copy so
+                // resolution sees legacy keys exactly as execution will.
+                let mut lookup = doc.clone();
+                normalize_body_keys(&mut lookup);
+                let target = resolve_named_body(&lookup, target_feature)?.clone();
+                if !path_points_mm.iter().all(|p| p.iter().all(|v| v.is_finite())) {
+                    return Err(KernelError::Planning(
+                        "PATH_PATTERN_INVALID: every path point must be finite".into(),
+                    ));
+                }
+                let base = path_points_mm[0];
+                let target_path = scratch.stage("path-pattern-target.step", &target.step_bytes)?;
+                session.import_step(&target_path)?;
+                let mut acc_slot = require_slot(&session, "path pattern base")?;
+                let mut last_shape = target.shape.clone();
+                for (index, point) in path_points_mm.iter().enumerate().skip(1) {
+                    let name = format!("path-pattern-copy-{index}.step");
+                    let copy_path = scratch.stage(&name, &target.step_bytes)?;
+                    session.import_step(&copy_path)?;
+                    let _copy_slot = require_slot(&session, "path pattern copy")?;
+                    session.transform(
+                        point[0] - base[0],
+                        point[1] - base[1],
+                        point[2] - base[2],
+                    )?;
+                    let moved_slot = require_slot(&session, "translated path copy")?;
+                    // Union the translated copy into the accumulator; the
+                    // boolean result becomes the session's active slot, which
+                    // is the next accumulator.
+                    last_shape = session.boolean(
+                        geometry::occt_ffi::BooleanOp::Union,
+                        &moved_slot,
+                        Some(&acc_slot),
+                    )?;
+                    acc_slot = require_slot(&session, "path pattern union")?;
+                }
+                let _ = acc_slot;
+                Ok(last_shape)
             }
             PlannedOperation::SweepCut {
                 target_feature,
@@ -3034,7 +3121,8 @@ pub fn execute_isolated(
         | PlannedOperation::SewActive { .. }
         | PlannedOperation::CleanActive
         | PlannedOperation::DraftAngle { .. }
-        | PlannedOperation::SplitBody { .. }) => {
+        | PlannedOperation::SplitBody { .. }
+        | PlannedOperation::PathPatternActive { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         // Work planes and axes are metadata — no geometry produced.
@@ -3065,6 +3153,26 @@ pub fn execute_with_document(
 ) -> KernelResult<isolated_parser::ShapeData> {
     verify_approved_payload(approved, authority)?;
     match &approved.operation {
+        // D2-F (PART-036): a path pattern produces ONE unioned body — it
+        // flows through the single-result replay group, but the group tail
+        // sets feature_id: None while here the result is attributed like the
+        // other modelling operations (the feature attribution happens in
+        // execute_feature_with_document for the model path).
+        PlannedOperation::PathPatternActive { .. } => {
+            let (shape, step_bytes) = replay_modelling_operation(&approved.operation, doc)?;
+            let id = doc.next_body_id();
+            doc.set_active(DocumentBody {
+                id,
+                label: approved.operation.summary(),
+                step_bytes,
+                topology_digest: geometry::topology_summary(&shape).topology_digest,
+                body_key: String::new(),
+                produced_by_role: None,
+                shape: shape.clone(),
+                feature_id: None,
+            });
+            Ok(shape)
+        }
         // D2-E (PART-028): a split produces TWO bodies, so it never flows
         // through the single-result replay group. Its dedicated executor
         // verifies volume conservation and degeneracy BEFORE the document is
@@ -3253,7 +3361,8 @@ pub fn execute_with_document(
         | PlannedOperation::OffsetActive { .. }
         | PlannedOperation::SewActive { .. }
         | PlannedOperation::CleanActive
-        | PlannedOperation::DraftAngle { .. }) => {
+        | PlannedOperation::DraftAngle { .. }
+        | PlannedOperation::PathPatternActive { .. }) => {
             let (shape, step_bytes) = replay_modelling_operation(other, doc)?;
             let id = doc.next_body_id();
             doc.set_active(DocumentBody {
@@ -3373,7 +3482,8 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         | PlannedOperation::SewActive { .. }
         | PlannedOperation::CleanActive
         | PlannedOperation::DraftAngle { .. }
-        | PlannedOperation::SplitBody { .. }) => {
+        | PlannedOperation::SplitBody { .. }
+        | PlannedOperation::PathPatternActive { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
@@ -3503,7 +3613,8 @@ pub fn export_step_bytes_to_path(
         | PlannedOperation::SewActive { .. }
         | PlannedOperation::CleanActive
         | PlannedOperation::DraftAngle { .. }
-        | PlannedOperation::SplitBody { .. }) => {
+        | PlannedOperation::SplitBody { .. }
+        | PlannedOperation::PathPatternActive { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
@@ -3582,7 +3693,8 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         | PlannedOperation::SewActive { .. }
         | PlannedOperation::CleanActive
         | PlannedOperation::DraftAngle { .. }
-        | PlannedOperation::SplitBody { .. }) => {
+        | PlannedOperation::SplitBody { .. }
+        | PlannedOperation::PathPatternActive { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         // Metadata-only: no geometry to export.
@@ -6033,6 +6145,17 @@ mod tests {
                 plane_normal: [0.0, 0.0, 1.0],
             }
         );
+        record!(
+            "path_pattern_active",
+            PlannedOperation::PathPatternActive {
+                target_feature: "f-box".into(),
+                path_points_mm: vec![
+                    [0.0, 0.0, 0.0],
+                    [100.0, 0.0, 0.0],
+                    [200.0, 0.0, 0.0],
+                ],
+            }
+        );
 
         // The kernel computes these independently; the constants are what the
         // TypeScript canonical encoder produced. A mismatch means the two
@@ -6054,6 +6177,7 @@ mod tests {
             ("web_active", "9884643827780fe4e16d1981d280b554c57ff3475e34e44ba6aca6946ab851b1"),
             ("helical_thread", "eee866a9c8f03377a362b99fc7e11570a57ffd90c598f2d235a22fc354f64ea2"),
             ("split_body", "e7b503b5e1e69fad8296390ddaa7d0a5265b5dd42422c53ccdd7404eb23b488e"),
+            ("path_pattern_active", "19bd0d9f97bdb8ddea289165888b4a5339e0043c7113bb68ab29b8ef1fd333af"),
         ];
         for (name, expected_hash) in expected {
             let actual = vectors

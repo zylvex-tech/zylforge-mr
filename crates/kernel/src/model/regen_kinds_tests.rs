@@ -1250,3 +1250,73 @@ fn regen_split_tangent_plane_fails_closed_and_changes_nothing() {
     // Fail-closed regeneration returns no document at all — the caller's
     // pre-split state is the unchanged source of truth by construction.
 }
+
+/// PathPattern (PART-036, D2-F): three FACE-TOUCHING copies of a 100×80×20
+/// box along +X (path 0 → 100 → 200) union into ONE connected solid of
+/// 300×80×20 = 480000 mm³. The worker rejects compound results, so the path
+/// deliberately places each copy flush against the previous — and the
+/// disjoint-path variant below proves THAT failure is typed, not a crash.
+#[test]
+fn regen_path_pattern_unions_touching_copies_into_one_solid() {
+    let (volume, centre, watertight, _) = active_geometry(&model(vec![
+        box_feature("f-box", 0, 100.0, 80.0, 20.0),
+        feature(
+            "f-path",
+            FeatureKind::PathPattern,
+            1,
+            &[
+                ("target", ParameterValue::feature_ref(fid("f-box"))),
+                ("path_0_x", lit(0.0)),
+                ("path_0_y", lit(0.0)),
+                ("path_0_z", lit(0.0)),
+                ("path_1_x", lit(100.0)),
+                ("path_1_y", lit(0.0)),
+                ("path_1_z", lit(0.0)),
+                ("path_2_x", lit(200.0)),
+                ("path_2_y", lit(0.0)),
+                ("path_2_z", lit(0.0)),
+            ],
+        ),
+    ]));
+    assert_volume_near(volume, 300.0 * 80.0 * 20.0, 0.01, "three face-touching copies");
+    assert!(watertight, "the unioned path pattern must stay watertight");
+    // Centre of a uniform 300×80×20 bar: (150, 40, 10).
+    assert!((centre[0] - 150.0).abs() < 0.5, "centre x: {}", centre[0]);
+}
+
+/// A DISJOINT path (copies that never touch) cannot union into one solid —
+/// the worker's single-solid rule refuses it, and the refusal must surface
+/// as a typed boolean failure (never a crash, never a silent partial union).
+#[test]
+fn regen_path_pattern_disjoint_copies_fail_typed() {
+    let doc = to_v3_document(
+        &ProjectId::from_string("p-regen-kind"),
+        &model(vec![
+            box_feature("f-box", 0, 100.0, 80.0, 20.0),
+            feature(
+                "f-path",
+                FeatureKind::PathPattern,
+                1,
+                &[
+                    ("target", ParameterValue::feature_ref(fid("f-box"))),
+                    ("path_0_x", lit(0.0)),
+                    ("path_0_y", lit(0.0)),
+                    ("path_0_z", lit(0.0)),
+                    // 500 mm away: the copy never touches the original.
+                    ("path_1_x", lit(500.0)),
+                    ("path_1_y", lit(0.0)),
+                    ("path_1_z", lit(0.0)),
+                ],
+            ),
+        ]),
+    );
+    let reopened = from_v3_document(&doc).expect("v3 document must reopen");
+    let authority = ApprovalAuthority::generate();
+    let err = regenerate_model(&reopened, &authority)
+        .expect_err("disjoint path copies must fail closed");
+    assert!(
+        err.to_string().contains("BOOLEAN_FAILED")
+            || err.to_string().contains("PATH_PATTERN"),
+        "got: {err}"
+    );
+}

@@ -106,6 +106,8 @@ pub enum ModelError {
     UnresolvedParameter(FeatureId, String),
     #[error("V3_SCHEMA: {0}")]
     V3Schema(String),
+    #[error("PARAMETER_INVALID: {0}")]
+    Invalid(String),
 }
 
 pub type ModelResult<T> = Result<T, ModelError>;
@@ -265,6 +267,9 @@ pub enum FeatureKind {
     /// Split one named body into two pieces with a plane (PART-028, D2-E).
     /// Produces TWO bodies addressed by body_key (`:piece_a` / `:piece_b`).
     SplitBody,
+    /// Pattern one named body along a 3D path (PART-036, D2-F): translated
+    /// copies per path point, unioned into one body.
+    PathPattern,
     /// Rib (PART-022): extrude a profile to its thickness and union the thin
     /// solid with the referenced target body.
     RibBody,
@@ -348,6 +353,8 @@ impl FeatureKind {
             // A split is executed by its own two-boolean executor, not one
             // worker op.
             FeatureKind::SplitBody => None,
+            // A path pattern is an import-copy + translate + union fold.
+            FeatureKind::PathPattern => None,
             // Ribs/webs are compound: extrude + boolean union per profile.
             FeatureKind::RibBody => None,
             FeatureKind::WebNetwork => None,

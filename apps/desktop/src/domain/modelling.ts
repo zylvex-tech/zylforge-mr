@@ -179,6 +179,13 @@ export type ModellingOperation =
       target_feature: string;
       plane_origin: Point3;
       plane_normal: Point3;
+    }
+  | {
+      /** D2-F (PART-036): pattern one named body along a 3D path — one
+       *  translated copy per path point (first = original), unioned. */
+      op: "path_pattern_active";
+      target_feature: string;
+      path_points_mm: Point3[];
     };
 
 function isFiniteNumber(value: unknown): value is number {
@@ -682,6 +689,20 @@ export function validateModellingOperation(operation: ModellingOperation): strin
       }
       break;
     }
+    case "path_pattern_active": {
+      if (
+        typeof operation.target_feature !== "string" ||
+        operation.target_feature.trim() === ""
+      ) {
+        problems.push("A path pattern must name the target body feature.");
+      }
+      if (!Array.isArray(operation.path_points_mm) || operation.path_points_mm.length < 2) {
+        problems.push("A path pattern needs at least 2 path points.");
+      } else if (!operation.path_points_mm.every(isPoint3)) {
+        problems.push("Every path point needs three finite coordinates.");
+      }
+      break;
+    }
   }
 
   return problems;
@@ -992,6 +1013,7 @@ export const NAME_TO_OP: Record<string, ModellingOperation["op"]> = {
   Clean: "clean_active",
   Draft: "draft_angle",
   "Split Body": "split_body",
+  "Path Pattern": "path_pattern_active",
 };
 
 /**

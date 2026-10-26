@@ -255,6 +255,8 @@ mod tests {
             shape: make_shape(),
             feature_id: None,
             topology_digest: "digest_1".to_string(),
+            body_key: String::new(),
+            produced_by_role: None,
         };
         let mut doc = GeometryDocument::default();
         doc.set_active(body);

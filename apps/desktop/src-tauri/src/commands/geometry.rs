@@ -611,6 +611,30 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
+        // D2-F (PART-036): a path pattern needs a named target and a >= 2
+        // point finite path — disjoint copies are refused at execution by the
+        // worker's single-solid rule, which is a typed failure, not a crash.
+        Op::PathPatternActive {
+            target_feature,
+            path_points_mm,
+        } => {
+            if target_feature.trim().is_empty() {
+                return Err(
+                    "PATH_PATTERN_TARGET_MISSING: a path pattern must name the target body feature"
+                        .into(),
+                );
+            }
+            if path_points_mm.len() < 2 {
+                return Err(
+                    "PATH_PATTERN_REQUIRES_PATH: a path pattern needs at least 2 path points"
+                        .into(),
+                );
+            }
+            if !path_points_mm.iter().all(|p| p.iter().all(|v| v.is_finite())) {
+                return Err("PATH_PATTERN_INVALID: every path point must be finite".into());
+            }
+            Ok(())
+        }
     }
 }
 

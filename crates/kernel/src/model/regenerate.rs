@@ -424,6 +424,31 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
                 plane_normal: [nx, ny, nz],
             }))
         }
+        FeatureKind::PathPattern => {
+            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let mut points = Vec::new();
+            let mut index = 0;
+            loop {
+                let rx = format!("path_{index}_x");
+                let ry = format!("path_{index}_y");
+                let rz = format!("path_{index}_z");
+                match (
+                    resolve_optional_role(model, &feature.id, &feature.parameters, &rx),
+                    resolve_optional_role(model, &feature.id, &feature.parameters, &ry),
+                    resolve_optional_role(model, &feature.id, &feature.parameters, &rz),
+                ) {
+                    (Ok(Some(x)), Ok(Some(y)), Ok(Some(z))) => {
+                        points.push([x, y, z]);
+                        index += 1;
+                    }
+                    _ => break,
+                }
+            }
+            Ok(ExecutionIntent::Operation(PlannedOperation::PathPatternActive {
+                target_feature: target.0,
+                path_points_mm: points,
+            }))
+        }
         FeatureKind::HoleBody => {
             let px = resolve_role(model, &feature.id, &feature.parameters, "pos_x")?;
             let py = resolve_role(model, &feature.id, &feature.parameters, "pos_y")?;

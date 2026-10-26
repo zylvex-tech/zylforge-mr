@@ -999,3 +999,106 @@ fn d2e_suppressing_the_target_blocks_the_split() {
     let blocked: Vec<_> = plan.blocked.iter().map(|id| id.0.as_str()).collect();
     assert!(blocked.contains(&"f-split"), "split must be blocked: {blocked:?}");
 }
+
+// ── Wave D2 / Vertical F: path pattern authoring contracts (PART-036) ──────
+
+fn path_pattern(target: &str) -> AuthoredParameters {
+    AuthoredParameters::PathPattern {
+        target_feature: target.into(),
+        path_points_mm: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [200.0, 0.0, 0.0]],
+    }
+}
+
+#[test]
+fn d2f_path_pattern_records_indexed_points_and_refuses_a_dangling_target() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-path", path_pattern("f-target"), OriginWitness::HumanAuthored)
+        .unwrap();
+    // The target input plus all three indexed path points persist.
+    assert_eq!(
+        model.features[1].inputs,
+        vec![crate::model::FeatureInput {
+            source_feature: crate::model::FeatureId::from_string("f-target"),
+            slot: "target".into(),
+            body_key: None,
+        }]
+    );
+    for role in ["path_0_x", "path_0_z", "path_1_x", "path_2_z"] {
+        assert!(
+            model.features[1].parameters.contains_key(role),
+            "path pattern must persist role {role}"
+        );
+    }
+    let error = author_feature(
+        &mut model,
+        "f-path2",
+        path_pattern("f-ghost"),
+        OriginWitness::HumanAuthored,
+    )
+    .expect_err("a path-pattern target must exist before the pattern");
+    assert!(
+        error.to_string().contains("REFERENCE_INVALIDATED"),
+        "got: {error}"
+    );
+}
+
+#[test]
+fn d2f_path_pattern_refuses_a_single_point_path() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    let one_point = AuthoredParameters::PathPattern {
+        target_feature: "f-target".into(),
+        path_points_mm: vec![[0.0, 0.0, 0.0]],
+    };
+    let error = author_feature(&mut model, "f-path", one_point, OriginWitness::HumanAuthored)
+        .expect_err("a one-point path is not a pattern");
+    assert!(
+        error.to_string().contains("PATH_PATTERN_REQUIRES_PATH"),
+        "got: {error}"
+    );
+}
+
+#[test]
+fn d2f_path_pattern_regenerates_into_the_approved_operation() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-path", path_pattern("f-target"), OriginWitness::HumanAuthored)
+        .unwrap();
+    let plan = crate::model::regenerate::build_plan(&model).unwrap();
+    match &plan
+        .intents
+        .iter()
+        .find(|(id, _)| id.0 == "f-path")
+        .unwrap()
+        .1
+    {
+        crate::model::ExecutionIntent::Operation(PlannedOperation::PathPatternActive {
+            target_feature,
+            path_points_mm,
+        }) => {
+            assert_eq!(target_feature, "f-target");
+            assert_eq!(path_points_mm.len(), 3);
+            assert_eq!(path_points_mm[1], [100.0, 0.0, 0.0]);
+        }
+        other => panic!("expected PathPatternActive intent, got {other:?}"),
+    }
+}
+
+#[test]
+fn d2f_path_pattern_round_trips_through_the_v3_document() {
+    let mut model = new_model();
+    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(&mut model, "f-path", path_pattern("f-target"), OriginWitness::HumanAuthored)
+        .unwrap();
+    let doc = crate::model::serde_v3::to_v3_document(
+        &crate::model::ProjectId::from_string("p1"),
+        &model,
+    );
+    let reopened = crate::model::serde_v3::from_v3_document(&doc).unwrap();
+    assert_eq!(reopened.features[1].kind, crate::model::FeatureKind::PathPattern);
+    assert!(
+        reopened.features[1].parameters.contains_key("path_2_x"),
+        "the indexed path roles must survive save/reopen"
+    );
+}

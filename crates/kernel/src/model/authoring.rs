@@ -195,6 +195,12 @@ pub enum AuthoredParameters {
         plane_origin: [f64; 3],
         plane_normal: [f64; 3],
     },
+    /// Pattern one named body along a 3D path (PART-036, D2-F): one instance
+    /// per path point (first = original), translated copies unioned.
+    PathPattern {
+        target_feature: String,
+        path_points_mm: Vec<[f64; 3]>,
+    },
     Hole {
         position: [f64; 3],
         direction: [f64; 3],
@@ -303,6 +309,7 @@ impl AuthoredParameters {
             AuthoredParameters::Web { .. } => FeatureKind::WebNetwork,
             AuthoredParameters::HelicalThread { .. } => FeatureKind::HelicalThreadRidge,
             AuthoredParameters::Split { .. } => FeatureKind::SplitBody,
+            AuthoredParameters::PathPattern { .. } => FeatureKind::PathPattern,
             AuthoredParameters::Hole { .. } => FeatureKind::HoleBody,
             AuthoredParameters::Shell { .. } => FeatureKind::ShellBody,
             AuthoredParameters::RectPattern { .. } => FeatureKind::RectPattern,
@@ -389,6 +396,21 @@ impl AuthoredParameters {
                 ("plane_normal_y".into(), lit(plane_normal[1])),
                 ("plane_normal_z".into(), lit(plane_normal[2])),
             ],
+            AuthoredParameters::PathPattern {
+                target_feature,
+                path_points_mm,
+            } => {
+                let mut params = vec![(
+                    "target".into(),
+                    ParameterValue::feature_ref(FeatureId::from_string(target_feature)),
+                )];
+                for (index, point) in path_points_mm.iter().enumerate() {
+                    params.push((format!("path_{index}_x").into(), lit(point[0])));
+                    params.push((format!("path_{index}_y").into(), lit(point[1])));
+                    params.push((format!("path_{index}_z").into(), lit(point[2])));
+                }
+                params
+            }
             AuthoredParameters::Extrude {
                 profile,
                 vector_mm,
@@ -795,6 +817,13 @@ impl AuthoredParameters {
                 plane_origin[0], plane_origin[1], plane_origin[2],
                 plane_normal[0], plane_normal[1], plane_normal[2],
             ),
+            AuthoredParameters::PathPattern {
+                target_feature,
+                path_points_mm,
+            } => format!(
+                "Path pattern of {target_feature} along {} points",
+                path_points_mm.len()
+            ),
             AuthoredParameters::Extrude {
                 profile,
                 vector_mm,
@@ -1129,6 +1158,28 @@ pub fn author_feature(
             return Err(ModelError::NotFinite);
         }
     }
+    // D2-F (PART-036): the path-pattern target must exist, and the path must
+    // be >= 2 finite points — a one-point "path" is just the original body.
+    if let AuthoredParameters::PathPattern {
+        target_feature,
+        path_points_mm,
+    } = &parameters
+    {
+        if !model.features.iter().any(|f| &f.id.0 == target_feature) {
+            return Err(ModelError::ReferenceInvalidated(format!(
+                "path-pattern target feature {target_feature} does not exist in this model yet; author the target body before the pattern"
+            )));
+        }
+        if path_points_mm.len() < 2 {
+            return Err(ModelError::Invalid(
+                "PATH_PATTERN_REQUIRES_PATH: a path pattern needs at least 2 path points"
+                    .into(),
+            ));
+        }
+        if !path_points_mm.iter().all(|p| p.iter().all(|v| v.is_finite())) {
+            return Err(ModelError::NotFinite);
+        }
+    }
     // CAD-013: a mirror bound to a work plane must name one that exists AND the
     // persisted plane coordinates must BE that plane's frame — otherwise the
     // document would claim a derivation it cannot re-check.
@@ -1282,6 +1333,16 @@ pub fn author_feature(
             body_key: None,
         });
     }
+    if let AuthoredParameters::PathPattern {
+        ref target_feature, ..
+    } = parameters
+    {
+        feature.inputs.push(FeatureInput {
+            source_feature: FeatureId::from_string(target_feature.clone()),
+            slot: "target".into(),
+            body_key: None,
+        });
+    }
 
     for (role, value) in parameters.parameters() {
         feature.parameters.insert(role, value);
@@ -1321,6 +1382,13 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
             target_feature: target_feature.clone(),
             plane_origin: *plane_origin,
             plane_normal: *plane_normal,
+        }),
+        PlannedOperation::PathPatternActive {
+            target_feature,
+            path_points_mm,
+        } => Some(AuthoredParameters::PathPattern {
+            target_feature: target_feature.clone(),
+            path_points_mm: path_points_mm.clone(),
         }),
         PlannedOperation::RibActive {
             target_feature,

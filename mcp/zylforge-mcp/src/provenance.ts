@@ -311,6 +311,13 @@ export function canonicalBytes(op: PlannedOperation): Buffer {
       vec3(parts, op.plane_origin);
       vec3(parts, op.plane_normal);
       break;
+    case "path_pattern_active":
+      parts.push(u8(39), lenPrefixed(Buffer.from(op.target_feature, "utf8")));
+      parts.push(u32be(op.path_points_mm.length));
+      for (const p of op.path_points_mm) {
+        vec3(parts, p);
+      }
+      break;
   }
   return Buffer.concat(parts);
 }

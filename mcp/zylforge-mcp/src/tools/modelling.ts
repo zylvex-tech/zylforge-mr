@@ -479,6 +479,24 @@ export function registerModellingTools(server: McpServer, bridge: KernelBridge):
   });
 
   registerModellingTool(server, bridge, {
+    name: "zylforge_model_path_pattern",
+    title: "Propose: path pattern",
+    description: `Propose patterning one NAMED body along a 3D path: one instance per path point (the first point is the original position; later points add TRANSLATED copies unioned into one body). Copies must touch or overlap to yield a single solid — disjoint instances are refused by the worker. Orientation-following is not applied. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      target_feature: z.string().min(1).describe("Feature id of the body to pattern."),
+      path_points_mm: z
+        .array(Vec3Schema)
+        .min(2, "a path pattern needs at least 2 path points")
+        .describe("Path points in mm; point 0 is the original position."),
+    },
+    build: (a) => ({
+      op: "path_pattern_active",
+      target_feature: a.target_feature,
+      path_points_mm: a.path_points_mm,
+    }),
+  });
+
+  registerModellingTool(server, bridge, {
     name: "zylforge_model_split_body",
     title: "Propose: split body",
     description: `Propose splitting one NAMED body into two pieces with a plane (origin + non-zero normal). The result is TWO bodies: piece_a on the positive-normal side, piece_b on the negative side, each addressable by body_key ("{split}:piece_a" / "{split}:piece_b"). The kernel verifies volume conservation before anything changes. ${PROPOSE_ONLY_NOTE}`,
