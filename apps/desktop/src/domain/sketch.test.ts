@@ -949,7 +949,7 @@ describe("canvasDocToSolveRequest — ellipse entities", () => {
     // And the ellipse is reported with the exact boundary.
     const entry = unsupported.find((u: any) => u.type === "ellipse");
     expect(entry).toBeTruthy();
-    expect(entry.reasonCode).toBe("axes_unconstrained");
-    expect(entry.reason).toContain("semi-major");
+    expect(entry?.reasonCode).toBe("axes_unconstrained");
+    expect(entry?.reason).toContain("semi-major");
   });
 });

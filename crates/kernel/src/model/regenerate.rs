@@ -779,7 +779,21 @@ pub fn regenerate_model(
                         if let PlannedOperation::BooleanActive { tool_feature, .. } = &operation {
                             retarget_active_body_off_tool(&mut doc, tool_feature);
                         }
-                        execute_operation_intent(feature_id, operation, authority, &mut doc)?;
+                        if let Err(error) =
+                            execute_operation_intent(feature_id, operation, authority, &mut doc)
+                        {
+                            // A downstream failure (boolean, sweep, worker)
+                            // must still name the FEATURE it belongs to — the
+                            // feature history shows ids, and an unnamed
+                            // geometry error gives the user nothing to act on.
+                            let message = error.to_string();
+                            if message.contains(&feature_id.0) {
+                                return Err(error);
+                            }
+                            return Err(KernelError::Planning(format!(
+                                "feature {feature_id} failed to regenerate: {message}"
+                            )));
+                        }
                     }
                 }
             }

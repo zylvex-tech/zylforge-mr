@@ -2225,24 +2225,15 @@ fn replay_modelling_operation(
                 let target_path = scratch.stage("thread-target.step", &target.step_bytes)?;
                 session.import_step(&target_path)?;
                 let target_slot = require_slot(&session, "thread target")?;
-                // Helical polyline: 12 points per revolution, climbing pitch/12 per point.
-                const POINTS_PER_REV: usize = 12;
-                let total_turns = (height_mm / pitch_mm).ceil() as usize;
-                let mut spine = Vec::with_capacity(total_turns * POINTS_PER_REV + 1);
-                let steps = total_turns * POINTS_PER_REV;
-                for i in 0..=steps {
-                    let t = i as f64 / POINTS_PER_REV as f64;
-                    let angle = t * std::f64::consts::TAU;
-                    let z = (i as f64 / POINTS_PER_REV as f64) * pitch_mm;
-                    if z > *height_mm {
-                        break;
-                    }
-                    spine.push([
-                        radius_mm * angle.cos(),
-                        radius_mm * angle.sin(),
-                        z,
-                    ]);
-                }
+                // Helical polyline: the ONE shared kernel definition
+                // (geometry::curves::helix_polyline) at the thread feature's
+                // 12-points-per-revolution density.
+                let spine = geometry::curves::helix_polyline(
+                    *radius_mm,
+                    *pitch_mm,
+                    *height_mm,
+                    12,
+                )?;
                 // Triangular ridge profile at the spine start, in the XY plane
                 // facing outward: apex at radius+depth, base straddling the radius.
                 let ridge = crate::model::ProfileValue::Polygon {

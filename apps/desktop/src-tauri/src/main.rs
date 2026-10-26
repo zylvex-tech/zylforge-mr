@@ -2350,6 +2350,7 @@ fn main() {
             sync::sync_local_file_push,
             sync::sync_local_file_pull,
             sync::apply_sync_data,
+            commands::geometry::curve_helix_points,
             commands::telemetry::flush_telemetry,
             commands::telemetry::set_actor_role,
             commands::telemetry::set_project_id

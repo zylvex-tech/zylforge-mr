@@ -639,6 +639,30 @@ pub fn validate_modelling_operation(
 }
 
 // ---------------------------------------------------------------------------
+// Analytic curves (SURF-002 foundation)
+// ---------------------------------------------------------------------------
+
+/// Sample a deterministic helix polyline from the kernel's ONE shared
+/// definition (the same generator the helical-thread feature sweeps).
+/// Read-only: pure arithmetic, no geometry execution, no approval.
+#[tauri::command]
+pub fn curve_helix_points(
+    radius_mm: f64,
+    pitch_mm: f64,
+    height_mm: f64,
+    points_per_rev: usize,
+) -> Result<String, String> {
+    let points = zylforge_kernel::geometry::curves::helix_polyline(
+        radius_mm,
+        pitch_mm,
+        height_mm,
+        points_per_rev,
+    )
+    .map_err(|e| e.to_string())?;
+    serde_json::to_string(&points).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
 // Undo / Redo (Gate 5)
 // ---------------------------------------------------------------------------
 

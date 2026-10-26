@@ -8,6 +8,7 @@
 //! crashes OCCT (0xC0000005), or any native fault in construction/serialization,
 //! can never take down the parent application. See [`isolated_parser`].
 
+pub mod curves;
 pub mod isolated_parser;
 pub mod occt_ffi;
 pub mod protocol;

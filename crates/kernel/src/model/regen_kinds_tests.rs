@@ -1282,6 +1282,70 @@ fn regen_split_tangent_plane_fails_closed_and_changes_nothing() {
     // pre-split state is the unchanged source of truth by construction.
 }
 
+/// HelicalThread (PART-017) — a CONDITIONAL kind (the DraftAngle honesty
+/// pattern). FORENSIC FINDING (2026-10-26, this test): sweeping the ridge
+/// profile along the 12-points-per-revolution helix polyline FRAGMENTS on
+/// the real worker for tight pitches (pitch 2: 3 solids; pitch 4 with depth
+/// 0.6: 55 solids — the swept tool itself is not a single solid at the
+/// polyline kinks). The op was authored and IPC/UI-wired in D2-D but never
+/// runtime-proven; this test pins the TRUTH: regeneration either produces a
+/// measured watertight threaded solid, or fails CLOSED with a typed error
+/// naming the feature — never a stub-error, never a silent partial union.
+#[test]
+fn regen_helical_thread_is_real_or_fails_closed() {
+    let doc = to_v3_document(
+        &ProjectId::from_string("p-regen-kind"),
+        &model(vec![
+            feature(
+                "f-cyl",
+                FeatureKind::PrimitiveCylinder,
+                0,
+                &[("r_mm", lit(10.0)), ("h_mm", lit(30.0))],
+            ),
+            feature(
+                "f-thread",
+                FeatureKind::HelicalThreadRidge,
+                1,
+                &[
+                    ("target", ParameterValue::feature_ref(fid("f-cyl"))),
+                    ("radius_mm", lit(10.0)),
+                    ("pitch_mm", lit(4.0)),
+                    ("height_mm", lit(30.0)),
+                    ("ridge_depth_mm", lit(0.6)),
+                ],
+            ),
+        ]),
+    );
+    let reopened = from_v3_document(&doc).expect("v3 document must reopen");
+    let authority = ApprovalAuthority::generate();
+    match regenerate_model(&reopened, &authority) {
+        Ok(result) => {
+            let active = result
+                .document
+                .active_body()
+                .expect("a successful thread leaves an active body");
+            let cylinder = PI * 10.0 * 10.0 * 30.0;
+            assert!(
+                active.shape.volume_mm3 > cylinder,
+                "a real ridge adds material: {} vs {cylinder}",
+                active.shape.volume_mm3
+            );
+            assert!(active.shape.is_watertight, "a real thread stays watertight");
+        }
+        Err(err) => {
+            let msg = err.to_string();
+            assert!(
+                !msg.contains("not implemented") && !msg.contains("stub"),
+                "the thread must never stub: {msg}"
+            );
+            assert!(
+                msg.contains("f-thread") || msg.contains("thread"),
+                "a graceful failure still names the feature: {msg}"
+            );
+        }
+    }
+}
+
 /// PathPattern (PART-036, D2-F): three FACE-TOUCHING copies of a 100×80×20
 /// box along +X (path 0 → 100 → 200) union into ONE connected solid of
 /// 300×80×20 = 480000 mm³. The worker rejects compound results, so the path
