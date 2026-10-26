@@ -1,0 +1,73 @@
+/* GuidedTour — spotlight overlay + coach card. */
+
+.guided-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+}
+
+.guided-tour-spotlight {
+  position: absolute;
+  inset: 0;
+  background: rgb(3 8 12 / 0.66);
+}
+
+.guided-tour-card {
+  position: absolute;
+  width: 320px;
+  padding: 14px 16px;
+  border: 1px solid var(--zf-accent, #00d4c8);
+  border-radius: 12px;
+  background: var(--zf-surface-panel-raised, #0d141c);
+  box-shadow: 0 14px 40px rgb(0 0 0 / 0.5);
+}
+
+.guided-tour-progress {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--zf-text-secondary);
+  margin-bottom: 6px;
+}
+
+.guided-tour-card h3 { margin: 0 0 6px; font-size: 15px; color: var(--zf-text-primary); }
+.guided-tour-card p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--zf-text-secondary); }
+
+.guided-tour-missing {
+  margin-top: 8px !important;
+  color: var(--zf-engineering-warning, #e8b34b) !important;
+  font-size: 11.5px !important;
+}
+
+.guided-tour-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.guided-tour-nav { display: flex; gap: 8px; }
+
+.guided-tour-actions button {
+  min-height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.guided-tour-actions button.ghost,
+.guided-tour-actions button:not(.primary) {
+  background: transparent;
+  border: 1px solid var(--zf-border-default);
+  color: var(--zf-text-secondary);
+}
+
+.guided-tour-actions button.primary {
+  background: var(--zf-accent, #00d4c8);
+  border: 1px solid var(--zf-accent, #00d4c8);
+  color: #06131a;
+}
+
+.guided-tour-actions button:disabled { opacity: 0.45; cursor: default; }

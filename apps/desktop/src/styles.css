@@ -1419,3 +1419,18 @@ textarea::placeholder { color: var(--zf-text-muted); }
     overflow-x: auto;
     margin: 16px 0;
 }
+
+/* Guided tour launcher chip in the Geometry header. */
+.tour-restart {
+  margin-left: auto;
+  min-height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--zf-border-default);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--zf-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tour-restart:hover { color: var(--zf-accent, #00d4c8); border-color: var(--zf-accent, #00d4c8); }

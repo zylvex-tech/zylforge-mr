@@ -10,6 +10,7 @@ import { INITIAL_CAMERA } from "./engineering/viewport-math";
 import ModellingPanel from "./engineering/ModellingPanel";
 import QuickParts from "./engineering/QuickParts";
 import ProofPanel from "./engineering/ProofPanel";
+import GuidedTour, { WORKBENCH_TOUR_STEPS, WORKBENCH_TOUR_STORAGE_KEY } from "./GuidedTour";
 import RecentProjects from "./RecentProjects";
 import FeatureHistoryPanel from "./engineering/FeatureHistoryPanel";
 import { notifyEngineeringStateChanged, UNDO_STATE_CHANGED_EVENT, useProjectStatusStore } from "../domain/projectStatus";
@@ -112,6 +113,15 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     if (loadedShape === null) resetMeasuredMetricDisplay(document);
     else writeMeasuredMetricDisplay(document, loadedShape);
   }, [loadedShape]);
+
+  // Guided tour (help parity): first-run offer unless completed/dismissed.
+  const [tourOpen, setTourOpen] = useState(() => {
+    try {
+      return window.localStorage.getItem(WORKBENCH_TOUR_STORAGE_KEY) === null;
+    } catch {
+      return false;
+    }
+  });
 
   // Direct manipulation (SLICE 3.1): the last successful +Z extrusion is the
   // feature the viewport's depth handle edits. The target re-derives from the
@@ -2128,10 +2138,26 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       </div>
 
       <main className="workspace">
+      {tourOpen && (
+        <GuidedTour
+          steps={WORKBENCH_TOUR_STEPS}
+          storageKey={WORKBENCH_TOUR_STORAGE_KEY}
+          onFinished={() => setTourOpen(false)}
+        />
+      )}
         <section className="panel geometry-panel" aria-labelledby="geometry-title">
           <h2 id="geometry-title">
             Geometry
             <span className="panel-tag">OCCT 8.0.0 &middot; millimetres</span>
+            <button
+              type="button"
+              className="tour-restart"
+              data-testid="tour-restart"
+              onClick={() => setTourOpen(true)}
+              title="Replay the guided tour of this workspace"
+            >
+              ? Tour
+            </button>
           </h2>
 
           {/* The workbench leads with the live model: badges (status) → 3D
