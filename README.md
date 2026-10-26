@@ -4,6 +4,25 @@
 
 > Physics-first · Offline-first · Emerging-market optimized · No legacy baggage · User validation before features
 
+| | |
+|---|---|
+| ![Parametric modelling — drilled plate](docs/media/showcase/aspect-modelling.svg) | ![Kernel-measured truth — spacer tube](docs/media/showcase/aspect-measurement.svg) |
+| *Parametric modelling: every polygon below is a triangle the OCCT kernel tessellated.* | *Measured truth: the kernel measures, signs, and stands behind every number.* |
+| ![Learning — flange specimen](docs/media/showcase/aspect-education.svg) | ![Manufacturing — stepped shaft](docs/media/showcase/aspect-manufacturing.svg) |
+| *Education: lessons validate against your REAL sketch, not a checkbox.* | *Manufacturing: toolpaths and G-code from the same verified geometry.* |
+| ![Turntable — drilled plate](docs/media/showcase/turntable-drilled-plate.svg) | ![Turntable — bearing block](docs/media/showcase/turntable-bearing-block.svg) |
+| *Turntable of the drilled plate (animated SVG, real mesh).* | *Turntable of the bearing block.* |
+
+**Every image on this page is derived evidence** — rendered from the actual
+tessellations the kernel produced for the Quick Parts catalogue. Regenerate
+them end to end:
+
+```bash
+cargo build -p zylforge-step-parser
+cargo run -p zylforge-kernel --example export_quick_parts   # real OCCT meshes
+node scripts/render-showcase.mjs                            # stills + turntable SVGs
+```
+
 ---
 
 ## What this is
@@ -128,7 +147,8 @@ The catalogue SVGs are derived evidence — re-runnable end to end from source:
 ```bash
 cargo build -p zylforge-step-parser
 cargo run -p zylforge-kernel --example export_quick_parts   # real OCCT meshes -> docs/media/quick-parts/mesh/
-node scripts/render-quick-parts.mjs                          # meshes -> SVGs (face-grouped painter shading)
+node scripts/render-quick-parts.mjs                          # meshes -> catalogue SVGs (face-grouped painter shading)
+node scripts/render-showcase.mjs                             # meshes -> front-page stills + turntable animations
 ```
 
 The exporter executes the same `PlannedOperation` chains the workbench authors
@@ -142,6 +162,12 @@ ZylForge's engineering work is released under an internal release-governance
 model. Recent verified releases:
 
 ```text
+2026-10   Wave D2 close-out: SplitBody (two keyed bodies, volume-conservation
+          verified) + path pattern + daemon sidecar auto-start + ellipse/spline
+          sketch entities + shared helix API; Truth OS Wave T1 (Proof-of-Geometry
+          records); Full Build Master Plan; MCP 48 tools; help search + F1 +
+          guided tour; assessments on every lesson; ZylMind Tutor; theme-wide
+          token unification
 2026-10   Full Build Master Plan (348-capability inventory, engine map, MCP 46-tool
           surface with cross-language hash pinning), help search + F1 context help +
           constraints reference, education content fixes
