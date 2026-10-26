@@ -237,6 +237,31 @@ fn parse_assist_tier(tier: &str) -> Result<zylforge_kernel::model::AssistTier, S
 const RELEASE_KEY_PROVIDER: &str = "release";
 const RELEASE_KEY_PROFILE: &str = "signing-keypair";
 
+const PROOF_KEY_PROVIDER: &str = "zylforge.proof";
+const PROOF_KEY_PROFILE: &str = "proof-of-geometry";
+
+/// Fetch the Proof-of-Geometry signing keypair, provisioning one on first
+/// use. Same single-secret invariant as the release keypair: only the
+/// private half is stored; the public half is always derived from it.
+fn proof_keypair() -> Option<zylforge_kernel::proof::ProofKeypair> {
+    use zylforge_kernel::proof;
+
+    if let Ok(Some(stored)) = credential::read_secret(PROOF_KEY_PROVIDER, PROOF_KEY_PROFILE) {
+        // A stored value we cannot decode is never replaced (see release_keypair).
+        let bytes = zylforge_kernel::institution::decode_audit_key(&stored)?;
+        return proof::proof_public_key_of(&bytes).ok().map(|public_hex| proof::ProofKeypair {
+            private_pkcs8: bytes,
+            public_hex,
+        });
+    }
+    let fresh = proof::generate_proof_keypair().ok()?;
+    let encoded = zylforge_kernel::institution::encode_audit_key(&fresh.private_pkcs8);
+    match credential::set(PROOF_KEY_PROVIDER, PROOF_KEY_PROFILE, &encoded) {
+        Ok(_) => Some(fresh),
+        Err(_) => None,
+    }
+}
+
 /// Fetch the release signing keypair, provisioning one on first use.
 ///
 /// Only the PRIVATE half is stored in the vault; the public half is derived from it,
@@ -697,6 +722,114 @@ fn regenerate_native_model_state(state: &AppState, native_model: &str) -> Result
         *loaded = Some(ShapeHandle::from_shape_data(shape_data.clone()));
         serialize_shape_data(&shape_data)
     }
+}
+
+/// Truth OS T1 — issue Proof-of-Geometry records for the CURRENT session:
+/// the kernel-measured volume and watertightness of the active body, bound
+/// to the session model's fingerprint, Ed25519-signed with the vault key.
+/// The records are returned (JSON list) AND kept as the session's latest
+/// proofs. Fails with PROOF_KEY_UNAVAILABLE when no credential backend
+/// exists — proofs are never silently skipped, they are refused.
+#[tauri::command]
+fn proof_issue_for_session(state: State<'_, AppState>) -> Result<String, String> {
+    let keys = proof_keypair().ok_or_else(|| {
+        "PROOF_KEY_UNAVAILABLE: no credential backend is available, so no Proof-of-Geometry \
+         records can be signed"
+            .to_string()
+    })?;
+    let (shape, fingerprint, feature_id) = {
+        let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+        let active = doc
+            .active_body()
+            .ok_or("PROOF_NO_BODY: the session has no active body to prove")?;
+        let model = state.session_model.lock().map_err(|e| e.to_string())?;
+        let fingerprint = zylforge_kernel::model::model_fingerprint(&model);
+        (active.shape.clone(), fingerprint, active.feature_id.clone())
+    };
+    let subject = match feature_id {
+        Some(id) => zylforge_kernel::proof::ProofSubject::Feature { id },
+        None => zylforge_kernel::proof::ProofSubject::Model,
+    };
+    let now = chrono_like_now();
+    let volume = zylforge_kernel::proof::issue_proof_of_geometry(
+        &keys,
+        subject.clone(),
+        zylforge_kernel::proof::ProofClaim {
+            kind: zylforge_kernel::proof::ProofClaimKind::VolumeExactMm3,
+            value: shape.volume_mm3,
+            tolerance: 1e-7,
+        },
+        fingerprint.clone(),
+        vec!["session-regeneration".to_string()],
+        now.clone(),
+    )
+    .map_err(|_| "PROOF_ISSUE_FAILED".to_string())?;
+    let watertight = zylforge_kernel::proof::issue_proof_of_geometry(
+        &keys,
+        subject,
+        zylforge_kernel::proof::ProofClaim {
+            kind: zylforge_kernel::proof::ProofClaimKind::Watertight,
+            value: if shape.is_watertight { 1.0 } else { 0.0 },
+            tolerance: 0.0,
+        },
+        fingerprint,
+        vec!["session-regeneration".to_string()],
+        now,
+    )
+    .map_err(|_| "PROOF_ISSUE_FAILED".to_string())?;
+    let records = vec![volume, watertight];
+    let json = serde_json::to_string(&records).map_err(|e| e.to_string())?;
+    *state.latest_proofs.lock().map_err(|e| e.to_string())? = Some(json.clone());
+    Ok(json)
+}
+
+/// Verify a Proof-of-Geometry record against a public key (hex). Offline,
+/// read-only: the answer is a verdict, never trust.
+#[tauri::command]
+fn proof_verify(record: serde_json::Value, public_key_hex: String) -> Result<String, String> {
+    let parsed: zylforge_kernel::proof::ProofOfGeometryRecord =
+        serde_json::from_value(record).map_err(|e| format!("PROOF_RECORD_INVALID: {e}"))?;
+    let verdict = zylforge_kernel::proof::verify_proof_of_geometry(&parsed, &public_key_hex);
+    let label = match verdict {
+        zylforge_kernel::proof::ProofVerdict::Authentic => "authentic",
+        zylforge_kernel::proof::ProofVerdict::Tampered => "tampered",
+        zylforge_kernel::proof::ProofVerdict::UntrustedSigner => "untrusted_signer",
+        zylforge_kernel::proof::ProofVerdict::Malformed => "malformed",
+    };
+    Ok(serde_json::json!({ "verdict": label }).to_string())
+}
+
+/// The workstation's Proof-of-Geometry PUBLIC key — safe to publish; it
+/// verifies records but can never produce one.
+#[tauri::command]
+fn proof_public_key() -> Result<String, String> {
+    let keys = proof_keypair().ok_or_else(|| {
+        "PROOF_KEY_UNAVAILABLE: no credential backend is available".to_string()
+    })?;
+    Ok(keys.public_hex)
+}
+
+/// UTC ISO-8601 instant without pulling a clock crate into the kernel.
+fn chrono_like_now() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    // Days-since-epoch civil conversion (Howard Hinnant's algorithm).
+    let days = now / 86_400;
+    let secs = now % 86_400;
+    let (h, mi, s) = (secs / 3600, (secs % 3600) / 60, secs % 60);
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
 }
 
 /// D0 — create a directory tree for the DERIVED default project folder.
@@ -2351,6 +2484,9 @@ fn main() {
             sync::sync_local_file_pull,
             sync::apply_sync_data,
             commands::geometry::curve_helix_points,
+            proof_issue_for_session,
+            proof_verify,
+            proof_public_key,
             commands::telemetry::flush_telemetry,
             commands::telemetry::set_actor_role,
             commands::telemetry::set_project_id
@@ -2498,6 +2634,7 @@ mod tests {
                 zylforge_kernel::model::ModelId::from_string("test-session-model"),
             )),
             undo_stack: Mutex::new(zylforge_kernel::plan::undo::UndoRedoStack::default()),
+        latest_proofs: Mutex::new(None),
             sync_engine: Mutex::new(zylforge_kernel::sync::SyncEngine::new()),
         }
     }
@@ -2516,6 +2653,55 @@ mod tests {
 
     /// W1-07 registry-truth guard: every `#[tauri::command]` definition in this
     /// crate must appear in the single `generate_handler!` list, and vice versa.
+    /// Truth OS T1: the PoG IPC round trip — a kernel-issued record verifies
+    /// authentic, an edited one verifies tampered, and a bad key is refused
+    /// by name. (Uses a fresh kernel keypair directly: the vault-backed
+    /// proof_keypair() may be unavailable in test environments, and the
+    /// signing/verifying logic under test is the kernel's, which the IPC
+    /// passes through.)
+    #[test]
+    fn proof_of_geometry_ipc_round_trip() {
+        use zylforge_kernel::proof as proof_mod;
+
+        let keys = proof_mod::generate_proof_keypair().expect("keypair");
+        let record = proof_mod::issue_proof_of_geometry(
+            &keys,
+            proof_mod::ProofSubject::Feature { id: "f-plate".into() },
+            proof_mod::ProofClaim {
+                kind: proof_mod::ProofClaimKind::VolumeExactMm3,
+                value: 125_678.76,
+                tolerance: 1e-7,
+            },
+            "a".repeat(64),
+            vec!["session-regeneration".into()],
+            "2026-10-26T12:00:00Z".into(),
+        )
+        .expect("issue");
+
+        let as_value = serde_json::to_value(&record).unwrap();
+        let ok = super::proof_verify(as_value.clone(), keys.public_hex.clone()).unwrap();
+        assert!(ok.contains("\"authentic\""), "got: {ok}");
+
+        let mut tampered = record.clone();
+        tampered.claim.value = 999_999.0;
+        let tampered_value = serde_json::to_value(&tampered).unwrap();
+        let verdict = super::proof_verify(tampered_value, keys.public_hex).unwrap();
+        assert!(verdict.contains("\"tampered\""), "got: {verdict}");
+
+        let bad_key = super::proof_verify(as_value, "not-hex".into()).unwrap();
+        assert!(bad_key.contains("\"untrusted_signer\""), "got: {bad_key}");
+    }
+
+    #[test]
+    fn proof_timestamp_is_iso8601_utc_shaped() {
+        let now = super::chrono_like_now();
+        // 2026-10-26T12:34:56Z — the shape verifiers and audits parse.
+        assert_eq!(now.len(), 20, "got: {now}");
+        assert_eq!(&now[4..5], "-");
+        assert_eq!(&now[10..11], "T");
+        assert_eq!(&now[19..20], "Z");
+    }
+
     /// Prevents "defined but never registered" runtime command-not-found defects.
     #[test]
     fn every_tauri_command_is_registered() {

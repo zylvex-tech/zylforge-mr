@@ -53,6 +53,13 @@ pub struct AppState {
     pub session_model: Mutex<zylforge_kernel::model::Model>,
     /// Two-stack undo/redo for geometry state navigation (Gate 5).
     pub undo_stack: Mutex<zylforge_kernel::plan::undo::UndoRedoStack>,
+    /// Truth OS T1: the session's latest Proof-of-Geometry records (JSON),
+    /// refreshed by proof_issue_for_session. None until the user asks —
+    /// proofs are issued on demand, never fabricated on mount.
+    pub latest_proofs: Mutex<Option<String>>,
+    /// Truth OS T1: the session's latest Proof-of-Geometry records (JSON),
+    /// refreshed by proof_issue_for_session. None until the user asks —
+    /// proofs are issued on demand, never fabricated on mount.
     /// CRDT-based sync engine for collaboration (Automerge-backed).
     pub sync_engine: Mutex<SyncEngine>,
 }
@@ -87,6 +94,7 @@ pub fn build_app_state() -> Result<AppState, String> {
             zylforge_kernel::model::ModelId::from_string("session-model"),
         )),
         undo_stack: Mutex::new(zylforge_kernel::plan::undo::UndoRedoStack::default()),
+        latest_proofs: Mutex::new(None),
         sync_engine: Mutex::new(SyncEngine::new()),
     })
 }

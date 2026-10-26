@@ -22,6 +22,7 @@ pub mod materials;
 pub mod measurement;
 pub mod model;
 pub mod plan;
+pub mod proof;
 pub mod release;
 pub mod sketch;
 pub mod sync;

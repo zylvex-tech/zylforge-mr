@@ -1,0 +1,63 @@
+/* ProofPanel — Truth OS T1 surface. */
+
+.proof-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--zf-surface-panel);
+}
+
+.proof-panel button {
+  align-self: flex-start;
+  min-height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--zf-accent, #00d4c8);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--zf-accent, #00d4c8);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.proof-panel button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--zf-accent, #00d4c8) 12%, transparent);
+}
+
+.proof-panel button:disabled { opacity: 0.55; cursor: progress; }
+
+.proof-records {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.proof-record {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--zf-border-default);
+  border-radius: 8px;
+  background: var(--zf-surface-panel-sunken, transparent);
+}
+
+.proof-claim { font-weight: 700; font-size: 13px; color: var(--zf-text-primary); }
+.proof-meta { font-size: 11px; color: var(--zf-text-secondary); }
+.proof-sig { font-family: ui-monospace, monospace; font-size: 10.5px; color: var(--zf-text-secondary); }
+
+.proof-actions { display: flex; align-items: center; gap: 10px; }
+
+.proof-actions button {
+  border-color: var(--zf-border-default);
+  color: var(--zf-text-secondary);
+}
+
+.proof-verdict { font-size: 12px; font-weight: 700; }
+.proof-verdict.ok { color: #3ddc97; }
+.proof-verdict.bad { color: #ff6b6b; }
+
+.proof-error { color: #ff9b9b; font-size: 12px; }

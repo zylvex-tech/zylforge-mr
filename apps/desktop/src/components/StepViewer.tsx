@@ -9,6 +9,7 @@ import { findExtrudeDepthTarget, type DepthTargetRow, type ExtrudeDepthTarget } 
 import { INITIAL_CAMERA } from "./engineering/viewport-math";
 import ModellingPanel from "./engineering/ModellingPanel";
 import QuickParts from "./engineering/QuickParts";
+import ProofPanel from "./engineering/ProofPanel";
 import RecentProjects from "./RecentProjects";
 import FeatureHistoryPanel from "./engineering/FeatureHistoryPanel";
 import { notifyEngineeringStateChanged, UNDO_STATE_CHANGED_EVENT, useProjectStatusStore } from "../domain/projectStatus";
@@ -2197,6 +2198,15 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
             </summary>
             <div style={{ padding: "4px 0" }}>
               <ModellingPanel invoke={invoke} viewportShape={loadedShape} />
+            </div>
+          </details>
+
+          <details className="modelling-panel-section">
+            <summary className="load-divider" role="separator" style={{ cursor: "pointer" }}>
+              Proof of Geometry
+            </summary>
+            <div style={{ padding: "4px 0" }}>
+              <ProofPanel />
             </div>
           </details>
 
