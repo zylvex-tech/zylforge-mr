@@ -218,6 +218,20 @@ impl SessionState {
                 let slot = self.alloc_slot(shape);
                 Ok(ExecuteOutcome::Single(data, slot))
             }
+            "sweep_helix" => {
+                let p: super::protocol::SweepHelixParams = parse_params(&req.params)?;
+                let shape = OcctShape::sweep_helix(
+                    &p.profile,
+                    p.radius_mm,
+                    p.pitch_mm,
+                    p.height_mm,
+                )
+                .map_err(map_execution_error)?;
+                let data = super::measure_shape(&shape, "session:sweep_helix")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(shape);
+                Ok(ExecuteOutcome::Single(data, slot))
+            }
             "sweep" => {
                 let p: super::protocol::SweepParams = parse_params(&req.params)?;
                 let shape = OcctShape::sweep_profile(&p.profile, &p.spine_points_mm)
@@ -952,6 +966,22 @@ impl SessionClient {
     /// to refer to intermediate geometry that never touches the filesystem.
     pub fn active_slot(&self) -> Option<&str> {
         self.active_slot.as_deref()
+    }
+
+    /// SURF-002: sweep a profile along a REAL OCCT helix edge (the worker
+    /// curve op). The thread feature consumes this — a genuine helical spine
+    /// replaces the 12-points-per-revolution polyline that fragmented.
+    pub fn sweep_helix(
+        &mut self,
+        profile: &super::occt_ffi::SketchProfile,
+        radius_mm: f64,
+        pitch_mm: f64,
+        height_mm: f64,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "sweep_helix",
+            json!({ "profile": profile, "radius_mm": radius_mm, "pitch_mm": pitch_mm, "height_mm": height_mm }),
+        )
     }
 
     /// Extrude a closed planar profile along a vector.

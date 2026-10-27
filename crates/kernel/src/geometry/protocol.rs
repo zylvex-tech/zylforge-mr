@@ -220,6 +220,15 @@ pub struct LoftParams {
     pub ruled: bool,
 }
 
+/// SURF-002: sweep along a REAL OCCT helix edge (radius/pitch/height).
+#[derive(Debug, Clone, Deserialize)]
+pub struct SweepHelixParams {
+    pub profile: crate::geometry::occt_ffi::SketchProfile,
+    pub radius_mm: f64,
+    pub pitch_mm: f64,
+    pub height_mm: f64,
+}
+
 /// Sweep a profile along a spine path. The spine is a polyline of3D points;
 /// the profile is swept from the first point to the last.
 #[derive(Debug, Clone, Deserialize)]

@@ -319,6 +319,65 @@ pub fn validate_pattern_count(count: u32, label: &str) -> KernelResult<()> {
 }
 
 /// Validate a sketch profile before handing it to OCCT.
+/// The profile→cadrum-edge conversion shared by both sweep paths (polyline
+/// spine and helix spine). Extracted from sweep_profile when the helix sweep
+/// arrived so the two can never diverge.
+fn profile_edges_of(profile: &SketchProfile) -> KernelResult<Vec<Edge>> {
+    match profile {
+        SketchProfile::Polygon { points_mm } => {
+            let points: Vec<DVec3> = points_mm
+                .iter()
+                .map(|p| DVec3::new(p[0], p[1], p[2]))
+                .collect();
+            Edge::polygon(&points)
+                .map_err(|e| KernelError::Geometry(format!("SWEEP_PROFILE_FAILED: {e}")))
+        }
+        SketchProfile::Circle {
+            r_mm,
+            normal,
+            center_mm,
+        } => {
+            let axis = DVec3::new(normal[0], normal[1], normal[2]);
+            let circle = Edge::circle(*r_mm, axis)
+                .map_err(|e| KernelError::Geometry(format!("SWEEP_PROFILE_FAILED: {e}")))?;
+            let center = DVec3::new(center_mm[0], center_mm[1], center_mm[2]);
+            Ok(vec![circle.translate(center)])
+        }
+        // Gate 8: Ellipse approximated as polygon for sweep
+        SketchProfile::Ellipse {
+            a_mm,
+            b_mm,
+            center_mm,
+            ..
+        } => {
+            const N: usize = 64;
+            let points: Vec<DVec3> = (0..N)
+                .map(|i| {
+                    let theta = 2.0 * std::f64::consts::PI * (i as f64) / (N as f64);
+                    DVec3::new(
+                        center_mm[0] + a_mm * theta.cos(),
+                        center_mm[1] + b_mm * theta.sin(),
+                        center_mm[2],
+                    )
+                })
+                .collect();
+            Edge::polygon(&points)
+                .map_err(|e| KernelError::Geometry(format!("SWEEP_PROFILE_FAILED: {e}")))
+        }
+        // Gate 8: Spline as polygon through control points for sweep
+        SketchProfile::Spline {
+            control_points_mm, ..
+        } => {
+            let points: Vec<DVec3> = control_points_mm
+                .iter()
+                .map(|p| DVec3::new(p[0], p[1], p[2]))
+                .collect();
+            Edge::polygon(&points)
+                .map_err(|e| KernelError::Geometry(format!("SWEEP_PROFILE_FAILED: {e}")))
+        }
+    }
+}
+
 pub fn validate_profile(profile: &SketchProfile) -> KernelResult<()> {
     match profile {
         SketchProfile::Polygon { points_mm } => {
@@ -765,6 +824,54 @@ impl OcctShape {
 
     /// Sweep a profile along a spine polyline. The spine defines the path;
     /// the profile is swept from the first spine point to the last.
+    /// SURF-002 (Wave W-1): sweep a profile along a REAL OCCT helix edge —
+    /// not a polyline approximation. This is the worker curve op: the spine
+    /// is `cadrum Edge::helix` (a genuine Geom helical curve), so swept
+    /// threads carry no polyline kinks and cannot fragment the way the old
+    /// 12-points-per-revolution approximation did.
+    pub fn sweep_helix(
+        profile: &SketchProfile,
+        radius_mm: f64,
+        pitch_mm: f64,
+        height_mm: f64,
+    ) -> KernelResult<Self> {
+        validate_profile(profile)?;
+        if !(radius_mm.is_finite() && radius_mm > 0.0) {
+            return Err(KernelError::Geometry(
+                "SWEEP_HELIX_RADIUS: the helix radius must be a positive finite number".into(),
+            ));
+        }
+        if !(pitch_mm.is_finite() && pitch_mm > 0.0) {
+            return Err(KernelError::Geometry(
+                "SWEEP_HELIX_PITCH: the helix pitch must be a positive finite number".into(),
+            ));
+        }
+        if !(height_mm.is_finite() && height_mm > 0.0) {
+            return Err(KernelError::Geometry(
+                "SWEEP_HELIX_HEIGHT: the helix height must be a positive finite number".into(),
+            ));
+        }
+        let profile_edges = profile_edges_of(profile)?;
+        let spine = Edge::helix(
+            radius_mm,
+            pitch_mm,
+            height_mm,
+            DVec3::new(0.0, 0.0, 1.0),
+            DVec3::new(1.0, 0.0, 0.0),
+        )
+        .map_err(|e| KernelError::Geometry(format!("SWEEP_HELIX_SPINE_FAILED: {e}")))?;
+        // Orientation: cadrum's own guidance — Torsion (the Frenet frame) is
+        // the correct mode for helix/screw-thread spines. Up(Z) (the road/pipe
+        // mode) rotates the profile flat and produces garbage geometry.
+        let solid = Solid::sweep(
+            &profile_edges,
+            &[spine],
+            cadrum::ProfileOrient::Torsion,
+        )
+        .map_err(|e| KernelError::Geometry(format!("SWEEP_HELIX_FAILED: OCCT sweep failed: {e}")))?;
+        Self::from_verified_solid(solid, "sweep_helix")
+    }
+
     pub fn sweep_profile(
         profile: &SketchProfile,
         spine_points_mm: &[[f64; 3]],
@@ -775,59 +882,7 @@ impl OcctShape {
                 "SWEEP_REQUIRES_SPINE: a sweep needs at least2 spine points".into(),
             ));
         }
-        let profile_edges = match profile {
-            SketchProfile::Polygon { points_mm } => {
-                let points: Vec<DVec3> = points_mm
-                    .iter()
-                    .map(|p| DVec3::new(p[0], p[1], p[2]))
-                    .collect();
-                Edge::polygon(&points)
-                    .map_err(|e| KernelError::Geometry(format!("SWEEP_PROFILE_FAILED: {e}")))?
-            }
-            SketchProfile::Circle {
-                r_mm,
-                normal,
-                center_mm,
-            } => {
-                let axis = DVec3::new(normal[0], normal[1], normal[2]);
-                let circle = Edge::circle(*r_mm, axis)
-                    .map_err(|e| KernelError::Geometry(format!("SWEEP_PROFILE_FAILED: {e}")))?;
-                let center = DVec3::new(center_mm[0], center_mm[1], center_mm[2]);
-                vec![circle.translate(center)]
-            }
-            // Gate 8: Ellipse approximated as polygon for sweep
-            SketchProfile::Ellipse {
-                a_mm,
-                b_mm,
-                center_mm,
-                ..
-            } => {
-                const N: usize = 64;
-                let points: Vec<DVec3> = (0..N)
-                    .map(|i| {
-                        let theta = 2.0 * std::f64::consts::PI * (i as f64) / (N as f64);
-                        DVec3::new(
-                            center_mm[0] + a_mm * theta.cos(),
-                            center_mm[1] + b_mm * theta.sin(),
-                            center_mm[2],
-                        )
-                    })
-                    .collect();
-                Edge::polygon(&points)
-                    .map_err(|e| KernelError::Geometry(format!("SWEEP_PROFILE_FAILED: {e}")))?
-            }
-            // Gate 8: Spline as polygon through control points for sweep
-            SketchProfile::Spline {
-                control_points_mm, ..
-            } => {
-                let points: Vec<DVec3> = control_points_mm
-                    .iter()
-                    .map(|p| DVec3::new(p[0], p[1], p[2]))
-                    .collect();
-                Edge::polygon(&points)
-                    .map_err(|e| KernelError::Geometry(format!("SWEEP_PROFILE_FAILED: {e}")))?
-            }
-        };
+        let profile_edges = profile_edges_of(profile)?;
         // Build an OPEN polyline spine from consecutive line segments.
         // Edge::polygon would close back to the start, which makes a degenerate
         // spine for sweeps. Edge::line gives us open connected segments.
@@ -2942,3 +2997,5 @@ mod tests {
         assert!(chamfered.is_watertight());
     }
 }
+
+

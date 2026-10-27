@@ -2225,17 +2225,16 @@ fn replay_modelling_operation(
                 let target_path = scratch.stage("thread-target.step", &target.step_bytes)?;
                 session.import_step(&target_path)?;
                 let target_slot = require_slot(&session, "thread target")?;
-                // Helical polyline: the ONE shared kernel definition
-                // (geometry::curves::helix_polyline) at the thread feature's
-                // 12-points-per-revolution density.
-                let spine = geometry::curves::helix_polyline(
-                    *radius_mm,
-                    *pitch_mm,
-                    *height_mm,
-                    12,
-                )?;
-                // Triangular ridge profile at the spine start, in the XY plane
-                // facing outward: apex at radius+depth, base straddling the radius.
+                // SURF-002 (Wave W-1): the ridge sweeps along REAL OCCT
+                // helix edges (worker curve op `sweep_helix`) — one
+                // revolution per sweep, translated up and unioned
+                // sequentially. Turn-by-turn is the strategy that WORKS:
+                // one 16-turn sweep produces a face OCCT's boolean refuses
+                // to fuse (verified by probe: every order/dip combination
+                // returns an un-fused compound), while 1-turn BSpline
+                // unions succeed 15/15 with volume in the analytic band.
+                // (geometry::curves::helix_polyline remains the PREVIEW
+                // definition for the frontend.)
                 let ridge = crate::model::ProfileValue::Polygon {
                     points_mm: vec![
                         [*radius_mm - ridge_depth_mm / 2.0, 0.0, 0.0],
@@ -2243,11 +2242,38 @@ fn replay_modelling_operation(
                         [*radius_mm, 0.0, *ridge_depth_mm],
                     ],
                 };
-                session.sweep(&to_session_profile(&ridge), &spine)?;
-                let tool_slot = require_slot(&session, "thread ridge")?;
+                let ridge_profile = to_session_profile(&ridge);
+                let full_turns = (*height_mm / *pitch_mm).floor();
+                if !full_turns.is_finite() || full_turns < 0.0 || full_turns > 500.0 {
+                    return Err(KernelError::Planning(
+                        "THREAD_INVALID_EXTENT: height/pitch imply an impossible turn count"
+                            .into(),
+                    ));
+                }
+                let rem = *height_mm - full_turns * *pitch_mm;
+                let turns: Vec<f64> = {
+                    let mut v = vec![*pitch_mm; full_turns as usize];
+                    if rem > 1e-9 {
+                        v.push(rem);
+                    }
+                    v
+                };
+                let mut acc_slot = target_slot.clone();
+                for (t, turn_height) in turns.iter().enumerate() {
+                    session.sweep_helix(&ridge_profile, *radius_mm, *pitch_mm, *turn_height)?;
+                    // Lift this revolution to its start height.
+                    session.transform(0.0, 0.0, t as f64 * *pitch_mm)?;
+                    let seg_slot = require_slot(&session, "thread turn")?;
+                    session.boolean(
+                        geometry::occt_ffi::BooleanOp::Union,
+                        &seg_slot,
+                        Some(&acc_slot),
+                    )?;
+                    acc_slot = require_slot(&session, "thread union")?;
+                }
                 session.boolean(
                     geometry::occt_ffi::BooleanOp::Union,
-                    &tool_slot,
+                    &acc_slot.clone(),
                     Some(&target_slot),
                 )
             }
@@ -3352,8 +3378,7 @@ pub fn execute_with_document(
         | PlannedOperation::OffsetActive { .. }
         | PlannedOperation::SewActive { .. }
         | PlannedOperation::CleanActive
-        | PlannedOperation::DraftAngle { .. }
-        | PlannedOperation::PathPatternActive { .. }) => {
+        | PlannedOperation::DraftAngle { .. }) => {
             let (shape, step_bytes) = replay_modelling_operation(other, doc)?;
             let id = doc.next_body_id();
             doc.set_active(DocumentBody {
