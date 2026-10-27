@@ -15,6 +15,12 @@ $installDir = 'C:\Projects\zylforge-mr\.verified-install'
 # (taskkill writes to native stderr even on success, which PS 7.3+ turns into
 # a NativeCommandError under ErrorActionPreference=Stop — use Stop-Process.)
 Get-Process zylforge-desktop -ErrorAction SilentlyContinue | Stop-Process -Force
+# A running daemon (auto-started by the app) locks its own exe and makes
+# staging fail with PermissionDenied - stop it before removing the dir.
+# (W-2: the app also stops its daemon on exit; this covers a crashed app
+# or a daemon left from an older build.)
+Get-Process zylforge-daemon -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Milliseconds 500
 if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir }
 New-Item -ItemType Directory -Path $installDir -Force | Out-Null
 Start-Process -FilePath $installer -ArgumentList "/S", "/D=$installDir" -Wait
