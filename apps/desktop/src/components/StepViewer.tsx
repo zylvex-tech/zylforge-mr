@@ -1235,11 +1235,19 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       if (!isTauri || isOperationBusy(opState)) return;
       const prompt = createPrompt.value.trim();
       if (!prompt) {
+        // The grey text in the input is a PLACEHOLDER, not a value — make the
+        // guidance impossible to miss (owner clicked 'Plan operation' with an
+        // empty field and concluded nothing happens, 2026-10-27).
+        opStatus.className = "note op-status-alert";
+        opStatus.setAttribute("role", "alert");
         opStatus.textContent =
-          'Describe the geometry to create, e.g. "create a 100 x 50 x 20 mm box".';
+          'Type a request first — the grey text is an example, not a value. E.g. "create a 100 x 50 x 20 mm box". This box plans via an AI provider; the Modelling Operations panel above plans offline without one.';
+        opStatus.scrollIntoView({ block: "nearest" });
         return;
       }
       dispatchOp({ type: "planRequested" });
+      opStatus.className = "note";
+      opStatus.removeAttribute("role");
       opStatus.textContent = "Planning deterministically in the kernel…";
       const t0 = performance.now();
       try {
@@ -1256,7 +1264,10 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         const ms = performance.now() - t0;
         const msg = String(e);
         dispatchOp({ type: "planFailed", error: msg });
-        opStatus.textContent = `No plan produced: ${msg}`;
+        opStatus.className = "note op-status-alert";
+        opStatus.setAttribute("role", "alert");
+        opStatus.scrollIntoView({ block: "nearest" });
+        opStatus.textContent = `No plan produced: ${msg} — check the AI provider status (AI Engineer page).`;
         log("plan_geometry", msg, "warn", ms);
       }
     }

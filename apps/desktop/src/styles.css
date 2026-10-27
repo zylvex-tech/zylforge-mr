@@ -1434,3 +1434,17 @@ textarea::placeholder { color: var(--zf-text-muted); }
   cursor: pointer;
 }
 .tour-restart:hover { color: var(--zf-accent, #00d4c8); border-color: var(--zf-accent, #00d4c8); }
+
+/* Plan-operation status: alert variant for guidance/failures that must be seen. */
+.op-status-alert {
+    color: var(--zf-status-warning, #fbbf24);
+    font-weight: 600;
+}
+
+/* LessonBadge — Truth OS T2 kernel-witnessed credential block. */
+.lesson-badge { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.lesson-badge .btn { align-self: flex-start; }
+.lesson-badge-issued { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--zf-text-secondary); }
+.lesson-badge-issued code { font-size: 11px; }
+.lesson-badge-ok { font-size: 12px; color: var(--zf-status-success, #34d399); font-weight: 600; }
+.lesson-badge-error { font-size: 12px; color: var(--zf-status-error, #f87171); }

@@ -2487,7 +2487,11 @@ fn main() {
             // path); the MCP falls back to its labelled mock bridge when the
             // daemon is absent. ZYLFORGE_DAEMON_PORT wins; an already-listening
             // port is reused (dev-loop restarts, a user-started daemon).
-            spawn_daemon_sidecar(app.handle().clone());
+            let daemon_child = spawn_daemon_sidecar(app.handle().clone());
+            // The child handle is held so APP EXIT can stop the daemon: a
+            // detached daemon that outlives the app locks its own exe and
+            // blocks installer staging (found in W-1 restage, 2026-10-27).
+            app.manage(DaemonChild(std::sync::Mutex::new(daemon_child)));
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())
@@ -2613,13 +2617,33 @@ fn main() {
             commands::telemetry::set_actor_role,
             commands::telemetry::set_project_id
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // App exit stops the daemon WE started. A daemon the app did not
+            // start (pre-existing, reused via the port probe) is left alone —
+            // its owner manages it.
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Some(state) = app.try_state::<DaemonChild>() {
+                    if let Ok(mut guard) = state.0.lock() {
+                        if let Some(mut child) = guard.take() {
+                            log_info("daemon sidecar: app exit — stopping daemon");
+                            let _ = child.kill();
+                            let _ = child.wait();
+                        }
+                    }
+                }
+            }
+        });
 }
 
 /// Start `zylforge-daemon` (bundled next to the app exe) on port 8787 unless
 /// one already answers. Logs the outcome; never fails the app.
-fn spawn_daemon_sidecar(app: tauri::AppHandle) {
+/// Held daemon child process — killed on app exit so a detached daemon can
+/// never lock its own exe against installer staging.
+pub struct DaemonChild(pub std::sync::Mutex<Option<std::process::Child>>);
+
+fn spawn_daemon_sidecar(app: tauri::AppHandle) -> Option<std::process::Child> {
     use std::net::TcpStream;
 
     let port: u16 = std::env::var("ZYLFORGE_DAEMON_PORT")
@@ -2630,7 +2654,7 @@ fn spawn_daemon_sidecar(app: tauri::AppHandle) {
     // Already running? (dev loop restarts, or the user started one.)
     if TcpStream::connect(("127.0.0.1", port)).is_ok() {
         log_info(&format!("daemon sidecar: port {port} already answering; reusing"));
-        return;
+        return None;
     }
 
     // Tauri installs externalBins under their target-suffixed name
@@ -2658,7 +2682,7 @@ fn spawn_daemon_sidecar(app: tauri::AppHandle) {
         Some(path) => path,
         None => {
             log_info("daemon sidecar: zylforge-daemon binary not bundled; MCP uses its mock bridge");
-            return;
+            return None;
         }
     };
 
@@ -2678,15 +2702,20 @@ fn spawn_daemon_sidecar(app: tauri::AppHandle) {
         command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     }
     match command.spawn() {
-        Ok(child) => log_info(&format!(
-            "daemon sidecar: started pid {} on port {port}",
-            child.id()
-        )),
-        Err(e) => log_info(&format!(
-            "daemon sidecar: could not start ({e}); MCP uses its mock bridge"
-        )),
+        Ok(child) => {
+            log_info(&format!(
+                "daemon sidecar: started pid {} on port {port}",
+                child.id()
+            ));
+            Some(child)
+        }
+        Err(e) => {
+            log_info(&format!(
+                "daemon sidecar: could not start ({e}); MCP uses its mock bridge"
+            ));
+            None
+        }
     }
-    let _ = app;
 }
 
 /// Tracing-free info log that works before any logger exists: stderr in dev,

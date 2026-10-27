@@ -19,6 +19,7 @@ import {
 } from "../../domain/learn/lessonEngine";
 import { useNarration } from "../../domain/learn/useNarration";
 import { useLessonProgress } from "../../domain/learn/lessonProgress";
+import LessonBadge from "./LessonBadge";
 import { ConcentricCircleDemo } from "./ConcentricCircleDemo";
 
 const PHASE_LABEL: Record<string, string> = {
@@ -244,6 +245,9 @@ export function LessonStudio({ lesson }: { lesson: Lesson }) {
                 ? "Lesson complete. The Engineering Workbench is open for practice."
                 : "Correct — continue when ready."}
             </div>
+          )}
+          {state.phase === "COMPLETED" && (
+            <LessonBadge lessonId={lesson.id} lessonTitle={lesson.title} />
           )}
           {state.lastReason && state.phase !== "CORRECT" && state.phase !== "COMPLETED" && (
             <div className="lesson-feedback fail" role="alert">
