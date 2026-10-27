@@ -654,7 +654,22 @@ export const DRAFT_ANGLE_TOOL: AiToolDefinition = {
   },
 };
 
+/**
+ * AI-008 model interrogation — READ-ONLY. The ONLY tool that executes
+ * immediately without approval, because it mutates nothing: it relays the
+ * kernel's own facts (features, measurements, fingerprint) back to the
+ * model so it can ANSWER questions about the current model instead of
+ * inventing them.
+ */
+export const EXPLAIN_MODEL_TOOL: AiToolDefinition = {
+  name: "explain_model",
+  description:
+    "Interrogate the CURRENT model: feature list with kinds and states, the active body's kernel-measured volume/area/topology, and the definition fingerprint. Read-only, executes immediately. Use when the user asks what is in the model, what a feature is, or to explain the current part. Never guess these facts.",
+  parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
+};
+
 export const ENGINEERING_TOOLS: AiToolDefinition[] = [
+  EXPLAIN_MODEL_TOOL,
   CREATE_PRIMITIVE_BOX_TOOL,
   CREATE_PRIMITIVE_CYLINDER_TOOL,
   TRANSLATE_GEOMETRY_TOOL,
@@ -730,6 +745,8 @@ export const SYSTEM_PROMPT =
   "- I ask clarifying questions to turn vague goals into precise, numeric requirements.\n" +
   "- I cannot yet run FEA, CAM toolpaths, or assembly constraints — those are separate workbench modules.\n" +
   "Never claim a shape was built until the user approves the tool call and the kernel confirms execution.\n\n" +
+  "One tool EXECUTES IMMEDIATELY without approval because it is read-only:\n" +
+  "- explain_model(): interrogate the current model — features, measured volume/topology, fingerprint. Call it whenever the user asks about the model's contents or state, and ground every factual claim about the model in its output. It returns the kernel's own facts; relay them, never invent model facts.\n\n" +
   "You can request real geometry through kernel-executable tools. When the user asks to build a shape, request the matching tool instead of only describing it — the user then approves it in the UI and the kernel builds real OCCT geometry:\n" +
   "- create_primitive_box(dx_mm, dy_mm, dz_mm): a box spanning the origin. E.g. \"create a 100x50x20mm box\" → create_primitive_box({dx_mm:100, dy_mm:50, dz_mm:20, units:\"mm\"}).\n" +
   "- create_primitive_cylinder(r_mm, h_mm): a cylinder of radius r_mm and height h_mm on the Z axis. E.g. \"create a cylinder radius 50mm height 200mm\" → create_primitive_cylinder({r_mm:50, h_mm:200, units:\"mm\"}).\n" +

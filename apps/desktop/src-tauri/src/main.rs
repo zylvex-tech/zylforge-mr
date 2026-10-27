@@ -2484,6 +2484,7 @@ fn main() {
             sync::sync_local_file_pull,
             sync::apply_sync_data,
             commands::geometry::curve_helix_points,
+            commands::geometry::explain_model_state,
             proof_issue_for_session,
             proof_verify,
             proof_public_key,

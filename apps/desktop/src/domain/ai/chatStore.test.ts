@@ -98,6 +98,7 @@ describe("chatStore pure helpers", () => {
   it("ENGINEERING_TOOLS advertises all modelling tools", () => {
     const names = ENGINEERING_TOOLS.map((t) => t.name);
     expect(names).toEqual([
+      "explain_model",
       "create_primitive_box",
       "create_primitive_cylinder",
       "translate_geometry",
@@ -142,6 +143,7 @@ describe("chatStore pure helpers", () => {
   it("buildChatRequest advertises the full engineering tool set by default", () => {
     const request = buildChatRequest([{ id: "1", role: "user", content: "hi", timestamp: 1 }], "openai", "m", 0.7);
     expect(request.tools?.map((t) => t.name)).toEqual([
+      "explain_model",
       "create_primitive_box",
       "create_primitive_cylinder",
       "translate_geometry",

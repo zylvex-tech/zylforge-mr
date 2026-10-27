@@ -639,6 +639,56 @@ pub fn validate_modelling_operation(
 }
 
 // ---------------------------------------------------------------------------
+// AI-008: model interrogation — kernel facts, read-only, zero invention
+// ---------------------------------------------------------------------------
+
+/// Interrogate the CURRENT session model: every feature (id, kind, state),
+/// the active body's kernel measurements, and the definition fingerprint.
+/// READ-ONLY — this is the ground truth the AI interrogation tool serves;
+/// the AI never invents any of these values, it relays them.
+#[tauri::command]
+pub fn explain_model_state(state: State<'_, AppState>) -> Result<String, String> {
+    let model = state.session_model.lock().map_err(|e| e.to_string())?;
+    let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+    let fingerprint = zylforge_kernel::model::model_fingerprint(&model);
+
+    let mut features = Vec::new();
+    let mut ordered: Vec<&zylforge_kernel::model::Feature> = model.features.iter().collect();
+    ordered.sort_by_key(|f| f.authored_index);
+    for f in ordered {
+        features.push(serde_json::json!({
+            "id": f.id.0,
+            "kind": format!("{:?}", f.kind),
+            "suppressed": f.suppressed,
+            "error": f.error.as_ref().map(|e| format!("{}: {}", e.code, e.message)),
+            "authored_index": f.authored_index,
+        }));
+    }
+
+    let active = doc.active_body().map(|b| serde_json::json!({
+        "id": b.id,
+        "label": b.label,
+        "feature_id": b.feature_id,
+        "volume_mm3": b.shape.volume_mm3,
+        "area_mm2": b.shape.area_mm2,
+        "is_watertight": b.shape.is_watertight,
+        "face_count": b.shape.face_count,
+        "edge_count": b.shape.edge_count,
+        "center_mm": b.shape.center_mm,
+        "bounding_box_mm": b.shape.bounding_box_mm,
+    }));
+
+    let summary = serde_json::json!({
+        "fingerprint": fingerprint,
+        "feature_count": features.len(),
+        "body_count": doc.bodies.len(),
+        "features": features,
+        "active_body": active,
+    });
+    serde_json::to_string(&summary).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
 // Analytic curves (SURF-002 foundation)
 // ---------------------------------------------------------------------------
 
