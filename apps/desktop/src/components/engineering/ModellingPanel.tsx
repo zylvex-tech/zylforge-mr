@@ -52,6 +52,8 @@ type PlanState =
   | { phase: "failed"; message: string };
 
 export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = [
+  { id: "create_box", label: "Box", hint: "Axis-aligned box from the origin (dx, dy, dz mm)." },
+  { id: "create_cylinder", label: "Cylinder", hint: "Cylinder on the Z axis (radius x height mm)." },
   { id: "extrude_profile", label: "Extrude", hint: "Push a closed profile along a direction." },
   { id: "boolean_active", label: "Boolean", hint: "Cut, join, or intersect with another body." },
   { id: "cut_extrude", label: "Cut Extrude", hint: "Extrude a profile and subtract it from one named body." },
@@ -770,6 +772,19 @@ export default function ModellingPanel({ invoke, viewportShape }: { invoke: Invo
           face_ids: [],
           angle_rad: num(revolveAngle) || 0.2618,
           pull_direction: [0, 0, -1],
+        };
+      case "create_box":
+        return {
+          op: "create_box",
+          dx_mm: num(width) || 10,
+          dy_mm: num(height) || 10,
+          dz_mm: num(depth) || 10,
+        };
+      case "create_cylinder":
+        return {
+          op: "create_cylinder",
+          r_mm: num(radius) || 10,
+          h_mm: num(depth) || 30,
         };
       case "split_body":
         return {
@@ -1844,6 +1859,40 @@ export default function ModellingPanel({ invoke, viewportShape }: { invoke: Invo
             (e.g. <code>f-split:piece_a</code>). The kernel verifies volume conservation
             before anything changes; a tangent plane is refused.
           </p>
+        </div>
+      )}
+
+      {kind === "create_box" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Box</h3>
+          <label>
+            Width (mm)
+            <input data-testid="box-dx" value={width} onChange={(e) => setWidth(e.target.value)} />
+          </label>
+          <label>
+            Depth (mm)
+            <input data-testid="box-dy" value={height} onChange={(e) => setHeight(e.target.value)} />
+          </label>
+          <label>
+            Height (mm)
+            <input data-testid="box-dz" value={depth} onChange={(e) => setDepth(e.target.value)} />
+          </label>
+          <p className="governance-note">Axis-aligned box spanning the origin to (dx, dy, dz).</p>
+        </div>
+      )}
+
+      {kind === "create_cylinder" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Cylinder</h3>
+          <label>
+            Radius (mm)
+            <input data-testid="cyl-r" value={radius} onChange={(e) => setRadius(e.target.value)} />
+          </label>
+          <label>
+            Height (mm)
+            <input data-testid="cyl-h" value={depth} onChange={(e) => setDepth(e.target.value)} />
+          </label>
+          <p className="governance-note">Cylinder on the +Z axis from the origin.</p>
         </div>
       )}
 

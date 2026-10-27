@@ -166,6 +166,8 @@ export type ModellingOperation =
   | { op: "create_sphere"; r_mm: number }
   | { op: "create_cone"; r1_mm: number; r2_mm: number; h_mm: number }
   | { op: "create_torus"; r_major_mm: number; r_minor_mm: number }
+  | { op: "create_box"; dx_mm: number; dy_mm: number; dz_mm: number }
+  | { op: "create_cylinder"; r_mm: number; h_mm: number }
   | { op: "scale_active"; factor: number }
   | { op: "rotate_active"; axis_origin: Point3; axis_direction: Point3; angle_rad: number }
   | { op: "offset_active"; offset_mm: number }
@@ -672,6 +674,27 @@ export function validateModellingOperation(operation: ModellingOperation): strin
       }
       break;
     }
+    case "create_box": {
+      for (const [label, v] of [
+        ["dx", operation.dx_mm],
+        ["dy", operation.dy_mm],
+        ["dz", operation.dz_mm],
+      ] as const) {
+        if (!isFiniteNumber(v) || v <= 0) {
+          problems.push(`The box ${label} must be a positive number.`);
+        }
+      }
+      break;
+    }
+    case "create_cylinder": {
+      if (!isFiniteNumber(operation.r_mm) || operation.r_mm <= 0) {
+        problems.push("The cylinder radius must be a positive number.");
+      }
+      if (!isFiniteNumber(operation.h_mm) || operation.h_mm <= 0) {
+        problems.push("The cylinder height must be a positive number.");
+      }
+      break;
+    }
     case "split_body": {
       if (typeof operation.target_feature !== "string" || operation.target_feature.trim() === "") {
         problems.push("A split must name the target body feature.");
@@ -1023,8 +1046,8 @@ export function edgesAtZ(zMm: number, tolMm = 1e-6): EdgeSetValue {
  */
 /** Exported (D-07): the kernel's 26 `operation_name` strings → panel op ids. */
 export const NAME_TO_OP: Record<string, ModellingOperation["op"]> = {
-  Box: "extrude_profile",
-  Cylinder: "extrude_profile",
+  Box: "create_box",
+  Cylinder: "create_cylinder",
   Extrude: "extrude_profile",
   Translate: "translate_active" as ModellingOperation["op"],
   Boolean: "boolean_active",
@@ -1041,6 +1064,7 @@ export const NAME_TO_OP: Record<string, ModellingOperation["op"]> = {
   "Loft Cut": "loft_cut",
   Rib: "rib_active",
   Thread: "helical_thread",
+  "Helical Thread": "helical_thread",
   Web: "web_active",
   Hole: "hole_active",
   Shell: "shell_active",

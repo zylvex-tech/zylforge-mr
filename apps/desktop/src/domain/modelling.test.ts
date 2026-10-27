@@ -899,3 +899,27 @@ describe("sketchToProfile — ellipse and spline entities", () => {
     }
   });
 });
+
+// ── Capability-name coverage: every kernel-advertised capability label must
+// map to an op, or the capability-gated grid silently hides a real feature
+// (found in W-1 runtime testing: Box, Cylinder and Helical Thread were all
+// advertised by the kernel yet invisible in the panel).
+
+describe("NAME_TO_OP covers the kernel's capability labels", () => {
+  it("maps the labels that were historically dropped", () => {
+    expect(NAME_TO_OP["Box"]).toBe("create_box");
+    expect(NAME_TO_OP["Cylinder"]).toBe("create_cylinder");
+    expect(NAME_TO_OP["Helical Thread"]).toBe("helical_thread");
+    expect(NAME_TO_OP["Thread"]).toBe("helical_thread");
+  });
+
+  it("maps every label to a real op id and never to a duplicate collapse for primitives", () => {
+    for (const [name, op] of Object.entries(NAME_TO_OP)) {
+      expect(op.length, `label ${name} maps to an empty op`).toBeGreaterThan(0);
+    }
+    // The two primitives must map to THEMSELVES, not to extrude_profile —
+    // the old mapping made the kernel's Box/Cylinder offers invisible.
+    expect(NAME_TO_OP["Box"]).not.toBe("extrude_profile");
+    expect(NAME_TO_OP["Cylinder"]).not.toBe("extrude_profile");
+  });
+});
