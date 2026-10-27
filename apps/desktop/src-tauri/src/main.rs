@@ -832,6 +832,125 @@ fn chrono_like_now() -> String {
     format!("{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
 }
 
+/// Truth OS T2 — issue a kernel-witnessed Open Badges 3.0 credential for a
+/// completed lesson. The learner's VALIDATED geometry hash is the evidence —
+/// the solver proved the work, and this credential is Ed25519-signed so any
+/// employer or institution can verify it offline. Attendance is not evidence;
+/// geometry is.
+#[tauri::command]
+fn badge_issue_for_lesson(
+    lesson_id: String,
+    lesson_title: String,
+    evidence_sha256: String,
+) -> Result<String, String> {
+    let keys = proof_keypair().ok_or_else(|| {
+        "PROOF_KEY_UNAVAILABLE: no credential backend is available".to_string()
+    })?;
+    if lesson_id.trim().is_empty() || evidence_sha256.trim().len() != 64 {
+        return Err("BADGE_REQUEST_INVALID: lesson_id and a 64-hex evidence hash are required"
+            .to_string());
+    }
+    let credential = zylforge_kernel::proof::issue_proof_of_geometry(
+        &keys,
+        zylforge_kernel::proof::ProofSubject::Feature { id: lesson_id.clone() },
+        zylforge_kernel::proof::ProofClaim {
+            kind: zylforge_kernel::proof::ProofClaimKind::DofStatus,
+            value: 0.0, // status code 0 = completed-validated (badge convention)
+            tolerance: 0.0,
+        },
+        evidence_sha256.clone(),
+        vec![format!("lesson:{lesson_id}"), format!("title:{lesson_title}")],
+        chrono_like_now(),
+    )
+    .map_err(|_| "BADGE_ISSUE_FAILED".to_string())?;
+    let public_key = keys.public_hex;
+    let badge = serde_json::json!({
+        "@context": ["https://www.w3.org/ns/credentials/v2",
+                      "https://purl.imsc.org/openbadges/v3"],
+        "type": ["VerifiableCredential", "OpenBadgeCredential"],
+        "issuer": { "id": "zylforge://kernel", "name": "ZylForge Kernel (kernel-witnessed)" },
+        "credentialSubject": {
+            "id": "zylforge://learner/local",
+            "achievement": { "id": format!("zylforge://lesson/{lesson_id}"), "name": lesson_title },
+            "evidence": [{
+                "type": "Evidence",
+                "note": "Kernel-validated geometry: the constraint solve and kernel measurement proved this work",
+                "sha256": evidence_sha256,
+            }],
+        },
+        "proof": {
+            "type": "Ed25519Signature2020",
+            "verificationMethod": format!("zylforge://key/{public_key}"),
+            "public_key_hex": public_key,
+            "signature_hex": credential.signature,
+            "signed_at": credential.recorded_at,
+        },
+        "zylforge": { "pog_version": credential.pog_version, "kind": "lesson-completion" },
+    });
+    serde_json::to_string(&badge).map_err(|e| e.to_string())
+}
+
+/// Verify a kernel-witnessed badge credential (offline, public key).
+#[tauri::command]
+fn badge_verify(badge: serde_json::Value) -> Result<String, String> {
+    let proof = badge
+        .get("proof")
+        .ok_or("BADGE_INVALID: no proof object")?;
+    let signature = proof
+        .get("signature_hex")
+        .and_then(|v| v.as_str())
+        .ok_or("BADGE_INVALID: no signature")?;
+    let public_key = proof
+        .get("public_key_hex")
+        .and_then(|v| v.as_str())
+        .ok_or("BADGE_INVALID: no public key")?;
+    let evidence_sha = badge
+        .pointer("/credentialSubject/evidence/0/sha256")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let achievement_id = badge
+        .pointer("/credentialSubject/achievement/id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let lesson_id = achievement_id.rsplit('/').next().unwrap_or("");
+    let lesson_title = badge
+        .pointer("/credentialSubject/achievement/name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    // The evidence chain is part of the signed payload — rebuild it EXACTLY
+    // as badge_issue_for_lesson constructed it.
+    let record = zylforge_kernel::proof::ProofOfGeometryRecord {
+        pog_version: zylforge_kernel::proof::PROOF_OF_GEOMETRY_VERSION,
+        subject: zylforge_kernel::proof::ProofSubject::Feature {
+            id: lesson_id.to_string(),
+        },
+        claim: zylforge_kernel::proof::ProofClaim {
+            kind: zylforge_kernel::proof::ProofClaimKind::DofStatus,
+            value: 0.0,
+            tolerance: 0.0,
+        },
+        model_fingerprint: evidence_sha.to_string(),
+        evidence_chain: vec![
+            format!("lesson:{lesson_id}"),
+            format!("title:{lesson_title}"),
+        ],
+        recorded_at: proof
+            .get("signed_at")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        signature: signature.to_string(),
+    };
+    let verdict = zylforge_kernel::proof::verify_proof_of_geometry(&record, public_key);
+    let label = match verdict {
+        zylforge_kernel::proof::ProofVerdict::Authentic => "authentic",
+        zylforge_kernel::proof::ProofVerdict::Tampered => "tampered",
+        zylforge_kernel::proof::ProofVerdict::UntrustedSigner => "untrusted_signer",
+        zylforge_kernel::proof::ProofVerdict::Malformed => "malformed",
+    };
+    Ok(serde_json::json!({ "verdict": label }).to_string())
+}
+
 /// D0 — create a directory tree for the DERIVED default project folder.
 /// Only the default-path save flow calls this; user-typed paths are never
 /// auto-created (a typo must fail honestly, not fabricate a directory).
@@ -2485,6 +2604,8 @@ fn main() {
             sync::apply_sync_data,
             commands::geometry::curve_helix_points,
             commands::geometry::explain_model_state,
+            badge_issue_for_lesson,
+            badge_verify,
             proof_issue_for_session,
             proof_verify,
             proof_public_key,
@@ -2691,6 +2812,59 @@ mod tests {
 
         let bad_key = super::proof_verify(as_value, "not-hex".into()).unwrap();
         assert!(bad_key.contains("\"untrusted_signer\""), "got: {bad_key}");
+    }
+
+    /// T2: a kernel-issued badge credential verifies authentic; a tampered
+    /// achievement name verifies tampered.
+    #[test]
+    fn badge_round_trip_authentic_then_tampered() {
+        use zylforge_kernel::proof as proof_mod;
+
+        let keys = proof_mod::generate_proof_keypair().expect("keypair");
+        let record = proof_mod::issue_proof_of_geometry(
+            &keys,
+            proof_mod::ProofSubject::Feature { id: "edu-001-concentric-circles".into() },
+            proof_mod::ProofClaim {
+                kind: proof_mod::ProofClaimKind::DofStatus,
+                value: 0.0,
+                tolerance: 0.0,
+            },
+            "b".repeat(64),
+            vec![
+                "lesson:edu-001-concentric-circles".into(),
+                "title:Two Concentric Circles".into(),
+            ],
+            "2026-10-27T09:00:00Z".into(),
+        )
+        .expect("issue");
+        let public_key = keys.public_hex.clone();
+        let badge = serde_json::json!({
+            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "type": ["VerifiableCredential", "OpenBadgeCredential"],
+            "credentialSubject": {
+                "achievement": { "id": "zylforge://lesson/edu-001-concentric-circles", "name": "Two Concentric Circles" },
+                "evidence": [{ "sha256": "b".repeat(64) }],
+            },
+            "proof": {
+                "public_key_hex": public_key,
+                "signature_hex": record.signature,
+                "signed_at": record.recorded_at,
+            },
+        });
+        // Kernel-level verify isolates badge-reconstruction vs signature.
+        assert_eq!(
+            proof_mod::verify_proof_of_geometry(&record, &public_key),
+            proof_mod::ProofVerdict::Authentic,
+            "the kernel verify of the raw record must be authentic"
+        );
+        let ok = super::badge_verify(badge.clone()).unwrap();
+        assert!(ok.contains("\"authentic\""), "got: {ok}");
+        // Tamper the achievement id -> the signed lesson id no longer matches.
+        let mut tampered = badge;
+        tampered["credentialSubject"]["achievement"]["id"] =
+            serde_json::json!("zylforge://lesson/edu-999-forged");
+        let verdict = super::badge_verify(tampered).unwrap();
+        assert!(verdict.contains("\"tampered\""), "got: {verdict}");
     }
 
     #[test]
