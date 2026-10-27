@@ -243,7 +243,9 @@ zylforge-mr/
 ## Build & test
 
 ```bash
-# Build first: geometry tests spawn the zylforge-step-parser binary
+# Build first: geometry tests spawn the zylforge-step-parser binary.
+# After ANY change to the kernel's session protocol (new ops like
+# sweep_helix), ALSO rebuild the worker: cargo build -p zylforge-step-parser
 cargo build --workspace
 
 # Kernel tests. Measured 2026-10-24: 944 lib tests pass (includes the

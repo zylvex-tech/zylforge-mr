@@ -1395,3 +1395,8 @@ fn regen_path_pattern_disjoint_copies_fail_typed() {
         "got: {err}"
     );
 }
+    // PRECONDITION: this test spawns the session worker. A kernel session-protocol
+    // change (a new op) is invisible to a stale zylforge-step-parser.exe and
+    // surfaces as PROTOCOL_UNKNOWN_OP — rebuild the worker first:
+    //   cargo build -p zylforge-step-parser
+    // (CI builds --workspace, so hosted runs are immune.)
