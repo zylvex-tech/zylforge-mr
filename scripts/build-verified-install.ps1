@@ -18,10 +18,25 @@ Get-Process zylforge-desktop -ErrorAction SilentlyContinue | Stop-Process -Force
 # A running daemon (auto-started by the app) locks its own exe and makes
 # staging fail with PermissionDenied - stop it before removing the dir.
 # (W-2: the app also stops its daemon on exit; this covers a crashed app
-# or a daemon left from an older build.)
-Get-Process zylforge-daemon -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Milliseconds 500
-if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir }
+# or a daemon left from an older build.) The stop is BEST-EFFORT: an
+# ELEVATED daemon cannot be killed from a non-elevated script, and under
+# ErrorActionPreference=Stop that failure must not abort staging - instead
+# we rename the locked directory aside so the copy proceeds.
+try {
+    Get-Process zylforge-daemon -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Milliseconds 500
+} catch {
+    Write-Host "Could not stop zylforge-daemon (likely elevated); renaming the locked install dir aside."
+}
+if (Test-Path $installDir) {
+    try {
+        Remove-Item -Recurse -Force $installDir
+    } catch {
+        $aside = "$installDir.locked-$(Get-Date -Format 'yyyyMMddHHmmss')"
+        Rename-Item $installDir $aside
+        Write-Host "Locked dir moved aside to $aside - remove it after reboot."
+    }
+}
 New-Item -ItemType Directory -Path $installDir -Force | Out-Null
 Start-Process -FilePath $installer -ArgumentList "/S", "/D=$installDir" -Wait
 Start-Sleep -Seconds 3
