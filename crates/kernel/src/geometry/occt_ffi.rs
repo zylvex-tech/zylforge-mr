@@ -1085,12 +1085,26 @@ impl OcctShape {
                 .filter(|face| wanted.contains(&face.id()))
                 .collect()
         };
+        let original_volume = self.volume_mm3();
         let solid = self.solid.shell(thickness_mm, open_faces).map_err(|e| {
             KernelError::Geometry(format!(
                 "SHELL_FAILED: OCCT could not apply shell with {thickness_mm} mm thickness: {e}"
             ))
         })?;
-        Self::from_verified_solid(solid, "shell")
+        let result = Self::from_verified_solid(solid, "shell")?;
+        // HONESTY GUARD (found by the W-3 D2-G probe): when the cavity would
+        // break through another face, OCCT can return a DEGENERATE solid that
+        // measures the FULL original volume — the hollow self-intersected and
+        // collapsed, and from_verified_solid cannot catch it (the collapse is
+        // watertight). A hollow with negative thickness must REMOVE material;
+        // a result equal to the original volume is the collapse, refused with
+        // an actionable message.
+        if thickness_mm < 0.0 && (result.volume_mm3() - original_volume).abs() < 1e-6 {
+            return Err(KernelError::Geometry(format!(
+                "SHELL_DEGENERATE_COLLAPSE: the |thickness| {thickness_mm} mm hollow collapsed                  back to the original volume ({original_volume} mm^3) — the cavity broke through                  another face. Reduce the thickness well below the smallest dimension."
+            )));
+        }
+        Ok(result)
     }
 
     /// Mirror this solid across a plane defined by origin + normal (OCCT
@@ -3046,13 +3060,23 @@ mod d2g_boundary {
         // capability must measure-verify its result against expectation and
         // why Shell's docs must warn: keep |thickness| well below the
         // smallest dimension, or the hollow can silently degenerate.
-        let boundary = box_solid
+        // Boundary (t=-10, cavity would break through the floor): OCCT
+        // returns a DEGENERATE solid measuring the FULL original volume
+        // (120000, 11 faces) — the cavity self-intersected and collapsed.
+        // FOUND LATENT IN SHELL ITSELF (PART-021): the collapse passes
+        // from_verified_solid (it is watertight); the shell() volume guard
+        // is what refuses it, with an actionable message.
+        let err = box_solid
             .shell(-10.0, &[top_id])
-            .expect("OCCT returns a solid at the boundary (degenerate, not a refusal)");
+            .expect_err("the volume guard must refuse the collapsed hollow");
+        let msg = err.to_string();
         assert!(
-            (boundary.volume_mm3() - 120_000.0).abs() < 1.0,
-            "the degenerate boundary result collapses to the full original volume: {}",
-            boundary.volume_mm3()
+            msg.contains("SHELL_DEGENERATE_COLLAPSE"),
+            "the refusal must name the collapse: {msg}"
+        );
+        assert!(
+            msg.contains("Reduce the thickness"),
+            "the refusal must tell the operator the remedy: {msg}"
         );
     }
 }
