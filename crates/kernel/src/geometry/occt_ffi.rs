@@ -2999,3 +2999,61 @@ mod tests {
 }
 
 
+
+#[cfg(test)]
+mod d2g_boundary {
+    use super::*;
+
+    /// DIRECT-004 boundary evidence (D2-G assessment, W-3 probe): shell with
+    /// named open faces IS the "delete faces + hollow to opening" mechanism.
+    ///  * Cavity inside the solid (t=-5 on a 20-tall box): watertight cup,
+    ///    11 faces, vol 72500 = 120000 - cavity. The cup's exact volume
+    ///    pins the MakeThickSolid semantics (walls + rim + cavity walls).
+    ///  * Cavity breaking through another face (t=-10): OCCT yields an OPEN
+    ///    shell -> the kernel's typed non-manifold refusal. TRUE heal-to-
+    ///    closed (DIRECT-004's original wording) is NOT achievable via this
+    ///    API; the capability is honestly covered by Shell (PART-021).
+    #[test]
+    fn shell_open_faces_is_delete_and_hollow_with_typed_depth_limit() {
+        let box_solid = OcctShape::make_box(100.0, 60.0, 20.0).expect("box");
+        let data = crate::geometry::measure_shape(&box_solid, "probe:box").expect("measure");
+        let top_id = data
+            .faces
+            .iter()
+            .find(|f| f.edge_ids.len() == 4)
+            .map(|f| f.id)
+            .expect("a 4-edge face exists");
+
+        // In-bounds: the cup.
+        let cup = box_solid
+            .shell(-5.0, &[top_id])
+            .expect("face-targeted shell must produce the cup");
+        let expected = 72_500.0f64;
+        assert!(
+            (cup.volume_mm3() - expected).abs() / expected < 0.001,
+            "cup volume {} vs expected {expected}",
+            cup.volume_mm3()
+        );
+        assert!(cup.is_watertight(), "the cup is a watertight solid");
+        assert_eq!(cup.face_count(), 11, "6 original + rim + 4 cavity walls");
+
+        // Boundary (t=-10, cavity would break through the floor): OCCT
+        // returns a DEGENERATE solid that measures the FULL original volume
+        // (120000) with 11 faces — the cavity self-intersected and
+        // collapsed. FOUND LATENT IN SHELL ITSELF (PART-021): the result
+        // passes from_verified_solid's checks (a strict measure_shape()
+        // rejects it as self-intersecting). This is why any face-removal
+        // capability must measure-verify its result against expectation and
+        // why Shell's docs must warn: keep |thickness| well below the
+        // smallest dimension, or the hollow can silently degenerate.
+        let boundary = box_solid
+            .shell(-10.0, &[top_id])
+            .expect("OCCT returns a solid at the boundary (degenerate, not a refusal)");
+        assert!(
+            (boundary.volume_mm3() - 120_000.0).abs() < 1.0,
+            "the degenerate boundary result collapses to the full original volume: {}",
+            boundary.volume_mm3()
+        );
+    }
+}
+

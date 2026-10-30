@@ -30,9 +30,9 @@ recognition** (ML/heuristic — a project of its own), **blend editing**
 
 | Row | Verdict | Path |
 |---|---|---|
-| DIRECT-002 Offset face | **BUILD FIRST** | `Solid::offset_surface` exists. Session op `offset_face(face_id, offset_mm)`; face id from `face_ids` (already per-triangle-verified in picking). Name the remainder honestly: offsets the FACE's surface, adjacent faces rebuild via MakeThickSolid semantics. |
-| DIRECT-004 Delete & heal | **BUILD FIRST** | `Solid::shell(thickness≈0? no)` — MakeThickSolid with the target faces as open faces and a small positive thickness is exactly "remove and heal". Session op `delete_faces(face_ids)`. |
-| DIRECT-006 Push/pull | SECOND (composed) | = sketch-on-face (shipped) + extrude with `plane_feature` (shipped) + DIRECT-002/004 for the remove direction. The UX composition exists once 002+004 land. |
+| DIRECT-002 Offset face | NEEDS CADRUM FFI (CORRECTED) | `offset_surface` is WHOLE-SOLID MakeOffsetShape — verified reading its C++ (same PerformByJoin as shell). Single-face offset requires a new C++ entry (BRepOffsetAPI_MakeOffset on one TopoDS_Face + rebuild). Not buildable from the current FFI. |
+| DIRECT-004 Delete & heal | COVERED BY SHELL (PART-021) — BOUNDARY FOUND | The W-3 probe (d2g_boundary test) proved MakeThickSolid with named faces = "delete faces + hollow to opening": t=-5 on a 20-tall box gives a watertight 11-face cup, vol 72500 exact. TRUE heal-to-closed is NOT achievable (OCCT yields open shells or degenerate full-volume solids when the cavity breaks through — found LATENT in Shell itself: the degenerate result passes from_verified_solid, only strict measure_shape catches it). Shipping a duplicate op would be dishonest; the capability is Shell's, with a documented thickness warning. |
+| DIRECT-006 Push/pull | SECOND (composed) | = sketch-on-face (shipped) + extrude with `plane_feature` (shipped) + Shell-with-open-faces for the remove direction (already shipped as PART-021). The push direction is live TODAY; the pull/remove direction needs only the Shell form surfacing the face picker. |
 | DIRECT-005 Replace face | NEEDS CADRUM EXT | No stable OCCT public API through cadrum; requires new C++ (BRepOffsetAPI_MakeReplace is not public). Defer with that note. |
 | DIRECT-001 Move face | NEEDS CADRUM EXT | Single-face translate+rebuild: BRepOffsetAPI_MakeOffset(axis-normal move) covers planar faces only; add C++ `move_face(face, vec)` when 002+004 prove the pipeline. |
 | DIRECT-003 Rotate face | NEEDS CADRUM EXT | Same machinery as 001 with a rotation; same deferral. |
@@ -41,9 +41,10 @@ recognition** (ML/heuristic — a project of its own), **blend editing**
 
 ## 3. The build order (one wave)
 
-1. `offset_face` + `delete_faces` session ops (each ~40 lines mirroring
-   `sweep_helix`'s shape), kernel PlannedOperation variants 40/41, canonical
-   bytes, authoring chain, IPC validation, MCP tools, turn of tests.
+1. REVISED after the W-3 probes: DIRECT-004 is covered by Shell (no new
+   op — see the table). The build item is DIRECT-002's single C++ FFI
+   addition (BRepOffsetAPI_MakeOffset on one face) + its 8-layer chain, and
+   a Shell volume-verification guard for the degenerate boundary.
 2. Face-id fidelity caveat (registry + acceptance tests): face ids are
    per-regeneration transient (the known OCCT TShape defect) — direct-face
    ops must resolve faces by GEOMETRIC KEY at plan time
