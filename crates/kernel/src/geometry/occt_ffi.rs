@@ -3012,8 +3012,6 @@ mod tests {
     }
 }
 
-
-
 #[cfg(test)]
 mod d2g_boundary {
     use super::*;
