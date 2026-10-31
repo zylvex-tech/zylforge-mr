@@ -10,7 +10,9 @@
 | *Parametric modelling: every polygon below is a triangle the OCCT kernel tessellated.* | *Measured truth: the kernel measures, signs, and stands behind every number.* |
 | ![Learning — flange specimen](docs/media/showcase/aspect-education.svg) | ![Manufacturing — stepped shaft](docs/media/showcase/aspect-manufacturing.svg) |
 | *Education: lessons validate against your REAL sketch, not a checkbox.* | *Manufacturing: toolpaths and G-code from the same verified geometry.* |
-| ![Turntable — drilled plate](docs/media/showcase/turntable-drilled-plate.svg) | ![Turntable — bearing block](docs/media/showcase/turntable-bearing-block.svg) |
+| ![Interoperability — corner bracket](docs/media/showcase/aspect-interoperability.svg) | ![Turntable — corner bracket](docs/media/animations/turntable-corner-bracket.svg) |
+| *Interoperability: convert STEP/IGES into STEP, IGES, STL, OBJ, glTF, DXF, SVG or 3MF — kernel-verified.* | *Turntable of the corner bracket (animated SVG, real mesh).* |
+| ![Turntable — drilled plate](docs/media/animations/turntable-drilled-plate.svg) | ![Turntable — bearing block](docs/media/animations/turntable-bearing-block.svg) |
 | *Turntable of the drilled plate (animated SVG, real mesh).* | *Turntable of the bearing block.* |
 
 **Every image on this page is derived evidence** — rendered from the actual
@@ -20,7 +22,7 @@ them end to end:
 ```bash
 cargo build -p zylforge-step-parser
 cargo run -p zylforge-kernel --example export_quick_parts   # real OCCT meshes
-node scripts/render-showcase.mjs                            # stills + turntable SVGs
+node scripts/render-showcase.mjs                            # stills (showcase/) + turntable animations (animations/)
 ```
 
 ---
@@ -148,7 +150,7 @@ The catalogue SVGs are derived evidence — re-runnable end to end from source:
 cargo build -p zylforge-step-parser
 cargo run -p zylforge-kernel --example export_quick_parts   # real OCCT meshes -> docs/media/quick-parts/mesh/
 node scripts/render-quick-parts.mjs                          # meshes -> catalogue SVGs (face-grouped painter shading)
-node scripts/render-showcase.mjs                             # meshes -> front-page stills + turntable animations
+node scripts/render-showcase.mjs                             # meshes -> front-page stills + sorted turntable animations
 ```
 
 The exporter executes the same `PlannedOperation` chains the workbench authors

@@ -26,7 +26,9 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDir, "..");
 const meshDir = join(repoRoot, "docs", "media", "quick-parts", "mesh");
 const outDir = join(repoRoot, "docs", "media", "showcase");
+const animDir = join(repoRoot, "docs", "media", "animations");
 mkdirSync(outDir, { recursive: true });
+mkdirSync(animDir, { recursive: true });
 
 // ── projection + shading (same math as render-quick-parts) ──────────────────
 
@@ -96,6 +98,7 @@ const ASPECTS = [
   { file: "aspect-education", mesh: "flange", ax: 45, el: 35, title: "Learning studio — flange lesson specimen" },
   { file: "aspect-manufacturing", mesh: "stepped-shaft", ax: 25, el: 20, title: "CAM / manufacturing — stepped shaft" },
   { file: "aspect-assembly", mesh: "bearing-block", ax: 50, el: 30, title: "Assemblies — bearing block" },
+  { file: "aspect-interoperability", mesh: "corner-bracket", ax: 38, el: 30, title: "Interoperability — corner bracket (STEP/IGES ↔ STL/OBJ/glTF/DXF/SVG/3MF)" },
 ];
 
 function labelOverlay(size, title, sub) {
@@ -159,11 +162,20 @@ ${sets.join("\n")}
 </svg>`;
 }
 
-const ANIMATED = ["drilled-plate", "spacer-tube", "bearing-block"];
+// Every part turns: six SMIL turntables in docs/media/animations/ (the
+// sorted animations home; an index README lives beside them).
+const ANIMATED = [
+  "drilled-plate",
+  "spacer-tube",
+  "bearing-block",
+  "flange",
+  "stepped-shaft",
+  "corner-bracket",
+];
 for (const id of ANIMATED) {
   const mesh = JSON.parse(readFileSync(join(meshDir, `${id}.json`), "utf8")).mesh;
-  writeFileSync(join(outDir, `turntable-${id}.svg`), turntable(mesh, id));
-  console.log(`wrote turntable-${id}.svg`);
+  writeFileSync(join(animDir, `turntable-${id}.svg`), turntable(mesh, id));
+  console.log(`wrote animations/turntable-${id}.svg`);
 }
 
-console.log("showcase media complete");
+console.log("showcase media complete (stills in showcase/, turntables in animations/)");
