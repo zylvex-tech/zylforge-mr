@@ -1,0 +1,83 @@
+{
+  "dataset": "zylforge-kernel-verified-cad-corpus",
+  "determinism": "every row re-derives from its operation chain; JSONL is byte-reproducible; meshes regenerate deterministically on demand",
+  "families": {
+    "boolean.total-removal": {
+      "measured": 0,
+      "refused": 1
+    },
+    "boolean.two-boxes": {
+      "measured": 3,
+      "refused": 0
+    },
+    "extrude.circle": {
+      "measured": 3,
+      "refused": 0
+    },
+    "extrude.polygon": {
+      "measured": 2,
+      "refused": 0
+    },
+    "extrude.rectangle": {
+      "measured": 3,
+      "refused": 1
+    },
+    "fillet.all-edges": {
+      "measured": 3,
+      "refused": 1
+    },
+    "hole.through-all": {
+      "measured": 1,
+      "refused": 0
+    },
+    "pattern.rect": {
+      "measured": 0,
+      "refused": 2
+    },
+    "primitives.box": {
+      "measured": 12,
+      "refused": 1
+    },
+    "primitives.cone": {
+      "measured": 3,
+      "refused": 0
+    },
+    "primitives.cylinder": {
+      "measured": 4,
+      "refused": 0
+    },
+    "primitives.sphere": {
+      "measured": 3,
+      "refused": 0
+    },
+    "primitives.torus": {
+      "measured": 3,
+      "refused": 0
+    },
+    "revolve.rectangle": {
+      "measured": 1,
+      "refused": 0
+    },
+    "shell.open-top": {
+      "measured": 3,
+      "refused": 0
+    },
+    "split.body": {
+      "measured": 1,
+      "refused": 1
+    },
+    "thread.real-helix": {
+      "measured": 1,
+      "refused": 2
+    }
+  },
+  "generator": "zylforge-kernel 0.1.0 export_training_corpus",
+  "ground_truth": "kernel-measured values cross-checked against closed-form analytics where the formula exists; refusals are kernel-typed errors asserted by code",
+  "kernel": "OCCT 8.0.0 via cadrum 0.8.16 (isolated worker)",
+  "privacy": "100% machine-generated synthetic data; no user data, no third-party IP, no PII",
+  "regenerate": "cargo build -p zylforge-step-parser && cargo run -p zylforge-kernel --example export_training_corpus -- corpus/v1",
+  "row_count": 55,
+  "sha256_jsonl": "sha256:7fc7dedbed1c7d8f69ff0fb4fb8241cd9ac8cb4b35c39d777cc3aa79c6566b0f",
+  "units": "mm",
+  "version": "v1"
+}

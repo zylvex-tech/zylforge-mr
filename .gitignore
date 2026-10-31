@@ -132,3 +132,6 @@ config.toml
 
 # Quick Parts image intermediates (regenerable: cargo run --example export_quick_parts)
 /docs/media/quick-parts/mesh/
+
+# Kernel-verified training corpus is committed; lockfiles are local artifacts
+pnpm-lock.yaml
