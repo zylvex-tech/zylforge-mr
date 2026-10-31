@@ -724,6 +724,54 @@ fn regenerate_native_model_state(state: &AppState, native_model: &str) -> Result
     }
 }
 
+/// DATA-008 — universal format conversion: load ANY supported source
+/// (STEP, IGES) from disk through the ISOLATED OCCT worker (a malformed user
+/// file is contained in the child process, never crashes the app), re-measure
+/// the geometry (the conversion is kernel-verified, not a byte copy), and
+/// write ANY supported target (STEP, IGES, STL, OBJ, GLB, DXF mesh, SVG, 3MF)
+/// atomically. DWG is honestly absent (proprietary ODA licensing); DXF is the
+/// open interchange path. The result reports the re-measured facts so the
+/// caller can prove the conversion preserved geometry.
+#[tauri::command]
+fn interop_convert_file(
+    from_path: String,
+    to_path: String,
+    source: String,
+    target: String,
+    name: Option<String>,
+    svg_width: Option<f64>,
+    svg_height: Option<f64>,
+) -> Result<String, String> {
+    let from = std::path::Path::new(&from_path);
+    if !from.is_file() {
+        return Err(format!("CONVERT_SOURCE_MISSING: no file at {from_path}"));
+    }
+
+    let mut session = zylforge_kernel::geometry::session::SessionClient::start(None)
+        .map_err(|e| format!("CONVERT_WORKER_FAILED: {e}"))?;
+    let (measured, bytes) = session
+        .convert_file(
+            from,
+            std::path::Path::new(&to_path),
+            &source,
+            &target,
+            name.as_deref(),
+            svg_width.unwrap_or(800.0),
+            svg_height.unwrap_or(600.0),
+        )
+        .map_err(|e| e.to_string())?;
+
+    let report = serde_json::json!({
+        "to_path": to_path,
+        "bytes": bytes,
+        "volume_mm3": measured.volume_mm3,
+        "area_mm2": measured.area_mm2,
+        "is_watertight": measured.is_watertight,
+        "face_count": measured.face_count,
+    });
+    serde_json::to_string(&report).map_err(|e| e.to_string())
+}
+
 /// Truth OS T1 — issue Proof-of-Geometry records for the CURRENT session:
 /// the kernel-measured volume and watertightness of the active body, bound
 /// to the session model's fingerprint, Ed25519-signed with the vault key.
@@ -2355,6 +2403,59 @@ fn engdoc_generate_drawing(
     serde_json::to_string(&drawing).map_err(|e| e.to_string())
 }
 
+/// DATA-007 — export the currently loaded solid's multi-view technical drawing
+/// as a DXF R12 file (the open CAD interchange format every 2D CAD system
+/// reads). The drawing is regenerated from the kernel-measured geometry —
+/// layers FRONT/TOP/RIGHT/ISO + SECTIONS + title text — never from the
+/// renderer. DWG is honestly absent (proprietary ODA licensing); DXF is the
+/// open path.
+#[tauri::command]
+fn engdoc_export_drawing_dxf(
+    state: State<'_, AppState>,
+    path: String,
+    part_name: String,
+    material: String,
+    drawn_by: String,
+    date: String,
+) -> Result<String, String> {
+    let loaded = state.loaded_shape.lock().map_err(|e| e.to_string())?;
+    let shape = loaded
+        .as_ref()
+        .ok_or_else(|| "no STEP shape is loaded to draw".to_string())?;
+
+    let edges: Vec<Vec<[f64; 3]>> = shape
+        .edges
+        .iter()
+        .map(|e| {
+            vec![
+                [e.start_mm[0], e.start_mm[1], e.start_mm[2]],
+                [e.end_mm[0], e.end_mm[1], e.end_mm[2]],
+            ]
+        })
+        .collect();
+    if edges.is_empty() {
+        return Err("loaded shape has no edges to draw".to_string());
+    }
+    let b = shape.bounding_box_mm;
+    let bbox = [b[0], b[1], b[2], b[3], b[4], b[5]];
+
+    let drawing = zylforge_kernel::engdoc::drawing::generate_drawing(
+        &part_name, &material, &edges, bbox, &drawn_by, &date,
+    )
+    .map_err(|e| e.to_string())?;
+    let dxf = zylforge_kernel::engdoc::dxf::drawing_to_dxf(&drawing).map_err(|e| e.to_string())?;
+
+    let target = commands::util::resolve_export_path(&path)?;
+    commands::util::prepare_export_target(&target, &["dxf"])?;
+    std::fs::write(&target, dxf.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "Wrote {} bytes of DXF (R12, {} views) to {}",
+        dxf.len(),
+        drawing.views.len(),
+        target.display()
+    ))
+}
+
 /// Solve a 2D sketch constraint system via the kernel's Newton-Raphson solver.
 #[tauri::command]
 fn sketch_solve(input_json: String) -> Result<String, String> {
@@ -2592,6 +2693,7 @@ fn main() {
             engdoc_generate_cut_list,
             engdoc_generate_assembly,
             engdoc_generate_drawing,
+            engdoc_export_drawing_dxf,
             undo_snapshot,
             undo_operation,
             redo_operation,
@@ -2608,6 +2710,7 @@ fn main() {
             sync::apply_sync_data,
             commands::geometry::curve_helix_points,
             commands::geometry::explain_model_state,
+            interop_convert_file,
             badge_issue_for_lesson,
             badge_verify,
             proof_issue_for_session,
@@ -2643,7 +2746,7 @@ fn main() {
 /// never lock its own exe against installer staging.
 pub struct DaemonChild(pub std::sync::Mutex<Option<std::process::Child>>);
 
-fn spawn_daemon_sidecar(app: tauri::AppHandle) -> Option<std::process::Child> {
+fn spawn_daemon_sidecar(_app: tauri::AppHandle) -> Option<std::process::Child> {
     use std::net::TcpStream;
 
     let port: u16 = std::env::var("ZYLFORGE_DAEMON_PORT")

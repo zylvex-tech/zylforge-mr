@@ -74,6 +74,7 @@ pub const CAP_OFFSET: &str = "offset";
 pub const CAP_SEW: &str = "sew";
 pub const CAP_CLEAN: &str = "clean";
 pub const CAP_DRAFT_ANGLE: &str = "draft_angle";
+pub const CAP_CONVERT: &str = "convert";
 
 /// Operations this worker advertises. Keep in sync with `execute_op` in
 /// `session.rs`; an advertised-but-unimplemented op is a protocol bug.
@@ -106,6 +107,7 @@ pub fn supported_capabilities() -> Vec<String> {
         CAP_SEW.to_string(),
         CAP_CLEAN.to_string(),
         CAP_DRAFT_ANGLE.to_string(),
+        CAP_CONVERT.to_string(),
     ]
 }
 
@@ -330,6 +332,38 @@ pub struct SerializeParams {
     pub path: String,
     #[serde(default)]
     pub input_slot: Option<String>,
+}
+
+/// Parameters for the universal format-conversion op (`convert`, DATA-008).
+///
+/// The worker loads `from_path` with the requested reader, re-measures the
+/// geometry, serializes it to `to_path` in the requested writer, and returns
+/// the measured shape data. All OCCT work stays in the child process; the
+/// write is atomic and refuses to overwrite an existing target.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ConvertParams {
+    pub from_path: String,
+    pub to_path: String,
+    /// Reader id: "step" or "iges".
+    pub source: String,
+    /// Writer id: "step", "iges", "stl", "obj", "gltf", "dxf", "svg", or "3mf".
+    pub target: String,
+    /// Name stamped into the exported file's header/title block.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// SVG-only output dimensions in pixels.
+    #[serde(default = "default_svg_width")]
+    pub svg_width: f64,
+    #[serde(default = "default_svg_height")]
+    pub svg_height: f64,
+}
+
+fn default_svg_width() -> f64 {
+    800.0
+}
+
+fn default_svg_height() -> f64 {
+    600.0
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -10,6 +10,7 @@ import { INITIAL_CAMERA } from "./engineering/viewport-math";
 import ModellingPanel from "./engineering/ModellingPanel";
 import QuickParts from "./engineering/QuickParts";
 import ProofPanel from "./engineering/ProofPanel";
+import InteropPanel from "./engineering/InteropPanel";
 import GuidedTour, { WORKBENCH_TOUR_STEPS, WORKBENCH_TOUR_STORAGE_KEY } from "./GuidedTour";
 import RecentProjects from "./RecentProjects";
 import FeatureHistoryPanel from "./engineering/FeatureHistoryPanel";
@@ -2244,6 +2245,15 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
             </summary>
             <div style={{ padding: "4px 0" }}>
               <ProofPanel />
+            </div>
+          </details>
+
+          <details className="modelling-panel-section">
+            <summary className="load-divider" role="separator" style={{ cursor: "pointer" }}>
+              Format Conversion &amp; Drawing DXF
+            </summary>
+            <div style={{ padding: "4px 0" }}>
+              <InteropPanel />
             </div>
           </details>
 

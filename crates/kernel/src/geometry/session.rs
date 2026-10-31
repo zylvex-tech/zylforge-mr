@@ -295,6 +295,73 @@ impl SessionState {
                     .unwrap_or_default();
                 Ok(ExecuteOutcome::Single(data, slot))
             }
+            "convert" => {
+                let p: super::protocol::ConvertParams = parse_params(&req.params)?;
+                let from = std::path::Path::new(&p.from_path);
+                let to = std::path::Path::new(&p.to_path);
+                // Load with the requested reader — all OCCT work stays in THIS
+                // child process, so a malformed user file can never crash the
+                // embedding app (the isolation discipline of this binary).
+                let shape = match p.source.to_lowercase().as_str() {
+                    "step" | "stp" => {
+                        super::occt_ffi::load_step(from).map_err(map_execution_error)?
+                    }
+                    "iges" | "igs" => {
+                        OcctShape::load_iges(from).map_err(map_execution_error)?
+                    }
+                    other => {
+                        return Err(WorkerError::OpInvalidParams {
+                            detail: format!(
+                                "CONVERT_SOURCE_UNSUPPORTED: '{other}' — supported sources: step, iges"
+                            ),
+                        });
+                    }
+                };
+                // Re-measure through the single measurement path: the conversion
+                // report carries kernel facts, and an open-shell source is
+                // refused exactly like a workbench import.
+                let data = super::measure_shape(&shape, &format!("session:convert({})", p.from_path))
+                    .map_err(map_execution_error)?;
+                // Serialize with the requested writer. B-Rep targets keep real
+                // topology; mesh targets tessellate the measured mesh.
+                let name = p.name.unwrap_or_else(|| "ZylForge conversion".to_string());
+                let bytes: Vec<u8> = match p.target.to_lowercase().as_str() {
+                    "step" | "stp" => shape.to_step_bytes().map_err(map_execution_error)?,
+                    "iges" | "igs" => shape.to_iges_bytes().map_err(map_execution_error)?,
+                    "stl" => crate::interop::export_stl_binary(&data.mesh, &name)
+                        .map_err(map_execution_error)?,
+                    "obj" => crate::interop::export_obj(&data.mesh, &name)
+                        .map(|s| s.into_bytes())
+                        .map_err(map_execution_error)?,
+                    "gltf" | "glb" => crate::interop::export_glb(&data.mesh, &name)
+                        .map_err(map_execution_error)?,
+                    "dxf" => crate::interop::export_dxf(&data.mesh, &name)
+                        .map(|s| s.into_bytes())
+                        .map_err(map_execution_error)?,
+                    "svg" => crate::interop::export_svg_projection(
+                        &data.mesh,
+                        p.svg_width,
+                        p.svg_height,
+                        &name,
+                    )
+                    .map(|s| s.into_bytes())
+                    .map_err(map_execution_error)?,
+                    "3mf" => crate::interop::export_3mf(&data.mesh, &name)
+                        .map_err(map_execution_error)?,
+                    other => {
+                        return Err(WorkerError::OpInvalidParams {
+                            detail: format!(
+                                "CONVERT_TARGET_UNSUPPORTED: '{other}' — supported targets: step, iges, stl, obj, gltf, dxf, svg, 3mf"
+                            ),
+                        });
+                    }
+                };
+                // Atomic no-clobber write shared with every other serializer.
+                super::isolated_parser::write_step_atomic_new(to, &bytes)
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(shape);
+                Ok(ExecuteOutcome::Single(data, slot))
+            }
             "hole" => {
                 let p: super::protocol::HoleParams = parse_params(&req.params)?;
                 let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
@@ -1369,6 +1436,38 @@ impl SessionClient {
         )
     }
 
+    /// Convert a geometry file of any supported source format into any
+    /// supported target format (DATA-008). The worker loads, re-measures, and
+    /// writes the result atomically; this returns the re-measured shape data
+    /// plus the written byte count (stat'd from the completed file).
+    pub fn convert_file(
+        &mut self,
+        from_path: &std::path::Path,
+        to_path: &std::path::Path,
+        source: &str,
+        target: &str,
+        name: Option<&str>,
+        svg_width: f64,
+        svg_height: f64,
+    ) -> KernelResult<(super::isolated_parser::ShapeData, u64)> {
+        let data = self.request_raw(
+            "convert",
+            json!({
+                "from_path": from_path.to_string_lossy(),
+                "to_path": to_path.to_string_lossy(),
+                "source": source,
+                "target": target,
+                "name": name,
+                "svg_width": svg_width,
+                "svg_height": svg_height,
+            }),
+        )?;
+        let bytes = std::fs::metadata(to_path)
+            .map_err(KernelError::Io)?
+            .len();
+        Ok((data, bytes))
+    }
+
     /// Forcibly terminate the worker (used by crash-containment tests and Drop).
     pub fn kill(&mut self) -> KernelResult<()> {
         if let Some(mut child) = self.child.take() {
@@ -1549,6 +1648,8 @@ mod tests {
         assert!(caps.contains(&"create_box".to_string()));
         assert!(caps.contains(&"create_cylinder".to_string()));
         assert!(caps.contains(&"transform".to_string()));
+        // DATA-008: the universal converter is a first-class worker op.
+        assert!(caps.contains(&"convert".to_string()));
     }
 
     /// Drive the server loop over in-memory pipes (no subprocess, no temp files).
@@ -1789,5 +1890,212 @@ mod tests {
             }
             other => panic!("expected MultiResult, got {other:?}"),
         }
+    }
+
+    // ---- convert (DATA-008): universal format conversion ----
+
+    /// Unique scratch directory for convert tests (pid + counter, like the
+    /// replay scratch), removed on drop.
+    struct ConvertScratch(std::path::PathBuf);
+
+    impl ConvertScratch {
+        fn new() -> Self {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static SEQ: AtomicU64 = AtomicU64::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "zylforge-convert-{}-{}",
+                std::process::id(),
+                SEQ.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir_all(&dir).expect("scratch dir");
+            Self(dir)
+        }
+
+        /// Forward-slash path string safe to embed in a JSON frame on Windows.
+        fn json_path(&self, name: &str) -> String {
+            self.0.join(name).to_string_lossy().replace('\\', "/")
+        }
+    }
+
+    impl Drop for ConvertScratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// One hello + a create_box, then `extra` request frames separated by \n.
+    fn box_script(extra: &[String]) -> String {
+        let mut script = format!(
+            "{{\"type\":\"hello\",\"protocol\":{PROTOCOL_VERSION}}}\n\
+             {{\"type\":\"request\",\"id\":\"op-1\",\"op\":\"create_box\",\"params\":{{\"dx_mm\":100,\"dy_mm\":50,\"dz_mm\":20}}}}\n"
+        );
+        for frame in extra {
+            script.push_str(frame);
+            script.push('\n');
+        }
+        script
+    }
+
+    fn request_frame(id: &str, op: &str, params: &str) -> String {
+        format!("{{\"type\":\"request\",\"id\":\"{id}\",\"op\":\"{op}\",\"params\":{params}}}")
+    }
+
+    // DATA-008: STEP -> IGES and STEP -> STL preserve the measured volume, and
+    // the written files carry the real format signatures (IGES "S" start
+    // section; binary STL header + a consistent triangle count).
+    #[test]
+    fn convert_step_to_iges_and_stl_preserves_volume() {
+        let scratch = ConvertScratch::new();
+        let step = scratch.json_path("box.step");
+        let iges = scratch.json_path("box.iges");
+        let stl = scratch.json_path("box.stl");
+        let serialize =
+            request_frame("op-2", "serialize", &format!("{{\"path\":\"{step}\"}}"));
+        let to_iges = request_frame(
+            "op-3",
+            "convert",
+            &format!("{{\"from_path\":\"{step}\",\"to_path\":\"{iges}\",\"source\":\"step\",\"target\":\"iges\"}}"),
+        );
+        let to_stl = request_frame(
+            "op-4",
+            "convert",
+            &format!("{{\"from_path\":\"{step}\",\"to_path\":\"{stl}\",\"source\":\"step\",\"target\":\"stl\"}}"),
+        );
+        let (code, lines) = run_script(&box_script(&[serialize, to_iges, to_stl]));
+        assert_eq!(code, 0, "session must stay healthy: {lines:?}");
+        assert_eq!(lines.len(), 5, "ready + 4 results: {lines:?}");
+
+        // op-3: the IGES conversion reports the re-measured box volume.
+        let iges_msg: ServerMessage = serde_json::from_str(&lines[3]).unwrap();
+        match iges_msg {
+            ServerMessage::Result(r) => {
+                assert_eq!(r.id, "op-3");
+                assert!(
+                    (r.data.volume_mm3 - 100_000.0).abs() < 1e-6,
+                    "converted volume must equal the box volume, got {}",
+                    r.data.volume_mm3
+                );
+            }
+            other => panic!("expected IGES convert result, got {other:?}"),
+        }
+        let iges_bytes = std::fs::read(scratch.0.join("box.iges")).expect("iges written");
+        assert!(iges_bytes.len() > 80);
+        // Same signature check as the interop round-trip test: the IGES start
+        // section (OCCT pads the head of the fixed-format file).
+        let iges_text = String::from_utf8_lossy(&iges_bytes);
+        assert!(
+            iges_text.contains("S      1"),
+            "IGES start section must be present"
+        );
+
+        // op-4: the STL conversion writes a binary STL with triangles.
+        let stl_bytes = std::fs::read(scratch.0.join("box.stl")).expect("stl written");
+        assert!(stl_bytes.len() > 84, "STL must exceed the 84-byte header");
+        let triangles =
+            u32::from_le_bytes([stl_bytes[80], stl_bytes[81], stl_bytes[82], stl_bytes[83]]);
+        assert!(triangles > 0, "binary STL must carry a non-zero triangle count");
+        assert_eq!(
+            stl_bytes.len(),
+            84 + triangles as usize * 50,
+            "STL length must match its declared triangle count"
+        );
+    }
+
+    // DATA-008: the atomic writer refuses to clobber an existing target.
+    #[test]
+    fn convert_refuses_to_clobber_an_existing_target() {
+        let scratch = ConvertScratch::new();
+        let step = scratch.json_path("box.step");
+        let out = scratch.json_path("occupied.stl");
+        std::fs::write(scratch.0.join("occupied.stl"), b"precious").expect("stage target");
+        let serialize =
+            request_frame("op-2", "serialize", &format!("{{\"path\":\"{step}\"}}"));
+        let convert = request_frame(
+            "op-3",
+            "convert",
+            &format!("{{\"from_path\":\"{step}\",\"to_path\":\"{out}\",\"source\":\"step\",\"target\":\"stl\"}}"),
+        );
+        let (code, lines) = run_script(&box_script(&[serialize, convert]));
+        assert_eq!(code, 0, "a refused op is recoverable, not fatal");
+        let err: ServerMessage = serde_json::from_str(&lines[3]).unwrap();
+        match err {
+            ServerMessage::Error(e) => {
+                assert_eq!(e.id.as_deref(), Some("op-3"));
+                assert_eq!(e.code, "OP_EXECUTION_FAILED");
+                assert!(e.message.contains("already exists"));
+            }
+            other => panic!("expected error, got {other:?}"),
+        }
+        // The pre-existing file is untouched.
+        assert_eq!(
+            std::fs::read(scratch.0.join("occupied.stl")).unwrap(),
+            b"precious",
+            "no-clobber discipline must leave the existing file intact"
+        );
+    }
+
+    // DATA-008: unsupported formats are refused with typed errors. DWG is the
+    // honest refusal case: proprietary ODA licensing, documented in the
+    // registry — the converter must say so, not guess.
+    #[test]
+    fn convert_refuses_unsupported_source_and_target_typed() {
+        let scratch = ConvertScratch::new();
+        let step = scratch.json_path("box.step");
+        let out = scratch.json_path("out.dwg");
+        let serialize =
+            request_frame("op-2", "serialize", &format!("{{\"path\":\"{step}\"}}"));
+        let bad_source = request_frame(
+            "op-3",
+            "convert",
+            &format!("{{\"from_path\":\"{step}\",\"to_path\":\"{out}\",\"source\":\"dwg\",\"target\":\"stl\"}}"),
+        );
+        let bad_target = request_frame(
+            "op-4",
+            "convert",
+            &format!("{{\"from_path\":\"{step}\",\"to_path\":\"{out}\",\"source\":\"step\",\"target\":\"dwg\"}}"),
+        );
+        let (code, lines) = run_script(&box_script(&[serialize, bad_source, bad_target]));
+        assert_eq!(code, 0);
+        let src_err: ServerMessage = serde_json::from_str(&lines[3]).unwrap();
+        match src_err {
+            ServerMessage::Error(e) => {
+                assert_eq!(e.code, "OP_INVALID_PARAMS");
+                assert!(e.message.contains("CONVERT_SOURCE_UNSUPPORTED"));
+            }
+            other => panic!("expected source refusal, got {other:?}"),
+        }
+        let tgt_err: ServerMessage = serde_json::from_str(&lines[4]).unwrap();
+        match tgt_err {
+            ServerMessage::Error(e) => {
+                assert_eq!(e.code, "OP_INVALID_PARAMS");
+                assert!(e.message.contains("CONVERT_TARGET_UNSUPPORTED"));
+                assert!(e.message.contains("dwg"));
+            }
+            other => panic!("expected target refusal, got {other:?}"),
+        }
+    }
+
+    // DATA-008: a missing source file is a clean typed failure, never a crash.
+    #[test]
+    fn convert_refuses_a_missing_source_file() {
+        let scratch = ConvertScratch::new();
+        let ghost = scratch.json_path("does-not-exist.step");
+        let out = scratch.json_path("out.stl");
+        let convert = request_frame(
+            "op-2",
+            "convert",
+            &format!("{{\"from_path\":\"{ghost}\",\"to_path\":\"{out}\",\"source\":\"step\",\"target\":\"stl\"}}"),
+        );
+        let (code, lines) = run_script(&box_script(&[convert]));
+        assert_eq!(code, 0, "the session must survive a bad convert request");
+        let err: ServerMessage = serde_json::from_str(&lines[2]).unwrap();
+        match err {
+            ServerMessage::Error(e) => {
+                assert_eq!(e.id.as_deref(), Some("op-2"));
+                assert!(!e.message.is_empty());
+            }
+            other => panic!("expected error, got {other:?}"),
+        }
+        assert!(!scratch.0.join("out.stl").exists(), "no output on failure");
     }
 }

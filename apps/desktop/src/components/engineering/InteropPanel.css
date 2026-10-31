@@ -1,0 +1,102 @@
+/* InteropPanel — DATA-007/DATA-008 conversion + drawing DXF surface. */
+
+.interop-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--zf-surface-panel);
+}
+
+.interop-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.interop-section h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--zf-text-primary, inherit);
+}
+
+.interop-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--zf-text-secondary, inherit);
+  opacity: 0.85;
+}
+
+.interop-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.interop-row input,
+.interop-row select {
+  flex: 1 1 200px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--zf-border-default);
+  border-radius: 8px;
+  background: var(--zf-surface-input, transparent);
+  color: inherit;
+  font-size: 12.5px;
+  font-family: var(--font-mono, monospace);
+}
+
+.interop-row select {
+  flex: 0 1 190px;
+  font-family: inherit;
+}
+
+.interop-detected {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-family: var(--font-mono, monospace);
+  opacity: 0.7;
+}
+
+.interop-detected.ok { color: var(--zf-accent, #00d4c8); opacity: 1; }
+.interop-detected.bad { color: #ff6b6b; opacity: 1; }
+
+.interop-panel button {
+  align-self: flex-start;
+  min-height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--zf-accent, #00d4c8);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--zf-accent, #00d4c8);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.interop-panel button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--zf-accent, #00d4c8) 12%, transparent);
+}
+
+.interop-panel button:disabled { opacity: 0.55; cursor: progress; }
+
+.interop-status {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.interop-status.ok { color: var(--zf-accent, #00d4c8); }
+.interop-status.bad { color: #ff6b6b; }
+
+.interop-status code {
+  font-family: var(--font-mono, monospace);
+  font-size: 10.5px;
+  word-break: break-all;
+}
