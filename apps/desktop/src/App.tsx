@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { HashRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import ApplicationShell from "./components/ApplicationShell";
+import SplashGate from "./components/SplashGate";
 import DesktopBootRedirect from "./components/DesktopBootRedirect";
 import StepViewer from "./components/StepViewer";
 import AdaptiveFirstInteraction from "./components/AdaptiveFirstInteraction";
@@ -113,6 +114,7 @@ function App() {
   // and must never block offline CAD workflows.
   const bootTarget = "/app/engineering/workbench";
   return (
+    <SplashGate>
     <Router>
       {/* Desktop cold-boot guarantee: always land on the live workbench on a
           fresh launch, even if WebView2 restores a stale route hash. No-op in
@@ -289,6 +291,7 @@ function App() {
         </AuthenticationProvider>
       </ThemeProvider>
     </Router>
+    </SplashGate>
   );
 }
 
