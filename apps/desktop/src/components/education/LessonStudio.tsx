@@ -21,6 +21,9 @@ import { useNarration } from "../../domain/learn/useNarration";
 import { useLessonProgress } from "../../domain/learn/lessonProgress";
 import LessonBadge from "./LessonBadge";
 import { ConcentricCircleDemo } from "./ConcentricCircleDemo";
+import { ExtrudeDemo } from "./ExtrudeDemo";
+import { BooleanDemo } from "./BooleanDemo";
+import { RevolveDemo } from "./RevolveDemo";
 
 const PHASE_LABEL: Record<string, string> = {
   READY: "Ready",
@@ -167,6 +170,9 @@ export function LessonStudio({ lesson }: { lesson: Lesson }) {
           <p className="lesson-step-instruction">{step?.instruction}</p>
 
           {step?.demonstration === "concentric-circles" && <ConcentricCircleDemo />}
+          {step?.demonstration === "extrude-basics" && <ExtrudeDemo />}
+          {step?.demonstration === "boolean-cut" && <BooleanDemo />}
+          {step?.demonstration === "revolve-basics" && <RevolveDemo />}
 
           {step?.workbenchHref && (
             <Link className="btn primary lesson-workbench-link" to={step.workbenchHref}>

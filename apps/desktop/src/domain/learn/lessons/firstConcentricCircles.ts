@@ -94,7 +94,7 @@ export const FIRST_LESSON: Lesson = {
       narration:
         "Concentric circles share the same centre point. Watch the centre marker stay fixed, " +
         "while the second circle grows around it.",
-      demonstration: "concentric-pair",
+      demonstration: "concentric-circles",
       hints: [],
     },
     {
