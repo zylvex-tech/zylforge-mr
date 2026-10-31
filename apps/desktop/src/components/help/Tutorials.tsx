@@ -36,6 +36,30 @@ function Tutorials() {
           </ul>
         </section>
         <section className="help-section">
+          <h2>Solid Modelling Deep Dives</h2>
+          <ul className="help-list">
+            <li><Link to="/help/tutorials/threads-and-helical-sweeps">Threads and Helical Sweeps</Link></li>
+            <li><Link to="/help/tutorials/split-body-and-path-pattern">Split Body and Path Pattern</Link></li>
+            <li><Link to="/help/tutorials/quick-parts">Quick Parts</Link></li>
+            <li><Link to="/help/tutorials/sketch-solver-diagnostics">Sketch Solver Diagnostics</Link></li>
+            <li><Link to="/help/tutorials/sketch-editing-undo">Sketch Editing and Undo</Link></li>
+          </ul>
+        </section>
+        <section className="help-section">
+          <h2>Truth OS</h2>
+          <ul className="help-list">
+            <li><Link to="/help/tutorials/proof-of-geometry">Proof of Geometry</Link></li>
+            <li><Link to="/help/tutorials/ai-model-explanation">AI Model Explanation and the Approval Gate</Link></li>
+          </ul>
+        </section>
+        <section className="help-section">
+          <h2>Interoperability</h2>
+          <ul className="help-list">
+            <li><Link to="/help/tutorials/format-conversion">Format Conversion (STEP, IGES, STL, OBJ, glTF, DXF, SVG, 3MF)</Link></li>
+            <li><Link to="/help/tutorials/drawing-dxf-export">Drawing → DXF (2D)</Link></li>
+          </ul>
+        </section>
+        <section className="help-section">
           <h2>Education</h2>
           <ul className="help-list">
             <li><Link to="/help/tutorials/student-start">Student Getting Started</Link></li>

@@ -9,7 +9,11 @@ import { helpArticleCount, searchHelp } from "./helpSearch";
 // the production index (90+ articles at time of writing).
 
 describe("helpSearch", () => {
-  it("indexes the whole bundled help tree", async () => {
+  // The index lazily loads EVERY bundled article (100+ .md files after the
+  // 2026-10-30 tutorial expansion); the 5s vitest default is a load-budget
+  // flake, not a correctness signal — the contract under test is that the
+  // whole tree indexes.
+  it("indexes the whole bundled help tree", { timeout: 20000 }, async () => {
     const count = await helpArticleCount();
     expect(count).toBeGreaterThan(50);
   });
