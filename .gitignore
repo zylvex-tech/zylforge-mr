@@ -135,3 +135,9 @@ config.toml
 
 # Kernel-verified training corpus is committed; lockfiles are local artifacts
 pnpm-lock.yaml
+
+# ZF-MEDIA-001 film production: heavy media stays local, text deliverables commit
+production/ZF-MEDIA-001/03-recordings/
+production/ZF-MEDIA-001/04-film/
+production/ZF-MEDIA-001/tools/fonts/
+production/ZF-MEDIA-001/tools/__pycache__/

@@ -1,0 +1,71 @@
+1
+00:00:12,000 --> 00:00:31,000
+Engineering work shouldn't stop at the idea — but our tools are disconnected.
+
+2
+00:00:31,000 --> 00:00:39,000
+This is ZylForge. AI proposes — the kernel verifies — you approve.
+
+3
+00:00:39,000 --> 00:00:52,000
+The splash reports the kernel connecting. Real OCCT geometry — not a mock.
+
+4
+00:00:52,000 --> 00:01:32,000
+The Engineering Workbench: every number measured by the kernel before it renders.
+
+5
+00:02:00,000 --> 00:02:22,000
+Quick Parts — one click authors a complete parametric part.
+
+6
+00:02:22,000 --> 00:02:34,000
+Flange: built in 1.3 s — kernel-measured volume 53,777.78 mm³, 4 features.
+
+7
+00:02:34,000 --> 00:03:04,000
+The model is its feature history. Views are orthographic and exact.
+
+8
+00:03:40,000 --> 00:04:01,000
+STEP or IGES in — eight formats out.
+
+9
+00:04:01,000 --> 00:04:15,000
+Wrote 13,527 bytes — volume 288,000 mm³, watertight. Re-measured, not copied.
+
+10
+00:04:27,000 --> 00:04:38,000
+A conversion you can prove — never a byte copy.
+
+11
+00:04:49,000 --> 00:05:01,000
+DWG needs ODA licensing — refused honestly. DXF is the open path.
+
+12
+00:05:20,000 --> 00:05:34,000
+Drawing → DXF R12: 4 views, per-view layers, title text.
+
+13
+00:06:22,000 --> 00:06:35,000
+The Learning Studio checks your REAL sketch, live.
+
+14
+00:06:35,000 --> 00:06:53,000
+Demonstrations teach — they never fake your progress.
+
+15
+00:07:29,000 --> 00:07:43,000
+Proof of Geometry: Ed25519-signed records, bound to the model fingerprint.
+
+16
+00:07:43,000 --> 00:07:55,000
+Change one bit — verdict: tampered. Forged numbers are detectable forever.
+
+17
+00:08:05,000 --> 00:08:18,000
+Records prove geometry — not materials, not process certification.
+
+18
+00:09:51,000 --> 00:10:02,000
+Engineered in Nigeria. Built for the world.
