@@ -3,8 +3,7 @@ import { Link } from "react-router-dom";
 import { useExperience } from "../../contexts/ExperienceContext";
 import { LEARNING_MODULES } from "../../domain/learningModules";
 import { ModuleGrid } from "../../components/education/ModuleLibrary";
-import { LessonStudio } from "../../components/education/LessonStudio";
-import { FIRST_LESSON } from "../../domain/learn/lessons/firstConcentricCircles";
+import { LessonPicker } from "../../components/education/LessonPicker";
 import {
   BADGE_LABELS,
   summarizeCompletion,
@@ -75,7 +74,7 @@ function LearningExperience() {
           Guided interactive lessons validated against your real sketch — your work in the Sketch
           workbench is checked live here.
         </p>
-        <LessonStudio lesson={FIRST_LESSON} />
+        <LessonPicker />
       </section>
 
       <section className="screen-section">

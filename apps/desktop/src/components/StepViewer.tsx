@@ -1242,7 +1242,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         opStatus.className = "note op-status-alert";
         opStatus.setAttribute("role", "alert");
         opStatus.textContent =
-          'Type a request first — the grey text is an example, not a value. E.g. "create a 100 x 50 x 20 mm box". This box plans via an AI provider; the Modelling Operations panel above plans offline without one.';
+          'Type a request first — the grey text is an example, not a value. E.g. "create a 100 x 50 x 20 mm box" or "cylinder radius 10 height 30". Planning is deterministic in the kernel — no AI provider needed.';
         opStatus.scrollIntoView({ block: "nearest" });
         return;
       }
@@ -1268,7 +1268,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         opStatus.className = "note op-status-alert";
         opStatus.setAttribute("role", "alert");
         opStatus.scrollIntoView({ block: "nearest" });
-        opStatus.textContent = `No plan produced: ${msg} — check the AI provider status (AI Engineer page).`;
+        opStatus.textContent = `No plan produced: ${msg} — the kernel planner is deterministic: name a primitive and its dimensions (e.g. "cylinder radius 10 height 30").`;
         log("plan_geometry", msg, "warn", ms);
       }
     }

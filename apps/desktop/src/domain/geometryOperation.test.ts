@@ -202,3 +202,84 @@ describe("operationReducer — the approval gate (§12/§14)", () => {
     expect(currentPlan({ status: "buildFailed", plan: PLAN, error: "e" })).toEqual(PLAN);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Wave I-2.2: the deterministic planner also produces cylinders and
+// translations — the frontend contract must accept exactly what the kernel
+// executes (the filming session found cylinder plans rejected as
+// "invalid plan response" because this contract was box-only).
+// ---------------------------------------------------------------------------
+
+function planJsonFor(operation: unknown): string {
+  return JSON.stringify({
+    plan_id: "plan-cyl",
+    operation,
+    summary: "s",
+    provenance: "parsed deterministically",
+    request: "cylinder radius 10 height 30",
+    source_intent_hash: "a".repeat(64),
+    geometry_params_hash: "b".repeat(64),
+    approval_token: {
+      plan_id: "plan-cyl",
+      source_intent_hash: "a".repeat(64),
+      geometry_params_hash: "b".repeat(64),
+      timestamp: 1000,
+      expiration: 1900,
+      signature: "c".repeat(64),
+    },
+  });
+}
+
+describe("parseOperationPlan — cylinder and translate (I-2.2)", () => {
+  it("parses a create_cylinder plan the kernel executes", () => {
+    const plan = parseOperationPlan(
+      planJsonFor({ op: "create_cylinder", r_mm: 10, h_mm: 30 }),
+    );
+    expect(plan.operation).toEqual({ op: "create_cylinder", r_mm: 10, h_mm: 30 });
+    expect(plan.approval_token.plan_id).toBe("plan-cyl");
+  });
+
+  it("parses a translate_active plan (signed components allowed)", () => {
+    const plan = parseOperationPlan(
+      planJsonFor({ op: "translate_active", dx_mm: 0, dy_mm: -12.5, dz_mm: 40 }),
+    );
+    expect(plan.operation).toEqual({
+      op: "translate_active",
+      dx_mm: 0,
+      dy_mm: -12.5,
+      dz_mm: 40,
+    });
+  });
+
+  it("rejects a zero-vector translation (degenerate)", () => {
+    expect(() =>
+      parseOperationPlan(
+        planJsonFor({ op: "translate_active", dx_mm: 0, dy_mm: 0, dz_mm: 0 }),
+      ),
+    ).toThrow("invalid plan response");
+  });
+
+  it("rejects a non-positive cylinder radius or height", () => {
+    for (const bad of [
+      { op: "create_cylinder", r_mm: 0, h_mm: 30 },
+      { op: "create_cylinder", r_mm: 10, h_mm: -30 },
+      { op: "create_cylinder", r_mm: Number.NaN, h_mm: 30 },
+    ]) {
+      expect(() => parseOperationPlan(planJsonFor(bad)), JSON.stringify(bad)).toThrow(
+        "invalid plan response",
+      );
+    }
+  });
+
+  it("filenames follow the operation", () => {
+    expect(
+      operationStepFilename({ op: "create_cylinder", r_mm: 10, h_mm: 30 }),
+    ).toBe("cylinder_r10_h30mm.step");
+    expect(
+      operationStepFilename({ op: "translate_active", dx_mm: 5, dy_mm: 0, dz_mm: -2.5 }),
+    ).toBe("translated_5_0_-2_5mm.step");
+    expect(
+      operationStepFilename({ op: "create_box", dx_mm: 100, dy_mm: 50, dz_mm: 20 }),
+    ).toBe("box_100x50x20mm.step");
+  });
+});

@@ -15,14 +15,14 @@
 //      approving, the concrete operation. The Tauri `invoke` calls live in the
 //      component; this file never touches IPC, the DOM, or the network.
 
-/// The only kernel-executable operation this build supports, matching the Rust
-/// `PlannedOperation` serde tagged enum (`{"op":"create_box","dx_mm":…}`).
-export type PlannedOperation = {
-  op: "create_box";
-  dx_mm: number;
-  dy_mm: number;
-  dz_mm: number;
-};
+/// The kernel-executable operations this build supports, mirroring the Rust
+/// `PlannedOperation` serde tagged enum. The deterministic planner produces
+/// `create_box`, `create_cylinder`, and `translate_active` (the approval UI
+/// renders each; the backend executes all three).
+export type PlannedOperation =
+  | { op: "create_box"; dx_mm: number; dy_mm: number; dz_mm: number }
+  | { op: "create_cylinder"; r_mm: number; h_mm: number }
+  | { op: "translate_active"; dx_mm: number; dy_mm: number; dz_mm: number };
 
 export type ApprovalToken = {
   plan_id: string;
@@ -50,6 +50,40 @@ function isFinitePositive(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/// Per-operation validation mirroring the kernel's own dimension guards: box
+/// and cylinder parameters must be finite and positive; a translation vector
+/// may carry negative components but must be finite and non-degenerate.
+function validateOperation(op: unknown): PlannedOperation {
+  const o = op as Partial<PlannedOperation> & { op?: string };
+  if (!o || typeof o !== "object") throw new Error();
+  if (o.op === "create_box") {
+    if (!isFinitePositive(o.dx_mm) || !isFinitePositive(o.dy_mm) || !isFinitePositive(o.dz_mm)) {
+      throw new Error();
+    }
+    return { op: "create_box", dx_mm: o.dx_mm, dy_mm: o.dy_mm, dz_mm: o.dz_mm };
+  }
+  if (o.op === "create_cylinder") {
+    if (!isFinitePositive(o.r_mm) || !isFinitePositive(o.h_mm)) throw new Error();
+    return { op: "create_cylinder", r_mm: o.r_mm, h_mm: o.h_mm };
+  }
+  if (o.op === "translate_active") {
+    if (
+      !isFiniteNumber(o.dx_mm) ||
+      !isFiniteNumber(o.dy_mm) ||
+      !isFiniteNumber(o.dz_mm) ||
+      Math.hypot(o.dx_mm, o.dy_mm, o.dz_mm) < 1e-9
+    ) {
+      throw new Error();
+    }
+    return { op: "translate_active", dx_mm: o.dx_mm, dy_mm: o.dy_mm, dz_mm: o.dz_mm };
+  }
+  throw new Error();
+}
+
 /// Parse and validate the backend plan JSON. Throws `invalid plan response` on
 /// anything unexpected so a bad payload can never be presented as a real plan
 /// (the dimensions especially must be finite and positive — the same contract
@@ -59,15 +93,9 @@ export function parseOperationPlan(raw: string): OperationPlan {
     const value: unknown = JSON.parse(raw);
     if (!value || typeof value !== "object") throw new Error();
     const item = value as Partial<OperationPlan> & { operation?: unknown };
-    const op = item.operation as Partial<PlannedOperation> | undefined;
+    const operation = validateOperation(item.operation);
     const token = item.approval_token as Partial<ApprovalToken> | undefined;
     if (
-      !op ||
-      typeof op !== "object" ||
-      op.op !== "create_box" ||
-      !isFinitePositive(op.dx_mm) ||
-      !isFinitePositive(op.dy_mm) ||
-      !isFinitePositive(op.dz_mm) ||
       typeof item.summary !== "string" ||
       typeof item.provenance !== "string" ||
       typeof item.request !== "string" ||
@@ -96,7 +124,7 @@ export function parseOperationPlan(raw: string): OperationPlan {
     }
     return {
       plan_id: item.plan_id,
-      operation: { op: "create_box", dx_mm: op.dx_mm, dy_mm: op.dy_mm, dz_mm: op.dz_mm },
+      operation,
       summary: item.summary,
       provenance: item.provenance,
       request: item.request,
@@ -117,11 +145,19 @@ export function parseOperationPlan(raw: string): OperationPlan {
 }
 
 /// A deterministic, safe download filename for an exported operation, e.g.
-/// `box_100x50x20mm.step`. Non-integer millimetres keep one decimal, sanitized
-/// so the value never introduces a path separator or unusual character.
+/// `box_100x50x20mm.step` or `cylinder_r50_h200mm.step`. Non-integer
+/// millimetres keep one decimal, sanitized so the value never introduces a
+/// path separator or unusual character.
 export function operationStepFilename(op: PlannedOperation): string {
   const n = (v: number): string => (Number.isInteger(v) ? String(v) : v.toFixed(1)).replace(".", "_");
-  return `box_${n(op.dx_mm)}x${n(op.dy_mm)}x${n(op.dz_mm)}mm.step`;
+  switch (op.op) {
+    case "create_box":
+      return `box_${n(op.dx_mm)}x${n(op.dy_mm)}x${n(op.dz_mm)}mm.step`;
+    case "create_cylinder":
+      return `cylinder_r${n(op.r_mm)}_h${n(op.h_mm)}mm.step`;
+    case "translate_active":
+      return `translated_${n(op.dx_mm)}_${n(op.dy_mm)}_${n(op.dz_mm)}mm.step`;
+  }
 }
 
 // ---------------------------------------------------------------------------

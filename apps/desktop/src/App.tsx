@@ -66,6 +66,7 @@ import AssemblyScreen from "./components/engineering/AssemblyScreen";
 import EducationScreen from "./screens/education/EducationScreen";
 import InstitutionScreen from "./screens/education/InstitutionScreen";
 import LearningExperience from "./screens/education/LearningExperience";
+import StudioLessonRoute from "./screens/education/StudioLessonRoute";
 import ModuleLibrary from "./components/education/ModuleLibrary";
 import ModulePlayer from "./components/education/ModulePlayer";
 import { EDUCATION_SCREENS } from "./screens/education/educationScreens";
@@ -235,6 +236,7 @@ function App() {
                           (student, lecturer, courses, labs, engineering education)
                           are generated from the canonical registry. */}
                       <Route path="education" element={<LearningExperience />} />
+                      <Route path="education/lesson/:lessonId" element={<StudioLessonRoute />} />
                       <Route path="education/modules" element={<ModuleLibrary />} />
                       <Route path="education/modules/:moduleId" element={<ModulePlayer />} />
                       <Route path="education/engineering" element={<EducationScreen />} />

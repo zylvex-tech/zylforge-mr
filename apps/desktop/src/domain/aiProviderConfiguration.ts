@@ -30,6 +30,40 @@ export type ProviderCapabilityStatus = AIProviderConfiguration & {
 
 const PROVIDER_TYPES: ProviderType[] = ["ollama", "openai-compatible", "anthropic-compatible"];
 
+/// One-click presets for OpenAI-compatible cloud providers. A preset fills the
+/// Settings form (endpoint + model) — the API key still goes through the
+/// native credential store, never the renderer.
+export type ProviderPreset = {
+  presetId: string;
+  label: string;
+  endpoint: string;
+  model: string;
+  note: string;
+};
+
+export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
+  {
+    presetId: "deepseek",
+    label: "DeepSeek",
+    endpoint: "https://api.deepseek.com",
+    model: "deepseek-chat",
+    note: "Paste your DeepSeek API key after applying the preset (platform.deepseek.com).",
+  },
+  {
+    presetId: "openrouter",
+    label: "OpenRouter",
+    endpoint: "https://openrouter.ai/api/v1",
+    model: "openrouter/auto",
+    note: "OpenRouter routes to many models under one key.",
+  },
+];
+
+export function applyProviderPreset(presetId: string): { endpoint: string; model: string } | null {
+  const preset = PROVIDER_PRESETS.find((p) => p.presetId === presetId);
+  if (!preset) return null;
+  return { endpoint: preset.endpoint, model: preset.model };
+}
+
 export function validateProviderConfiguration(config: AIProviderConfiguration): string[] {
   const errors: string[] = [];
   if (!config.id.trim()) errors.push("Provider ID is required.");

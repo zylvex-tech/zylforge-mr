@@ -6,6 +6,7 @@ import {
   useProviderConfigStore,
   type ProviderConfig,
 } from "../../domain/ai/providerConfig";
+import { PROVIDER_PRESETS, applyProviderPreset } from "../../domain/aiProviderConfiguration";
 import { isTauriRuntime } from "../../domain/ai/runtime";
 import { useChatStore } from "../../domain/ai/chatStore";
 import { AUTO_MODE_LABELS, AUTO_MODE_DESCRIPTIONS, type AutoModeLevel } from "../../domain/ai/autoMode";
@@ -162,10 +163,32 @@ export default function SettingsScreen() {
         </div>
         <div className="section-block-body settings-form">
           <p className="section-block-sub">
-            Configure a local (Ollama) or cloud provider. For DeepSeek or OpenRouter, choose{" "}
-            <strong>OpenAI-compatible</strong> and set the endpoint (e.g. https://openrouter.ai/api/v1).
-            Provider status is read from the native AI registry.
+            Configure a local (Ollama) or cloud provider. For a cloud provider, apply a preset or
+            choose <strong>OpenAI-compatible</strong> and set the endpoint yourself. Provider
+            status is read from the native AI registry.
           </p>
+
+          {selected?.id === "openai-compatible" && (
+            <div className="settings-actions" aria-label="Provider presets">
+              {PROVIDER_PRESETS.map((preset) => (
+                <button
+                  key={preset.presetId}
+                  type="button"
+                  className="btn"
+                  title={`${preset.note} (${preset.endpoint} · ${preset.model})`}
+                  onClick={() => {
+                    const fill = applyProviderPreset(preset.presetId);
+                    if (fill) {
+                      setEndpointDraft(fill.endpoint);
+                      setModelDraft(fill.model);
+                    }
+                  }}
+                >
+                  Use {preset.label} preset
+                </button>
+              ))}
+            </div>
+          )}
 
           {!desktop && (
             <p className="status-pill warn" role="status">provider configuration requires the desktop app — browser preview cannot reach the native registry</p>
