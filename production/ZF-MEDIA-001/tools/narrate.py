@@ -20,9 +20,10 @@ import numpy as np
 FF = r"C:\ffmpeg2\ffmpeg-2025-11-24-git-c732564d2e-full_build\bin\ffmpeg.exe"
 FP = r"C:\ffmpeg2\ffmpeg-2025-11-24-git-c732564d2e-full_build\bin\ffprobe.exe"
 ROOT = r"C:\Projects\zylforge-mr\production\ZF-MEDIA-001"
-VOICE = "en-US-AvaMultilingualNeural"
+VOICE = "en-US-AvaNeural"      # young American female — bright, natural, conversational
+BASE_RATE = "+12%"             # lively pace; the fit loop only ever speeds up from here
 SR = 44100
-LEAD = 0.45      # speech starts this long after the scene opens
+LEAD = 0.35      # speech starts this long after the scene opens
 TAIL = 0.35      # speech must end this long before the scene ends
 DUCK = 0.40      # score gain under speech
 RAMP = 0.30      # duck ramp seconds
@@ -44,7 +45,7 @@ LINES = {
     16: "Every recipe is verified against exact closed-form volumes — nothing ships on looks alone.",
     17: "Now — interoperability.",
     18: "STEP or IGES in. Eight formats out: STEP, IGES, STL, OBJ, glTF, DXF, SVG, or 3MF.",
-    19: "Here's the difference. Thirteen thousand five hundred twenty-seven bytes — and the report reads two hundred eighty-eight thousand cubic millimetres. Exactly one twenty by eighty by thirty. The worker reloaded the geometry and measured it. A conversion you can prove — never a byte copy.",
+    19: "Here's the difference. Thirteen thousand five hundred twenty-seven bytes — and the report reads two hundred eighty-eight thousand cubic millimetres. Exactly one twenty by eighty by thirty. Re-measured by the worker — never a byte copy.",
     20: "Mesh targets agree: six hundred eighty-four bytes, twelve triangles, same measured volume.",
     21: "Why re-measure?",
     22: "Because a converter that copies bytes transfers corruption. ZylForge re-measures — in an isolated worker that a malformed file can never crash.",
@@ -60,12 +61,12 @@ LINES = {
     32: "The Learning Studio checks your real sketch — live. Your work in the workbench is validated as you go.",
     33: "Demonstrations teach — they never fake your progress.",
     34: "The animation is guided. The validation is real.",
-    35: "Structured modules with quizzes and verification exercises — CAD sketching, STEP import, dimensioning, materials, machining, and FEA. Everything local.",
+    35: "Structured modules with quizzes and verification exercises — sketching, STEP import, dimensioning, materials, machining, FEA. Everything local.",
     36: "Nine new deep-dive tutorials ship with this build — from format conversion to Proof of Geometry.",
     37: "Now — trust.",
     38: "Proof of Geometry: the kernel's own measurements, signed with Ed25519, bound to the model fingerprint. Verifiable offline, by anyone holding the public key.",
     39: "Change one bit of a claimed value, and verification fails. Forged numbers are detectable — by anyone, forever.",
-    40: "And the boundaries are stated. Records prove geometry — not materials, not process. And test coverage is not production certification.",
+    40: "And the boundaries are stated. Records prove geometry — not materials, not process. Test coverage is not production certification.",
     41: "ZylForge is built by Zylvex Technologies — RC 9864490. The About page probes the kernel live, and the licenses ship with the source tree.",
     42: "So — the bigger picture.",
     43: "Idea. Design. Sketch and parametrize the intent — the solver reports freedom honestly.",
@@ -114,7 +115,7 @@ async def main():
     for n, text in sorted(LINES.items()):
         sc = scenes[n - 1]
         span = sc["dur"] - LEAD - TAIL
-        rate = "+0%"
+        rate = BASE_RATE
         clip = f"{ROOT}/04-film/build/narr-{n:03d}.mp3"
         wav = f"{ROOT}/04-film/build/narr-{n:03d}.wav"
         import os

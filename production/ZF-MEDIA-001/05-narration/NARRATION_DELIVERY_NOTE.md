@@ -13,13 +13,14 @@
 
 ## Voice
 
-**en-US-AvaMultilingualNeural** (Microsoft Edge neural TTS) — the most
-natural, least robotic female voice available in the set: expressive,
-pleasant, conversational (it is Copilot's voice family). Alternatives one
-variable away in `tools/narrate.py` (`VOICE=`):
-`en-US-JennyNeural` (warm, considerate), `en-GB-SoniaNeural` (British),
-`en-NG-EzinneNeural` (Nigerian English — thematically fitting for
-"Engineered in Nigeria").
+**en-US-AvaNeural** at base rate **+12%** — young American female, bright and
+conversational. (First pass used the multilingual variant at default pace and
+was rejected by the founder as too slow/flat; this pass is livelier, with
+tightened lines. Alternatives one variable away in `tools/narrate.py`
+(`VOICE=`/`BASE_RATE=`): `en-US-EmmaNeural` (cheerful, clear),
+`en-US-JennyNeural` (warm), `en-GB-SoniaNeural` (British),
+`en-NG-EzinneNeural` (Nigerian English). A standalone audition clip is at
+`04-film/build/voice-audition.mp3`.)
 
 ## Sync guarantee
 
