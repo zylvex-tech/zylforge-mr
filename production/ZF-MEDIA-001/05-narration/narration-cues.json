@@ -1,0 +1,428 @@
+{
+ "voice": "en-US-AvaMultilingualNeural",
+ "cues": [
+  {
+   "scene": 2,
+   "start": 12.016,
+   "dur": 10.94,
+   "end": 22.96,
+   "rate": "cached",
+   "fits": true,
+   "text": "Engineering work shouldn't stop at the idea. Yet most of our tools are disconnected \u2014 geometry lives here, verification lives somewhere else, and learning is left to chance."
+  },
+  {
+   "scene": 3,
+   "start": 31.816,
+   "dur": 8.47,
+   "end": 40.288,
+   "rate": "cached",
+   "fits": true,
+   "text": "There is a better way. This is ZylForge \u2014 an engineering operating system where AI proposes, the kernel verifies, and you approve."
+  },
+  {
+   "scene": 4,
+   "start": 49.983,
+   "dur": 2.93,
+   "end": 52.911,
+   "rate": "cached",
+   "fits": true,
+   "text": "From idea, to engineered reality."
+  },
+  {
+   "scene": 5,
+   "start": 63.183,
+   "dur": 8.9,
+   "end": 72.087,
+   "rate": "cached",
+   "fits": true,
+   "text": "Watch the launch. The splash isn't decoration \u2014 it reports the geometry kernel connecting. Real OCCT \u2014 not a mock."
+  },
+  {
+   "scene": 6,
+   "start": 75.683,
+   "dur": 9.53,
+   "end": 85.211,
+   "rate": "cached",
+   "fits": true,
+   "text": "This is the Engineering Workbench. Volume, surface area, watertight topology \u2014 everything on screen was measured by the kernel before it was rendered."
+  },
+  {
+   "scene": 7,
+   "start": 92.183,
+   "dur": 6.31,
+   "end": 98.495,
+   "rate": "cached",
+   "fits": true,
+   "text": "Real geometry from the first minute \u2014 and every number you will see in this film was measured the same way."
+  },
+  {
+   "scene": 8,
+   "start": 110.349,
+   "dur": 1.87,
+   "end": 112.221,
+   "rate": "cached",
+   "fits": true,
+   "text": "Let's build something."
+  },
+  {
+   "scene": 9,
+   "start": 120.249,
+   "dur": 8.47,
+   "end": 128.721,
+   "rate": "cached",
+   "fits": true,
+   "text": "Quick Parts: six parametric recipes. One click authors a complete part through the same approved pipeline you would drive by hand."
+  },
+  {
+   "scene": 10,
+   "start": 141.716,
+   "dur": 13.25,
+   "end": 154.964,
+   "rate": "cached",
+   "fits": true,
+   "text": "A flange \u2014 built in one point three seconds. The kernel measured it: fifty-three thousand, seven hundred seventy-seven point seven eight cubic millimetres. Four features, recorded in the history."
+  },
+  {
+   "scene": 11,
+   "start": 161.516,
+   "dur": 7.32,
+   "end": 168.836,
+   "rate": "cached",
+   "fits": true,
+   "text": "The model is its history. Suppress a feature, edit a dimension, regenerate \u2014 deterministically."
+  },
+  {
+   "scene": 12,
+   "start": 179.683,
+   "dur": 4.37,
+   "end": 184.051,
+   "rate": "cached",
+   "fits": true,
+   "text": "The views are orthographic and exact \u2014 front, top, and right."
+  },
+  {
+   "scene": 15,
+   "start": 224.282,
+   "dur": 5.14,
+   "end": 229.418,
+   "rate": "cached",
+   "fits": true,
+   "text": "Every operation is planned, approved, and re-measured before it touches your model."
+  },
+  {
+   "scene": 16,
+   "start": 244.249,
+   "dur": 6.22,
+   "end": 250.465,
+   "rate": "cached",
+   "fits": true,
+   "text": "Every recipe is verified against exact closed-form volumes \u2014 nothing ships on looks alone."
+  },
+  {
+   "scene": 17,
+   "start": 260.749,
+   "dur": 2.14,
+   "end": 262.885,
+   "rate": "cached",
+   "fits": true,
+   "text": "Now \u2014 interoperability."
+  },
+  {
+   "scene": 18,
+   "start": 270.649,
+   "dur": 12.02,
+   "end": 282.673,
+   "rate": "cached",
+   "fits": true,
+   "text": "STEP or IGES in. Eight formats out: STEP, IGES, STL, OBJ, glTF, DXF, SVG, or 3MF."
+  },
+  {
+   "scene": 19,
+   "start": 293.749,
+   "dur": 18.96,
+   "end": 312.709,
+   "rate": "cached",
+   "fits": true,
+   "text": "Here's the difference. Thirteen thousand five hundred twenty-seven bytes \u2014 and the report reads two hundred eighty-eight thousand cubic millimetres. Exactly one twenty by eighty by thirty. The worker reloaded the geometry and measured it. A conversion you can prove \u2014 never a byte copy."
+  },
+  {
+   "scene": 20,
+   "start": 316.849,
+   "dur": 6.29,
+   "end": 323.137,
+   "rate": "cached",
+   "fits": true,
+   "text": "Mesh targets agree: six hundred eighty-four bytes, twelve triangles, same measured volume."
+  },
+  {
+   "scene": 21,
+   "start": 336.649,
+   "dur": 1.87,
+   "end": 338.521,
+   "rate": "cached",
+   "fits": true,
+   "text": "Why re-measure?"
+  },
+  {
+   "scene": 22,
+   "start": 351.482,
+   "dur": 9.46,
+   "end": 360.938,
+   "rate": "cached",
+   "fits": true,
+   "text": "Because a converter that copies bytes transfers corruption. ZylForge re-measures \u2014 in an isolated worker that a malformed file can never crash."
+  },
+  {
+   "scene": 23,
+   "start": 369.648,
+   "dur": 13.66,
+   "end": 383.304,
+   "rate": "cached",
+   "fits": true,
+   "text": "And honesty where it matters: DWG requires Open Design Alliance licensing. ZylForge doesn't pretend \u2014 it refuses, and hands you DXF \u2014 the open path every 2D CAD system reads."
+  },
+  {
+   "scene": 24,
+   "start": 389.448,
+   "dur": 5.06,
+   "end": 394.512,
+   "rate": "cached",
+   "fits": true,
+   "text": "One discipline for every format: the kernel's facts travel with the file."
+  },
+  {
+   "scene": 25,
+   "start": 410.915,
+   "dur": 1.87,
+   "end": 412.787,
+   "rate": "cached",
+   "fits": true,
+   "text": "Drawings, too."
+  },
+  {
+   "scene": 26,
+   "start": 420.815,
+   "dur": 9.38,
+   "end": 430.199,
+   "rate": "cached",
+   "fits": true,
+   "text": "The loaded solid becomes a four-view DXF in R12 \u2014 layers for each view, title text, coordinates that round-trip to four decimal places."
+  },
+  {
+   "scene": 27,
+   "start": 443.915,
+   "dur": 9.17,
+   "end": 453.083,
+   "rate": "cached",
+   "fits": true,
+   "text": "Front. Top. Right. Iso. Sections. One layer per view \u2014 switch views independently in any 2D CAD."
+  },
+  {
+   "scene": 28,
+   "start": 460.415,
+   "dur": 6.12,
+   "end": 466.535,
+   "rate": "cached",
+   "fits": true,
+   "text": "Nothing is sampled from the screen. The exporter and the drawing render one kernel-measured artifact."
+  },
+  {
+   "scene": 29,
+   "start": 478.582,
+   "dur": 5.42,
+   "end": 484.006,
+   "rate": "cached",
+   "fits": true,
+   "text": "AutoCAD, DraftSight, LibreCAD, QCAD \u2014 it opens everywhere."
+  },
+  {
+   "scene": 30,
+   "start": 493.415,
+   "dur": 1.54,
+   "end": 494.951,
+   "rate": "cached",
+   "fits": true,
+   "text": "Learning is built in."
+  },
+  {
+   "scene": 31,
+   "start": 503.315,
+   "dur": 9.5,
+   "end": 512.819,
+   "rate": "cached",
+   "fits": true,
+   "text": "ZylForge Learn \u2014 education on the real kernel. Learning paths, hands-on modules, and the ZylMind tutor. Everything runs locally."
+  },
+  {
+   "scene": 32,
+   "start": 523.115,
+   "dur": 6.65,
+   "end": 529.763,
+   "rate": "cached",
+   "fits": true,
+   "text": "The Learning Studio checks your real sketch \u2014 live. Your work in the workbench is validated as you go."
+  },
+  {
+   "scene": 33,
+   "start": 544.581,
+   "dur": 3.7,
+   "end": 548.277,
+   "rate": "cached",
+   "fits": true,
+   "text": "Demonstrations teach \u2014 they never fake your progress."
+  },
+  {
+   "scene": 34,
+   "start": 555.381,
+   "dur": 3.58,
+   "end": 558.957,
+   "rate": "cached",
+   "fits": true,
+   "text": "The animation is guided. The validation is real."
+  },
+  {
+   "scene": 35,
+   "start": 571.881,
+   "dur": 10.54,
+   "end": 582.417,
+   "rate": "cached",
+   "fits": true,
+   "text": "Structured modules with quizzes and verification exercises \u2014 CAD sketching, STEP import, dimensioning, materials, machining, and FEA. Everything local."
+  },
+  {
+   "scene": 36,
+   "start": 590.048,
+   "dur": 5.95,
+   "end": 596.0,
+   "rate": "cached",
+   "fits": true,
+   "text": "Nine new deep-dive tutorials ship with this build \u2014 from format conversion to Proof of Geometry."
+  },
+  {
+   "scene": 37,
+   "start": 604.881,
+   "dur": 1.73,
+   "end": 606.609,
+   "rate": "cached",
+   "fits": true,
+   "text": "Now \u2014 trust."
+  },
+  {
+   "scene": 38,
+   "start": 614.781,
+   "dur": 12.34,
+   "end": 627.117,
+   "rate": "cached",
+   "fits": true,
+   "text": "Proof of Geometry: the kernel's own measurements, signed with Ed25519, bound to the model fingerprint. Verifiable offline, by anyone holding the public key."
+  },
+  {
+   "scene": 39,
+   "start": 637.881,
+   "dur": 7.97,
+   "end": 645.849,
+   "rate": "cached",
+   "fits": true,
+   "text": "Change one bit of a claimed value, and verification fails. Forged numbers are detectable \u2014 by anyone, forever."
+  },
+  {
+   "scene": 40,
+   "start": 657.681,
+   "dur": 9.22,
+   "end": 666.897,
+   "rate": "cached",
+   "fits": true,
+   "text": "And the boundaries are stated. Records prove geometry \u2014 not materials, not process. And test coverage is not production certification."
+  },
+  {
+   "scene": 41,
+   "start": 674.181,
+   "dur": 10.78,
+   "end": 684.957,
+   "rate": "cached",
+   "fits": true,
+   "text": "ZylForge is built by Zylvex Technologies \u2014 RC 9864490. The About page probes the kernel live, and the licenses ship with the source tree."
+  },
+  {
+   "scene": 42,
+   "start": 695.647,
+   "dur": 1.97,
+   "end": 697.615,
+   "rate": "cached",
+   "fits": true,
+   "text": "So \u2014 the bigger picture."
+  },
+  {
+   "scene": 43,
+   "start": 705.547,
+   "dur": 7.37,
+   "end": 712.915,
+   "rate": "cached",
+   "fits": true,
+   "text": "Idea. Design. Sketch and parametrize the intent \u2014 the solver reports freedom honestly."
+  },
+  {
+   "scene": 44,
+   "start": 725.347,
+   "dur": 4.85,
+   "end": 730.195,
+   "rate": "cached",
+   "fits": true,
+   "text": "Model. Real features through the approved pipeline \u2014 the model is its history."
+  },
+  {
+   "scene": 45,
+   "start": 745.147,
+   "dur": 5.5,
+   "end": 750.643,
+   "rate": "cached",
+   "fits": true,
+   "text": "Verify. Signed, tamper-evident measurements at the heart of the workflow."
+  },
+  {
+   "scene": 46,
+   "start": 764.947,
+   "dur": 4.63,
+   "end": 769.579,
+   "rate": "cached",
+   "fits": true,
+   "text": "Export. Eight formats \u2014 each conversion kernel-verified."
+  },
+  {
+   "scene": 47,
+   "start": 784.747,
+   "dur": 6.31,
+   "end": 791.059,
+   "rate": "cached",
+   "fits": true,
+   "text": "Fabricate. Drawings for the shop floor, meshes for the printer \u2014 from the same verified geometry."
+  },
+  {
+   "scene": 48,
+   "start": 804.547,
+   "dur": 6.05,
+   "end": 810.595,
+   "rate": "cached",
+   "fits": true,
+   "text": "Where the journey hasn't arrived yet, we say so \u2014 direction, not shipped capability."
+  },
+  {
+   "scene": 50,
+   "start": 830.947,
+   "dur": 4.66,
+   "end": 835.603,
+   "rate": "cached",
+   "fits": true,
+   "text": "ZylForge \u2014 the engineering environment that proves its own geometry."
+  },
+  {
+   "scene": 51,
+   "start": 850.747,
+   "dur": 6.14,
+   "end": 856.891,
+   "rate": "cached",
+   "fits": true,
+   "text": "Engineered in Nigeria. Built for the world. A product by Zylvex Technologies."
+  }
+ ]
+}

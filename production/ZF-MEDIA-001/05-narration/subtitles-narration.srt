@@ -1,0 +1,187 @@
+﻿1
+00:00:12,016 --> 00:00:22,960
+Engineering work shouldn't stop at the idea. Yet most of our tools are disconnected — geometry lives here, verification lives somewhere else, and learning is left to chance.
+
+2
+00:00:31,816 --> 00:00:40,288
+There is a better way. This is ZylForge — an engineering operating system where AI proposes, the kernel verifies, and you approve.
+
+3
+00:00:49,983 --> 00:00:52,911
+From idea, to engineered reality.
+
+4
+00:01:03,183 --> 00:01:12,087
+Watch the launch. The splash isn't decoration — it reports the geometry kernel connecting. Real OCCT — not a mock.
+
+5
+00:01:15,683 --> 00:01:25,211
+This is the Engineering Workbench. Volume, surface area, watertight topology — everything on screen was measured by the kernel before it was rendered.
+
+6
+00:01:32,183 --> 00:01:38,495
+Real geometry from the first minute — and every number you will see in this film was measured the same way.
+
+7
+00:01:50,349 --> 00:01:52,221
+Let's build something.
+
+8
+00:02:00,249 --> 00:02:08,721
+Quick Parts: six parametric recipes. One click authors a complete part through the same approved pipeline you would drive by hand.
+
+9
+00:02:21,716 --> 00:02:33,716
+A flange — built in one point three seconds. The kernel measured it: fifty-three thousand, seven hundred seventy-seven point seven eight cubic millimetres. Four features, recorded in the history.
+
+10
+00:02:41,516 --> 00:02:48,836
+The model is its history. Suppress a feature, edit a dimension, regenerate — deterministically.
+
+11
+00:02:59,683 --> 00:03:04,051
+The views are orthographic and exact — front, top, and right.
+
+12
+00:03:44,282 --> 00:03:49,418
+Every operation is planned, approved, and re-measured before it touches your model.
+
+13
+00:04:04,249 --> 00:04:10,465
+Every recipe is verified against exact closed-form volumes — nothing ships on looks alone.
+
+14
+00:04:20,749 --> 00:04:22,885
+Now — interoperability.
+
+15
+00:04:30,649 --> 00:04:42,649
+STEP or IGES in. Eight formats out: STEP, IGES, STL, OBJ, glTF, DXF, SVG, or 3MF.
+
+16
+00:04:53,749 --> 00:05:05,749
+Here's the difference. Thirteen thousand five hundred twenty-seven bytes — and the report reads two hundred eighty-eight thousand cubic millimetres. Exactly one twenty by eighty by thirty. The worker reloaded the geometry and measured it. A conversion you can prove — never a byte copy.
+
+17
+00:05:16,849 --> 00:05:23,137
+Mesh targets agree: six hundred eighty-four bytes, twelve triangles, same measured volume.
+
+18
+00:05:36,649 --> 00:05:38,521
+Why re-measure?
+
+19
+00:05:51,482 --> 00:06:00,938
+Because a converter that copies bytes transfers corruption. ZylForge re-measures — in an isolated worker that a malformed file can never crash.
+
+20
+00:06:09,648 --> 00:06:21,648
+And honesty where it matters: DWG requires Open Design Alliance licensing. ZylForge doesn't pretend — it refuses, and hands you DXF — the open path every 2D CAD system reads.
+
+21
+00:06:29,448 --> 00:06:34,512
+One discipline for every format: the kernel's facts travel with the file.
+
+22
+00:06:50,915 --> 00:06:52,787
+Drawings, too.
+
+23
+00:07:00,815 --> 00:07:10,199
+The loaded solid becomes a four-view DXF in R12 — layers for each view, title text, coordinates that round-trip to four decimal places.
+
+24
+00:07:23,915 --> 00:07:33,083
+Front. Top. Right. Iso. Sections. One layer per view — switch views independently in any 2D CAD.
+
+25
+00:07:40,415 --> 00:07:46,535
+Nothing is sampled from the screen. The exporter and the drawing render one kernel-measured artifact.
+
+26
+00:07:58,582 --> 00:08:04,006
+AutoCAD, DraftSight, LibreCAD, QCAD — it opens everywhere.
+
+27
+00:08:13,415 --> 00:08:14,951
+Learning is built in.
+
+28
+00:08:23,315 --> 00:08:32,819
+ZylForge Learn — education on the real kernel. Learning paths, hands-on modules, and the ZylMind tutor. Everything runs locally.
+
+29
+00:08:43,115 --> 00:08:49,763
+The Learning Studio checks your real sketch — live. Your work in the workbench is validated as you go.
+
+30
+00:09:04,581 --> 00:09:08,277
+Demonstrations teach — they never fake your progress.
+
+31
+00:09:15,381 --> 00:09:18,957
+The animation is guided. The validation is real.
+
+32
+00:09:31,881 --> 00:09:42,417
+Structured modules with quizzes and verification exercises — CAD sketching, STEP import, dimensioning, materials, machining, and FEA. Everything local.
+
+33
+00:09:50,048 --> 00:09:56,000
+Nine new deep-dive tutorials ship with this build — from format conversion to Proof of Geometry.
+
+34
+00:10:04,881 --> 00:10:06,609
+Now — trust.
+
+35
+00:10:14,781 --> 00:10:26,781
+Proof of Geometry: the kernel's own measurements, signed with Ed25519, bound to the model fingerprint. Verifiable offline, by anyone holding the public key.
+
+36
+00:10:37,881 --> 00:10:45,849
+Change one bit of a claimed value, and verification fails. Forged numbers are detectable — by anyone, forever.
+
+37
+00:10:57,681 --> 00:11:06,897
+And the boundaries are stated. Records prove geometry — not materials, not process. And test coverage is not production certification.
+
+38
+00:11:14,181 --> 00:11:24,957
+ZylForge is built by Zylvex Technologies — RC 9864490. The About page probes the kernel live, and the licenses ship with the source tree.
+
+39
+00:11:35,647 --> 00:11:37,615
+So — the bigger picture.
+
+40
+00:11:45,547 --> 00:11:52,915
+Idea. Design. Sketch and parametrize the intent — the solver reports freedom honestly.
+
+41
+00:12:05,347 --> 00:12:10,195
+Model. Real features through the approved pipeline — the model is its history.
+
+42
+00:12:25,147 --> 00:12:30,643
+Verify. Signed, tamper-evident measurements at the heart of the workflow.
+
+43
+00:12:44,947 --> 00:12:49,579
+Export. Eight formats — each conversion kernel-verified.
+
+44
+00:13:04,747 --> 00:13:11,059
+Fabricate. Drawings for the shop floor, meshes for the printer — from the same verified geometry.
+
+45
+00:13:24,547 --> 00:13:30,595
+Where the journey hasn't arrived yet, we say so — direction, not shipped capability.
+
+46
+00:13:50,947 --> 00:13:55,603
+ZylForge — the engineering environment that proves its own geometry.
+
+47
+00:14:10,747 --> 00:14:16,891
+Engineered in Nigeria. Built for the world. A product by Zylvex Technologies.
