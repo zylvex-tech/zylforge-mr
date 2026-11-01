@@ -1,26 +1,28 @@
-# ZF-MEDIA-001 — Narration Delivery Note (2026-11-01)
+# ZF-MEDIA-001 — Narration Delivery Note (updated 2026-11-01 — V2)
 
 ## What was produced
 
 | File | Description |
 |---|---|
-| `04-film/ZYLFORGE_OFFICIAL_INTRODUCTION_15MIN_NARRATED.mp4` | The 15:00.00 film with the female narration mixed in — **the deliverable** |
+| `04-film/ZYLFORGE_INTRODUCTION_NARRATED_V2_AvaNeural.mp4` | **The deliverable** — 15:00.00 film with the V2 narration. The old `…_NARRATED.mp4` was DELETED so the slow first pass can never be replayed by mistake. |
 | `04-film/narration-track.wav` | Narration + ducked score as a standalone 44.1 kHz stereo track |
-| `05-narration/subtitles-narration.srt` | Subtitles generated from the ACTUAL narration cue timings (47 cues) |
+| `05-narration/subtitles-narration.srt` | Subtitles generated from the ACTUAL V2 cue timings (47 cues) |
 | `05-narration/narration-cues.json` | Every cue: scene number, start, duration, end, text — the sync record |
+| `05-narration/voice-audition-avaneural.mp3` | Audition at +12% (approved by founder) |
+| `05-narration/voice-audition-avaneural-v2.mp3` | Audition at the V2 pace (+16%) — same sentence, for A/B |
 | `04-film/build/narr-*.mp3/.wav` | The 47 individual voice clips (kept for re-edits) |
 | `tools/narrate.py` | Regenerates everything: rate-fits each clip to its scene window |
 
-## Voice
+## Voice (V2 — after founder feedback)
 
-**en-US-AvaNeural** at base rate **+12%** — young American female, bright and
-conversational. (First pass used the multilingual variant at default pace and
-was rejected by the founder as too slow/flat; this pass is livelier, with
-tightened lines. Alternatives one variable away in `tools/narrate.py`
-(`VOICE=`/`BASE_RATE=`): `en-US-EmmaNeural` (cheerful, clear),
-`en-US-JennyNeural` (warm), `en-GB-SoniaNeural` (British),
-`en-NG-EzinneNeural` (Nigerian English). A standalone audition clip is at
-`04-film/build/voice-audition.mp3`.)
+**en-US-AvaNeural** at base rate **+16%** — young American female, bright and
+brisk. History: pass 1 (AvaMultilingual at default pace) was rejected as slow
+and flat; pass 2 (AvaNeural +12%) had the approved voice but both passes
+shipped under the same filename, so the rejected slow mix stayed replayable —
+that filename is now retired and V2 is versioned. If +16% ever feels rushed,
+`BASE_RATE` in `tools/narrate.py` is the single knob. Other voices, same
+knob family: `en-US-EmmaNeural`, `en-US-JennyNeural`, `en-GB-SoniaNeural`,
+`en-NG-EzinneNeural`.
 
 ## Sync guarantee
 

@@ -1,61 +1,61 @@
 ﻿1
-00:00:11,916 --> 00:00:21,492
+00:00:11,916 --> 00:00:21,156
 Engineering work shouldn't stop at the idea. Yet most of our tools are disconnected — geometry lives here, verification lives somewhere else, and learning is left to chance.
 
 2
-00:00:31,716 --> 00:00:39,756
+00:00:31,716 --> 00:00:39,492
 There is a better way. This is ZylForge — an engineering operating system where AI proposes, the kernel verifies, and you approve.
 
 3
-00:00:49,883 --> 00:00:52,355
+00:00:49,883 --> 00:00:52,259
 From idea, to engineered reality.
 
 4
-00:01:03,083 --> 00:01:11,003
+00:01:03,083 --> 00:01:10,739
 Watch the launch. The splash isn't decoration — it reports the geometry kernel connecting. Real OCCT — not a mock.
 
 5
-00:01:15,583 --> 00:01:24,535
+00:01:15,583 --> 00:01:24,223
 This is the Engineering Workbench. Volume, surface area, watertight topology — everything on screen was measured by the kernel before it was rendered.
 
 6
-00:01:32,083 --> 00:01:37,723
+00:01:32,083 --> 00:01:37,531
 Real geometry from the first minute — and every number you will see in this film was measured the same way.
 
 7
-00:01:50,249 --> 00:01:51,713
+00:01:50,249 --> 00:01:52,121
 Let's build something.
 
 8
-00:02:00,149 --> 00:02:07,445
+00:02:00,149 --> 00:02:07,205
 Quick Parts: six parametric recipes. One click authors a complete part through the same approved pipeline you would drive by hand.
 
 9
-00:02:21,616 --> 00:02:33,352
+00:02:21,616 --> 00:02:32,968
 A flange — built in one point three seconds. The kernel measured it: fifty-three thousand, seven hundred seventy-seven point seven eight cubic millimetres. Four features, recorded in the history.
 
 10
-00:02:41,416 --> 00:02:47,464
+00:02:41,416 --> 00:02:47,248
 The model is its history. Suppress a feature, edit a dimension, regenerate — deterministically.
 
 11
-00:02:59,583 --> 00:03:03,519
+00:02:59,583 --> 00:03:03,375
 The views are orthographic and exact — front, top, and right.
 
 12
-00:03:44,182 --> 00:03:49,294
+00:03:44,182 --> 00:03:49,102
 Every operation is planned, approved, and re-measured before it touches your model.
 
 13
-00:04:04,149 --> 00:04:09,789
+00:04:04,149 --> 00:04:09,597
 Every recipe is verified against exact closed-form volumes — nothing ships on looks alone.
 
 14
-00:04:20,649 --> 00:04:22,641
+00:04:20,649 --> 00:04:22,593
 Now — interoperability.
 
 15
-00:04:30,549 --> 00:04:41,037
+00:04:30,549 --> 00:04:40,677
 STEP or IGES in. Eight formats out: STEP, IGES, STL, OBJ, glTF, DXF, SVG, or 3MF.
 
 16
@@ -63,7 +63,7 @@ STEP or IGES in. Eight formats out: STEP, IGES, STL, OBJ, glTF, DXF, SVG, or 3MF
 Here's the difference. Thirteen thousand five hundred twenty-seven bytes — and the report reads two hundred eighty-eight thousand cubic millimetres. Exactly one twenty by eighty by thirty. Re-measured by the worker — never a byte copy.
 
 17
-00:05:16,749 --> 00:05:22,629
+00:05:16,749 --> 00:05:22,413
 Mesh targets agree: six hundred eighty-four bytes, twelve triangles, same measured volume.
 
 18
@@ -71,15 +71,15 @@ Mesh targets agree: six hundred eighty-four bytes, twelve triangles, same measur
 Why re-measure?
 
 19
-00:05:51,382 --> 00:06:00,262
+00:05:51,382 --> 00:05:59,974
 Because a converter that copies bytes transfers corruption. ZylForge re-measures — in an isolated worker that a malformed file can never crash.
 
 20
-00:06:09,548 --> 00:06:21,548
+00:06:09,548 --> 00:06:21,524
 And honesty where it matters: DWG requires Open Design Alliance licensing. ZylForge doesn't pretend — it refuses, and hands you DXF — the open path every 2D CAD system reads.
 
 21
-00:06:29,348 --> 00:06:33,884
+00:06:29,348 --> 00:06:33,740
 One discipline for every format: the kernel's facts travel with the file.
 
 22
@@ -87,47 +87,47 @@ One discipline for every format: the kernel's facts travel with the file.
 Drawings, too.
 
 23
-00:07:00,715 --> 00:07:09,715
+00:07:00,715 --> 00:07:09,427
 The loaded solid becomes a four-view DXF in R12 — layers for each view, title text, coordinates that round-trip to four decimal places.
 
 24
-00:07:23,815 --> 00:07:32,047
+00:07:23,815 --> 00:07:31,783
 Front. Top. Right. Iso. Sections. One layer per view — switch views independently in any 2D CAD.
 
 25
-00:07:40,315 --> 00:07:46,003
+00:07:40,315 --> 00:07:45,811
 Nothing is sampled from the screen. The exporter and the drawing render one kernel-measured artifact.
 
 26
-00:07:58,482 --> 00:08:03,162
+00:07:58,482 --> 00:08:02,994
 AutoCAD, DraftSight, LibreCAD, QCAD — it opens everywhere.
 
 27
-00:08:13,315 --> 00:08:15,187
+00:08:13,315 --> 00:08:14,683
 Learning is built in.
 
 28
-00:08:23,215 --> 00:08:31,687
+00:08:23,215 --> 00:08:31,399
 ZylForge Learn — education on the real kernel. Learning paths, hands-on modules, and the ZylMind tutor. Everything runs locally.
 
 29
-00:08:43,015 --> 00:08:48,511
+00:08:43,015 --> 00:08:48,319
 The Learning Studio checks your real sketch — live. Your work in the workbench is validated as you go.
 
 30
-00:09:04,481 --> 00:09:07,769
+00:09:04,481 --> 00:09:07,649
 Demonstrations teach — they never fake your progress.
 
 31
-00:09:15,281 --> 00:09:18,689
+00:09:15,281 --> 00:09:18,569
 The animation is guided. The validation is real.
 
 32
-00:09:31,781 --> 00:09:41,357
+00:09:31,781 --> 00:09:41,021
 Structured modules with quizzes and verification exercises — sketching, STEP import, dimensioning, materials, machining, FEA. Everything local.
 
 33
-00:09:49,948 --> 00:09:55,588
+00:09:49,948 --> 00:09:55,396
 Nine new deep-dive tutorials ship with this build — from format conversion to Proof of Geometry.
 
 34
@@ -135,19 +135,19 @@ Nine new deep-dive tutorials ship with this build — from format conversion to 
 Now — trust.
 
 35
-00:10:14,681 --> 00:10:25,193
+00:10:14,681 --> 00:10:24,833
 Proof of Geometry: the kernel's own measurements, signed with Ed25519, bound to the model fingerprint. Verifiable offline, by anyone holding the public key.
 
 36
-00:10:37,781 --> 00:10:44,549
+00:10:37,781 --> 00:10:44,309
 Change one bit of a claimed value, and verification fails. Forged numbers are detectable — by anyone, forever.
 
 37
-00:10:57,581 --> 00:11:05,741
+00:10:57,581 --> 00:11:05,477
 And the boundaries are stated. Records prove geometry — not materials, not process. Test coverage is not production certification.
 
 38
-00:11:14,081 --> 00:11:24,185
+00:11:14,081 --> 00:11:23,849
 ZylForge is built by Zylvex Technologies — RC 9864490. The About page probes the kernel live, and the licenses ship with the source tree.
 
 39
@@ -155,33 +155,33 @@ ZylForge is built by Zylvex Technologies — RC 9864490. The About page probes t
 So — the bigger picture.
 
 40
-00:11:45,447 --> 00:11:51,903
+00:11:45,447 --> 00:11:51,687
 Idea. Design. Sketch and parametrize the intent — the solver reports freedom honestly.
 
 41
-00:12:05,247 --> 00:12:10,143
+00:12:05,247 --> 00:12:09,975
 Model. Real features through the approved pipeline — the model is its history.
 
 42
-00:12:25,047 --> 00:12:29,727
+00:12:25,047 --> 00:12:29,583
 Verify. Signed, tamper-evident measurements at the heart of the workflow.
 
 43
-00:12:44,847 --> 00:12:48,999
+00:12:44,847 --> 00:12:48,855
 Export. Eight formats — each conversion kernel-verified.
 
 44
-00:13:04,647 --> 00:13:10,767
+00:13:04,647 --> 00:13:10,551
 Fabricate. Drawings for the shop floor, meshes for the printer — from the same verified geometry.
 
 45
-00:13:24,447 --> 00:13:29,607
+00:13:24,447 --> 00:13:29,439
 Where the journey hasn't arrived yet, we say so — direction, not shipped capability.
 
 46
-00:13:50,847 --> 00:13:54,951
+00:13:50,847 --> 00:13:54,807
 ZylForge — the engineering environment that proves its own geometry.
 
 47
-00:14:10,647 --> 00:14:16,143
+00:14:10,647 --> 00:14:15,975
 Engineered in Nigeria. Built for the world. A product by Zylvex Technologies.
