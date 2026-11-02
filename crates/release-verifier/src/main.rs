@@ -29,6 +29,8 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod passport;
+
 use zylforge_kernel::release::{
     parse_qr_payload, verify_release_certificate, ReleaseCertificate, ReleaseVerdict,
 };
@@ -161,10 +163,45 @@ pub fn verify_from_paths(
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
-    if argv.is_empty() {
-        eprint!("{USAGE}");
-        return ExitCode::from(2);
+
+    // Passport mode: zylforge-verify --passport <file> [--pin <key>]
+    if argv.first().map(String::as_str) == Some("--passport") {
+        let file = argv
+            .get(1)
+            .ok_or_else(|| "--passport needs a .passport.json path".to_string());
+        let file = match file {
+            Ok(f) => PathBuf::from(f),
+            Err(message) => {
+                eprint!("{message}");
+                return ExitCode::from(2);
+            }
+        };
+        let pin = argv
+            .iter()
+            .position(|a| a == "--pin")
+            .and_then(|i| argv.get(i + 1))
+            .map(|s| {
+                if std::path::Path::new(s).is_file() {
+                    std::fs::read_to_string(s)
+                        .map(|c| c.trim().to_string())
+                        .unwrap_or_else(|_| s.clone())
+                } else {
+                    s.clone()
+                }
+            });
+        let parsed = match passport::read_passport(&file) {
+            Ok(p) => p,
+            Err(message) => {
+                eprintln!("{message}");
+                return ExitCode::from(14);
+            }
+        };
+        passport::print_report(&parsed);
+        let verdict = passport::verify_passport(&parsed, pin.as_deref());
+        println!("verdict: {}", verdict.as_str());
+        return ExitCode::from(passport::exit_code(verdict));
     }
+
     let args = match parse_args(&argv) {
         Ok(args) => args,
         Err(message) => {

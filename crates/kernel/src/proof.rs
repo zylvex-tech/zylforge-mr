@@ -53,6 +53,8 @@ pub enum ProofClaimKind {
     VolumeExactMm3,
     /// The subject body closed a shell with zero boundary/non-manifold edges.
     Watertight,
+    /// The kernel-measured surface area of the subject body, in mm².
+    AreaMm2,
     /// The kernel-counted face count of the subject body.
     FaceCount,
     /// The kernel-counted edge count of the subject body.
@@ -66,6 +68,7 @@ impl ProofClaimKind {
         match self {
             ProofClaimKind::VolumeExactMm3 => "mm3",
             ProofClaimKind::Watertight => "boolean",
+            ProofClaimKind::AreaMm2 => "mm2",
             ProofClaimKind::FaceCount | ProofClaimKind::EdgeCount => "count",
             ProofClaimKind::DofStatus => "status_code",
         }

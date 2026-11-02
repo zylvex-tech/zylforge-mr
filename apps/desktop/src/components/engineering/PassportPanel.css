@@ -1,0 +1,111 @@
+/* PassportPanel — Truth OS T3 surface. */
+
+.passport-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--zf-border-default);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--zf-surface-panel);
+}
+
+.passport-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.passport-section h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--zf-text-primary, inherit);
+}
+
+.passport-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--zf-text-secondary, inherit);
+  opacity: 0.85;
+}
+
+.passport-panel button {
+  align-self: flex-start;
+  min-height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--zf-accent, #00d4c8);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--zf-accent, #00d4c8);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.passport-panel button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--zf-accent, #00d4c8) 12%, transparent);
+}
+
+.passport-panel button:disabled { opacity: 0.55; cursor: progress; }
+
+.passport-issued {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.passport-claims {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  font-family: var(--font-mono, monospace);
+  color: var(--zf-accent, #00d4c8);
+}
+
+.passport-meta {
+  margin: 0;
+  font-size: 11px;
+  color: var(--zf-text-secondary, inherit);
+  word-break: break-all;
+}
+
+.passport-meta code,
+.passport-status code {
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+}
+
+.passport-verify-input {
+  min-height: 72px;
+  padding: 8px;
+  border: 1px solid var(--zf-border-default);
+  border-radius: 8px;
+  background: var(--zf-surface-input, transparent);
+  color: inherit;
+  font-size: 11px;
+  font-family: var(--font-mono, monospace);
+  resize: vertical;
+}
+
+.passport-panel input[type="text"] {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--zf-border-default);
+  border-radius: 8px;
+  background: var(--zf-surface-input, transparent);
+  color: inherit;
+  font-size: 12px;
+  font-family: var(--font-mono, monospace);
+}
+
+.passport-status {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.passport-status.ok { color: var(--zf-accent, #00d4c8); }
+.passport-status.bad { color: #ff6b6b; }

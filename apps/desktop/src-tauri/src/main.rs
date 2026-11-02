@@ -937,6 +937,118 @@ fn chrono_like_now() -> String {
     format!("{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
 }
 
+/// Unique identifier minted at passport issue time (UUID v4).
+fn uuid_v4() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+/// Truth OS T3 — issue a Fabrication Passport for the CURRENT session model:
+/// kernel-measured geometry claims + the provenance chain + the model
+/// fingerprint, under one Ed25519 signature. The passport embeds the issuer
+/// public key so ANYONE can verify the file offline. Nothing here measures —
+/// the claims come from the session shape the kernel measured on load/regen.
+#[tauri::command]
+fn passport_issue_for_session(state: State<'_, AppState>) -> Result<String, String> {
+    let keys = proof_keypair().ok_or_else(|| {
+        "PASSPORT_KEY_UNAVAILABLE: no credential backend is available, so no fabrication          passport can be signed"
+            .to_string()
+    })?;
+    let (shape, fingerprint, feature_id, provenance) = {
+        let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+        let active = doc
+            .active_body()
+            .ok_or("PASSPORT_NO_BODY: the session has no active body to passport")?;
+        let model = state.session_model.lock().map_err(|e| e.to_string())?;
+        let fingerprint = zylforge_kernel::model::model_fingerprint(&model);
+        // The provenance chain: every authored feature that produced this
+        // model, in authored order, as `FeatureKind:feature_id` entries.
+        let provenance: Vec<String> = model
+            .features
+            .iter()
+            .map(|f| format!("{:?}:{}", f.kind, f.id))
+            .collect();
+        (active.shape.clone(), fingerprint, active.feature_id.clone(), provenance)
+    };
+    let subject = match feature_id {
+        Some(id) => zylforge_kernel::proof::ProofSubject::Feature { id },
+        None => zylforge_kernel::proof::ProofSubject::Model,
+    };
+    let claims = vec![
+        zylforge_kernel::proof::ProofClaim {
+            kind: zylforge_kernel::proof::ProofClaimKind::VolumeExactMm3,
+            value: shape.volume_mm3,
+            tolerance: 1e-7,
+        },
+        zylforge_kernel::proof::ProofClaim {
+            kind: zylforge_kernel::proof::ProofClaimKind::AreaMm2,
+            value: shape.area_mm2,
+            tolerance: 1e-6,
+        },
+        zylforge_kernel::proof::ProofClaim {
+            kind: zylforge_kernel::proof::ProofClaimKind::Watertight,
+            value: if shape.is_watertight { 1.0 } else { 0.0 },
+            tolerance: 0.0,
+        },
+        zylforge_kernel::proof::ProofClaim {
+            kind: zylforge_kernel::proof::ProofClaimKind::FaceCount,
+            value: shape.face_count as f64,
+            tolerance: 0.0,
+        },
+        zylforge_kernel::proof::ProofClaim {
+            kind: zylforge_kernel::proof::ProofClaimKind::EdgeCount,
+            value: shape.edge_count as f64,
+            tolerance: 0.0,
+        },
+    ];
+    let passport = zylforge_kernel::fabrication::issue_fabrication_passport(
+        &keys,
+        subject,
+        fingerprint,
+        claims,
+        provenance,
+        None,
+        chrono_like_now(),
+        uuid_v4(),
+    );
+    serde_json::to_string(&passport).map_err(|e| e.to_string())
+}
+
+/// Verify a passport JSON offline against its EMBEDDED issuer key, with an
+/// optional pinned key for "WHO signed this" discipline.
+#[tauri::command]
+fn passport_verify_json(passport: serde_json::Value, pinned_key: Option<String>) -> Result<String, String> {
+    let parsed: zylforge_kernel::fabrication::FabricationPassport =
+        serde_json::from_value(passport)
+            .map_err(|e| format!("PASSPORT_MALFORMED: {e}"))?;
+    let verdict = match pinned_key.as_deref() {
+        Some(key) => zylforge_kernel::fabrication::verify_fabrication_passport_pinned(&parsed, key),
+        None => zylforge_kernel::fabrication::verify_fabrication_passport(&parsed),
+    };
+    Ok(serde_json::json!({
+        "verdict": verdict.as_str(),
+        "passport_id": parsed.passport_id,
+        "model_fingerprint": parsed.model_fingerprint,
+        "issuer_public_key_hex": parsed.issuer_public_key_hex,
+        "provenance_count": parsed.provenance.len(),
+    })
+    .to_string())
+}
+
+/// Issue a passport and write it to disk atomically (no clobber) — the file a
+/// shop floor receives alongside the STEP/DXF.
+#[tauri::command]
+fn passport_issue_to_file(state: State<'_, AppState>, path: String) -> Result<String, String> {
+    let json = passport_issue_for_session(state)?;
+    let target = commands::util::resolve_export_path(&path)?;
+    commands::util::prepare_export_target(&target, &["passport.json"])?;
+    std::fs::write(&target, json.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "Wrote fabrication passport ({} bytes) to {}",
+        json.len(),
+        target.display()
+    ))
+}
+
 /// Truth OS T2 — issue a kernel-witnessed Open Badges 3.0 credential for a
 /// completed lesson. The learner's VALIDATED geometry hash is the evidence —
 /// the solver proved the work, and this credential is Ed25519-signed so any
@@ -2801,6 +2913,9 @@ fn main() {
             commands::geometry::explain_model_state,
             interop_convert_file,
             interop_import_mesh_file,
+            passport_issue_for_session,
+            passport_verify_json,
+            passport_issue_to_file,
             badge_issue_for_lesson,
             badge_verify,
             proof_issue_for_session,

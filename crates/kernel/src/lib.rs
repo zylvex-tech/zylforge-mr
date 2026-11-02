@@ -12,6 +12,7 @@ pub mod digital_twin;
 pub mod eim;
 pub mod engdoc;
 pub mod error;
+pub mod fabrication;
 pub mod fea;
 pub mod gate;
 pub mod geometry;

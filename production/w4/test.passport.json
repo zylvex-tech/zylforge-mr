@@ -1,0 +1,31 @@
+{
+  "passport_version": 1,
+  "passport_id": "5612b516-f1e2-47b4-b7a1-3334ba849830",
+  "issued_at": "2026-11-02T10:00:00Z",
+  "subject": "model",
+  "model_fingerprint": "sample-fingerprint-for-verifier-testing",
+  "geometry_claims": [
+    {
+      "kind": "volume_exact_mm3",
+      "value": 125678.76,
+      "tolerance": 1e-7
+    },
+    {
+      "kind": "watertight",
+      "value": 1.0,
+      "tolerance": 0.0
+    },
+    {
+      "kind": "face_count",
+      "value": 14.0,
+      "tolerance": 0.0
+    }
+  ],
+  "provenance": [
+    "ExtrudeProfile:f-plate",
+    "HoleBody:f-plate-bore-a",
+    "HoleBody:f-plate-bore-b"
+  ],
+  "issuer_public_key_hex": "6c688eaa4c43666c9f512f883065c4b5549953a9f4e4868854f69b6ec180bb8d",
+  "signature": "89a7b96ee4d170d0a4178aaad7a334ef7ab94e80abecfd904fc78c448c0ce22c9b4c1162373b7c73d46cd69e47873664f5812aea428d9573088c7661222ca206"
+}
