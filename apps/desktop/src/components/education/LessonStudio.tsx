@@ -253,7 +253,27 @@ export function LessonStudio({ lesson }: { lesson: Lesson }) {
             </div>
           )}
           {state.phase === "COMPLETED" && (
-            <LessonBadge lessonId={lesson.id} lessonTitle={lesson.title} />
+            <LessonBadge
+              lessonId={lesson.id}
+              lessonTitle={lesson.title}
+              evidence={
+                docSnapshot && docSnapshot.segments.length > 0
+                  ? {
+                      // Geometry-witnessed (T2): the hash binds the CANONICAL
+                      // serialization of the kernel-validated sketch state the
+                      // learner actually produced — sorted by entity id so the
+                      // same document always yields the same badge evidence.
+                      kind: "sketch-geometry",
+                      points: docSnapshot.points.length,
+                      segments: docSnapshot.segments.length,
+                      canonical: JSON.stringify({
+                        points: [...docSnapshot.points].sort((a, b) => a.id.localeCompare(b.id)),
+                        segments: [...docSnapshot.segments].sort((a, b) => a.id.localeCompare(b.id)),
+                      }),
+                    }
+                  : { kind: "lesson-completion" }
+              }
+            />
           )}
           {state.lastReason && state.phase !== "CORRECT" && state.phase !== "COMPLETED" && (
             <div className="lesson-feedback fail" role="alert">

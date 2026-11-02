@@ -10,6 +10,7 @@
 
 pub mod curves;
 pub mod isolated_parser;
+pub mod mesh_import;
 pub mod occt_ffi;
 pub mod protocol;
 pub mod session;
@@ -944,6 +945,58 @@ impl ShapeHandle {
             mesh: data.mesh,
             topology,
             source_file: data.source_file,
+        }
+    }
+
+    /// Build a handle from an imported triangle mesh (DATA-006 / REVERSE-001).
+    ///
+    /// Honesty: mesh intake has NO B-rep — `faces` and `edges` stay empty and
+    /// `face_count`/`edge_count` report the TRIANGLE and directed-edge counts.
+    /// The topology verdict comes from the mesh's own manifold-edge check (the
+    /// same watertightness discipline, computed on triangles instead of OCCT
+    /// topology), so `is_watertight` is kernel-verified for what it claims:
+    /// a closed, consistently wound triangle surface.
+    pub fn from_import_mesh(mesh: mesh_import::ImportMesh, source_file: &str) -> Self {
+        let v = mesh.verify();
+        let mesh_data = MeshData {
+            schema_version: 1,
+            vertices: mesh.vertices.iter().map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect(),
+            normals: Vec::new(),
+            indices: mesh.triangles.iter().flat_map(|t| t.iter().copied()).collect(),
+            face_ids: Vec::new(),
+            edges: Vec::new(),
+            bounds_mm: v.bounds_mm,
+        };
+        let center = [
+            (v.bounds_mm[0] + v.bounds_mm[3]) / 2.0,
+            (v.bounds_mm[1] + v.bounds_mm[4]) / 2.0,
+            (v.bounds_mm[2] + v.bounds_mm[5]) / 2.0,
+        ];
+        Self {
+            volume_mm3: v.volume_mm3,
+            area_mm2: v.area_mm2,
+            center_mm: center,
+            bounding_box_mm: v.bounds_mm,
+            is_valid: v.watertight,
+            is_watertight: v.watertight,
+            face_count: v.triangle_count,
+            edge_count: v.triangle_count * 3,
+            faces: Vec::new(),
+            edges: Vec::new(),
+            mesh: mesh_data,
+            topology: TopologyEvidence {
+                edge_incidence_checked: true,
+                boundary_edge_count: v.boundary_edge_count,
+                non_manifold_edge_count: v.non_manifold_edge_count,
+                invalid_reference_count: 0,
+                closed_shell: v.watertight,
+                orientation_consistency: if v.watertight {
+                    "mesh-triangles-consistently-wound".to_string()
+                } else {
+                    "not_evaluated".to_string()
+                },
+            },
+            source_file: source_file.to_string(),
         }
     }
 }

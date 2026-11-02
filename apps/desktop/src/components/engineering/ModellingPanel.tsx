@@ -187,7 +187,9 @@ function parseWorkPlanes(raw: string): WorkPlaneEntry[] {
   return planes;
 }
 
-export default function ModellingPanel({ invoke, viewportShape }: { invoke: InvokeFn; viewportShape?: ShapeResult | null }) {
+export type ThreadPreviewParams = { radiusMm: number; pitchMm: number; heightMm: number };
+
+export default function ModellingPanel({ invoke, viewportShape, onThreadPreview }: { invoke: InvokeFn; viewportShape?: ShapeResult | null; onThreadPreview?: (params: ThreadPreviewParams | null) => void }) {
   const [kind, setKind] = useState<OperationKind>("extrude_profile");
   const [state, setState] = useState<PlanState>({ phase: "authoring" });
 
@@ -267,6 +269,22 @@ export default function ModellingPanel({ invoke, viewportShape }: { invoke: Invo
   const [threadPitch, setThreadPitch] = useState("2");
   const [threadHeight, setThreadHeight] = useState("20");
   const [threadRidge, setThreadRidge] = useState("0.6");
+
+  // Wave I-2: while the Thread tool is configured, report its parameters so the
+  // workbench can draw the kernel-exact helix preview over the viewport. The
+  // preview shows only COMPLETELY parsed positive values — never a guess.
+  useEffect(() => {
+    if (kind !== "helical_thread" || !onThreadPreview) return;
+    const r = Number.parseFloat(threadRadius);
+    const p = Number.parseFloat(threadPitch);
+    const h = Number.parseFloat(threadHeight);
+    if (Number.isFinite(r) && r > 0 && Number.isFinite(p) && p > 0 && Number.isFinite(h) && h > 0) {
+      onThreadPreview({ radiusMm: r, pitchMm: p, heightMm: h });
+    } else {
+      onThreadPreview(null);
+    }
+    return () => onThreadPreview(null);
+  }, [kind, threadRadius, threadPitch, threadHeight, onThreadPreview]);
   const [webTarget, setWebTarget] = useState("");
   const [webCount, setWebCount] = useState("2");
   const [webThickness, setWebThickness] = useState("5");

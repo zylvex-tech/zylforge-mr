@@ -5,6 +5,8 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { parseShapeResult, type ShapeResult } from "./engineering/geometry-contract";
 import EngineeringViewport, { type ViewportHandle, type ViewportState } from "./engineering/EngineeringViewport";
 import ExtrudeDepthHandle from "./engineering/ExtrudeDepthHandle";
+import HelixPreviewOverlay from "./engineering/HelixPreviewOverlay";
+import type { ThreadPreviewParams } from "./engineering/ModellingPanel";
 import { findExtrudeDepthTarget, type DepthTargetRow, type ExtrudeDepthTarget } from "../domain/depthDrag";
 import { INITIAL_CAMERA } from "./engineering/viewport-math";
 import ModellingPanel from "./engineering/ModellingPanel";
@@ -94,6 +96,8 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const [newProjectRequested, setNewProjectRequested] = useState(false);
+  const [threadPreview, setThreadPreview] = useState<ThreadPreviewParams | null>(null);
+  const onThreadPreview = useRef((params: ThreadPreviewParams | null) => setThreadPreview(params)).current;
   // Publishers outside this component's imperative flows (Quick Parts, the AI
   // bridge) push the current model into the shared slot; adopting it keeps the
   // workbench canvas on the same real geometry. The reference check stops the
@@ -159,6 +163,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
 
     const pathInput = $<HTMLInputElement>("#step-path");
     const loadBtn = $<HTMLButtonElement>("#load-btn");
+    const meshLoadBtn = $<HTMLButtonElement>("#mesh-load-btn");
     const sampleBtn = $<HTMLButtonElement>("#sample-btn");
     const projectPathInput = $<HTMLInputElement>("#project-path");
     const saveProjectBtn = $<HTMLButtonElement>("#save-project-btn");
@@ -386,6 +391,49 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
         setLoadedShape(null);
         saveProjectBtn.disabled = true; saveAsProjectBtn.disabled = true;
         renderDfmEmpty();
+        return false;
+      }
+    }
+
+    // DATA-006/REVERSE-001 — mesh intake: STL/OBJ files render from their own
+    // verified triangles (no B-rep). The report carries the kernel-verified
+    // facts; the shape slot is populated so metrics and export behave.
+    async function loadMesh(path: string): Promise<boolean> {
+      const t0 = performance.now();
+      geometryBadges.replaceChildren();
+      setBadge(geometryBadges, "Parsing mesh…", "warn");
+      try {
+        const raw = await invoke<string>("interop_import_mesh_file", { path });
+        const parsed = JSON.parse(raw) as { shape: unknown; mesh_intake: {
+          triangle_count: number; vertex_count: number; volume_mm3: number;
+          area_mm2: number; watertight: boolean; boundary_edge_count: number;
+          non_manifold_edge_count: number; b_rep: boolean } };
+        const shape = parseShapeResult(JSON.stringify(parsed.shape));
+        lastShape = shape;
+        lastSourcePath = path;
+        setLoadedShape(shape);
+        publishLoadedShape(shape);
+        const intake = parsed.mesh_intake;
+        const ms = performance.now() - t0;
+        renderShape(shape, ms);
+        const verdict = intake.watertight
+          ? "watertight"
+          : `NOT watertight (${intake.boundary_edge_count} boundary edges)`;
+        log("import_mesh", `${shape.source_file} — V=${fmt(intake.volume_mm3)} mm³, ${intake.triangle_count} triangles, ${verdict}`, intake.watertight ? "ok" : "warn", ms);
+        geometryOutput.innerHTML =
+          `<span class="j-key">mesh intake</span> (not B-rep): ${intake.triangle_count} triangles · ` +
+          `${intake.vertex_count} welded vertices · V=${fmt(intake.volume_mm3)} mm³ · ` +
+          `A=${fmt(intake.area_mm2)} mm² · ${verdict}`;
+        opTiming.textContent = `Mesh loaded in ${ms.toFixed(0)} ms`;
+        lastOp.textContent = `Last operation: mesh intake · ${new Date().toLocaleTimeString("en-GB", { hour12: false })}`;
+        return true;
+      } catch (e) {
+        const ms = performance.now() - t0;
+        const msg = String(e);
+        geometryBadges.replaceChildren();
+        setBadge(geometryBadges, "Mesh load failed — see Geometry tab", "err");
+        geometryOutput.innerHTML = `<span class="j-null">${escapeHtml(msg)}</span>`;
+        log("import_mesh", msg, "err", ms);
         return false;
       }
     }
@@ -1494,6 +1542,16 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
       const p = pathInput.value.trim();
       if (p) void loadStep(p);
     }
+    function onMeshLoadClick() {
+      const p = pathInput.value.trim();
+      if (!p) return;
+      if (!/\.(stl|obj)$/i.test(p)) {
+        geometryBadges.replaceChildren();
+        setBadge(geometryBadges, "Mesh intake reads .stl and .obj files", "warn");
+        return;
+      }
+      void loadMesh(p);
+    }
     function onLoadSampleClick() {
       void loadSample();
     }
@@ -1699,6 +1757,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
     }
 
     loadBtn.addEventListener("click", onLoadClick);
+    meshLoadBtn.addEventListener("click", onMeshLoadClick);
     sampleBtn.addEventListener("click", onLoadSampleClick);
     uploadBtn.addEventListener("click", onUploadClick);
     fileInput.addEventListener("change", onFileChange);
@@ -2184,7 +2243,14 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
             initialState={viewportState}
             onStateChange={setViewportState}
             overlay={
-              loadedShape && depthTarget ? (
+              loadedShape && threadPreview ? (
+                <HelixPreviewOverlay
+                  params={threadPreview}
+                  shape={loadedShape}
+                  camera={viewportState?.camera ?? INITIAL_CAMERA}
+                  invoke={invoke}
+                />
+              ) : loadedShape && depthTarget ? (
                 <ExtrudeDepthHandle
                   shape={loadedShape}
                   camera={viewportState?.camera ?? INITIAL_CAMERA}
@@ -2235,7 +2301,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
               Modelling Operations
             </summary>
             <div style={{ padding: "4px 0" }}>
-              <ModellingPanel invoke={invoke} viewportShape={loadedShape} />
+              <ModellingPanel invoke={invoke} viewportShape={loadedShape} onThreadPreview={onThreadPreview} />
             </div>
           </details>
 
@@ -2272,6 +2338,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
               <label className="sr-only" htmlFor="step-path">STEP file path</label>
               <input type="text" id="step-path" spellCheck={false} placeholder="C:/parts/client-part.step" />
               <button id="load-btn" className="btn primary">Load STEP</button>
+              <button id="mesh-load-btn" className="btn" title="Load an STL or OBJ mesh (verified triangles — renders and measures; no B-rep features)">Load STL/OBJ</button>
               <button id="upload-btn" className="btn" title="Choose a STEP file to open (parsed by the real OCCT kernel)">Open file…</button>
               <button id="sample-btn" className="btn" title="Load the bundled sample solid (real OCCT geometry)">Load sample</button>
               <input type="file" id="file-input" accept=".step,.stp" hidden aria-hidden="true" />

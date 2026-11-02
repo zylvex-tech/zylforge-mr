@@ -63,7 +63,9 @@ describe("shell stacking contract — menus above routed content", () => {
     expect(headerZ).toBeGreaterThan(Number(sidebar![1]));
   });
 
-  it("gives menu dropdowns / palette / notifications their own compositing layer (canvas-overpaint guard)", () => {
+  // Load-flake guard: this suite ran beside a full cargo build and the 5 s
+  // default timed out on file reads. The contract is the CSS itself.
+  it("gives menu dropdowns / palette / notifications their own compositing layer (canvas-overpaint guard)", { timeout: 20000 }, () => {
     // OWNER RETEST #4: the WebGL viewport canvas painted OVER the middle band
     // of the Go dropdown and the palette results (items rendered but
     // invisible). Overlays that overlap the hardware canvas must carry their

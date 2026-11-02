@@ -724,6 +724,63 @@ fn regenerate_native_model_state(state: &AppState, native_model: &str) -> Result
     }
 }
 
+/// DATA-006 / REVERSE-001 — mesh intake: load an STL (binary or ASCII) or OBJ
+/// triangle mesh from disk. Honesty: this is MESH intake, not B-rep — the
+/// kernel verifies the triangle surface itself (welded vertices, manifold-edge
+/// watertightness, signed-divergence volume) and the result renders in the
+/// viewport, but there are no B-rep faces to fillet or boolean. The report
+/// carries the verified facts; an open or non-manifold mesh is reported as
+/// such, never silently repaired.
+#[tauri::command]
+fn interop_import_mesh_file(state: State<'_, AppState>, path: String) -> Result<String, String> {
+    let from = std::path::Path::new(&path);
+    if !from.is_file() {
+        return Err(format!("MESH_SOURCE_MISSING: no file at {path}"));
+    }
+    let lower = path.to_lowercase();
+    let bytes = std::fs::read(from).map_err(|e| format!("MESH_READ_FAILED: {e}"))?;
+    let import = if lower.ends_with(".stl") {
+        zylforge_kernel::geometry::mesh_import::ImportMesh::parse_stl(&bytes)
+    } else if lower.ends_with(".obj") {
+        let text = String::from_utf8(bytes)
+            .map_err(|e| format!("MESH_NOT_UTF8: OBJ expected: {e}"))?;
+        zylforge_kernel::geometry::mesh_import::ImportMesh::parse_obj(&text)
+    } else {
+        return Err(
+            "MESH_SOURCE_UNSUPPORTED: mesh intake reads .stl and .obj files".into(),
+        );
+    }
+    .map_err(|e| e.to_string())?;
+    let v = import.verify();
+
+    let handle = zylforge_kernel::geometry::ShapeHandle::from_import_mesh(
+        import,
+        &path,
+    );
+    let serialized = serialize_shape(&handle, handle.volume_mm3)?;
+    {
+        let mut loaded = state.loaded_shape.lock().map_err(|e| e.to_string())?;
+        *loaded = Some(handle);
+    }
+
+    serde_json::to_string(&serde_json::json!({
+        "shape": serde_json::from_str::<serde_json::Value>(&serialized)
+            .map_err(|e| format!("serialize mesh report: {e}"))?,
+        "mesh_intake": {
+            "triangle_count": v.triangle_count,
+            "vertex_count": v.vertex_count,
+            "volume_mm3": v.volume_mm3,
+            "area_mm2": v.area_mm2,
+            "watertight": v.watertight,
+            "boundary_edge_count": v.boundary_edge_count,
+            "non_manifold_edge_count": v.non_manifold_edge_count,
+            "bounds_mm": v.bounds_mm,
+            "b_rep": false,
+        },
+    }))
+    .map_err(|e| e.to_string())
+}
+
 /// DATA-008 — universal format conversion: load ANY supported source
 /// (STEP, IGES) from disk through the ISOLATED OCCT worker (a malformed user
 /// file is contained in the child process, never crashes the app), re-measure
@@ -890,6 +947,7 @@ fn badge_issue_for_lesson(
     lesson_id: String,
     lesson_title: String,
     evidence_sha256: String,
+    evidence_kind: String,
 ) -> Result<String, String> {
     let keys = proof_keypair().ok_or_else(|| {
         "PROOF_KEY_UNAVAILABLE: no credential backend is available".to_string()
@@ -897,6 +955,17 @@ fn badge_issue_for_lesson(
     if lesson_id.trim().is_empty() || evidence_sha256.trim().len() != 64 {
         return Err("BADGE_REQUEST_INVALID: lesson_id and a 64-hex evidence hash are required"
             .to_string());
+    }
+    // The evidence kind is signed INTO the credential (evidence_chain) and
+    // carried on the badge so a verifier knows what was actually witnessed:
+    // "sketch-geometry" = the learner's kernel-validated sketch state, or
+    // "lesson-completion" = the lesson's own completion record (honest —
+    // modelling lessons validate through ADVANCE, not the sketch solver).
+    let evidence_kind = evidence_kind.trim().to_string();
+    if evidence_kind != "sketch-geometry" && evidence_kind != "lesson-completion" {
+        return Err(format!(
+            "BADGE_REQUEST_INVALID: unknown evidence kind {evidence_kind:?}"
+        ));
     }
     let credential = zylforge_kernel::proof::issue_proof_of_geometry(
         &keys,
@@ -907,7 +976,11 @@ fn badge_issue_for_lesson(
             tolerance: 0.0,
         },
         evidence_sha256.clone(),
-        vec![format!("lesson:{lesson_id}"), format!("title:{lesson_title}")],
+        vec![
+            format!("lesson:{lesson_id}"),
+            format!("title:{lesson_title}"),
+            format!("evidence-kind:{evidence_kind}"),
+        ],
         chrono_like_now(),
     )
     .map_err(|_| "BADGE_ISSUE_FAILED".to_string())?;
@@ -922,7 +995,12 @@ fn badge_issue_for_lesson(
             "achievement": { "id": format!("zylforge://lesson/{lesson_id}"), "name": lesson_title },
             "evidence": [{
                 "type": "Evidence",
-                "note": "Kernel-validated geometry: the constraint solve and kernel measurement proved this work",
+                "note": if evidence_kind == "sketch-geometry" {
+                    "Kernel-validated sketch geometry: the constraint solve proved this work"
+                } else {
+                    "Lesson completion record (this lesson validates by step progression, not the sketch solver)"
+                },
+                "kind": evidence_kind,
                 "sha256": evidence_sha256,
             }],
         },
@@ -933,7 +1011,11 @@ fn badge_issue_for_lesson(
             "signature_hex": credential.signature,
             "signed_at": credential.recorded_at,
         },
-        "zylforge": { "pog_version": credential.pog_version, "kind": "lesson-completion" },
+        "zylforge": {
+            "pog_version": credential.pog_version,
+            "kind": "lesson-completion",
+            "evidence_kind": evidence_kind,
+        },
     });
     serde_json::to_string(&badge).map_err(|e| e.to_string())
 }
@@ -981,6 +1063,13 @@ fn badge_verify(badge: serde_json::Value) -> Result<String, String> {
         evidence_chain: vec![
             format!("lesson:{lesson_id}"),
             format!("title:{lesson_title}"),
+            format!(
+                "evidence-kind:{}",
+                badge
+                    .pointer("/zylforge/evidence_kind")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("lesson-completion")
+            ),
         ],
         recorded_at: proof
             .get("signed_at")
@@ -2711,6 +2800,7 @@ fn main() {
             commands::geometry::curve_helix_points,
             commands::geometry::explain_model_state,
             interop_convert_file,
+            interop_import_mesh_file,
             badge_issue_for_lesson,
             badge_verify,
             proof_issue_for_session,
@@ -2965,6 +3055,9 @@ mod tests {
             vec![
                 "lesson:edu-001-concentric-circles".into(),
                 "title:Two Concentric Circles".into(),
+                // T2 (Wave I-2): the evidence kind is SIGNED into the chain —
+                // a verifier rebuilds it from the badge's zylforge.evidence_kind.
+                "evidence-kind:sketch-geometry".into(),
             ],
             "2026-10-27T09:00:00Z".into(),
         )
@@ -2975,8 +3068,9 @@ mod tests {
             "type": ["VerifiableCredential", "OpenBadgeCredential"],
             "credentialSubject": {
                 "achievement": { "id": "zylforge://lesson/edu-001-concentric-circles", "name": "Two Concentric Circles" },
-                "evidence": [{ "sha256": "b".repeat(64) }],
+                "evidence": [{ "kind": "sketch-geometry", "sha256": "b".repeat(64) }],
             },
+            "zylforge": { "evidence_kind": "sketch-geometry" },
             "proof": {
                 "public_key_hex": public_key,
                 "signature_hex": record.signature,
