@@ -66,6 +66,10 @@ export type ModellingOperation =
   | { op: "chamfer_active"; distance_mm: number; edges: EdgeSetValue }
   | { op: "loft_active"; sections: ProfileValue[]; ruled: boolean }
   | { op: "sweep_active"; profile: ProfileValue; spine_points_mm: Point3[] }
+  /** D3 (SURF-002): the sweep counterpart whose spine is a 3D B-spline
+   *  through the points (kernel NotAKnot curve) instead of polyline segments.
+   *  Collinear spines are refused by the kernel — use sweep_active for runs. */
+  | { op: "sweep_spline"; profile: ProfileValue; spine_points_mm: Point3[] }
   | {
       op: "revolve_active";
       profile: ProfileValue;
@@ -314,6 +318,16 @@ export function validateModellingOperation(operation: ModellingOperation): strin
       problems.push(...validateProfile(operation.profile));
       if (operation.spine_points_mm.length < 2) {
         problems.push("A sweep spine needs at least 2 points.");
+      }
+      if (!operation.spine_points_mm.every(isPoint3)) {
+        problems.push("Every spine point needs three finite coordinates.");
+      }
+      break;
+    }
+    case "sweep_spline": {
+      problems.push(...validateProfile(operation.profile));
+      if (operation.spine_points_mm.length < 2) {
+        problems.push("A spline sweep spine needs at least 2 points.");
       }
       if (!operation.spine_points_mm.every(isPoint3)) {
         problems.push("Every spine point needs three finite coordinates.");

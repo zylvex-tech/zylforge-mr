@@ -75,6 +75,7 @@ pub const CAP_SEW: &str = "sew";
 pub const CAP_CLEAN: &str = "clean";
 pub const CAP_DRAFT_ANGLE: &str = "draft_angle";
 pub const CAP_CONVERT: &str = "convert";
+pub const CAP_SWEEP_SPLINE: &str = "sweep_spline";
 
 /// Operations this worker advertises. Keep in sync with `execute_op` in
 /// `session.rs`; an advertised-but-unimplemented op is a protocol bug.
@@ -108,6 +109,7 @@ pub fn supported_capabilities() -> Vec<String> {
         CAP_CLEAN.to_string(),
         CAP_DRAFT_ANGLE.to_string(),
         CAP_CONVERT.to_string(),
+        CAP_SWEEP_SPLINE.to_string(),
     ]
 }
 
@@ -235,6 +237,15 @@ pub struct SweepHelixParams {
 /// the profile is swept from the first point to the last.
 #[derive(Debug, Clone, Deserialize)]
 pub struct SweepParams {
+    pub profile: super::occt_ffi::SketchProfile,
+    pub spine_points_mm: Vec<[f64; 3]>,
+}
+
+/// D3 (SURF-002): sweep a profile along a 3D B-spline spine interpolating
+/// the given points (NotAKnot end conditions). The worker builds the spline
+/// with the kernel's exact curve — no JS re-derivation.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SweepSplineParams {
     pub profile: super::occt_ffi::SketchProfile,
     pub spine_points_mm: Vec<[f64; 3]>,
 }

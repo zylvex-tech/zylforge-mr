@@ -259,10 +259,30 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
                 }
                 i += 1;
             }
-            Ok(ExecutionIntent::Operation(PlannedOperation::SweepActive {
-                profile,
-                spine_points_mm: spine_points,
-            }))
+            // D3 (SURF-002): the spine_kind role distinguishes the B-spline
+            // spine from polyline segments — regeneration rebuilds the spine
+            // kind the user approved, never silently flattening a spline.
+            let spine_spline = feature
+                .parameters
+                .get("spine_kind")
+                .map(|binding| {
+                    crate::model::parameter::resolve_parameter(model, binding)
+                        .map(|v| v == 1.0)
+                        .unwrap_or(false)
+                })
+                .unwrap_or(false);
+            let intent = if spine_spline {
+                PlannedOperation::SweepSpline {
+                    profile,
+                    spine_points_mm: spine_points,
+                }
+            } else {
+                PlannedOperation::SweepActive {
+                    profile,
+                    spine_points_mm: spine_points,
+                }
+            };
+            Ok(ExecutionIntent::Operation(intent))
         }
         FeatureKind::RevolvePath => {
             let profile = resolve_profile_role(&feature.id, &feature.parameters, "profile")?;

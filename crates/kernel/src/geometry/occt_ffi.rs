@@ -912,6 +912,67 @@ impl OcctShape {
         Self::from_verified_solid(solid, "sweep")
     }
 
+    /// D3 (SURF-002 first slice): sweep a profile along a 3D B-spline spine
+    /// interpolating the given points (natural NotAKnot end conditions — the
+    /// OCCT/MATLAB default). The profile rides the spline's frame the same way
+    /// the polyline sweep rides its segments; the result is a real swept
+    /// solid, measured and watertight-checked by the same path.
+    pub fn sweep_profile_spline(
+        profile: &SketchProfile,
+        spine_points_mm: &[[f64; 3]],
+    ) -> KernelResult<Self> {
+        validate_profile(profile)?;
+        if spine_points_mm.len() < 2 {
+            return Err(KernelError::Geometry(
+                "SWEEP_REQUIRES_SPINE: a spline sweep needs at least 2 spine points".into(),
+            ));
+        }
+        let mut pts = Vec::with_capacity(spine_points_mm.len());
+        for (i, p) in spine_points_mm.iter().enumerate() {
+            if p.iter().any(|v| !v.is_finite()) {
+                return Err(KernelError::Geometry(format!(
+                    "SWEEP_SPINE_NOT_FINITE: spline spine point {i} carries a non-finite coordinate"
+                )));
+            }
+            pts.push(DVec3::new(p[0], p[1], p[2]));
+        }
+        // A spline through points that are ALL collinear degenerates the same
+        // way a straight polyline sweep does NOT (OCCT can produce a null
+        // frame on a perfectly straight bspline); refuse it with the same
+        // guidance the polyline sweep gives for degenerate spines.
+        let first = pts[0];
+        let last = pts[pts.len() - 1];
+        let chord = last - first;
+        if chord.length() < 1e-9 {
+            return Err(KernelError::Geometry(
+                "SWEEP_SPINE_DEGENERATE: spline spine start and end coincide".into(),
+            ));
+        }
+        let collinear = pts.iter().all(|p| {
+            let rel = *p - first;
+            let cross = chord.cross(rel);
+            cross.length() < 1e-6 * chord.length().max(1.0)
+        });
+        if collinear {
+            return Err(KernelError::Geometry(
+                "SWEEP_SPINE_COLLINEAR: spline spine points are collinear — use the polyline                  sweep for straight runs"
+                    .into(),
+            ));
+        }
+        let spine_edge =
+            Edge::bspline(&pts, cadrum::BSplineEnd::NotAKnot).map_err(|e| {
+                KernelError::Geometry(format!("SWEEP_SPINE_FAILED: spline spine: {e}"))
+            })?;
+        let profile_edges = profile_edges_of(profile)?;
+        let solid = Solid::sweep(
+            &profile_edges,
+            &[spine_edge],
+            cadrum::ProfileOrient::Up(DVec3::new(0.0, 0.0, 1.0)),
+        )
+        .map_err(|e| KernelError::Geometry(format!("SWEEP_FAILED: OCCT spline sweep failed: {e}")))?;
+        Self::from_verified_solid(solid, "sweep_spline")
+    }
+
     /// Revolve a profile around an axis by a given angle (in radians).
     /// The axis is defined by an origin point and a direction vector.
     pub fn revolve_profile(

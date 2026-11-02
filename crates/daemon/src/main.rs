@@ -65,6 +65,7 @@ const KNOWN_OPERATION_TAGS: [&str; 35] = [
     "chamfer_active",
     "loft_active",
     "sweep_active",
+    "sweep_spline",
     "revolve_active",
     "revolve_cut",
     "hole_active",

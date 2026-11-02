@@ -309,6 +309,73 @@ fn an_operation_round_trips_through_the_parameter_bridge_without_loss() {
 }
 
 #[test]
+fn a_spline_sweep_round_trips_through_the_parameter_bridge_without_loss() {
+    // D3 (SURF-002): the authored feature must remember it was a SPLINE spine —
+    // regeneration rebuilding a polyline instead would silently change the
+    // approved geometry. The hash equality below fails if the spine kind is lost.
+    let operation = PlannedOperation::SweepSpline {
+        profile: ProfileValue::Circle {
+            r_mm: 3.0,
+            normal: [0.0, 0.0, 1.0],
+            center_mm: [0.0, 0.0, 0.0],
+        },
+        spine_points_mm: vec![
+            [0.0, 0.0, 0.0],
+            [20.0, 0.0, 10.0],
+            [40.0, 10.0, 20.0],
+        ],
+    };
+    let parameters = parameters_of_operation(&operation).expect("a spline sweep has parameters");
+    assert_eq!(parameters.kind(), crate::model::FeatureKind::SweepPath);
+
+    let mut model = new_model();
+    author_feature(&mut model, "f-duct", parameters, OriginWitness::AiProposedAccepted).unwrap();
+
+    let plan = crate::model::regenerate::build_plan(&model).expect("must re-plan");
+    match &plan.intents[0].1 {
+        crate::model::ExecutionIntent::Operation(replanned) => {
+            assert!(
+                matches!(replanned, PlannedOperation::SweepSpline { .. }),
+                "regeneration must rebuild a spline spine, got {replanned:?}"
+            );
+            assert_eq!(
+                replanned.geometry_params_hash(),
+                operation.geometry_params_hash(),
+                "the replanned spline sweep must carry the approved points"
+            );
+        }
+        other => panic!("expected an operation intent, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_polyline_sweep_does_not_inherit_the_spline_spine_kind() {
+    // The guard in the other direction: a legacy polyline sweep (no spine_kind
+    // role) must regenerate as SweepActive, never as a spline.
+    let operation = PlannedOperation::SweepActive {
+        profile: ProfileValue::Circle {
+            r_mm: 3.0,
+            normal: [0.0, 0.0, 1.0],
+            center_mm: [0.0, 0.0, 0.0],
+        },
+        spine_points_mm: vec![[0.0, 0.0, 0.0], [0.0, 0.0, 30.0]],
+    };
+    let parameters = parameters_of_operation(&operation).expect("a sweep has parameters");
+    let mut model = new_model();
+    author_feature(&mut model, "f-rod", parameters, OriginWitness::HumanAuthored).unwrap();
+    let plan = crate::model::regenerate::build_plan(&model).expect("must re-plan");
+    match &plan.intents[0].1 {
+        crate::model::ExecutionIntent::Operation(replanned) => {
+            assert!(
+                matches!(replanned, PlannedOperation::SweepActive { .. }),
+                "polyline sweeps must stay polyline, got {replanned:?}"
+            );
+        }
+        other => panic!("expected an operation intent, got {other:?}"),
+    }
+}
+
+#[test]
 fn an_import_operation_yields_no_authored_feature() {
     let import = PlannedOperation::ExtrudeProfile {
         profile: ProfileValue::Polygon {

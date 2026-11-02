@@ -212,6 +212,19 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
+        Op::SweepSpline {
+            profile,
+            spine_points_mm,
+            ..
+        } => {
+            profile.validate().map_err(|e| e.to_string())?;
+            if spine_points_mm.len() < 2 {
+                return Err(
+                    "SWEEP_REQUIRES_SPINE: a spline sweep needs at least 2 spine points".into(),
+                );
+            }
+            Ok(())
+        }
         Op::RevolveActive {
             profile,
             axis_direction,

@@ -241,6 +241,15 @@ impl SessionState {
                 let slot = self.alloc_slot(shape);
                 Ok(ExecuteOutcome::Single(data, slot))
             }
+            "sweep_spline" => {
+                let p: super::protocol::SweepSplineParams = parse_params(&req.params)?;
+                let shape = OcctShape::sweep_profile_spline(&p.profile, &p.spine_points_mm)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&shape, "session:sweep_spline")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(shape);
+                Ok(ExecuteOutcome::Single(data, slot))
+            }
             "revolve" => {
                 let p: super::protocol::RevolveParams = parse_params(&req.params)?;
                 let shape = OcctShape::revolve_profile(
@@ -1468,6 +1477,22 @@ impl SessionClient {
         Ok((data, bytes))
     }
 
+    /// D3 (SURF-002): sweep a profile along a 3D B-spline spine through the
+    /// given points. Returns the measured swept solid.
+    pub fn sweep_spline(
+        &mut self,
+        profile: &super::occt_ffi::SketchProfile,
+        spine_points_mm: &[[f64; 3]],
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "sweep_spline",
+            json!({
+                "profile": profile,
+                "spine_points_mm": spine_points_mm,
+            }),
+        )
+    }
+
     /// Forcibly terminate the worker (used by crash-containment tests and Drop).
     pub fn kill(&mut self) -> KernelResult<()> {
         if let Some(mut child) = self.child.take() {
@@ -1650,6 +1675,8 @@ mod tests {
         assert!(caps.contains(&"transform".to_string()));
         // DATA-008: the universal converter is a first-class worker op.
         assert!(caps.contains(&"convert".to_string()));
+        // D3 SURF-002: spline-spine sweep is a first-class worker op.
+        assert!(caps.contains(&"sweep_spline".to_string()));
     }
 
     /// Drive the server loop over in-memory pipes (no subprocess, no temp files).
@@ -2097,5 +2124,45 @@ mod tests {
             other => panic!("expected error, got {other:?}"),
         }
         assert!(!scratch.0.join("out.stl").exists(), "no output on failure");
+    }
+
+    // D3 (SURF-002): a spline-spine sweep through the worker produces a real,
+    // watertight swept solid; a collinear spline spine is refused with a typed
+    // error pointing at the polyline sweep.
+    #[test]
+    fn sweep_spline_builds_a_watertight_solid_and_refuses_collinear_spines() {
+        let script = format!(
+            "{{\"type\":\"hello\",\"protocol\":{PROTOCOL_VERSION}}}
+             {{\"type\":\"request\",\"id\":\"op-1\",\"op\":\"sweep_spline\",\"params\":{{\"profile\":{{\"profile\":\"circle\",\"r_mm\":3.0,\"normal\":[1.0,0.0,0.0],\"center_mm\":[0.0,0.0,0.0]}},\"spine_points_mm\":[[0.0,0.0,0.0],[30.0,0.0,15.0],[60.0,0.0,0.0]]}}}}
+             {{\"type\":\"request\",\"id\":\"op-2\",\"op\":\"sweep_spline\",\"params\":{{\"profile\":{{\"profile\":\"circle\",\"r_mm\":3.0,\"normal\":[1.0,0.0,0.0],\"center_mm\":[0.0,0.0,0.0]}},\"spine_points_mm\":[[0.0,0.0,0.0],[30.0,0.0,0.0],[60.0,0.0,0.0]]}}}}
+"
+        );
+        let (code, lines) = run_script(&script);
+        assert_eq!(code, 0);
+        assert_eq!(lines.len(), 3, "ready + 2 responses: {lines:?}");
+        let ok: ServerMessage = serde_json::from_str(&lines[1]).unwrap();
+        match ok {
+            ServerMessage::Result(r) => {
+                assert_eq!(r.id, "op-1");
+                assert!(r.data.is_watertight, "spline sweep must be watertight");
+                assert!(
+                    r.data.volume_mm3 > 100.0,
+                    "a r3 tube along the ~68 mm arc must carry real volume, got {}",
+                    r.data.volume_mm3
+                );
+            }
+            other => panic!("expected sweep result, got {other:?}"),
+        }
+        let refused: ServerMessage = serde_json::from_str(&lines[2]).unwrap();
+        match refused {
+            ServerMessage::Error(e) => {
+                assert_eq!(e.id.as_deref(), Some("op-2"));
+                assert!(
+                    e.message.contains("SWEEP_SPINE_COLLINEAR"),
+                    "collinear spine must be refused with guidance, got {e:?}"
+                );
+            }
+            other => panic!("expected refusal, got {other:?}"),
+        }
     }
 }

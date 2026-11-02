@@ -127,6 +127,10 @@ pub enum AuthoredParameters {
     Sweep {
         profile: ProfileValue,
         spine_points_mm: Vec<[f64; 3]>,
+        /// D3 (SURF-002): true = the spine is a 3D B-spline through the points
+        /// (kernel NotAKnot curve), false = polyline segments. Persisted so
+        /// regeneration rebuilds the SAME spine kind the user approved.
+        spine_spline: bool,
     },
     Revolve {
         profile: ProfileValue,
@@ -504,12 +508,16 @@ impl AuthoredParameters {
             AuthoredParameters::Sweep {
                 profile,
                 spine_points_mm,
+                spine_spline,
             } => {
                 let mut params = vec![("profile".into(), ParameterValue::profile(profile))];
                 for (i, point) in spine_points_mm.into_iter().enumerate() {
                     params.push((format!("spine_{i}_x"), lit(point[0])));
                     params.push((format!("spine_{i}_y"), lit(point[1])));
                     params.push((format!("spine_{i}_z"), lit(point[2])));
+                }
+                if spine_spline {
+                    params.push(("spine_kind".into(), lit(1.0)));
                 }
                 params
             }
@@ -906,6 +914,7 @@ impl AuthoredParameters {
             AuthoredParameters::Sweep {
                 profile,
                 spine_points_mm,
+                spine_spline,
             } => {
                 let desc = match profile {
                     ProfileValue::Polygon { points_mm } => {
@@ -919,7 +928,12 @@ impl AuthoredParameters {
                         format!("{}-point spline", control_points_mm.len())
                     }
                 };
-                format!("Sweep {desc} along {}-point path", spine_points_mm.len())
+                let spine = if *spine_spline {
+                    "B-spline path"
+                } else {
+                    "path"
+                };
+                format!("Sweep {desc} along {}-point {spine}", spine_points_mm.len())
             }
             AuthoredParameters::Revolve {
                 profile, angle_rad, ..
@@ -1476,6 +1490,15 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
         } => Some(AuthoredParameters::Sweep {
             profile: profile.clone(),
             spine_points_mm: spine_points_mm.clone(),
+            spine_spline: false,
+        }),
+        PlannedOperation::SweepSpline {
+            profile,
+            spine_points_mm,
+        } => Some(AuthoredParameters::Sweep {
+            profile: profile.clone(),
+            spine_points_mm: spine_points_mm.clone(),
+            spine_spline: true,
         }),
         PlannedOperation::RevolveActive {
             profile,

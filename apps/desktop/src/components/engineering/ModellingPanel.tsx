@@ -61,6 +61,7 @@ export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = 
   { id: "chamfer_active", label: "Chamfer", hint: "Bevel selected edges." },
   { id: "loft_active", label: "Loft", hint: "Blend between two or more cross-section profiles." },
   { id: "sweep_active", label: "Sweep", hint: "Sweep a profile along a spine path." },
+  { id: "sweep_spline", label: "Sweep Spline", hint: "Sweep a profile along a smooth B-spline curve through the spine points." },
   { id: "revolve_active", label: "Revolve", hint: "Revolve a profile around an axis." },
   { id: "revolve_cut", label: "Revolve Cut", hint: "Revolve a profile and subtract it from one named body." },
   // Wave D2 / Vertical B
@@ -610,6 +611,16 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
           spine_points_mm: spinePoints,
         };
       }
+      case "sweep_spline": {
+        const spinePoints = sweepSpine
+          .split(";")
+          .map((p) => p.split(",").map(Number) as [number, number, number]);
+        return {
+          op: "sweep_spline",
+          profile: circleProfile(5),
+          spine_points_mm: spinePoints,
+        };
+      }
       case "create_wedge":
         return {
           op: "create_wedge",
@@ -942,7 +953,7 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
       <div className="governance-block">
         <h3 className="governance-block-title">Operation</h3>
         <div className="modelling-op-row">
-          {OPERATIONS.filter((op) => availableOps === null || availableOps.has(op.id)).map((op) => (
+          {OPERATIONS.filter((op) => availableOps === null || availableOps.has(op.id) || (op.id === "sweep_spline" && availableOps.has("sweep_active"))).map((op) => (
             <button
               key={op.id}
               type="button"
@@ -1240,6 +1251,26 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
           </label>
           <p className="governance-note">
             A sweep pushes a profile along a spine path. Points are in x,y,z format separated by semicolons.
+          </p>
+        </div>
+      )}
+      {kind === "sweep_spline" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Sweep Spline</h3>
+          <label>
+            Spine points (semicolon-separated, comma-separated coords — the kernel
+            interpolates a smooth B-spline through them)
+            <input
+              data-testid="sweep-spline-spine"
+              value={sweepSpine}
+              onChange={(e) => setSweepSpine(e.target.value)}
+            />
+          </label>
+          <p className="governance-note">
+            D3: the spine is a real 3D B-spline curve built by the kernel (NotAKnot
+            end conditions) — not a polyline. Collinear points are refused; use
+            Sweep for straight runs. The result is measured and watertight-checked
+            like every operation.
           </p>
         </div>
       )}

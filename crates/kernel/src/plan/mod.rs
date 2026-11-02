@@ -272,6 +272,15 @@ pub enum PlannedOperation {
         target_feature: String,
         path_points_mm: Vec<[f64; 3]>,
     },
+    /// D3 (SURF-002 first slice): sweep a profile along a 3D B-spline spine
+    /// interpolating the given points (NotAKnot end conditions). The spline is
+    /// the kernel's exact curve — the approval names the same points the
+    /// worker interpolates, and collinear spines are refused (use the
+    /// polyline sweep for straight runs).
+    SweepSpline {
+        profile: crate::model::ProfileValue,
+        spine_points_mm: Vec<[f64; 3]>,
+    },
 }
 
 /// Append a length-prefixed byte field.
@@ -516,6 +525,19 @@ impl PlannedOperation {
                 spine_points_mm,
             } => {
                 bytes.push(9);
+                append_profile(&mut bytes, profile);
+                bytes.extend_from_slice(&(spine_points_mm.len() as u32).to_be_bytes());
+                for point in spine_points_mm {
+                    for axis in point {
+                        append_f64(&mut bytes, *axis);
+                    }
+                }
+            }
+            PlannedOperation::SweepSpline {
+                profile,
+                spine_points_mm,
+            } => {
+                bytes.push(40);
                 append_profile(&mut bytes, profile);
                 bytes.extend_from_slice(&(spine_points_mm.len() as u32).to_be_bytes());
                 for point in spine_points_mm {
@@ -1012,6 +1034,31 @@ impl PlannedOperation {
                     spine_points_mm.len(),
                 )
             }
+            PlannedOperation::SweepSpline {
+                profile,
+                spine_points_mm,
+            } => {
+                let profile_desc = match profile {
+                    crate::model::ProfileValue::Polygon { points_mm } => {
+                        format!("{}-point polygon", points_mm.len())
+                    }
+                    crate::model::ProfileValue::Circle { r_mm, .. } => {
+                        format!("radius {} mm circle", trim(*r_mm))
+                    }
+                    crate::model::ProfileValue::Ellipse { a_mm, b_mm, .. } => {
+                        format!("{}×{} mm ellipse", trim(*a_mm), trim(*b_mm))
+                    }
+                    crate::model::ProfileValue::Spline { control_points_mm, .. } => {
+                        format!("{}-point spline", control_points_mm.len())
+                    }
+                };
+                format!(
+                    "Sweep a {profile_desc} profile along a {}-point B-spline spine. \
+                     The kernel will measure the real result on execution.",
+                    spine_points_mm.len(),
+                )
+            }
+
             PlannedOperation::RevolveActive {
                 profile,
                 axis_origin,
@@ -1828,6 +1875,7 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
         // same holds for a revolve cut against an arbitrary target body.
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
+        | PlannedOperation::SweepSpline { .. }
         | PlannedOperation::RevolveActive { .. }
         | PlannedOperation::RevolveCut { .. }
         // Sweep/loft cuts are body-dependent (target-named) the same way.
@@ -1885,6 +1933,7 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
         PlannedOperation::ChamferActive { .. } => "ChamferActive",
         PlannedOperation::LoftActive { .. } => "LoftActive",
         PlannedOperation::SweepActive { .. } => "SweepActive",
+        PlannedOperation::SweepSpline { .. } => "SweepSpline",
         PlannedOperation::RevolveActive { .. } => "RevolveActive",
         PlannedOperation::RevolveCut { .. } => "RevolveCut",
         PlannedOperation::RibActive { .. } => "RibActive",
@@ -2366,6 +2415,13 @@ fn replay_modelling_operation(
             } => {
                 // Stateless: no existing body participates.
                 session.sweep(&to_session_profile(profile), spine_points_mm)
+            }
+            PlannedOperation::SweepSpline {
+                profile,
+                spine_points_mm,
+            } => {
+                // Stateless: no existing body participates.
+                session.sweep_spline(&to_session_profile(profile), spine_points_mm)
             }
             PlannedOperation::RevolveActive {
                 profile,
@@ -3125,6 +3181,7 @@ pub fn execute_isolated(
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
+        | PlannedOperation::SweepSpline { .. }
         | PlannedOperation::RevolveActive { .. }
         | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }
@@ -3366,6 +3423,7 @@ pub fn execute_with_document(
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
+        | PlannedOperation::SweepSpline { .. }
         | PlannedOperation::RevolveActive { .. }
         | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }
@@ -3485,6 +3543,7 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
+        | PlannedOperation::SweepSpline { .. }
         | PlannedOperation::RevolveActive { .. }
         | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }
@@ -3616,6 +3675,7 @@ pub fn export_step_bytes_to_path(
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
+        | PlannedOperation::SweepSpline { .. }
         | PlannedOperation::RevolveActive { .. }
         | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }
@@ -3696,6 +3756,7 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         | PlannedOperation::ChamferActive { .. }
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
+        | PlannedOperation::SweepSpline { .. }
         | PlannedOperation::RevolveActive { .. }
         | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }
@@ -6331,5 +6392,37 @@ mod tests {
         // through plain feature_id references.
         let body = resolve_named_body(&doc, "f-plate").expect("unique feature id resolves");
         assert_eq!(body.id, "body_1");
+    }
+
+    // ---- D3 (SURF-002): SweepSpline canonical bytes + serde round trip ----
+
+    #[test]
+    fn d3_sweep_spline_canonical_bytes_differ_from_polyline_sweep() {
+        let profile = crate::model::ProfileValue::Circle {
+            r_mm: 3.0,
+            normal: [0.0, 0.0, 1.0],
+            center_mm: [0.0, 0.0, 0.0],
+        };
+        let spine = vec![[0.0, 0.0, 0.0], [20.0, 0.0, 10.0], [40.0, 10.0, 20.0]];
+        let spline = PlannedOperation::SweepSpline {
+            profile: profile.clone(),
+            spine_points_mm: spine.clone(),
+        };
+        let polyline = PlannedOperation::SweepActive {
+            profile,
+            spine_points_mm: spine,
+        };
+        let sb = spline.canonical_bytes();
+        let pb = polyline.canonical_bytes();
+        assert_eq!(&sb[21], &40u8, "SweepSpline discriminant must be 40");
+        assert_eq!(&pb[21], &9u8, "SweepActive discriminant must be 9");
+        assert_ne!(sb, pb, "spline and polyline sweeps must never share bytes");
+        // Deterministic: same op, same bytes.
+        assert_eq!(sb, spline.canonical_bytes());
+        // serde round trip preserves the variant and its points.
+        let json = serde_json::to_string(&spline).unwrap();
+        let back: PlannedOperation = serde_json::from_str(&json).unwrap();
+        assert!(matches!(back, PlannedOperation::SweepSpline { .. }));
+        assert_eq!(back.geometry_params_hash(), spline.geometry_params_hash());
     }
 }

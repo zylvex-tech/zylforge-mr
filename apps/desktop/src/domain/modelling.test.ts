@@ -472,6 +472,7 @@ describe("G2 expansion operations — validation and wire contract", () => {
   const validCases: Array<[string, ModellingOperation]> = [
     ["loft_active", { op: "loft_active", sections: [circleProfile(10), circleProfile(20)], ruled: false }],
     ["sweep_active", { op: "sweep_active", profile: circleProfile(5), spine_points_mm: [[0, 0, 0], [100, 0, 0]] }],
+    ["sweep_spline", { op: "sweep_spline", profile: circleProfile(5), spine_points_mm: [[0, 0, 0], [80, 0, 40], [160, 0, 0]] }],
     ["revolve_active", { op: "revolve_active", profile: circleProfile(5), axis_origin: [0, 0, 0], axis_direction: [0, 0, 1], angle_rad: 6.2832 }],
     ["hole_active", { op: "hole_active", position: [0, 0, 0], direction: [0, 0, 1], radius_mm: 5, depth_mm: 20 }],
     ["shell_active", { op: "shell_active", thickness_mm: 2, open_face_ids: [] }],
@@ -508,6 +509,15 @@ describe("G2 expansion operations — validation and wire contract", () => {
       spine_points_mm: [[0, 0, 0]],
     });
     expect(problems).toContain("A sweep spine needs at least 2 points.");
+  });
+
+  it("refuses a spline sweep whose spine is a single point (by name)", () => {
+    const problems = validateModellingOperation({
+      op: "sweep_spline",
+      profile: circleProfile(5),
+      spine_points_mm: [[0, 0, 0]],
+    });
+    expect(problems).toContain("A spline sweep spine needs at least 2 points.");
   });
 
   it("refuses a revolve with a zero-length axis", () => {
