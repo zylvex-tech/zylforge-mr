@@ -47,7 +47,7 @@ const RATE_WINDOW_SECS: u64 = 1;
 /// for BOTH the operations listing and the plan-endpoint gate — the two lists
 /// previously drifted apart (revolve_cut and the six Wave-D2 ops were missing
 /// from the gate), which would reject a legitimate proposal with a 400.
-const KNOWN_OPERATION_TAGS: [&str; 35] = [
+const KNOWN_OPERATION_TAGS: [&str; 36] = [
     "create_box",
     "create_cylinder",
     "create_sphere",
@@ -808,8 +808,8 @@ mod tests {
         // including revolve_cut and the six Wave-D2 verticals.
         assert_eq!(
             KNOWN_OPERATION_TAGS.len(),
-            35,
-            "KNOWN_OPERATION_TAGS must list exactly 35 operations"
+            36,
+            "KNOWN_OPERATION_TAGS must list exactly 36 operations"
         );
         assert!(
             KNOWN_OPERATION_TAGS.contains(&"revolve_cut"),
