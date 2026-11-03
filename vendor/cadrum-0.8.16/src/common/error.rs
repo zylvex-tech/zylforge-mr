@@ -68,6 +68,7 @@ pub enum Error {
 	/// no draftable faces (must be planar, cylindrical, or conical), invalid
 	/// angle, or the neutral plane does not intersect the target faces.
 	DraftAngleFailed,
+	OffsetFaceFailed,
 
 	/// Lofting (`Solid::loft` / `BRepOffsetAPI_ThruSections`) failed: section
 	/// count too low, section wire ill-formed, or OCCT internal failure.
@@ -136,6 +137,7 @@ impl std::fmt::Display for Error {
 			Error::FilletFailed => write!(f, "Fillet failed"),
 			Error::ChamferFailed => write!(f, "Chamfer failed"),
 			Error::DraftAngleFailed => write!(f, "Draft angle failed"),
+			Error::OffsetFaceFailed => write!(f, "Offset face failed (no planar face on the named plane, or the boolean failed)"),
 			Error::LoftFailed(msg) => write!(f, "Loft failed: {}", msg),
 			Error::SewFailed(msg) => write!(f, "Sew failed: {}", msg),
 			Error::OffsetFailed(msg) => write!(f, "Offset failed: {}", msg),

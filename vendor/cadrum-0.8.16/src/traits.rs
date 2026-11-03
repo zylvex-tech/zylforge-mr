@@ -609,6 +609,17 @@ pub trait SolidStruct: Sized + Clone + Transform {
 		neutral_plane_normal: [f64; 3],
 	) -> Result<Self, Error>;
 
+	/// Push/pull every planar face lying on the named plane (point + normal,
+	/// coincidence tolerance `tol` mm) along its outward normal by signed
+	/// `distance` mm. Positive pushes material out; negative pulls it in.
+	fn offset_face_planes(
+		&self,
+		plane_point: [f64; 3],
+		plane_normal: [f64; 3],
+		tol_mm: f64,
+		distance_mm: f64,
+	) -> Result<Self, Error>;
+
 	// --- Sweep ---
 	/// Sweep a closed profile wire (= ordered edge list) along a spine wire
 	/// to create a solid. Both inputs are accepted as `IntoIterator` of edge

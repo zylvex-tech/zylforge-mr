@@ -241,6 +241,49 @@ impl SessionState {
                 let slot = self.alloc_slot(shape);
                 Ok(ExecuteOutcome::Single(data, slot))
             }
+            "bspline_solid" => {
+                let p: super::protocol::BsplineSolidParams = parse_params(&req.params)?;
+                if p.u < 2 || p.v < 3 {
+                    return Err(WorkerError::OpInvalidParams {
+                        detail: "BSPLINE_GRID_INVALID: the grid must be at least 2x3 (u x v)".into(),
+                    });
+                }
+                if p.points_mm.len() != p.u * p.v {
+                    return Err(WorkerError::OpInvalidParams {
+                        detail: format!(
+                            "BSPLINE_GRID_MISMATCH: {} points for a {}x{} grid",
+                            p.points_mm.len(),
+                            p.u,
+                            p.v
+                        ),
+                    });
+                }
+                let grid: Vec<Vec<[f64; 3]>> = (0..p.u)
+                    .map(|i| (0..p.v).map(|j| p.points_mm[i * p.v + j]).collect())
+                    .collect();
+                let shape = OcctShape::bspline_solid(&grid, p.u_periodic)
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&shape, "session:bspline_solid")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(shape);
+                Ok(ExecuteOutcome::Single(data, slot))
+            }
+            "offset_face" => {
+                let p: super::protocol::OffsetFaceParams = parse_params(&req.params)?;
+                let shape = self.shape_at(p.input_slot.as_deref(), "input")?.clone();
+                let result = shape
+                    .offset_face_planes(
+                        p.plane_point_mm,
+                        p.plane_normal_mm,
+                        p.tol_mm,
+                        p.distance_mm,
+                    )
+                    .map_err(map_execution_error)?;
+                let data = super::measure_shape(&result, "session:offset_face")
+                    .map_err(map_execution_error)?;
+                let slot = self.alloc_slot(result);
+                Ok(ExecuteOutcome::Single(data, slot))
+            }
             "sweep_spline" => {
                 let p: super::protocol::SweepSplineParams = parse_params(&req.params)?;
                 let shape = OcctShape::sweep_profile_spline(&p.profile, &p.spine_points_mm)
@@ -1493,6 +1536,43 @@ impl SessionClient {
         )
     }
 
+    /// D3 (FREEFORM): a watertight lofted tube through a u×v point grid.
+    pub fn bspline_solid(
+        &mut self,
+        grid: &[Vec<[f64; 3]>],
+        u_periodic: bool,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        let u = grid.len();
+        let v = grid.first().map(|r| r.len()).unwrap_or(0);
+        let points: Vec<[f64; 3]> = grid.iter().flatten().copied().collect();
+        self.request_raw(
+            "bspline_solid",
+            json!({ "u": u, "v": v, "u_periodic": u_periodic, "points_mm": points }),
+        )
+    }
+
+    /// DIRECT-002: push/pull the planar faces on the named plane of the
+    /// given slot's body (default: active).
+    pub fn offset_face(
+        &mut self,
+        plane_point_mm: [f64; 3],
+        plane_normal_mm: [f64; 3],
+        tol_mm: f64,
+        distance_mm: f64,
+        input_slot: Option<&str>,
+    ) -> KernelResult<super::isolated_parser::ShapeData> {
+        self.request_raw(
+            "offset_face",
+            json!({
+                "plane_point_mm": plane_point_mm,
+                "plane_normal_mm": plane_normal_mm,
+                "tol_mm": tol_mm,
+                "distance_mm": distance_mm,
+                "input_slot": input_slot,
+            }),
+        )
+    }
+
     /// Forcibly terminate the worker (used by crash-containment tests and Drop).
     pub fn kill(&mut self) -> KernelResult<()> {
         if let Some(mut child) = self.child.take() {
@@ -1677,6 +1757,8 @@ mod tests {
         assert!(caps.contains(&"convert".to_string()));
         // D3 SURF-002: spline-spine sweep is a first-class worker op.
         assert!(caps.contains(&"sweep_spline".to_string()));
+        assert!(caps.contains(&"bspline_solid".to_string()));
+        assert!(caps.contains(&"offset_face".to_string()));
     }
 
     /// Drive the server loop over in-memory pipes (no subprocess, no temp files).

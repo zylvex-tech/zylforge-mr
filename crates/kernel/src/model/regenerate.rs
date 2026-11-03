@@ -284,6 +284,50 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             };
             Ok(ExecutionIntent::Operation(intent))
         }
+        FeatureKind::OffsetFacePlanar => {
+            let px = resolve_role(model, &feature.id, &feature.parameters, "plane_px")?;
+            let py = resolve_role(model, &feature.id, &feature.parameters, "plane_py")?;
+            let pz = resolve_role(model, &feature.id, &feature.parameters, "plane_pz")?;
+            let nx = resolve_role(model, &feature.id, &feature.parameters, "plane_nx")?;
+            let ny = resolve_role(model, &feature.id, &feature.parameters, "plane_ny")?;
+            let nz = resolve_role(model, &feature.id, &feature.parameters, "plane_nz")?;
+            let tol = resolve_role(model, &feature.id, &feature.parameters, "tol_mm")?;
+            let distance = resolve_role(model, &feature.id, &feature.parameters, "distance_mm")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::OffsetFace {
+                plane_point_mm: [px, py, pz],
+                plane_normal_mm: [nx, ny, nz],
+                tol_mm: tol,
+                distance_mm: distance,
+            }))
+        }
+        FeatureKind::BsplineTube => {
+            let u = resolve_role(model, &feature.id, &feature.parameters, "grid_u")? as u32;
+            let v = resolve_role(model, &feature.id, &feature.parameters, "grid_v")? as u32;
+            let u_periodic = crate::model::parameter::resolve_parameter(
+                model,
+                feature
+                    .parameters
+                    .get("u_periodic")
+                    .ok_or_else(|| {
+                        ModelError::UnresolvedParameter(feature.id.clone(), "u_periodic".into())
+                    })?,
+            )
+            .map(|x| x == 1.0)
+            .unwrap_or(false);
+            let mut points = Vec::with_capacity((u * v) as usize);
+            for i in 0..(u as usize * v as usize) {
+                let x = resolve_role(model, &feature.id, &feature.parameters, &format!("pt_{i}_x"))?;
+                let y = resolve_role(model, &feature.id, &feature.parameters, &format!("pt_{i}_y"))?;
+                let z = resolve_role(model, &feature.id, &feature.parameters, &format!("pt_{i}_z"))?;
+                points.push([x, y, z]);
+            }
+            Ok(ExecutionIntent::Operation(PlannedOperation::BsplineSolid {
+                u,
+                v,
+                u_periodic,
+                points_mm: points,
+            }))
+        }
         FeatureKind::RevolvePath => {
             let profile = resolve_profile_role(&feature.id, &feature.parameters, "profile")?;
             let ox = resolve_role(model, &feature.id, &feature.parameters, "axis_ox")?;

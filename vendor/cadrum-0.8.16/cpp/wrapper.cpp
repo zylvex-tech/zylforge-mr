@@ -80,6 +80,7 @@
 #include <BRepBndLib.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepGProp.hxx>
+#include <BRepGProp_Face.hxx>
 #include <GProp_GProps.hxx>
 
 // --- Curve adaptation / approximation ---
@@ -766,6 +767,107 @@ std::unique_ptr<TopoDS_Shape> builder_clean(
             }
         }
         return result;
+    } catch (const Standard_Failure&) {
+        return nullptr;
+    }
+}
+
+// Offset face (DIRECT-002): push/pull every PLANAR face lying on the named
+// plane along its outward normal by a signed distance. Implementation is the
+// classic direct-modelling recipe: extrude the matched face into a prism by
+// |distance| along the normal, then fuse (push out, d>0) or cut (pull in,
+// d<0) with the solid via one CellsBuilder pass. The face selector is
+// GEOMETRIC (plane coincidence within tol), never a TShape id — a stored
+// feature replays on regenerated geometry deterministically.
+// px,py,pz + nx,ny,nz name the plane (point + unit-tolerated normal); tol is
+// the coincidence tolerance in mm; d is the signed offset distance in mm.
+// out_history: flat [new_id, old_id, ...] pairs (same layout as builder_cells).
+std::unique_ptr<TopoDS_Shape> builder_offset_face_planes(
+    const TopoDS_Shape& solid,
+    double px, double py, double pz,
+    double nx, double ny, double nz,
+    double tol,
+    double d,
+    rust::Vec<uint64_t>& out_history)
+{
+    try {
+        if (std::abs(d) < 1e-9) {
+            std::unordered_map<uint64_t, uint64_t> relay;
+            relay_from_pair(solid, solid, relay);
+            relay_into_history(&relay, nullptr, out_history);
+            return std::make_unique<TopoDS_Shape>(solid);
+        }
+
+        gp_Vec n(nx, ny, nz);
+        double n_len = n.Magnitude();
+        if (n_len < 1e-9) return nullptr;
+        n /= n_len;
+
+        // Collect the planar faces lying on the named plane.
+        std::vector<TopoDS_Face> targets;
+        for (TopExp_Explorer ex(solid, TopAbs_FACE); ex.More(); ex.Next()) {
+            const TopoDS_Face& face = TopoDS::Face(ex.Current());
+            BRepAdaptor_Surface surf(face);
+            if (surf.GetType() != GeomAbs_Plane) continue;
+            gp_Pln plane = surf.Plane();
+            gp_Dir pn = plane.Axis().Direction();
+            // Plane normal parallel to the selector normal (either sign — the
+            // FACE outward normal decides direction below).
+            if (std::abs(std::abs(pn.X()*n.X() + pn.Y()*n.Y() + pn.Z()*n.Z()) - 1.0) > 1e-6) continue;
+            // Plane coincident with the selector point: |n · (p0 - p)| <= tol.
+            gp_Pnt p0 = plane.Location();
+            double dist = std::abs((p0.X()-px)*n.X() + (p0.Y()-py)*n.Y() + (p0.Z()-pz)*n.Z());
+            if (dist > tol) continue;
+            targets.push_back(face);
+        }
+        if (targets.empty()) return nullptr;
+
+        // Build one prism per matched face, oriented along the face's OUTWARD
+        // normal (flip for reversed faces so the sign is geometric, not
+        // topological bookkeeping).
+        std::vector<TopoDS_Shape> prism_parts;
+        for (const TopoDS_Face& face : targets) {
+            BRepGProp_Face props(face);
+            Standard_Real u1, u2, v1, v2;
+            props.Bounds(u1, u2, v1, v2);
+            gp_Pnt pnt; gp_Vec nrm;
+            props.Normal((u1+u2)/2.0, (v1+v2)/2.0, pnt, nrm);
+            if (face.Orientation() == TopAbs_REVERSED) nrm.Reverse();
+            gp_Vec move = nrm * d;
+            BRepPrimAPI_MakePrism prism(face, move);
+            if (!prism.IsDone()) continue;
+            prism_parts.push_back(prism.Shape());
+        }
+        if (prism_parts.empty()) return nullptr;
+
+        // Fuse (d>0) or cut (d<0) the prisms against the solid in ONE
+        // CellsBuilder pass per clause: [+solid, +prisms...] / [+solid, -prisms...].
+        BOPAlgo_CellsBuilder cb;
+        NCollection_List<TopoDS_Shape> args;
+        args.Append(solid);
+        for (const auto& part : prism_parts) args.Append(part);
+        cb.SetArguments(args);
+        cb.Perform();
+        if (cb.HasErrors()) return nullptr;
+
+        const int material = 1;
+        NCollection_List<TopoDS_Shape> take, avoid;
+        take.Append(solid);
+        for (const auto& part : prism_parts) {
+            if (d > 0) take.Append(part); else avoid.Append(part);
+        }
+        cb.AddToResult(take, avoid, material);
+        cb.RemoveInternalBoundaries();
+        TopoDS_Shape result = cb.Shape();
+        if (result.IsNull()) return nullptr;
+
+        std::unordered_map<uint64_t, uint64_t> relay1, relay2;
+        relay_from_builder(cb, solid, relay1);
+        BRepBuilderAPI_Copy copier(result, true, false);
+        auto shape = std::make_unique<TopoDS_Shape>(copier.Shape());
+        relay_from_pair(result, copier.Shape(), relay2);
+        relay_into_history(&relay1, &relay2, out_history);
+        return shape;
     } catch (const Standard_Failure&) {
         return nullptr;
     }

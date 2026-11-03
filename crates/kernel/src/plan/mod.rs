@@ -281,6 +281,25 @@ pub enum PlannedOperation {
         profile: crate::model::ProfileValue,
         spine_points_mm: Vec<[f64; 3]>,
     },
+    /// DIRECT-002 (planar push/pull): move every planar face lying on the
+    /// named plane along its outward normal by a signed distance. The face
+    /// selector is GEOMETRIC (plane coincidence), so the approved operation
+    /// replays on regenerated topology — the discipline FilletActive
+    /// established (never a raw TShape id).
+    OffsetFace {
+        plane_point_mm: [f64; 3],
+        plane_normal_mm: [f64; 3],
+        tol_mm: f64,
+        distance_mm: f64,
+    },
+    /// D3 (FREEFORM): a watertight lofted tube through a u×v point grid
+    /// (row-major). Stateless — no existing body participates.
+    BsplineSolid {
+        u: u32,
+        v: u32,
+        u_periodic: bool,
+        points_mm: Vec<[f64; 3]>,
+    },
 }
 
 /// Append a length-prefixed byte field.
@@ -541,6 +560,36 @@ impl PlannedOperation {
                 append_profile(&mut bytes, profile);
                 bytes.extend_from_slice(&(spine_points_mm.len() as u32).to_be_bytes());
                 for point in spine_points_mm {
+                    for axis in point {
+                        append_f64(&mut bytes, *axis);
+                    }
+                }
+            }
+            PlannedOperation::OffsetFace {
+                plane_point_mm,
+                plane_normal_mm,
+                tol_mm,
+                distance_mm,
+            } => {
+                bytes.push(41);
+                for v in plane_point_mm.iter().chain(plane_normal_mm.iter()) {
+                    append_f64(&mut bytes, *v);
+                }
+                append_f64(&mut bytes, *tol_mm);
+                append_f64(&mut bytes, *distance_mm);
+            }
+            PlannedOperation::BsplineSolid {
+                u,
+                v,
+                u_periodic,
+                points_mm,
+            } => {
+                bytes.push(42);
+                bytes.extend_from_slice(&u.to_be_bytes());
+                bytes.extend_from_slice(&v.to_be_bytes());
+                bytes.push(if *u_periodic { 1 } else { 0 });
+                bytes.extend_from_slice(&(points_mm.len() as u32).to_be_bytes());
+                for point in points_mm {
                     for axis in point {
                         append_f64(&mut bytes, *axis);
                     }
@@ -1058,6 +1107,33 @@ impl PlannedOperation {
                     spine_points_mm.len(),
                 )
             }
+
+            PlannedOperation::OffsetFace {
+                plane_point_mm,
+                plane_normal_mm,
+                tol_mm,
+                distance_mm,
+            } => format!(
+                "Push/pull the planar faces on the plane through ({}, {}, {}) normal ({}, {}, {})                  by {} mm. The kernel will measure the real result on execution.",
+                trim(plane_point_mm[0]),
+                trim(plane_point_mm[1]),
+                trim(plane_point_mm[2]),
+                trim(plane_normal_mm[0]),
+                trim(plane_normal_mm[1]),
+                trim(plane_normal_mm[2]),
+                trim(*distance_mm),
+            ),
+            PlannedOperation::BsplineSolid {
+                u,
+                v,
+                u_periodic,
+                ..
+            } => format!(
+                "Loft a watertight B-spline tube through a {}x{} point grid ({} in U).                  The kernel will measure the real result on execution.",
+                u,
+                v,
+                if *u_periodic { "periodic" } else { "capped" },
+            ),
 
             PlannedOperation::RevolveActive {
                 profile,
@@ -1876,6 +1952,8 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
         | PlannedOperation::SweepSpline { .. }
+        | PlannedOperation::OffsetFace { .. }
+        | PlannedOperation::BsplineSolid { .. }
         | PlannedOperation::RevolveActive { .. }
         | PlannedOperation::RevolveCut { .. }
         // Sweep/loft cuts are body-dependent (target-named) the same way.
@@ -1934,6 +2012,8 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
         PlannedOperation::LoftActive { .. } => "LoftActive",
         PlannedOperation::SweepActive { .. } => "SweepActive",
         PlannedOperation::SweepSpline { .. } => "SweepSpline",
+        PlannedOperation::OffsetFace { .. } => "OffsetFace",
+        PlannedOperation::BsplineSolid { .. } => "BsplineSolid",
         PlannedOperation::RevolveActive { .. } => "RevolveActive",
         PlannedOperation::RevolveCut { .. } => "RevolveCut",
         PlannedOperation::RibActive { .. } => "RibActive",
@@ -2422,6 +2502,37 @@ fn replay_modelling_operation(
             } => {
                 // Stateless: no existing body participates.
                 session.sweep_spline(&to_session_profile(profile), spine_points_mm)
+            }
+            PlannedOperation::OffsetFace {
+                plane_point_mm,
+                plane_normal_mm,
+                tol_mm,
+                distance_mm,
+            } => {
+                let active = require_active_body(doc, "offset face")?;
+                let path = scratch.stage("offset-face-target.step", &active.step_bytes)?;
+                session.import_step(&path)?;
+                let slot = require_slot(&session, "offset face target")?;
+                session.offset_face(
+                    *plane_point_mm,
+                    *plane_normal_mm,
+                    *tol_mm,
+                    *distance_mm,
+                    Some(&slot),
+                )
+            }
+            PlannedOperation::BsplineSolid {
+                u,
+                v,
+                u_periodic,
+                points_mm,
+            } => {
+                let u = *u as usize;
+                let v = *v as usize;
+                let grid: Vec<Vec<[f64; 3]>> = (0..u)
+                    .map(|i| (0..v).map(|j| points_mm[i * v + j]).collect())
+                    .collect();
+                session.bspline_solid(&grid, *u_periodic)
             }
             PlannedOperation::RevolveActive {
                 profile,
@@ -3182,6 +3293,8 @@ pub fn execute_isolated(
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
         | PlannedOperation::SweepSpline { .. }
+        | PlannedOperation::OffsetFace { .. }
+        | PlannedOperation::BsplineSolid { .. }
         | PlannedOperation::RevolveActive { .. }
         | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }
@@ -3424,6 +3537,8 @@ pub fn execute_with_document(
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
         | PlannedOperation::SweepSpline { .. }
+        | PlannedOperation::OffsetFace { .. }
+        | PlannedOperation::BsplineSolid { .. }
         | PlannedOperation::RevolveActive { .. }
         | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }
@@ -3544,6 +3659,8 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
         | PlannedOperation::SweepSpline { .. }
+        | PlannedOperation::OffsetFace { .. }
+        | PlannedOperation::BsplineSolid { .. }
         | PlannedOperation::RevolveActive { .. }
         | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }
@@ -3676,6 +3793,8 @@ pub fn export_step_bytes_to_path(
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
         | PlannedOperation::SweepSpline { .. }
+        | PlannedOperation::OffsetFace { .. }
+        | PlannedOperation::BsplineSolid { .. }
         | PlannedOperation::RevolveActive { .. }
         | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }
@@ -3757,6 +3876,8 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         | PlannedOperation::LoftActive { .. }
         | PlannedOperation::SweepActive { .. }
         | PlannedOperation::SweepSpline { .. }
+        | PlannedOperation::OffsetFace { .. }
+        | PlannedOperation::BsplineSolid { .. }
         | PlannedOperation::RevolveActive { .. }
         | PlannedOperation::RevolveCut { .. }
         | PlannedOperation::HoleActive { .. }

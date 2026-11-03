@@ -244,6 +244,10 @@ pub enum FeatureKind {
     LoftSections,
     /// Sweep a profile along a spine polyline.
     SweepPath,
+    /// DIRECT-002: push/pull the planar faces lying on a named plane.
+    OffsetFacePlanar,
+    /// D3 (FREEFORM): watertight lofted B-spline tube through a point grid.
+    BsplineTube,
     /// Revolve a profile around an axis by a given angle.
     RevolvePath,
     /// Revolve a closed profile around an axis and subtract the tool from an
@@ -340,6 +344,8 @@ impl FeatureKind {
             FeatureKind::ChamferEdges => Some("chamfer"),
             FeatureKind::LoftSections => Some("loft"),
             FeatureKind::SweepPath => Some("sweep"),
+            FeatureKind::OffsetFacePlanar => Some("offset_face"),
+            FeatureKind::BsplineTube => Some("bspline_tube"),
             FeatureKind::RevolvePath => Some("revolve"),
             // A revolve-cut is likewise compound: revolve + boolean.
             FeatureKind::RevolveCutPath => None,
@@ -393,6 +399,8 @@ impl FeatureKind {
             FeatureKind::ChamferEdges,
             FeatureKind::LoftSections,
             FeatureKind::SweepPath,
+            FeatureKind::OffsetFacePlanar,
+            FeatureKind::BsplineTube,
             FeatureKind::RevolvePath,
             FeatureKind::RevolveCutPath,
             FeatureKind::HoleBody,

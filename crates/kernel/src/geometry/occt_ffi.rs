@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use cadrum::{DVec3, Edge, Solid, Tessellation};
+use cadrum::{DVec3, Edge, Solid, SolidStruct, Tessellation};
 
 use super::{
     EdgeData, EdgePolylineData, FaceData, MassProperties, MeshData, GEOMETRY_MESH_VERSION,
@@ -917,6 +917,83 @@ impl OcctShape {
     /// OCCT/MATLAB default). The profile rides the spline's frame the same way
     /// the polyline sweep rides its segments; the result is a real swept
     /// solid, measured and watertight-checked by the same path.
+    /// D3 (FREEFORM): a watertight lofted tube through a u×v point grid. The
+    /// kernel interpolates a tensor-product B-spline surface (V periodic, U
+    /// optionally periodic when the first and last rows coincide) through the
+    /// grid rows and sews it into a closed solid — the same `Solid::bspline`
+    /// path the vendored cadrum uses for its own freeform tests.
+    pub fn bspline_solid(grid: &[Vec<[f64; 3]>], u_periodic: bool) -> KernelResult<Self> {
+        let u = grid.len();
+        let v = grid.first().map(|r| r.len()).unwrap_or(0);
+        if u < 2 || v < 3 {
+            return Err(KernelError::Geometry(format!(
+                "BSPLINE_GRID_INVALID: the grid must be at least 2x3 (u={u}, v={v})"
+            )));
+        }
+        for (i, row) in grid.iter().enumerate() {
+            if row.len() != v {
+                return Err(KernelError::Geometry(format!(
+                    "BSPLINE_GRID_RAGGED: row {i} has {} points, expected {v}",
+                    row.len()
+                )));
+            }
+            for (j, p) in row.iter().enumerate() {
+                if p.iter().any(|c| !c.is_finite()) {
+                    return Err(KernelError::Geometry(format!(
+                        "BSPLINE_POINT_NOT_FINITE: grid point ({i},{j})"
+                    )));
+                }
+            }
+        }
+        let solid = Solid::bspline(u, v, u_periodic, |i, j| {
+            let p = grid[i][j];
+            DVec3::new(p[0], p[1], p[2])
+        })
+        .map_err(|e| KernelError::Geometry(format!("BSPLINE_FAILED: {e}")))?;
+        Self::from_verified_solid(solid, "bspline_solid")
+    }
+
+    /// DIRECT-002 (planar push/pull): move every planar face lying on the
+    /// named plane (point + normal, tolerance `tol_mm`) along its outward
+    /// normal by signed `distance_mm` — positive pushes material out, negative
+    /// pulls it in. The selector is GEOMETRIC (never a TShape id), so an
+    /// approved operation replays deterministically on regenerated geometry.
+    pub fn offset_face_planes(
+        &self,
+        plane_point_mm: [f64; 3],
+        plane_normal_mm: [f64; 3],
+        tol_mm: f64,
+        distance_mm: f64,
+    ) -> KernelResult<Self> {
+        if !(tol_mm.is_finite() && tol_mm > 0.0) {
+            return Err(KernelError::Geometry(
+                "OFFSET_FACE_TOL_INVALID: the plane coincidence tolerance must be positive".into(),
+            ));
+        }
+        if !(distance_mm.is_finite() && distance_mm.abs() > 1e-9) {
+            return Err(KernelError::Geometry(
+                "OFFSET_FACE_DISTANCE_INVALID: the offset distance must be a non-zero finite number"
+                    .into(),
+            ));
+        }
+        let n = plane_normal_mm;
+        let mag = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if !(mag.is_finite() && mag > 1e-9) {
+            return Err(KernelError::Geometry(
+                "OFFSET_FACE_NORMAL_DEGENERATE: the plane normal must be a non-zero vector".into(),
+            ));
+        }
+        let result = self
+            .solid
+            .offset_face_planes(plane_point_mm, plane_normal_mm, tol_mm, distance_mm)
+            .map_err(|e| {
+                KernelError::Geometry(format!(
+                    "OFFSET_FACE_FAILED: {e} — no planar face lies on the named plane, or the                      boolean failed"
+                ))
+            })?;
+        Self::from_verified_solid(result, "offset_face")
+    }
+
     pub fn sweep_profile_spline(
         profile: &SketchProfile,
         spine_points_mm: &[[f64; 3]],

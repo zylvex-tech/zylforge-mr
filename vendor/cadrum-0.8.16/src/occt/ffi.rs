@@ -97,6 +97,16 @@ mod ffi_bridge {
 			neutral_ox: f64, neutral_oy: f64, neutral_oz: f64,
 			neutral_nx: f64, neutral_ny: f64, neutral_nz: f64,
 			out_history: &mut Vec<u64>,
+
+		) -> UniquePtr<TopoDS_Shape>;
+
+		fn builder_offset_face_planes(
+			solid: &TopoDS_Shape,
+			px: f64, py: f64, pz: f64,
+			nx: f64, ny: f64, nz: f64,
+			tol: f64,
+			d: f64,
+			out_history: &mut Vec<u64>,
 		) -> UniquePtr<TopoDS_Shape>;
 
 		// ==================== Transforms (solid → solid, no history) ====================

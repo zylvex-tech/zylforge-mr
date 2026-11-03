@@ -36,12 +36,14 @@ pub fn available_operations(model: &Model) -> Vec<FeatureKind> {
     ops.push(FeatureKind::ExtrudeProfile);
     ops.push(FeatureKind::LoftSections);
     ops.push(FeatureKind::SweepPath);
+    ops.push(FeatureKind::BsplineTube);
     ops.push(FeatureKind::RevolvePath);
     ops.push(FeatureKind::WorkPlane);
     ops.push(FeatureKind::WorkAxis);
 
     // Requires at least one existing body to act upon.
     if has_body {
+        ops.push(FeatureKind::OffsetFacePlanar);
         ops.push(FeatureKind::TranslateBody);
         // CutExtrude consumes a persisted target feature/body and a closed
         // profile. It is not the generic two-body Boolean operation. RevolveCut
@@ -107,6 +109,8 @@ pub fn operation_name(kind: &FeatureKind) -> &'static str {
         FeatureKind::ChamferEdges => "Chamfer",
         FeatureKind::LoftSections => "Loft",
         FeatureKind::SweepPath => "Sweep",
+        FeatureKind::OffsetFacePlanar => "Offset Face",
+        FeatureKind::BsplineTube => "Spline Tube",
         FeatureKind::RevolvePath => "Revolve",
         FeatureKind::HoleBody => "Hole",
         FeatureKind::ShellBody => "Shell",

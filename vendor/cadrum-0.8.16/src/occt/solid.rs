@@ -389,6 +389,35 @@ impl SolidStruct for Solid {
 		))
 	}
 
+	fn offset_face_planes(
+		&self,
+		plane_point: [f64; 3],
+		plane_normal: [f64; 3],
+		tol_mm: f64,
+		distance_mm: f64,
+	) -> Result<Self, Error> {
+		let mut history: Vec<u64> = Default::default();
+		let shape = ffi::builder_offset_face_planes(
+			&self.inner,
+			plane_point[0], plane_point[1], plane_point[2],
+			plane_normal[0], plane_normal[1], plane_normal[2],
+			tol_mm,
+			distance_mm,
+			&mut history,
+		);
+		if shape.is_null() {
+			return Err(Error::OffsetFaceFailed);
+		}
+		#[cfg(feature = "color")]
+		let colormap = self.remap_colormap(&shape, &history);
+		Ok(Solid::new(
+			shape,
+			#[cfg(feature = "color")]
+			colormap,
+			history,
+		))
+	}
+
 	// ==================== Sweep ====================
 
 	fn sweep<'a, 'b, 'c>(profile: impl IntoIterator<Item = &'a Edge>, spine: impl IntoIterator<Item = &'b Edge>, orient: ProfileOrient<'c>) -> Result<Self, Error> {

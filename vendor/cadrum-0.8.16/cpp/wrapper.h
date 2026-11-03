@@ -199,6 +199,14 @@ std::unique_ptr<TopoDS_Shape> builder_draft_angle(
     double neutral_nx, double neutral_ny, double neutral_nz,
     rust::Vec<uint64_t>& out_history);
 
+std::unique_ptr<TopoDS_Shape> builder_offset_face_planes(
+    const TopoDS_Shape& solid,
+    double px, double py, double pz,
+    double nx, double ny, double nz,
+    double tol,
+    double d,
+    rust::Vec<uint64_t>& out_history);
+
 // ==================== Transforms (solid → solid, no history) ====================
 //
 // 3D transforms. translate/rotate use TopLoc_Location and preserve TShape*

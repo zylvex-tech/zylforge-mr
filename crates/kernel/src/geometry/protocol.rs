@@ -76,6 +76,8 @@ pub const CAP_CLEAN: &str = "clean";
 pub const CAP_DRAFT_ANGLE: &str = "draft_angle";
 pub const CAP_CONVERT: &str = "convert";
 pub const CAP_SWEEP_SPLINE: &str = "sweep_spline";
+pub const CAP_BSPLINE_SOLID: &str = "bspline_solid";
+pub const CAP_OFFSET_FACE: &str = "offset_face";
 
 /// Operations this worker advertises. Keep in sync with `execute_op` in
 /// `session.rs`; an advertised-but-unimplemented op is a protocol bug.
@@ -110,6 +112,8 @@ pub fn supported_capabilities() -> Vec<String> {
         CAP_DRAFT_ANGLE.to_string(),
         CAP_CONVERT.to_string(),
         CAP_SWEEP_SPLINE.to_string(),
+        CAP_BSPLINE_SOLID.to_string(),
+        CAP_OFFSET_FACE.to_string(),
     ]
 }
 
@@ -248,6 +252,30 @@ pub struct SweepParams {
 pub struct SweepSplineParams {
     pub profile: super::occt_ffi::SketchProfile,
     pub spine_points_mm: Vec<[f64; 3]>,
+}
+
+/// D3 (FREEFORM): a watertight lofted tube through a u×v point grid — the
+/// kernel interpolates a tensor-product B-spline surface (V periodic, U
+/// optionally periodic) through the rows and sews it into a closed solid.
+/// `points_mm` is row-major: index i*v + j for (i in 0..u, j in 0..v).
+#[derive(Debug, Clone, Deserialize)]
+pub struct BsplineSolidParams {
+    pub u: usize,
+    pub v: usize,
+    #[serde(default)]
+    pub u_periodic: bool,
+    pub points_mm: Vec<[f64; 3]>,
+}
+
+/// DIRECT-002: push/pull the planar faces lying on the named plane.
+#[derive(Debug, Clone, Deserialize)]
+pub struct OffsetFaceParams {
+    pub plane_point_mm: [f64; 3],
+    pub plane_normal_mm: [f64; 3],
+    pub tol_mm: f64,
+    pub distance_mm: f64,
+    #[serde(default)]
+    pub input_slot: Option<String>,
 }
 
 /// Revolve a profile around an axis by a given angle.

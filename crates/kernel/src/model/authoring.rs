@@ -132,6 +132,20 @@ pub enum AuthoredParameters {
         /// regeneration rebuilds the SAME spine kind the user approved.
         spine_spline: bool,
     },
+    /// DIRECT-002: push/pull the planar faces on a named plane.
+    OffsetFace {
+        plane_point_mm: [f64; 3],
+        plane_normal_mm: [f64; 3],
+        tol_mm: f64,
+        distance_mm: f64,
+    },
+    /// D3 (FREEFORM): watertight lofted tube through a u×v grid (row-major).
+    BsplineTube {
+        u: u32,
+        v: u32,
+        u_periodic: bool,
+        points_mm: Vec<[f64; 3]>,
+    },
     Revolve {
         profile: ProfileValue,
         axis_origin: [f64; 3],
@@ -304,6 +318,8 @@ impl AuthoredParameters {
             AuthoredParameters::Chamfer { .. } => FeatureKind::ChamferEdges,
             AuthoredParameters::Loft { .. } => FeatureKind::LoftSections,
             AuthoredParameters::Sweep { .. } => FeatureKind::SweepPath,
+            AuthoredParameters::OffsetFace { .. } => FeatureKind::OffsetFacePlanar,
+            AuthoredParameters::BsplineTube { .. } => FeatureKind::BsplineTube,
             AuthoredParameters::Revolve { .. } => FeatureKind::RevolvePath,
             AuthoredParameters::RevolveCut { .. } => FeatureKind::RevolveCutPath,
             AuthoredParameters::Wedge { .. } => FeatureKind::WedgeBody,
@@ -518,6 +534,46 @@ impl AuthoredParameters {
                 }
                 if spine_spline {
                     params.push(("spine_kind".into(), lit(1.0)));
+                }
+                params
+            }
+            AuthoredParameters::OffsetFace {
+                plane_point_mm,
+                plane_normal_mm,
+                tol_mm,
+                distance_mm,
+            } => {
+                let mut params = Vec::new();
+                for (name, v) in [
+                    ("plane_px", plane_point_mm[0]),
+                    ("plane_py", plane_point_mm[1]),
+                    ("plane_pz", plane_point_mm[2]),
+                    ("plane_nx", plane_normal_mm[0]),
+                    ("plane_ny", plane_normal_mm[1]),
+                    ("plane_nz", plane_normal_mm[2]),
+                ] {
+                    params.push((name.into(), lit(v)));
+                }
+                params.push(("tol_mm".into(), lit(tol_mm)));
+                params.push(("distance_mm".into(), lit(distance_mm)));
+                params
+            }
+            AuthoredParameters::BsplineTube {
+                u,
+                v,
+                u_periodic,
+                points_mm,
+            } => {
+                let mut params = Vec::new();
+                params.push(("grid_u".into(), lit(u as f64)));
+                params.push(("grid_v".into(), lit(v as f64)));
+                if u_periodic {
+                    params.push(("u_periodic".into(), lit(1.0)));
+                }
+                for (i, point) in points_mm.iter().enumerate() {
+                    params.push((format!("pt_{i}_x"), lit(point[0])));
+                    params.push((format!("pt_{i}_y"), lit(point[1])));
+                    params.push((format!("pt_{i}_z"), lit(point[2])));
                 }
                 params
             }
@@ -934,6 +990,20 @@ impl AuthoredParameters {
                     "path"
                 };
                 format!("Sweep {desc} along {}-point {spine}", spine_points_mm.len())
+            }
+            AuthoredParameters::OffsetFace {
+                plane_point_mm,
+                distance_mm,
+                ..
+            } => format!(
+                "Offset face on z-plane family through ({}, {}, {}) by {} mm",
+                plane_point_mm[0],
+                plane_point_mm[1],
+                plane_point_mm[2],
+                distance_mm
+            ),
+            AuthoredParameters::BsplineTube { u, v, .. } => {
+                format!("B-spline tube through a {}x{} grid", u, v)
             }
             AuthoredParameters::Revolve {
                 profile, angle_rad, ..
@@ -1499,6 +1569,28 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
             profile: profile.clone(),
             spine_points_mm: spine_points_mm.clone(),
             spine_spline: true,
+        }),
+        PlannedOperation::OffsetFace {
+            plane_point_mm,
+            plane_normal_mm,
+            tol_mm,
+            distance_mm,
+        } => Some(AuthoredParameters::OffsetFace {
+            plane_point_mm: *plane_point_mm,
+            plane_normal_mm: *plane_normal_mm,
+            tol_mm: *tol_mm,
+            distance_mm: *distance_mm,
+        }),
+        PlannedOperation::BsplineSolid {
+            u,
+            v,
+            u_periodic,
+            points_mm,
+        } => Some(AuthoredParameters::BsplineTube {
+            u: *u,
+            v: *v,
+            u_periodic: *u_periodic,
+            points_mm: points_mm.clone(),
         }),
         PlannedOperation::RevolveActive {
             profile,
