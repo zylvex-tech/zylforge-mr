@@ -50,3 +50,22 @@ Baseline commits:
 | 13 | Repo hygiene | M3, M4, M7, M8, L3, L4 | pending | pending | pending | pending |
 | 14 | Runtime verification | C2 | pending | pending | pending | pending |
 | 15 | UI wiring + W-5 plan | — | pending | pending | pending | pending |
+
+## C2 release / staging evidence (2026-11-03)
+
+Rebuilt from committed `a241a8e` (clean tree) and re-staged `.verified-install`.
+
+| Artifact | SHA-256 |
+|---|---|
+| NSIS installer | `7F3847425191FFDA47163275AB6985E9BD317941306CFD340FC60ABB320A3FF2` (29.29 MiB) |
+| `target/release/zylforge-desktop.exe` | `76E23B3EFBF5822EB1D14A1AB92BB2740558F7DC0A70DA38A3E500457E021054` |
+| `.verified-install/zylforge-desktop.exe` | `57E4EF1DC0B43D3CA2E1337A7B245B210B1AA46003EABDDC5FCB2F924DFCF63F` |
+| `target/release/zylforge-daemon.exe` == `.verified-install` | `263D65D61CC71F40B4C063214804B7B1A633DD54EFB290B72010439C28B6AB73` (match) |
+| `target/release/zylforge-step-parser.exe` == `.verified-install` | `8648715C83C735181868BE5093DF467AF9A1AB9704FECFED4637C81C7CA8BADB` (match) |
+
+**Honest note:** the two code-bearing sidecars (daemon, OCCT step-parser — the
+latter containing the offset-face fix) hash-match between `target/release` and
+`.verified-install` exactly. The desktop exe differs only by the Tauri NSIS
+"bundle type information" patch + installer relaunch marker (identical file
+size, 54,793,728 bytes): a packaging step, not a code difference. The staged app
+is the current build; the release artifact hash is the installer value above.
