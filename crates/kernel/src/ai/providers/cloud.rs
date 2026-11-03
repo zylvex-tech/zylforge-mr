@@ -151,6 +151,9 @@ pub struct OpenAiCompatibleProvider {
     name: String,
     config: CloudProviderConfig,
     transport: Arc<dyn HttpTransport>,
+    /// Injected probe result. `None` means "not yet verified": availability is
+    /// then derived statically (no key → NotConfigured, key → ConfiguredUnverified).
+    availability_override: Option<Availability>,
 }
 
 impl OpenAiCompatibleProvider {
@@ -165,7 +168,15 @@ impl OpenAiCompatibleProvider {
             name: name.into(),
             config,
             transport,
+            availability_override: None,
         }
+    }
+
+    /// Pin a probe result (`Verified` or `Failed`) so the registry reports the
+    /// truth rather than deriving "ready" from key presence alone.
+    pub fn with_availability(mut self, availability: Availability) -> Self {
+        self.availability_override = Some(availability);
+        self
     }
 
     fn build_request(&self, request: &IntentRequest) -> HttpRequest {
@@ -266,12 +277,16 @@ impl AiProvider for OpenAiCompatibleProvider {
     }
 
     fn availability(&self) -> Availability {
-        // Configured with a key ⇒ we will attempt it. We do NOT ping the paid
-        // endpoint here; a bad key surfaces as AI_AUTH_REJECTED at call time.
+        // A probe result (Verified/Failed) wins. Otherwise a key only makes the
+        // provider CONFIGURED_UNVERIFIED — never "ready" — until a real call or
+        // probe succeeds.
+        if let Some(av) = self.availability_override {
+            return av;
+        }
         if self.config.api_key.trim().is_empty() {
             Availability::NotConfigured
         } else {
-            Availability::Ready
+            Availability::ConfiguredUnverified
         }
     }
 
@@ -322,6 +337,8 @@ pub struct AnthropicProvider {
     name: String,
     config: CloudProviderConfig,
     transport: Arc<dyn HttpTransport>,
+    /// Injected probe result; `None` means "not yet verified" (see OpenAi).
+    availability_override: Option<Availability>,
 }
 
 impl AnthropicProvider {
@@ -336,7 +353,15 @@ impl AnthropicProvider {
             name: name.into(),
             config,
             transport,
+            availability_override: None,
         }
+    }
+
+    /// Pin a probe result (`Verified` or `Failed`) so the registry reports the
+    /// truth rather than deriving "ready" from key presence alone.
+    pub fn with_availability(mut self, availability: Availability) -> Self {
+        self.availability_override = Some(availability);
+        self
     }
 
     fn build_request(&self, request: &IntentRequest) -> HttpRequest {
@@ -430,10 +455,13 @@ impl AiProvider for AnthropicProvider {
     }
 
     fn availability(&self) -> Availability {
+        if let Some(av) = self.availability_override {
+            return av;
+        }
         if self.config.api_key.trim().is_empty() {
             Availability::NotConfigured
         } else {
-            Availability::Ready
+            Availability::ConfiguredUnverified
         }
     }
 
@@ -502,6 +530,28 @@ mod tests {
             } } ]
         })
         .to_string()
+    }
+
+    #[test]
+    fn cloud_availability_is_unverified_until_a_probe_pins_it() {
+        let mut c = cfg();
+        c.api_key = "".into();
+        let p = OpenAiCompatibleProvider::new("openai", "OpenAI", c.clone(), Arc::new(MockTransport::new()));
+        assert_eq!(p.availability(), Availability::NotConfigured);
+
+        c.api_key = "sk-present".into();
+        let p = OpenAiCompatibleProvider::new("openai", "OpenAI", c.clone(), Arc::new(MockTransport::new()));
+        assert_eq!(p.availability(), Availability::ConfiguredUnverified);
+        assert!(!p.availability().is_ready(), "a key alone is not readiness");
+
+        let p = p.with_availability(Availability::Verified);
+        assert_eq!(p.availability(), Availability::Verified);
+        assert!(p.availability().is_ready());
+
+        let p = OpenAiCompatibleProvider::new("openai", "OpenAI", c, Arc::new(MockTransport::new()))
+            .with_availability(Availability::Failed);
+        assert_eq!(p.availability(), Availability::Failed);
+        assert!(!p.availability().is_ready());
     }
 
     #[test]

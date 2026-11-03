@@ -166,11 +166,15 @@ impl AiRuntime {
     /// Used by the desktop shell to push the user's Settings-configured provider
     /// (endpoint, model, OS-stored credential) into the kernel so that
     /// `ai_chat_send` / `ai_chat_stream_start` resolve by id correctly.
+    /// `availability` is the probe result (`Verified` after a successful
+    /// `/models` check, `Failed` otherwise) so the registry never reports a
+    /// configured-but-unverified cloud provider as ready.
     #[cfg(feature = "cloud-http")]
     pub fn register_cloud_provider(
         &mut self,
         kind: provider::ProviderKind,
         cfg: config::CloudProviderConfig,
+        availability: provider::Availability,
     ) {
         use providers::{AnthropicProvider, OpenAiCompatibleProvider};
         use transport::{HttpTransport, ReqwestTransport};
@@ -184,24 +188,30 @@ impl AiRuntime {
         };
         match kind {
             provider::ProviderKind::OpenAiCompatible => {
-                let provider = Arc::new(OpenAiCompatibleProvider::new(
-                    "openai-compatible",
-                    "OpenAI-compatible",
-                    cfg.clone(),
-                    transport,
-                ));
+                let provider = Arc::new(
+                    OpenAiCompatibleProvider::new(
+                        "openai-compatible",
+                        "OpenAI-compatible",
+                        cfg.clone(),
+                        transport,
+                    )
+                    .with_availability(availability),
+                );
                 self.registry.register_or_replace(provider);
                 // Keep the runtime config in sync so the streaming worker
                 // (`stream_request`) builds the request from the same settings.
                 self.config.openai = Some(cfg);
             }
             provider::ProviderKind::Anthropic => {
-                let provider = Arc::new(AnthropicProvider::new(
-                    "anthropic",
-                    "Anthropic-compatible",
-                    cfg.clone(),
-                    transport,
-                ));
+                let provider = Arc::new(
+                    AnthropicProvider::new(
+                        "anthropic",
+                        "Anthropic-compatible",
+                        cfg.clone(),
+                        transport,
+                    )
+                    .with_availability(availability),
+                );
                 self.registry.register_or_replace(provider);
                 self.config.anthropic = Some(cfg);
             }

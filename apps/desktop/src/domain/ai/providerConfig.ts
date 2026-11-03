@@ -215,6 +215,7 @@ export type ConnectionTestResult = { ok: boolean; message: string; status: Conne
 export function classifyConnectionStatus(status: string): ConnectionTestStatus {
   switch (status) {
     case "READY":
+    case "VERIFIED":
       return "success";
     case "NOT_CONFIGURED":
       return "not_configured";
@@ -228,6 +229,8 @@ export function classifyConnectionStatus(status: string): ConnectionTestStatus {
     case "AI_TIMEOUT":
       return "timeout";
     case "DISABLED":
+    case "CONFIGURED_UNVERIFIED":
+    case "FAILED":
     case "ERROR":
     default:
       return "provider_error";

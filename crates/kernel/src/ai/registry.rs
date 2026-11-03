@@ -339,7 +339,10 @@ mod tests {
     }
 
     fn openai_provider(id: &str, mock: Arc<MockTransport>) -> Arc<dyn AiProvider> {
-        Arc::new(OpenAiCompatibleProvider::new(id, id, cloud_cfg("m"), mock))
+        Arc::new(
+            OpenAiCompatibleProvider::new(id, id, cloud_cfg("m"), mock)
+                .with_availability(crate::ai::provider::Availability::Verified),
+        )
     }
 
     #[test]
@@ -472,12 +475,10 @@ mod tests {
         })));
 
         let mut reg = ProviderRegistry::new();
-        reg.register(Arc::new(AnthropicProvider::new(
-            "anthropic",
-            "anthropic",
-            cloud_cfg("m"),
-            anthropic_mock,
-        )));
+        reg.register(Arc::new(
+            AnthropicProvider::new("anthropic", "anthropic", cloud_cfg("m"), anthropic_mock)
+                .with_availability(crate::ai::provider::Availability::Verified),
+        ));
         reg.register(openai_provider("openai", openai_mock));
 
         let (env, trace) = reg.resolve("x", Some("openai")).unwrap();

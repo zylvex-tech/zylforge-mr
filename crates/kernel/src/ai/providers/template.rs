@@ -55,7 +55,7 @@ impl AiProvider for TemplateProvider {
 
     fn availability(&self) -> Availability {
         // Deterministic and local — always ready.
-        Availability::Ready
+        Availability::Verified
     }
 
     fn infer_intent(&self, request: &IntentRequest) -> Result<ProviderResponse, AiError> {

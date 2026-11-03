@@ -4059,7 +4059,7 @@ mod tests {
             status(
                 "template-offline",
                 ProviderKind::Template,
-                Availability::Ready,
+                Availability::Verified,
                 true,
                 false,
             ),

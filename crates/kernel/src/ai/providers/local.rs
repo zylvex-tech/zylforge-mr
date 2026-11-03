@@ -101,7 +101,7 @@ impl AiProvider for LocalProvider {
                     })
                     .unwrap_or(false);
                 if has_model {
-                    Availability::Ready
+                    Availability::Verified
                 } else {
                     // Server is up but the model isn't pulled. We won't download it.
                     Availability::NotConfigured
@@ -274,7 +274,7 @@ mod tests {
             body: tags_body(&["llama3.1:latest"]),
         })));
         let p = LocalProvider::new(cfg(), true, mock);
-        assert_eq!(p.availability(), Availability::Ready);
+        assert_eq!(p.availability(), Availability::Verified);
     }
 
     #[test]

@@ -201,7 +201,7 @@ pub fn test_ai_provider_connection(request: ProviderConnectionRequest) -> Result
     if request.provider == "ollama" || request.provider == "local-ollama" {
         let status = zylforge_kernel::ai::probe_ollama(&request.endpoint, &request.model, 3)
             .map_err(|e| e.to_string())?;
-        return Ok(serde_json::json!({"provider":"ollama","status":status.availability.as_str(),"reason":match status.availability { Availability::Ready => "Ollama responded and the configured model is available.", Availability::NotConfigured => "Ollama responded, but the configured model is not available.", Availability::Unreachable => "Ollama could not be reached.", Availability::Disabled => "Ollama is disabled.", Availability::NotInstalled => "Ollama is not installed.", },"model":status.descriptor.model}).to_string());
+        return Ok(serde_json::json!({"provider":"ollama","status":status.availability.as_str(),"reason":match status.availability { Availability::Verified => "Ollama responded and the configured model is available.", Availability::ConfiguredUnverified => "Ollama is configured but not yet verified.", Availability::Failed => "Ollama failed the availability probe.", Availability::NotConfigured => "Ollama responded, but the configured model is not available.", Availability::Unreachable => "Ollama could not be reached.", Availability::Disabled => "Ollama is disabled.", Availability::NotInstalled => "Ollama is not installed.", },"model":status.descriptor.model}).to_string());
     }
     let secret = match crate::credential::read_secret(&request.provider, &request.profile) {
         Ok(Some(secret)) if !secret.is_empty() => secret,
@@ -276,7 +276,7 @@ pub fn test_ai_provider_connection(request: ProviderConnectionRequest) -> Result
     match result {
         Ok(response) => safe_connection_result(
             &request.provider,
-            "READY",
+            "VERIFIED",
             "Provider responded successfully.",
             response.model,
         ),
@@ -327,9 +327,13 @@ pub fn ai_register_provider(
         let (status, reason, model) = match probe {
             Ok(status) => {
                 let reason = match status.availability {
-                    Availability::Ready => {
+                    Availability::Verified => {
                         "Ollama responded and the configured model is available."
                     }
+                    Availability::ConfiguredUnverified => {
+                        "Ollama is configured but not yet verified."
+                    }
+                    Availability::Failed => "Ollama failed the availability probe.",
                     Availability::NotConfigured => {
                         "Ollama responded, but the configured model is not available."
                     }
@@ -387,6 +391,39 @@ pub fn ai_register_provider(
         }
     };
 
+    // Verify the provider before reporting it ready: an OpenAI-compatible
+    // provider is probed via GET /models (10 s); Anthropic has no such catalog
+    // and is only marked verified by a successful connection test.
+    let probe = if kind == ProviderKind::OpenAiCompatible {
+        Some(zylforge_kernel::ai::probe_openai_models(
+            &request.endpoint,
+            &secret,
+            10,
+        ))
+    } else {
+        None
+    };
+    let (availability, status, reason) = match probe {
+        Some(Ok(models)) => (
+            Availability::Verified,
+            "VERIFIED".to_string(),
+            format!(
+                "{kind_label} registered and verified ({} model(s) advertised).",
+                models.len()
+            ),
+        ),
+        Some(Err(e)) => (
+            Availability::Failed,
+            "FAILED".to_string(),
+            format!("{kind_label} registered but verification failed: {e}"),
+        ),
+        None => (
+            Availability::ConfiguredUnverified,
+            "CONFIGURED_UNVERIFIED".to_string(),
+            format!("{kind_label} registered but not verified — run the connection test."),
+        ),
+    };
+
     let cfg = zylforge_kernel::ai::config::CloudProviderConfig {
         api_key: secret,
         base_url: request.endpoint.clone(),
@@ -405,34 +442,13 @@ pub fn ai_register_provider(
 
     {
         let mut ai = state.ai.lock().map_err(|e| e.to_string())?;
-        ai.register_cloud_provider(kind, cfg);
+        ai.register_cloud_provider(kind, cfg, availability);
     }
 
-    let availability = state
-        .ai
-        .lock()
-        .map_err(|e| e.to_string())?
-        .provider_statuses()
-        .iter()
-        .find(|s| s.descriptor.id == request.provider.as_str())
-        .map(|s| s.availability.as_str())
-        .unwrap_or("ERROR");
-    let ready = availability == Availability::Ready.as_str();
     serde_json::to_string(&ProviderConnectionResult {
         provider: request.provider.clone(),
-        status: if ready {
-            "READY"
-        } else if availability == Availability::NotConfigured.as_str() {
-            "NOT_CONFIGURED"
-        } else {
-            "ERROR"
-        }
-        .into(),
-        reason: if ready {
-            format!("{kind_label} registered and ready for chat.")
-        } else {
-            format!("{kind_label} registered but not ready.")
-        },
+        status,
+        reason,
         model: Some(request.model.clone()),
     })
     .map_err(|e| e.to_string())

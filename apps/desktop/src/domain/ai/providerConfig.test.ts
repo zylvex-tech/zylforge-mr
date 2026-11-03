@@ -420,6 +420,7 @@ describe("providerConfig typed connection states", () => {
 
   it("classifyConnectionStatus maps every kernel availability to a typed UI state", () => {
     expect(classifyConnectionStatus("READY")).toBe("success");
+    expect(classifyConnectionStatus("VERIFIED")).toBe("success");
     expect(classifyConnectionStatus("NOT_CONFIGURED")).toBe("not_configured");
     expect(classifyConnectionStatus("AUTH_REQUIRED")).toBe("auth_error");
     expect(classifyConnectionStatus("AI_AUTH_REJECTED")).toBe("auth_error");
@@ -427,6 +428,8 @@ describe("providerConfig typed connection states", () => {
     expect(classifyConnectionStatus("NOT_INSTALLED")).toBe("network_error");
     expect(classifyConnectionStatus("TIMEOUT")).toBe("timeout");
     expect(classifyConnectionStatus("ERROR")).toBe("provider_error");
+    expect(classifyConnectionStatus("CONFIGURED_UNVERIFIED")).toBe("provider_error");
+    expect(classifyConnectionStatus("FAILED")).toBe("provider_error");
     expect(classifyConnectionStatus("something-unknown")).toBe("provider_error");
   });
 

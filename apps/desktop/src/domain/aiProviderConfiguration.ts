@@ -3,6 +3,9 @@ export type ProviderType = "ollama" | "openai-compatible" | "anthropic-compatibl
 export type CredentialStatus = "not_required" | "not_configured" | "configured" | "unknown";
 
 export type ProviderAvailability =
+  | "VERIFIED"
+  | "CONFIGURED_UNVERIFIED"
+  | "FAILED"
   | "READY"
   | "NOT_CONFIGURED"
   | "UNREACHABLE"
@@ -84,6 +87,9 @@ export function validateProviderConfiguration(config: AIProviderConfiguration): 
 
 export function providerAvailabilityReason(status: ProviderAvailability): string {
   switch (status) {
+    case "VERIFIED": return "Provider responded and the configured model is available.";
+    case "CONFIGURED_UNVERIFIED": return "Configured but not yet verified — run a connection test.";
+    case "FAILED": return "The last check failed; see the connection test for details.";
     case "READY": return "Provider responded and the configured model is available.";
     case "NOT_CONFIGURED": return "Endpoint is reachable, but credentials or the configured model are not available.";
     case "UNREACHABLE": return "Connection failed or the provider is not running.";

@@ -45,11 +45,19 @@ impl ProviderKind {
 }
 
 /// Live availability — always determined at runtime, never assumed.
+///
+/// A cloud provider is never `Verified` merely because a key is present: a key
+/// only makes it `ConfiguredUnverified`. It becomes `Verified` after a real
+/// probe or a successful call, and `Failed` when the last probe/call failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Availability {
-    /// Ready to serve requests right now.
-    Ready,
+    /// A real probe or call succeeded — the provider is known to work now.
+    Verified,
+    /// A key/model is configured but has not been verified against the provider.
+    ConfiguredUnverified,
+    /// The last probe/call failed (a real outage or a bad request/model id).
+    Failed,
     /// Software/endpoint present but no credentials or model configured.
     NotConfigured,
     /// Configured, but the endpoint/binary could not be reached on probe.
@@ -63,7 +71,9 @@ pub enum Availability {
 impl Availability {
     pub const fn as_str(self) -> &'static str {
         match self {
-            Availability::Ready => "READY",
+            Availability::Verified => "VERIFIED",
+            Availability::ConfiguredUnverified => "CONFIGURED_UNVERIFIED",
+            Availability::Failed => "FAILED",
             Availability::NotConfigured => "NOT_CONFIGURED",
             Availability::Unreachable => "UNREACHABLE",
             Availability::NotInstalled => "NOT_INSTALLED",
@@ -72,7 +82,7 @@ impl Availability {
     }
 
     pub const fn is_ready(self) -> bool {
-        matches!(self, Availability::Ready)
+        matches!(self, Availability::Verified)
     }
 }
 
@@ -201,5 +211,21 @@ mod tests {
         assert!(json.contains("gpt-4o-mini"));
         // Sanity: nothing that looks like a key field is present.
         assert!(!json.contains("api_key"));
+    }
+
+    #[test]
+    fn availability_is_verified_only_after_a_probe_or_call() {
+        assert_eq!(Availability::Verified.as_str(), "VERIFIED");
+        assert_eq!(Availability::ConfiguredUnverified.as_str(), "CONFIGURED_UNVERIFIED");
+        assert_eq!(Availability::Failed.as_str(), "FAILED");
+        assert_eq!(Availability::NotConfigured.as_str(), "NOT_CONFIGURED");
+        assert_eq!(Availability::Unreachable.as_str(), "UNREACHABLE");
+        assert_eq!(Availability::NotInstalled.as_str(), "NOT_INSTALLED");
+        assert_eq!(Availability::Disabled.as_str(), "DISABLED");
+        // Only a real success is "ready". A configured-but-unverified provider
+        // must never read as ready.
+        assert!(Availability::Verified.is_ready());
+        assert!(!Availability::ConfiguredUnverified.is_ready());
+        assert!(!Availability::Failed.is_ready());
     }
 }
