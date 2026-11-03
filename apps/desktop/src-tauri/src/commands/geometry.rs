@@ -146,6 +146,15 @@ pub fn plan_modelling_operation(
 // Modelling operation validation
 // ---------------------------------------------------------------------------
 
+/// Size guards for direct-modelling / freeform authoring. These bound the
+/// renderer-supplied payload before it is hashed into an approval token: a
+/// grid larger than this is refused rather than allowed to allocate.
+const MAX_BSPLINE_GRID_U: u32 = 64;
+const MAX_BSPLINE_GRID_V: u32 = 256;
+const MAX_OFFSET_DISTANCE_MM: f64 = 1_000_000.0;
+const MAX_COORDINATE_MM: f64 = 1_000_000.0;
+const MAX_PLANE_TOLERANCE_MM: f64 = 100.0;
+
 pub fn validate_modelling_operation(
     operation: &zylforge_kernel::plan::PlannedOperation,
 ) -> Result<(), String> {
@@ -645,6 +654,137 @@ pub fn validate_modelling_operation(
             }
             if !path_points_mm.iter().all(|p| p.iter().all(|v| v.is_finite())) {
                 return Err("PATH_PATTERN_INVALID: every path point must be finite".into());
+            }
+            Ok(())
+        }
+        // DIRECT-002: the plane selector is the operation's durable identity, so
+        // it must be a real plane (finite point, non-zero normal) and the offset
+        // must be non-zero and bounded. Whether a planar face actually lies on
+        // the plane is decided by the kernel at execution (OFFSET_FACE_FAILED);
+        // this pre-flight refuses only geometry that can never be valid.
+        Op::OffsetFace {
+            plane_point_mm,
+            plane_normal_mm,
+            tol_mm,
+            distance_mm,
+        } => {
+            if !plane_point_mm.iter().all(|v| v.is_finite()) {
+                return Err(
+                    "OFFSET_FACE_PLANE_INVALID: the plane point must be three finite numbers"
+                        .into(),
+                );
+            }
+            if plane_point_mm.iter().any(|v| v.abs() > MAX_COORDINATE_MM) {
+                return Err(format!(
+                    "OFFSET_FACE_PLANE_OUT_OF_RANGE: plane coordinates must not exceed {MAX_COORDINATE_MM} mm"
+                ));
+            }
+            if !plane_normal_mm.iter().all(|v| v.is_finite()) {
+                return Err(
+                    "OFFSET_FACE_NORMAL_INVALID: the plane normal must be three finite numbers"
+                        .into(),
+                );
+            }
+            let normal_len_sq = plane_normal_mm[0] * plane_normal_mm[0]
+                + plane_normal_mm[1] * plane_normal_mm[1]
+                + plane_normal_mm[2] * plane_normal_mm[2];
+            if !normal_len_sq.is_finite() || normal_len_sq < 1e-12 {
+                return Err(
+                    "OFFSET_FACE_NORMAL_DEGENERATE: the plane normal must not be zero-length"
+                        .into(),
+                );
+            }
+            if !tol_mm.is_finite() || *tol_mm <= 0.0 || *tol_mm > MAX_PLANE_TOLERANCE_MM {
+                return Err(format!(
+                    "OFFSET_FACE_TOL_INVALID: the plane tolerance must be finite, positive and at most {MAX_PLANE_TOLERANCE_MM} mm"
+                ));
+            }
+            if !distance_mm.is_finite() || distance_mm.abs() <= 1e-9 {
+                return Err(
+                    "OFFSET_FACE_DISTANCE_INVALID: the offset distance must be a non-zero finite number"
+                        .into(),
+                );
+            }
+            if distance_mm.abs() > MAX_OFFSET_DISTANCE_MM {
+                return Err(format!(
+                    "OFFSET_FACE_DISTANCE_TOO_LARGE: the offset distance must not exceed {MAX_OFFSET_DISTANCE_MM} mm"
+                ));
+            }
+            Ok(())
+        }
+        // D3 (FREEFORM): the grid shape, point count and size are validated here
+        // because they define the approval hash. Degree and knots are chosen by
+        // the kernel's interpolating surface (they are not renderer-controlled),
+        // so the guards that matter are: a real 2x3+ grid, an exact point count,
+        // finite/bounded coordinates, and a non-collapsed row/point set.
+        Op::BsplineSolid {
+            u,
+            v,
+            u_periodic,
+            points_mm,
+        } => {
+            if *u < 2 || *v < 3 {
+                return Err(format!(
+                    "BSPLINE_GRID_INVALID: the grid must be at least 2x3 (u={u}, v={v})"
+                ));
+            }
+            if *u > MAX_BSPLINE_GRID_U || *v > MAX_BSPLINE_GRID_V {
+                return Err(format!(
+                    "BSPLINE_GRID_TOO_LARGE: u must be <= {MAX_BSPLINE_GRID_U} and v <= {MAX_BSPLINE_GRID_V}"
+                ));
+            }
+            if *u_periodic && *u < 3 {
+                return Err(
+                    "BSPLINE_PERIODIC_U_TOO_SHORT: a periodic tube needs at least 3 rows".into(),
+                );
+            }
+            let expected = (*u as usize)
+                .checked_mul(*v as usize)
+                .ok_or_else(|| "BSPLINE_GRID_TOO_LARGE: grid size overflowed usize".to_string())?;
+            if points_mm.len() != expected {
+                return Err(format!(
+                    "BSPLINE_POINT_COUNT_MISMATCH: {} points for a {}x{} grid (expected {expected})",
+                    points_mm.len(),
+                    u,
+                    v
+                ));
+            }
+            if points_mm.iter().any(|p| !p.iter().all(|c| c.is_finite())) {
+                return Err(
+                    "BSPLINE_POINT_NOT_FINITE: every grid coordinate must be finite".into(),
+                );
+            }
+            if points_mm
+                .iter()
+                .any(|p| p.iter().any(|c| c.abs() > MAX_COORDINATE_MM))
+            {
+                return Err(format!(
+                    "BSPLINE_POINT_OUT_OF_RANGE: grid coordinates must not exceed {MAX_COORDINATE_MM} mm"
+                ));
+            }
+            let same_point = |a: &[f64; 3], b: &[f64; 3]| -> bool {
+                (0..3).all(|k| (a[k] - b[k]).abs() <= 1e-9)
+            };
+            if points_mm
+                .iter()
+                .all(|p| same_point(p, &points_mm[0]))
+            {
+                return Err(
+                    "BSPLINE_GRID_DEGENERATE: all grid points are identical".into(),
+                );
+            }
+            let v = *v as usize;
+            for row in 0..(*u as usize) {
+                let start = row * v;
+                let first = &points_mm[start];
+                if points_mm[start..start + v]
+                    .iter()
+                    .all(|p| same_point(p, first))
+                {
+                    return Err(format!(
+                        "BSPLINE_ROW_DEGENERATE: row {row} collapses to a single point"
+                    ));
+                }
             }
             Ok(())
         }

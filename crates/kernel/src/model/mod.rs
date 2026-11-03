@@ -345,7 +345,7 @@ impl FeatureKind {
             FeatureKind::LoftSections => Some("loft"),
             FeatureKind::SweepPath => Some("sweep"),
             FeatureKind::OffsetFacePlanar => Some("offset_face"),
-            FeatureKind::BsplineTube => Some("bspline_tube"),
+            FeatureKind::BsplineTube => Some("bspline_solid"),
             FeatureKind::RevolvePath => Some("revolve"),
             // A revolve-cut is likewise compound: revolve + boolean.
             FeatureKind::RevolveCutPath => None,

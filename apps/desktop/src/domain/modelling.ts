@@ -192,6 +192,24 @@ export type ModellingOperation =
       op: "path_pattern_active";
       target_feature: string;
       path_points_mm: Point3[];
+    }
+  /** DIRECT-002: push/pull every planar face lying on the named plane by a
+   *  signed distance. The plane is the durable selector (never a TShape id). */
+  | {
+      op: "offset_face";
+      plane_point_mm: Point3;
+      plane_normal_mm: Point3;
+      tol_mm: number;
+      distance_mm: number;
+    }
+  /** D3 (FREEFORM): watertight B-spline tube through a u×v row-major grid
+   *  (`points_mm[i * v + j]`). U is periodic only when `u_periodic` is set. */
+  | {
+      op: "bspline_solid";
+      u: number;
+      v: number;
+      u_periodic: boolean;
+      points_mm: Point3[];
     };
 
 function isFiniteNumber(value: unknown): value is number {
@@ -737,6 +755,61 @@ export function validateModellingOperation(operation: ModellingOperation): strin
         problems.push("A path pattern needs at least 2 path points.");
       } else if (!operation.path_points_mm.every(isPoint3)) {
         problems.push("Every path point needs three finite coordinates.");
+      }
+      break;
+    }
+    case "offset_face": {
+      if (!isPoint3(operation.plane_point_mm)) {
+        problems.push("The offset plane point needs three finite numbers.");
+      }
+      if (!isPoint3(operation.plane_normal_mm)) {
+        problems.push("The offset plane normal needs three finite numbers.");
+      } else {
+        const [nx, ny, nz] = operation.plane_normal_mm;
+        if (Math.sqrt(nx * nx + ny * ny + nz * nz) < 1e-6) {
+          problems.push("The offset plane normal must not be zero-length.");
+        }
+      }
+      if (
+        !isFiniteNumber(operation.tol_mm) ||
+        operation.tol_mm <= 0 ||
+        operation.tol_mm > 100
+      ) {
+        problems.push("The plane tolerance must be positive and at most 100 mm.");
+      }
+      if (
+        !isFiniteNumber(operation.distance_mm) ||
+        Math.abs(operation.distance_mm) <= 1e-9
+      ) {
+        problems.push("The offset distance must be a non-zero finite number.");
+      } else if (Math.abs(operation.distance_mm) > 1_000_000) {
+        problems.push("The offset distance must not exceed 1,000,000 mm.");
+      }
+      break;
+    }
+    case "bspline_solid": {
+      const { u, v } = operation;
+      if (!Number.isInteger(u) || !Number.isInteger(v) || u < 2 || v < 3) {
+        problems.push("A B-spline tube needs an integer grid of at least 2 x 3.");
+      } else if (u > 64 || v > 256) {
+        problems.push("The B-spline grid must be at most 64 x 256.");
+      } else {
+        if (operation.u_periodic && u < 3) {
+          problems.push("A periodic B-spline tube needs at least 3 rows.");
+        }
+        if (!Array.isArray(operation.points_mm) || operation.points_mm.length !== u * v) {
+          problems.push(`The grid needs exactly ${u * v} points for ${u} x ${v}.`);
+        } else if (!operation.points_mm.every(isPoint3)) {
+          problems.push("Every grid point needs three finite coordinates.");
+        } else {
+          const same = (a: Point3, b: Point3) =>
+            Math.abs(a[0] - b[0]) <= 1e-9 &&
+            Math.abs(a[1] - b[1]) <= 1e-9 &&
+            Math.abs(a[2] - b[2]) <= 1e-9;
+          if (operation.points_mm.every((p) => same(p, operation.points_mm[0]))) {
+            problems.push("All grid points are identical.");
+          }
+        }
       }
       break;
     }

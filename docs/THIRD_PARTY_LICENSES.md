@@ -23,6 +23,10 @@ Source: `~/.cargo/registry/.../cadrum-0.8.16/LICENSE`
 - **License:** MIT License
 - **Copyright:** Copyright (c) 2026 cadrum Contributors
 - **Obligations:** include the copyright + permission notice in all copies or substantial portions of the Software (satisfied by retaining this document and the notice below).
+- **Local modifications:** this repository vendors 0.8.16 and applies one
+  source patch (DIRECT-002 planar `offset_face_planes`). MIT permits
+  modification; the upstream notice below is retained unchanged. Every patch is
+  documented in `vendor/cadrum-0.8.16/PATCH_NOTES.md`.
 
 ### MIT notice (retain)
 

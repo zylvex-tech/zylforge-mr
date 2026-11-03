@@ -1114,13 +1114,14 @@ impl PlannedOperation {
                 tol_mm,
                 distance_mm,
             } => format!(
-                "Push/pull the planar faces on the plane through ({}, {}, {}) normal ({}, {}, {})                  by {} mm. The kernel will measure the real result on execution.",
+                "Push/pull the planar faces on the plane through ({}, {}, {}) normal ({}, {}, {}) within {} mm by {} mm. The kernel will measure the real result on execution.",
                 trim(plane_point_mm[0]),
                 trim(plane_point_mm[1]),
                 trim(plane_point_mm[2]),
                 trim(plane_normal_mm[0]),
                 trim(plane_normal_mm[1]),
                 trim(plane_normal_mm[2]),
+                trim(*tol_mm),
                 trim(*distance_mm),
             ),
             PlannedOperation::BsplineSolid {
@@ -6545,5 +6546,142 @@ mod tests {
         let back: PlannedOperation = serde_json::from_str(&json).unwrap();
         assert!(matches!(back, PlannedOperation::SweepSpline { .. }));
         assert_eq!(back.geometry_params_hash(), spline.geometry_params_hash());
+    }
+
+    // ---- DIRECT-002 / D3: canonical discriminants + real geometry ----
+
+    #[test]
+    fn direct002_and_d3_canonical_discriminants_are_stable() {
+        // The discriminant byte is part of the approval hash. These values are
+        // a compatibility contract: changing them silently invalidates every
+        // persisted approval token, so a change must be deliberate and versioned.
+        let offset = PlannedOperation::OffsetFace {
+            plane_point_mm: [0.0, 0.0, 40.0],
+            plane_normal_mm: [0.0, 0.0, 1.0],
+            tol_mm: 0.01,
+            distance_mm: 10.0,
+        };
+        let tube = PlannedOperation::BsplineSolid {
+            u: 2,
+            v: 3,
+            u_periodic: false,
+            points_mm: vec![
+                [10.0, 0.0, 0.0],
+                [0.0, 10.0, 0.0],
+                [-10.0, 0.0, 0.0],
+                [10.0, 0.0, 10.0],
+                [0.0, 10.0, 10.0],
+                [-10.0, 0.0, 10.0],
+            ],
+        };
+        let ob = offset.canonical_bytes();
+        let tb = tube.canonical_bytes();
+        assert_eq!(ob[21], 41u8, "OffsetFace discriminant must be 41");
+        assert_eq!(tb[21], 42u8, "BsplineSolid discriminant must be 42");
+        assert_eq!(ob, offset.canonical_bytes(), "bytes must be deterministic");
+        assert_eq!(tb, tube.canonical_bytes(), "bytes must be deterministic");
+        assert_ne!(ob, tb, "the two operations must never share canonical bytes");
+
+        let json = serde_json::to_string(&offset).unwrap();
+        let back: PlannedOperation = serde_json::from_str(&json).unwrap();
+        assert!(matches!(back, PlannedOperation::OffsetFace { .. }));
+        assert_eq!(
+            back.geometry_params_hash(),
+            offset.geometry_params_hash(),
+            "serde round trip must preserve the approval hash"
+        );
+    }
+
+    #[test]
+    fn direct002_offset_face_changes_the_measured_volume() {
+        let authority = ApprovalAuthority::generate();
+        let mut doc = GeometryDocument::default();
+
+        // 40 x 40 x 40 = 64,000 mm^3.
+        let mut base_plan = OperationPlan::for_operation(
+            PlannedOperation::CreateBox {
+                dx_mm: 40.0,
+                dy_mm: 40.0,
+                dz_mm: 40.0,
+            },
+            "base box",
+        );
+        authorize_plan(&mut base_plan, &authority).unwrap();
+        let base = execute_with_document(&ApprovedOperation::from(&base_plan), &authority, &mut doc)
+            .expect("box creation must succeed");
+        assert!(
+            (base.volume_mm3 - 64_000.0).abs() < 1.0,
+            "expected 64,000 mm^3, got {}",
+            base.volume_mm3
+        );
+
+        // Push the top face (z = 40) out by 10 mm: 40 x 40 x 50 = 80,000 mm^3.
+        let mut push_plan = OperationPlan::for_operation(
+            PlannedOperation::OffsetFace {
+                plane_point_mm: [0.0, 0.0, 40.0],
+                plane_normal_mm: [0.0, 0.0, 1.0],
+                tol_mm: 0.01,
+                distance_mm: 10.0,
+            },
+            "push top face",
+        );
+        authorize_plan(&mut push_plan, &authority).unwrap();
+        let pushed = execute_with_document(
+            &ApprovedOperation::from(&push_plan),
+            &authority,
+            &mut doc,
+        )
+        .expect("offset face must succeed");
+
+        assert!(
+            (pushed.volume_mm3 - 80_000.0).abs() < 1.0,
+            "expected 80,000 mm^3 after +10 mm, got {}",
+            pushed.volume_mm3
+        );
+        assert!(pushed.is_watertight, "offset result must be watertight");
+        assert_eq!(pushed.face_count, 6, "a pushed box still has 6 faces");
+    }
+
+    #[test]
+    fn d3_bspline_solid_is_watertight_with_positive_volume() {
+        let authority = ApprovalAuthority::generate();
+        let mut doc = GeometryDocument::default();
+
+        // A straight tube: four rings of radius 10 mm, 8 points per ring,
+        // 30 mm tall. The interpolating surface is not a perfect cylinder, so
+        // assert a physical band rather than an exact analytic volume.
+        let ring = |z: f64| {
+            (0..8)
+                .map(|k| {
+                    let a = (k as f64) * std::f64::consts::TAU / 8.0;
+                    [10.0 * a.cos(), 10.0 * a.sin(), z]
+                })
+                .collect::<Vec<[f64; 3]>>()
+        };
+        let points: Vec<[f64; 3]> = [0.0, 10.0, 20.0, 30.0]
+            .into_iter()
+            .flat_map(ring)
+            .collect();
+
+        let mut plan = OperationPlan::for_operation(
+            PlannedOperation::BsplineSolid {
+                u: 4,
+                v: 8,
+                u_periodic: false,
+                points_mm: points,
+            },
+            "bspline tube",
+        );
+        authorize_plan(&mut plan, &authority).unwrap();
+        let shape = execute_with_document(&ApprovedOperation::from(&plan), &authority, &mut doc)
+            .expect("B-spline tube must build");
+
+        assert!(shape.is_watertight, "B-spline tube must be watertight");
+        assert!(
+            shape.volume_mm3 > 1_000.0 && shape.volume_mm3 < 20_000.0,
+            "expected a physically plausible tube volume, got {}",
+            shape.volume_mm3
+        );
+        assert!(shape.face_count > 0, "the tube must expose faces");
     }
 }

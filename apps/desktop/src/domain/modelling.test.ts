@@ -121,6 +121,76 @@ describe("validateModellingOperation", () => {
     expect(validateModellingOperation(op)).toEqual([]);
   });
 
+  it("accepts the DIRECT-002 offset-face and D3 B-spline operations", () => {
+    expect(
+      validateModellingOperation({
+        op: "offset_face",
+        plane_point_mm: [0, 0, 40],
+        plane_normal_mm: [0, 0, 1],
+        tol_mm: 0.01,
+        distance_mm: 10,
+      }),
+    ).toEqual([]);
+    expect(
+      validateModellingOperation({
+        op: "bspline_solid",
+        u: 2,
+        v: 3,
+        u_periodic: false,
+        points_mm: [
+          [10, 0, 0],
+          [0, 10, 0],
+          [-10, 0, 0],
+          [10, 0, 10],
+          [0, 10, 10],
+          [-10, 0, 10],
+        ],
+      }),
+    ).toEqual([]);
+  });
+
+  it("refuses an offset face with no usable plane or a zero offset", () => {
+    const problems = validateModellingOperation({
+      op: "offset_face",
+      plane_point_mm: [0, 0, 40],
+      plane_normal_mm: [0, 0, 0],
+      tol_mm: 0,
+      distance_mm: 0,
+    }).join(" ");
+    expect(problems).toContain("normal must not be zero-length");
+    expect(problems).toContain("tolerance must be positive");
+    expect(problems).toContain("distance must be a non-zero");
+  });
+
+  it("refuses a B-spline grid that cannot become a tube", () => {
+    expect(
+      validateModellingOperation({
+        op: "bspline_solid",
+        u: 1,
+        v: 3,
+        u_periodic: false,
+        points_mm: [
+          [0, 0, 0],
+          [1, 0, 0],
+          [1, 1, 0],
+        ],
+      }).join(" "),
+    ).toContain("at least 2 x 3");
+
+    expect(
+      validateModellingOperation({
+        op: "bspline_solid",
+        u: 2,
+        v: 3,
+        u_periodic: false,
+        points_mm: [
+          [0, 0, 0],
+          [1, 0, 0],
+        ],
+      }).join(" "),
+    ).toContain("exactly 6 points");
+  });
+
   it("refuses a zero-length extrusion, which is not a solid", () => {
     const problems = validateModellingOperation({
       op: "extrude_profile",

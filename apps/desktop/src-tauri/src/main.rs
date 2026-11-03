@@ -4711,11 +4711,135 @@ mod tests {
         }
     }
 
+    #[test]
+    fn validate_modelling_operation_accepts_direct002_and_d3_operations() {
+        for value in [
+            serde_json::json!({
+                "op": "offset_face",
+                "plane_point_mm": [0.0, 0.0, 40.0],
+                "plane_normal_mm": [0.0, 0.0, 1.0],
+                "tol_mm": 0.01,
+                "distance_mm": 10.0
+            }),
+            serde_json::json!({
+                "op": "bspline_solid",
+                "u": 3,
+                "v": 4,
+                "u_periodic": false,
+                "points_mm": [
+                    [10.0,0.0,0.0],[0.0,10.0,0.0],[-10.0,0.0,0.0],[0.0,-10.0,0.0],
+                    [10.0,0.0,10.0],[0.0,10.0,10.0],[-10.0,0.0,10.0],[0.0,-10.0,10.0],
+                    [10.0,0.0,20.0],[0.0,10.0,20.0],[-10.0,0.0,20.0],[0.0,-10.0,20.0]
+                ]
+            }),
+        ] {
+            let op: zylforge_kernel::plan::PlannedOperation =
+                serde_json::from_value(value.clone()).expect("must deserialize");
+            validate_modelling_operation(&op)
+                .unwrap_or_else(|e| panic!("{value} should be valid, got: {e}"));
+        }
+    }
+
+    #[test]
+    fn validate_modelling_operation_refuses_an_unusable_offset_face_selector() {
+        let cases = [
+            (
+                serde_json::json!({
+                    "op": "offset_face",
+                    "plane_point_mm": [0.0, 0.0, 40.0],
+                    "plane_normal_mm": [0.0, 0.0, 1.0],
+                    "tol_mm": 0.01,
+                    "distance_mm": 0.0
+                }),
+                "OFFSET_FACE_DISTANCE_INVALID",
+            ),
+            (
+                serde_json::json!({
+                    "op": "offset_face",
+                    "plane_point_mm": [0.0, 0.0, 40.0],
+                    "plane_normal_mm": [0.0, 0.0, 0.0],
+                    "tol_mm": 0.01,
+                    "distance_mm": 10.0
+                }),
+                "OFFSET_FACE_NORMAL_DEGENERATE",
+            ),
+            (
+                serde_json::json!({
+                    "op": "offset_face",
+                    "plane_point_mm": [0.0, 0.0, 40.0],
+                    "plane_normal_mm": [0.0, 0.0, 1.0],
+                    "tol_mm": 0.0,
+                    "distance_mm": 10.0
+                }),
+                "OFFSET_FACE_TOL_INVALID",
+            ),
+            (
+                serde_json::json!({
+                    "op": "offset_face",
+                    "plane_point_mm": [0.0, 0.0, 40.0],
+                    "plane_normal_mm": [0.0, 0.0, 1.0],
+                    "tol_mm": 0.01,
+                    "distance_mm": 2_000_000.0
+                }),
+                "OFFSET_FACE_DISTANCE_TOO_LARGE",
+            ),
+        ];
+        for (value, expected) in cases {
+            let op: zylforge_kernel::plan::PlannedOperation =
+                serde_json::from_value(value.clone()).expect("must deserialize");
+            let error = validate_modelling_operation(&op)
+                .expect_err("an unusable offset-face selector must be refused");
+            assert!(error.contains(expected), "expected {expected}, got: {error}");
+        }
+    }
+
+    #[test]
+    fn validate_modelling_operation_refuses_an_unusable_bspline_grid() {
+        let cases = [
+            (
+                serde_json::json!({
+                    "op": "bspline_solid", "u": 1, "v": 4, "u_periodic": false,
+                    "points_mm": [[0.0,0.0,0.0],[1.0,0.0,0.0],[1.0,1.0,0.0],[0.0,1.0,0.0]]
+                }),
+                "BSPLINE_GRID_INVALID",
+            ),
+            (
+                serde_json::json!({
+                    "op": "bspline_solid", "u": 2, "v": 4, "u_periodic": false,
+                    "points_mm": [[0.0,0.0,0.0],[1.0,0.0,0.0],[1.0,1.0,0.0]]
+                }),
+                "BSPLINE_POINT_COUNT_MISMATCH",
+            ),
+            (
+                serde_json::json!({
+                    "op": "bspline_solid", "u": 2, "v": 3, "u_periodic": false,
+                    "points_mm": [[0.0,0.0,0.0],[1.0,0.0,0.0],[1.0,1.0,0.0],
+                                  [0.0,0.0,1.0],[0.0,0.0,1.0],[0.0,0.0,1.0]]
+                }),
+                "BSPLINE_ROW_DEGENERATE",
+            ),
+            (
+                serde_json::json!({
+                    "op": "bspline_solid", "u": 2, "v": 3, "u_periodic": false,
+                    "points_mm": [[1.0,1.0,1.0],[1.0,1.0,1.0],[1.0,1.0,1.0],
+                                  [1.0,1.0,1.0],[1.0,1.0,1.0],[1.0,1.0,1.0]]
+                }),
+                "BSPLINE_GRID_DEGENERATE",
+            ),
+        ];
+        for (value, expected) in cases {
+            let op: zylforge_kernel::plan::PlannedOperation =
+                serde_json::from_value(value.clone()).expect("must deserialize");
+            let error = validate_modelling_operation(&op)
+                .expect_err("an unusable B-spline grid must be refused");
+            assert!(error.contains(expected), "expected {expected}, got: {error}");
+        }
+    }
+
     /// The plan the renderer receives must carry a token whose hashes the kernel
     /// computed, and it must be usable for execution without re-derivation.
     #[test]
-    fn a_planned_modelling_operation_is_bound_by_the_kernels_own_hashes() {
-        let authority = ApprovalAuthority::generate();
+    fn a_planned_modelling_operation_is_bound_by_the_kernels_own_hashes() {        let authority = ApprovalAuthority::generate();
         let operation: zylforge_kernel::plan::PlannedOperation =
             serde_json::from_value(serde_json::json!({
                 "op": "extrude_profile",

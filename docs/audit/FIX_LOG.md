@@ -36,7 +36,7 @@ Baseline commits:
 | # | Item | Risk IDs | Commit | Tests | Gates | Evidence |
 |---|---|---|---|---|---|---|
 | 1 | Baseline recorded | — | docs commit | n/a | baseline above | this file |
-| 2 | Restore build gate (handle OffsetFace/BsplineSolid everywhere) | C1, C2 | pending | pending | pending | pending |
+| 2 | Restore build gate (handle OffsetFace/BsplineSolid everywhere) | C1, C2 | `fix(geometry): wire OffsetFace/BsplineSolid + worker offset crash` | Desktop: 3 validation tests; kernel: 2 canonical-discriminant + offset-volume + B-spline watertight tests; TS: 3 modelling validation tests; daemon tag guard 38 | `tsc` 0, `build` PASS, Vitest **1233 passed / 1 skipped**, `cargo check` PASS, `cargo test --workspace` **1181 passed** | `_audit_tmp/{vitest-item2,cargo-test-item2b}.log`; release/staging hash below |
 | 3 | DeepSeek model correctness | H1 | pending | pending | pending | pending |
 | 4 | Error truth | H3 | pending | pending | pending | pending |
 | 5 | Truthful availability | H2 | pending | pending | pending | pending |

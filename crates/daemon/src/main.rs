@@ -47,7 +47,7 @@ const RATE_WINDOW_SECS: u64 = 1;
 /// for BOTH the operations listing and the plan-endpoint gate — the two lists
 /// previously drifted apart (revolve_cut and the six Wave-D2 ops were missing
 /// from the gate), which would reject a legitimate proposal with a 400.
-const KNOWN_OPERATION_TAGS: [&str; 36] = [
+const KNOWN_OPERATION_TAGS: [&str; 38] = [
     "create_box",
     "create_cylinder",
     "create_sphere",
@@ -84,6 +84,8 @@ const KNOWN_OPERATION_TAGS: [&str; 36] = [
     "helical_thread",
     "split_body",
     "path_pattern_active",
+    "offset_face",
+    "bspline_solid",
 ];
 
 /// Middleware-equivalent gate: returns an error response if auth is required and
@@ -804,12 +806,13 @@ mod tests {
     #[test]
     fn known_ops_list_is_complete() {
         // The gate and the listing share KNOWN_OPERATION_TAGS, so the real
-        // invariant is coverage of every kernel-executable op: 33 tags
-        // including revolve_cut and the six Wave-D2 verticals.
+        // invariant is coverage of every kernel-executable op: 38 tags
+        // including revolve_cut, the six Wave-D2 verticals, and the
+        // DIRECT-002 / D3 additions.
         assert_eq!(
             KNOWN_OPERATION_TAGS.len(),
-            36,
-            "KNOWN_OPERATION_TAGS must list exactly 36 operations"
+            38,
+            "KNOWN_OPERATION_TAGS must list exactly 38 operations"
         );
         assert!(
             KNOWN_OPERATION_TAGS.contains(&"revolve_cut"),
@@ -818,6 +821,11 @@ mod tests {
         assert!(
             KNOWN_OPERATION_TAGS.contains(&"helical_thread"),
             "Wave-D2 vertical ops must be accepted by the gate"
+        );
+        assert!(
+            KNOWN_OPERATION_TAGS.contains(&"offset_face")
+                && KNOWN_OPERATION_TAGS.contains(&"bspline_solid"),
+            "DIRECT-002 and D3 ops are real kernel ops and must be accepted by the gate"
         );
     }
 

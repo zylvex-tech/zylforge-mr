@@ -35,6 +35,9 @@
 #include <BRepLib.hxx>
 #include <BRepLib_ToolTriangulatedShape.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
@@ -840,33 +843,41 @@ std::unique_ptr<TopoDS_Shape> builder_offset_face_planes(
         }
         if (prism_parts.empty()) return nullptr;
 
-        // Fuse (d>0) or cut (d<0) the prisms against the solid in ONE
-        // CellsBuilder pass per clause: [+solid, +prisms...] / [+solid, -prisms...].
-        BOPAlgo_CellsBuilder cb;
-        NCollection_List<TopoDS_Shape> args;
-        args.Append(solid);
-        for (const auto& part : prism_parts) args.Append(part);
-        cb.SetArguments(args);
-        cb.Perform();
-        if (cb.HasErrors()) return nullptr;
-
-        const int material = 1;
-        NCollection_List<TopoDS_Shape> take, avoid;
-        take.Append(solid);
+        // Fuse (push out) or cut (pull in) against the solid, one prism at a
+        // time. BRepAlgoAPI returns the single SOLID Solid::new requires.
+        TopoDS_Shape result = solid;
         for (const auto& part : prism_parts) {
-            if (d > 0) take.Append(part); else avoid.Append(part);
+            if (d > 0) {
+                BRepAlgoAPI_Fuse op(result, part);
+                if (!op.IsDone()) return nullptr;
+                result = op.Shape();
+            } else {
+                BRepAlgoAPI_Cut op(result, part);
+                if (!op.IsDone()) return nullptr;
+                result = op.Shape();
+            }
         }
-        cb.AddToResult(take, avoid, material);
-        cb.RemoveInternalBoundaries();
-        TopoDS_Shape result = cb.Shape();
         if (result.IsNull()) return nullptr;
 
-        std::unordered_map<uint64_t, uint64_t> relay1, relay2;
-        relay_from_builder(cb, solid, relay1);
-        BRepBuilderAPI_Copy copier(result, true, false);
+        // A coplanar fuse splits the side faces; merge same-domain faces so a
+        // push/pull reads as the same shape with one dimension changed.
+        ShapeUpgrade_UnifySameDomain unifier(result, true, true, false);
+        unifier.Build();
+        result = unifier.Shape();
+
+        TopoDS_Shape single;
+        int solids = 0;
+        for (TopExp_Explorer ex(result, TopAbs_SOLID); ex.More(); ex.Next()) {
+            single = ex.Current();
+            ++solids;
+        }
+        if (solids != 1) return nullptr;
+
+        std::unordered_map<uint64_t, uint64_t> relay;
+        BRepBuilderAPI_Copy copier(single, true, false);
         auto shape = std::make_unique<TopoDS_Shape>(copier.Shape());
-        relay_from_pair(result, copier.Shape(), relay2);
-        relay_into_history(&relay1, &relay2, out_history);
+        relay_from_pair(single, copier.Shape(), relay);
+        relay_into_history(&relay, nullptr, out_history);
         return shape;
     } catch (const Standard_Failure&) {
         return nullptr;
