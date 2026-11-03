@@ -490,6 +490,7 @@ export type ProviderConfigStoreState = {
   refresh: () => Promise<void>;
   saveConfig: (config: ProviderConfig) => void;
   test: (config: ProviderConfig, secret?: string) => Promise<ConnectionTestResult>;
+  saveAndTest: (config: ProviderConfig, secret?: string) => Promise<ConnectionTestResult>;
   fetchModels: (config: ProviderConfig) => Promise<string[]>;
   setCredentialSecret: (config: ProviderConfig, secret: string) => Promise<void>;
   removeCredential: (config: ProviderConfig) => Promise<void>;
@@ -564,6 +565,22 @@ export const useProviderConfigStore = create<ProviderConfigStoreState>((set, get
     saveProviderConfigs(configs);
     set({ configs });
     void get().refresh();
+  },
+  saveAndTest: async (config, secret) => {
+    const modelError = validateModelId(config.model);
+    if (modelError) {
+      set({ lastError: modelError });
+      const result: ConnectionTestResult = { ok: false, message: modelError, status: "invalid_configuration" };
+      set((state) => ({ testResults: { ...state.testResults, [config.id]: result } }));
+      return result;
+    }
+    // Persist the configuration, then run the connection test against the
+    // SAVED config so chat and the test can never diverge.
+    const configs = get().configs.map((entry) => (entry.id === config.id ? config : entry));
+    saveProviderConfigs(configs);
+    set({ configs, lastError: null });
+    void get().refresh();
+    return get().test(config, secret);
   },
   fetchModels: async (config) => {
     set({ modelListLoading: config.id, modelListError: null });

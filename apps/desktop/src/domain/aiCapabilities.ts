@@ -169,8 +169,26 @@ export function aiStatusChip(input: AiStatusInput): AiStatusChip {
   }
   // D-09: prefer the ready model-backed provider over the ready template —
   // registry order must not decide what the chip claims produced replies.
-  const ready = findActiveTextProvider(input.caps.textIntent.providers);
+  const providers = input.caps.textIntent.providers;
+  const ready = findActiveTextProvider(providers);
   if (!ready) {
+    // A model provider is configured but not verified: name it and the state,
+    // so "configured" is never misread as "working" or "not configured".
+    const configured = providers.find(
+      (p) =>
+        p.modelDerived &&
+        (p.availability === "CONFIGURED_UNVERIFIED" || p.availability === "FAILED"),
+    );
+    if (configured) {
+      const failed = configured.availability === "FAILED";
+      return {
+        label: `AI: ${configured.name} (${failed ? "failed" : "unverified"})`,
+        warn: true,
+        title: failed
+          ? "The last provider check failed — run a connection test to see why."
+          : "Configured but not yet verified — run a connection test.",
+      };
+    }
     return {
       label: "AI: not configured",
       warn: true,
@@ -184,10 +202,10 @@ export function aiStatusChip(input: AiStatusInput): AiStatusChip {
       title: "Intent comes from a deterministic offline template, not a language model.",
     };
   }
-  const model = ready.model ? ` (${ready.model})` : "";
+  const model = ready.model ? ` · ${ready.model}` : "";
   return {
-    label: `AI: ${ready.name}`,
+    label: `AI: ${ready.name}${model}`,
     warn: false,
-    title: `Model-derived intent via ${ready.kind}${model}.`,
+    title: `Model-derived intent via ${ready.kind} (${ready.availability})${model}.`,
   };
 }

@@ -77,6 +77,10 @@ export default function SettingsScreen() {
       ? !modelList.includes(modelDraft.trim())
       : false;
 
+  const draftChanged =
+    selected !== null &&
+    (endpointDraft.trim() !== selected.endpoint || modelDraft.trim() !== selected.model);
+
   function handleFetchModels(): void {
     if (!selected || !endpointDraft.trim()) return;
     void providers.fetchModels({ ...selected, endpoint: endpointDraft.trim(), model: modelDraft.trim() }).catch(() => {
@@ -260,10 +264,31 @@ export default function SettingsScreen() {
               )}
               <div className="settings-actions">
                 <button type="button" className="btn" onClick={() => { providers.saveConfig({ ...selected, endpoint: endpointDraft.trim(), model: modelDraft.trim() }); void providers.refresh(); }}>Save configuration</button>
-                <button type="button" className="btn primary" disabled={providers.testing === selected.id} onClick={() => { void providers.test({ ...selected, endpoint: endpointDraft.trim(), model: modelDraft.trim() }, secret.trim()); setSecret(""); }}>{providers.testing === selected.id ? "Testing…" : "Test connection"}</button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={providers.testing === selected.id}
+                  title={draftChanged ? "Tests the values typed above, not the saved configuration" : "Tests the saved configuration"}
+                  onClick={() => { void providers.test({ ...selected, endpoint: endpointDraft.trim(), model: modelDraft.trim() }, secret.trim()); setSecret(""); }}
+                >
+                  {providers.testing === selected.id ? "Testing…" : draftChanged ? "Test draft" : "Test connection"}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={providers.testing === selected.id}
+                  onClick={() => { void providers.saveAndTest({ ...selected, endpoint: endpointDraft.trim(), model: modelDraft.trim() }, secret.trim()); setSecret(""); }}
+                >
+                  Save and test
+                </button>
               </div>
               {testResult && (
                 <p className={`settings-status ${testResult.ok ? "ok" : "err"} settings-status-${testResult.status}`} role="status" data-status={testResult.status}>{testResult.message}</p>
+              )}
+              {testResult?.ok && draftChanged && (
+                <p className="settings-status" role="status">
+                  Draft tested OK — click "Save configuration" to use it for chat.
+                </p>
               )}
 
               <p className="settings-status">Credential: {credentialStatusLabel(credential)}</p>

@@ -484,6 +484,30 @@ describe("providerConfig typed connection states", () => {
     expect(result.status).toBe("auth_error");
     expect(result.message).toContain("Credential not saved");
   });
+
+  it("store saveAndTest persists the config BEFORE running the connection test", async () => {
+    state.invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "credential_set") return Promise.resolve(undefined);
+      if (cmd === "test_ai_provider_connection")
+        return Promise.resolve(JSON.stringify({ provider: "openai-compatible", status: "VERIFIED", reason: "Provider responded successfully.", model: null }));
+      return Promise.reject(new Error(`unexpected command ${cmd}`));
+    });
+    const config = { ...defaultProviderConfigs()[1], endpoint: "https://api.deepseek.com", model: "deepseek-flash" };
+    const result = await useProviderConfigStore.getState().saveAndTest(config, "sk-typed");
+    expect(result.ok).toBe(true);
+    const stored = JSON.parse(localStorage.getItem(PROVIDER_CONFIG_STORAGE_KEY) ?? "[]") as ProviderConfig[];
+    const saved = stored.find((c) => c.id === "openai-compatible");
+    expect(saved?.model).toBe("deepseek-flash");
+    expect(saved?.endpoint).toBe("https://api.deepseek.com");
+  });
+
+  it("store saveAndTest refuses a model id with whitespace and never tests", async () => {
+    const config = { ...defaultProviderConfigs()[1], model: "deepseek-v4.1-flash 1017" };
+    const result = await useProviderConfigStore.getState().saveAndTest(config, "sk-typed");
+    expect(result.ok).toBe(false);
+    expect(result.status).toBe("invalid_configuration");
+    expect(state.invokeMock).not.toHaveBeenCalledWith("test_ai_provider_connection", expect.anything());
+  });
 });
 
 describe("validateModelId", () => {

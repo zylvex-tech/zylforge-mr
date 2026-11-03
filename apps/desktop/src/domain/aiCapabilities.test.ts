@@ -115,7 +115,7 @@ describe("ZylForge AI capabilities", () => {
     caps.textIntent.providers[0].ready = false;
     caps.textIntent.providers[1].ready = true;
     const chip = aiStatusChip({ state: "ready", caps });
-    expect(chip.label).toBe("AI: OpenAI-compatible");
+    expect(chip.label).toBe("AI: OpenAI-compatible · gpt-4o-mini");
     expect(chip.warn).toBe(false);
     expect(chip.title).toMatch(/gpt-4o-mini/);
   });
@@ -125,6 +125,26 @@ describe("ZylForge AI capabilities", () => {
     caps.textIntent.providers.forEach((p) => (p.ready = false));
     const chip = aiStatusChip({ state: "ready", caps });
     expect(chip.label).toBe("AI: not configured");
+    expect(chip.warn).toBe(true);
+  });
+
+  it("chip: flags a configured-but-unverified model provider", () => {
+    const caps = parseAiCapabilities(REPORT);
+    caps.textIntent.providers[0].ready = false;
+    caps.textIntent.providers[1].ready = false;
+    caps.textIntent.providers[1].availability = "CONFIGURED_UNVERIFIED";
+    const chip = aiStatusChip({ state: "ready", caps });
+    expect(chip.label).toContain("unverified");
+    expect(chip.warn).toBe(true);
+  });
+
+  it("chip: flags a failed model provider", () => {
+    const caps = parseAiCapabilities(REPORT);
+    caps.textIntent.providers[0].ready = false;
+    caps.textIntent.providers[1].ready = false;
+    caps.textIntent.providers[1].availability = "FAILED";
+    const chip = aiStatusChip({ state: "ready", caps });
+    expect(chip.label).toContain("failed");
     expect(chip.warn).toBe(true);
   });
 
@@ -148,7 +168,7 @@ describe("provider precedence when template AND model are ready (D-09)", () => {
 
   it("the chip names the model provider, not the template listed first", () => {
     const chip = aiStatusChip({ state: "ready", caps: bothReady() });
-    expect(chip.label).toBe("AI: OpenAI-compatible");
+    expect(chip.label).toBe("AI: OpenAI-compatible · gpt-4o-mini");
     expect(chip.warn).toBe(false);
     expect(chip.title).toMatch(/gpt-4o-mini/);
   });
