@@ -19,6 +19,7 @@ import {
   credentialStatusLabel,
   defaultProviderConfigs,
   deleteCredential,
+  fetchModels,
   getCredentialStatus,
   initialProviderConfigState,
   loadProviderConfigs,
@@ -33,6 +34,7 @@ import {
   setCredential,
   testConnection,
   useProviderConfigStore,
+  validateModelId,
   type ProviderConfig,
 } from "./providerConfig";
 
@@ -474,5 +476,47 @@ describe("providerConfig typed connection states", () => {
     expect(result.ok).toBe(false);
     expect(result.status).toBe("auth_error");
     expect(result.message).toContain("Credential not saved");
+  });
+});
+
+describe("validateModelId", () => {
+  it("accepts a single-token model id, including empty (not-configured)", () => {
+    expect(validateModelId("deepseek-flash")).toBeNull();
+    expect(validateModelId("deepseek-chat")).toBeNull();
+    expect(validateModelId("deepseek-reasoner")).toBeNull();
+    expect(validateModelId("")).toBeNull();
+  });
+
+  it("rejects a display name with a space or build number", () => {
+    expect(validateModelId("deepseek-v4.1-flash 1017")).toContain("no spaces");
+    expect(validateModelId("model\nname")).toContain("no spaces");
+    expect(validateModelId("model\tname")).toContain("no spaces");
+    expect(validateModelId("model\u0000name")).toContain("no spaces");
+  });
+});
+
+describe("fetchModels", () => {
+  const config = defaultProviderConfigs()[1];
+
+  beforeEach(() => {
+    state.invokeMock.mockReset();
+  });
+
+  it("parses a JSON-string { models: [...] } payload", async () => {
+    state.invokeMock.mockResolvedValueOnce(JSON.stringify({ models: ["deepseek-flash", "deepseek-v4-pro"] }));
+    await expect(fetchModels(config)).resolves.toEqual(["deepseek-flash", "deepseek-v4-pro"]);
+    expect(state.invokeMock).toHaveBeenCalledWith("ai_list_models", {
+      request: { provider: "openai-compatible", profile: "default", endpoint: expect.any(String), model: "" },
+    });
+  });
+
+  it("accepts an object payload", async () => {
+    state.invokeMock.mockResolvedValueOnce({ models: ["a", "b"] });
+    await expect(fetchModels(config)).resolves.toEqual(["a", "b"]);
+  });
+
+  it("rethrows a plain error string from the kernel", async () => {
+    state.invokeMock.mockResolvedValueOnce("AI_NOT_CONFIGURED: no native credential");
+    await expect(fetchModels(config)).rejects.toThrow("AI_NOT_CONFIGURED");
   });
 });

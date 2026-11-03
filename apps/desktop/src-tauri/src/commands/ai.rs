@@ -439,6 +439,36 @@ pub fn ai_register_provider(
 }
 
 // ---------------------------------------------------------------------------
+// Model listing
+// ---------------------------------------------------------------------------
+
+/// List the models a configured OpenAI-compatible endpoint advertises, using the
+/// stored credential. Used by Settings to validate a typed model id against the
+/// provider's real catalog. The secret is read natively and never returned.
+#[tauri::command]
+pub fn ai_list_models(request: ProviderConnectionRequest) -> Result<String, String> {
+    if request.provider == "local-ollama" || request.provider == "ollama" {
+        return Err(
+            "AI_BAD_REQUEST: model listing is not supported for local Ollama in this build"
+                .into(),
+        );
+    }
+    if request.provider != "openai-compatible" && request.provider != "openai" {
+        return Err(format!(
+            "AI_BAD_REQUEST: model listing is only supported by OpenAI-compatible providers, not {}",
+            request.provider
+        ));
+    }
+    let secret = match crate::credential::read_secret(&request.provider, &request.profile) {
+        Ok(Some(secret)) if !secret.is_empty() => secret,
+        Ok(_) => return Err("AI_NOT_CONFIGURED: no native credential is configured for this provider".into()),
+        Err(_) => return Err("AI_CREDENTIAL_ERROR: native credential storage could not be queried".into()),
+    };
+    let models = zylforge_kernel::ai::probe_openai_models(&request.endpoint, &secret, 10)?;
+    serde_json::to_string(&serde_json::json!({ "models": models })).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
 // Chat
 // ---------------------------------------------------------------------------
 

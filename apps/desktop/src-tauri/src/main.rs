@@ -2835,6 +2835,7 @@ fn main() {
             credential_delete,
             test_ai_provider_connection,
             ai_register_provider,
+            ai_list_models,
             ai_chat_send,
             ai_chat_stream_start,
             ai_transcribe_audio,

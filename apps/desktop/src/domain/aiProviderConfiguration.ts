@@ -46,8 +46,8 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     presetId: "deepseek",
     label: "DeepSeek",
     endpoint: "https://api.deepseek.com",
-    model: "deepseek-chat",
-    note: "Paste your DeepSeek API key after applying the preset (platform.deepseek.com).",
+    model: "deepseek-flash",
+    note: "Paste your DeepSeek API key after applying the preset (platform.deepseek.com). The aliases deepseek-chat and deepseek-reasoner also resolve.",
   },
   {
     presetId: "openrouter",

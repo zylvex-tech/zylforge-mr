@@ -33,6 +33,23 @@ export type ProviderConfig = {
 
 export const PROVIDER_CONFIG_STORAGE_KEY = "zylforge-ai-providers";
 
+/**
+ * Validate a model identifier before it is persisted. A model id is a single
+ * token: it must not contain whitespace or control characters. Display names
+ * (e.g. "deepseek-v4.1-flash 1017") carry a space/build number and are rejected
+ * here so they never reach a provider and surface as an HTTP 400. An empty id is
+ * allowed (it means "not configured") — emptiness is handled elsewhere.
+ */
+export function validateModelId(model: string): string | null {
+  if (/[\s\u0000-\u001f\u007f]/.test(model)) {
+    return (
+      "Model ID must be a single token with no spaces or control characters. " +
+      'Use the provider\'s API id (e.g. "deepseek-flash"), not the display name.'
+    );
+  }
+  return null;
+}
+
 /** Canonical four providers. `template-offline` is always present. */
 export function defaultProviderConfigs(): ProviderConfig[] {
   return [
@@ -310,6 +327,42 @@ export async function testConnection(
   }
 }
 
+/**
+ * Guarded `ai_list_models`: fetch the model ids an OpenAI-compatible endpoint
+ * advertises, using the stored credential. Returns the id list; throws a
+ * human-readable error on failure so the Settings UI can surface it.
+ */
+export async function fetchModels(
+  config: ProviderConfig,
+  invokeFn?: InvokeFn,
+): Promise<string[]> {
+  const fn = invokeFn ?? invokeCommand;
+  const raw = await fn<unknown>("ai_list_models", {
+    request: {
+      provider: config.id,
+      profile: config.profile,
+      endpoint: config.endpoint,
+      model: config.model,
+    },
+  });
+  let parsed: Record<string, unknown> | null = null;
+  if (typeof raw === "string") {
+    try {
+      const value = JSON.parse(raw) as unknown;
+      if (value && typeof value === "object") parsed = value as Record<string, unknown>;
+    } catch {
+      // Not JSON — the kernel surfaced a plain error string; rethrow it.
+      if (raw.trim()) throw new Error(raw);
+    }
+  } else if (raw && typeof raw === "object") {
+    parsed = raw as Record<string, unknown>;
+  }
+  if (parsed && Array.isArray(parsed.models)) {
+    return parsed.models.filter((m): m is string => typeof m === "string");
+  }
+  throw new Error("Model list was not returned by the provider.");
+}
+
 /** Guarded `credential_status`; a missing command reports "error" honestly. */
 export async function getCredentialStatus(config: ProviderConfig, invokeFn?: InvokeFn): Promise<CredentialStatus> {
   const fn = invokeFn ?? invokeCommand;
@@ -423,10 +476,14 @@ export type ProviderConfigStoreState = {
   testing: string | null;
   testResults: Record<string, ConnectionTestResult>;
   lastError: string | null;
+  modelLists: Record<string, string[]>;
+  modelListLoading: string | null;
+  modelListError: string | null;
   load: () => void;
   refresh: () => Promise<void>;
   saveConfig: (config: ProviderConfig) => void;
   test: (config: ProviderConfig, secret?: string) => Promise<ConnectionTestResult>;
+  fetchModels: (config: ProviderConfig) => Promise<string[]>;
   setCredentialSecret: (config: ProviderConfig, secret: string) => Promise<void>;
   removeCredential: (config: ProviderConfig) => Promise<void>;
 };
@@ -439,6 +496,9 @@ export const initialProviderConfigState = {
   testing: null,
   testResults: {} as Record<string, ConnectionTestResult>,
   lastError: null,
+  modelLists: {} as Record<string, string[]>,
+  modelListLoading: null,
+  modelListError: null,
 };
 
 export const useProviderConfigStore = create<ProviderConfigStoreState>((set, get) => ({
@@ -488,10 +548,30 @@ export const useProviderConfigStore = create<ProviderConfigStoreState>((set, get
     set({ report, reportStatus: "ready", credentialStatuses: statuses, lastError: null });
   },
   saveConfig: (config) => {
+    const modelError = validateModelId(config.model);
+    if (modelError) {
+      set({ lastError: modelError });
+      return;
+    }
     const configs = get().configs.map((entry) => (entry.id === config.id ? config : entry));
     saveProviderConfigs(configs);
     set({ configs });
     void get().refresh();
+  },
+  fetchModels: async (config) => {
+    set({ modelListLoading: config.id, modelListError: null });
+    try {
+      const models = await fetchModels(config);
+      set((state) => ({
+        modelListLoading: null,
+        modelLists: { ...state.modelLists, [config.id]: models },
+      }));
+      return models;
+    } catch (error) {
+      const message = errorMessage(error);
+      set({ modelListLoading: null, modelListError: `Could not fetch models: ${message}` });
+      throw error;
+    }
   },
   test: async (config, secret) => {
     set({ testing: config.id, lastError: null });

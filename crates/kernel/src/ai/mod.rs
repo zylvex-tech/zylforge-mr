@@ -311,6 +311,68 @@ pub fn probe_ollama(
     })
 }
 
+/// Parse the `data[].id` array from an OpenAI-compatible `/models` response.
+/// Pure and testable; the network half lives in [`probe_openai_models`].
+pub fn parse_models_json(text: &str) -> Result<Vec<String>, String> {
+    let value: serde_json::Value = serde_json::from_str(text)
+        .map_err(|e| format!("AI_INVALID_RESPONSE: /models was not JSON: {e}"))?;
+    let data = value
+        .get("data")
+        .and_then(|d| d.as_array())
+        .ok_or_else(|| "AI_INVALID_RESPONSE: /models had no data array".to_string())?;
+    let mut models = Vec::new();
+    for entry in data {
+        if let Some(id) = entry.get("id").and_then(|i| i.as_str()) {
+            models.push(id.to_string());
+        }
+    }
+    Ok(models)
+}
+
+/// Probe an OpenAI-compatible `/models` endpoint with the stored credential and
+/// return the advertised model ids. The key is placed in the Authorization
+/// header and never logged, serialized, or returned in an error.
+#[cfg(feature = "cloud-http")]
+pub fn probe_openai_models(
+    base_url: &str,
+    api_key: &str,
+    timeout_secs: u64,
+) -> Result<Vec<String>, String> {
+    let url = format!("{}/models", base_url.trim_end_matches('/'));
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("zylforge-kernel/0.1")
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| format!("AI_TRANSPORT_ERROR: could not build HTTP client: {e}"))?;
+    let response = client
+        .get(&url)
+        .timeout(std::time::Duration::from_secs(timeout_secs))
+        .header("authorization", format!("Bearer {api_key}"))
+        .send()
+        .map_err(|e| {
+            let kind = if e.is_timeout() {
+                "AI_TIMEOUT"
+            } else {
+                "AI_TRANSPORT_ERROR"
+            };
+            format!("{kind}: {e}")
+        })?;
+    let status = response.status();
+    let text = response.text().unwrap_or_default();
+    if !status.is_success() {
+        let snippet = text
+            .chars()
+            .take(240)
+            .collect::<String>()
+            .replace('\n', " ")
+            .replace('\r', " ");
+        return Err(format!(
+            "AI_PROVIDER_UNAVAILABLE: /models returned HTTP {status} — {snippet}"
+        ));
+    }
+    parse_models_json(&text)
+}
+
 #[cfg(feature = "cloud-http")]
 fn url_scheme(endpoint: &str) -> Option<&str> {
     endpoint.split_once("://").map(|(scheme, _)| scheme)
@@ -387,5 +449,19 @@ mod tests {
         let err = runtime.nl_to_eim("   ").unwrap_err();
         // KernelError wraps the code-prefixed AI error string.
         assert!(err.to_string().contains("AI_BAD_REQUEST"));
+    }
+
+    #[test]
+    fn parse_models_json_extracts_ids_and_rejects_garbage() {
+        let models = parse_models_json(
+            r#"{"object":"list","data":[{"id":"deepseek-flash"},{"id":"deepseek-v4-pro","name":"x"}]}"#,
+        )
+        .expect("valid models response parses");
+        assert_eq!(models, vec!["deepseek-flash".to_string(), "deepseek-v4-pro".to_string()]);
+
+        assert!(parse_models_json(r#"{"data":"not-an-array"}"#).is_err());
+        assert!(parse_models_json("not json at all").is_err());
+        // An empty data array is valid and yields no ids (provider advertises none).
+        assert_eq!(parse_models_json(r#"{"data":[]}"#).unwrap(), Vec::<String>::new());
     }
 }

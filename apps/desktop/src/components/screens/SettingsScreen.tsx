@@ -4,6 +4,7 @@ import { DEFAULT_LOCAL_SETTINGS, parseLocalSettings, serializeLocalSettings, SET
 import {
   credentialStatusLabel,
   useProviderConfigStore,
+  validateModelId,
   type ProviderConfig,
 } from "../../domain/ai/providerConfig";
 import { PROVIDER_PRESETS, applyProviderPreset } from "../../domain/aiProviderConfiguration";
@@ -68,6 +69,20 @@ export default function SettingsScreen() {
   const isOllama = selected?.id === "local-ollama";
   const autonomyLevel = useChatStore.getState().autoMode.level;
   const desktop = isTauriRuntime();
+
+  const modelList = selected ? (providers.modelLists[selected.id] ?? []) : [];
+  const modelIdError = validateModelId(modelDraft);
+  const savedModelMissing =
+    selected && !isTemplate && !isOllama && modelList.length > 0 && modelDraft.trim()
+      ? !modelList.includes(modelDraft.trim())
+      : false;
+
+  function handleFetchModels(): void {
+    if (!selected || !endpointDraft.trim()) return;
+    void providers.fetchModels({ ...selected, endpoint: endpointDraft.trim(), model: modelDraft.trim() }).catch(() => {
+      /* error surfaced via modelListError in the store */
+    });
+  }
   const configuredCount = providers.report?.providers.filter((p) => p.ready).length ?? 0;
 
   return (
@@ -212,8 +227,37 @@ export default function SettingsScreen() {
               </label>
               <label className="settings-field">
                 <span>Model</span>
-                <input type="text" value={modelDraft} onChange={(event) => setModelDraft(event.target.value)} placeholder="model id" spellCheck={false} />
+                <input
+                  type="text"
+                  value={modelDraft}
+                  onChange={(event) => setModelDraft(event.target.value)}
+                  placeholder="model id"
+                  spellCheck={false}
+                  list="provider-model-list"
+                />
+                <datalist id="provider-model-list">
+                  {modelList.map((id) => <option key={id} value={id} />)}
+                </datalist>
               </label>
+              <div className="settings-actions">
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!endpointDraft.trim() || providers.modelListLoading === selected.id}
+                  onClick={handleFetchModels}
+                >
+                  {providers.modelListLoading === selected.id ? "Fetching…" : "Fetch models"}
+                </button>
+              </div>
+              {modelIdError && <p className="settings-status err" role="alert">{modelIdError}</p>}
+              {providers.modelListError && (
+                <p className="settings-status err" role="alert">{providers.modelListError}</p>
+              )}
+              {!modelIdError && savedModelMissing && (
+                <p className="settings-status warn" role="status">
+                  The saved model is not in this provider's catalog. Click "Fetch models" to pick a valid id.
+                </p>
+              )}
               <div className="settings-actions">
                 <button type="button" className="btn" onClick={() => { providers.saveConfig({ ...selected, endpoint: endpointDraft.trim(), model: modelDraft.trim() }); void providers.refresh(); }}>Save configuration</button>
                 <button type="button" className="btn primary" disabled={providers.testing === selected.id} onClick={() => { void providers.test({ ...selected, endpoint: endpointDraft.trim(), model: modelDraft.trim() }, secret.trim()); setSecret(""); }}>{providers.testing === selected.id ? "Testing…" : "Test connection"}</button>
