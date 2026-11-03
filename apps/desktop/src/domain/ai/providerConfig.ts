@@ -29,6 +29,8 @@ export type ProviderConfig = {
   endpoint: string;
   model: string;
   profile: string;
+  /** User explicitly allowed a custom endpoint (private/HTTP targets). */
+  allowPrivate?: boolean;
 };
 
 export const PROVIDER_CONFIG_STORAGE_KEY = "zylforge-ai-providers";
@@ -74,6 +76,7 @@ export function normalizeProviderConfig(raw: unknown): ProviderConfig | null {
     endpoint: typeof item.endpoint === "string" ? item.endpoint : "",
     model: typeof item.model === "string" ? item.model : "",
     profile: typeof item.profile === "string" && item.profile.trim() ? item.profile : "default",
+    allowPrivate: item.allowPrivate === true || item.allow_private === true,
   };
 }
 
@@ -287,6 +290,7 @@ export async function testConnection(
         profile: config.profile,
         endpoint: config.endpoint,
         model: config.model,
+        allow_private: config.allowPrivate ?? false,
       },
     });
     // The Rust command returns `Result<String, String>` — a JSON-serialized
@@ -350,6 +354,7 @@ export async function fetchModels(
       profile: config.profile,
       endpoint: config.endpoint,
       model: config.model,
+      allow_private: config.allowPrivate ?? false,
     },
   });
   let parsed: Record<string, unknown> | null = null;
@@ -422,6 +427,7 @@ export async function registerProvider(
         profile: config.profile,
         endpoint: config.endpoint,
         model: config.model,
+        allow_private: config.allowPrivate ?? false,
       },
     });
     let parsed: Record<string, unknown> | null = null;

@@ -79,6 +79,14 @@ describe("providerConfig normalization", () => {
     expect(config?.endpoint).toBe("");
     expect(config?.model).toBe("");
     expect(config?.profile).toBe("default");
+    expect(config?.allowPrivate).toBe(false);
+  });
+
+  it("normalizeProviderConfig preserves an explicit allowPrivate (custom endpoint)", () => {
+    const config = normalizeProviderConfig({ id: "openai-compatible", allowPrivate: true });
+    expect(config?.allowPrivate).toBe(true);
+    // The snake_case wire spelling is also accepted.
+    expect(normalizeProviderConfig({ id: "openai-compatible", allow_private: true })?.allowPrivate).toBe(true);
   });
 
   it("normalizeProviderConfig rejects unknown ids", () => {
@@ -193,6 +201,7 @@ describe("providerConfig guarded commands", () => {
         profile: config.profile,
         endpoint: config.endpoint,
         model: config.model,
+        allow_private: false,
       },
     });
   });
@@ -294,6 +303,7 @@ describe("providerConfig guarded commands", () => {
         profile: config.profile,
         endpoint: config.endpoint,
         model: config.model,
+        allow_private: false,
       },
     });
   });
@@ -537,7 +547,7 @@ describe("fetchModels", () => {
     state.invokeMock.mockResolvedValueOnce(JSON.stringify({ models: ["deepseek-flash", "deepseek-v4-pro"] }));
     await expect(fetchModels(config)).resolves.toEqual(["deepseek-flash", "deepseek-v4-pro"]);
     expect(state.invokeMock).toHaveBeenCalledWith("ai_list_models", {
-      request: { provider: "openai-compatible", profile: "default", endpoint: expect.any(String), model: "" },
+      request: { provider: "openai-compatible", profile: "default", endpoint: expect.any(String), model: "", allow_private: false },
     });
   });
 

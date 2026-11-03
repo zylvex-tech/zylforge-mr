@@ -388,6 +388,89 @@ pub fn probe_openai_models(
     parse_models_json(&text)
 }
 
+/// Validate a provider endpoint before any credentialed request is made.
+///
+/// Rules (SSRF / credential-leak guard):
+///   * scheme must be `https` or `http`;
+///   * `http` is allowed only for loopback hosts (`localhost`, `127.0.0.1`,
+///     `::1`) — e.g. a local Ollama / LM Studio server;
+///   * the URL must not embed credentials (`user:pass@host`);
+///   * literal private / link-local / unspecified IPs (10.x, 172.16-31.x,
+///     192.168.x, 169.254.x including the 169.254.169.254 metadata address) are
+///     refused unless `allow_private` is set (the user opted into a custom
+///     endpoint with a confirmation).
+///
+/// Hostnames are allowed over https — the transport disables redirects, so the
+/// Authorization header can never be forwarded to a different host.
+pub fn validate_provider_endpoint(endpoint: &str, allow_private: bool) -> Result<(), String> {
+    let trimmed = endpoint.trim();
+    if trimmed.is_empty() {
+        return Err("AI_BAD_REQUEST: endpoint is empty".into());
+    }
+    let (scheme, rest) = trimmed
+        .split_once("://")
+        .ok_or_else(|| "AI_BAD_REQUEST: endpoint must include a scheme (http:// or https://)".to_string())?;
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "https" && scheme != "http" {
+        return Err("AI_BAD_REQUEST: endpoint scheme must be http or https".into());
+    }
+    let authority = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or(rest);
+    if authority.contains('@') {
+        return Err("AI_BAD_REQUEST: endpoint must not embed credentials (user:pass@host)".into());
+    }
+    // Strip a bracketed IPv6 literal or a trailing :port.
+    let host = if authority.starts_with('[') {
+        authority
+            .split(']')
+            .next()
+            .and_then(|h| h.strip_prefix('['))
+            .unwrap_or("")
+            .to_ascii_lowercase()
+    } else {
+        authority
+            .split(':')
+            .next()
+            .unwrap_or(authority)
+            .to_ascii_lowercase()
+    };
+    if host.is_empty() {
+        return Err("AI_BAD_REQUEST: endpoint host is empty".into());
+    }
+    let is_loopback = host == "localhost" || host == "127.0.0.1" || host == "::1";
+    if scheme == "http" && !is_loopback && !allow_private {
+        return Err(
+            "AI_BAD_REQUEST: http is only allowed for localhost/127.0.0.1/::1 endpoints (enable the Custom endpoint option to allow other http hosts)".into(),
+        );
+    }
+    if !allow_private {
+        if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+            let blocked = match ip {
+                std::net::IpAddr::V4(v4) => {
+                    v4.is_link_local()
+                        || v4.is_unspecified()
+                        || v4.is_broadcast()
+                        || (v4.is_private() && !v4.is_loopback())
+                }
+                std::net::IpAddr::V6(v6) => {
+                    v6.is_unspecified() || v6.is_unique_local() || v6.is_unicast_link_local()
+                }
+            };
+            if blocked {
+                return Err(format!(
+                    "AI_BAD_REQUEST: endpoint host {host} is a private/link-local address (enable the Custom endpoint option to allow it)"
+                ));
+            }
+        }
+        if host == "169.254.169.254" {
+            return Err("AI_BAD_REQUEST: endpoint host is a cloud metadata address".into());
+        }
+    }
+    Ok(())
+}
+
 #[cfg(feature = "cloud-http")]
 fn url_scheme(endpoint: &str) -> Option<&str> {
     endpoint.split_once("://").map(|(scheme, _)| scheme)
@@ -478,5 +561,34 @@ mod tests {
         assert!(parse_models_json("not json at all").is_err());
         // An empty data array is valid and yields no ids (provider advertises none).
         assert_eq!(parse_models_json(r#"{"data":[]}"#).unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn endpoint_validation_accepts_https_and_loopback_http() {
+        assert!(validate_provider_endpoint("https://api.deepseek.com/v1", false).is_ok());
+        assert!(validate_provider_endpoint("https://api.example.com", false).is_ok());
+        assert!(validate_provider_endpoint("http://localhost:11434", false).is_ok());
+        assert!(validate_provider_endpoint("http://127.0.0.1:11434", false).is_ok());
+        assert!(validate_provider_endpoint("http://[::1]:11434", false).is_ok());
+    }
+
+    #[test]
+    fn endpoint_validation_rejects_insecure_or_credentialed_urls() {
+        assert!(validate_provider_endpoint("http://192.168.1.10:8000", false).is_err());
+        assert!(validate_provider_endpoint("https://10.0.0.5", false).is_err());
+        assert!(validate_provider_endpoint("https://172.16.0.1", false).is_err());
+        assert!(validate_provider_endpoint("https://169.254.169.254", false).is_err());
+        assert!(validate_provider_endpoint("http://example.com", false).is_err()); // http non-loopback
+        assert!(validate_provider_endpoint("ftp://example.com", false).is_err());
+        assert!(validate_provider_endpoint("https://user:pass@example.com", false).is_err());
+        assert!(validate_provider_endpoint("", false).is_err());
+    }
+
+    #[test]
+    fn endpoint_validation_allows_private_only_when_explicitly_opted_in() {
+        assert!(validate_provider_endpoint("http://192.168.1.10:8000", false).is_err());
+        assert!(validate_provider_endpoint("http://192.168.1.10:8000", true).is_ok());
+        assert!(validate_provider_endpoint("https://169.254.169.254", false).is_err());
+        assert!(validate_provider_endpoint("https://169.254.169.254", true).is_ok());
     }
 }

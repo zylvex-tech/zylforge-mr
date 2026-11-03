@@ -229,6 +229,25 @@ export default function SettingsScreen() {
                 <span>Endpoint</span>
                 <input type="text" value={endpointDraft} onChange={(event) => setEndpointDraft(event.target.value)} placeholder="https://api.provider.example/v1" spellCheck={false} />
               </label>
+              <label className="settings-field settings-field-inline">
+                <input
+                  type="checkbox"
+                  checked={selected?.allowPrivate === true}
+                  onChange={(event) => {
+                    const enable = event.target.checked;
+                    if (
+                      enable &&
+                      !window.confirm(
+                        "Allow private/HTTP endpoints? This lets you connect to non-public or HTTP-only endpoints (e.g. a local server on your network). Connections stay on your configured transport and redirects are disabled.",
+                      )
+                    ) {
+                      return;
+                    }
+                    providers.saveConfig({ ...selected, allowPrivate: enable });
+                  }}
+                />
+                <span>Custom endpoint — allow private/HTTP targets</span>
+              </label>
               <label className="settings-field">
                 <span>Model</span>
                 <input

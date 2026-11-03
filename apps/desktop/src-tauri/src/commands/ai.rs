@@ -167,6 +167,10 @@ pub struct ProviderConnectionRequest {
     pub profile: String,
     pub endpoint: String,
     pub model: String,
+    /// The user explicitly enabled a custom endpoint (private/HTTP targets).
+    /// Default false: private ranges and cloud metadata addresses are refused.
+    #[serde(default)]
+    pub allow_private: bool,
 }
 
 fn default_profile() -> String {
@@ -198,6 +202,7 @@ fn safe_connection_result(
 
 #[tauri::command]
 pub fn test_ai_provider_connection(request: ProviderConnectionRequest) -> Result<String, String> {
+    zylforge_kernel::ai::validate_provider_endpoint(&request.endpoint, request.allow_private)?;
     if request.provider == "ollama" || request.provider == "local-ollama" {
         let status = zylforge_kernel::ai::probe_ollama(&request.endpoint, &request.model, 3)
             .map_err(|e| e.to_string())?;
@@ -306,6 +311,7 @@ pub fn ai_register_provider(
     state: State<'_, AppState>,
     request: ProviderConnectionRequest,
 ) -> Result<String, String> {
+    zylforge_kernel::ai::validate_provider_endpoint(&request.endpoint, request.allow_private)?;
     // Local Ollama needs no OS credential: push the Settings-configured
     // endpoint + model into the runtime registry, then honestly probe it so
     // the returned status reflects the configured model (not the built-in
@@ -463,6 +469,7 @@ pub fn ai_register_provider(
 /// provider's real catalog. The secret is read natively and never returned.
 #[tauri::command]
 pub fn ai_list_models(request: ProviderConnectionRequest) -> Result<String, String> {
+    zylforge_kernel::ai::validate_provider_endpoint(&request.endpoint, request.allow_private)?;
     if request.provider == "local-ollama" || request.provider == "ollama" {
         return Err(
             "AI_BAD_REQUEST: model listing is not supported for local Ollama in this build"
