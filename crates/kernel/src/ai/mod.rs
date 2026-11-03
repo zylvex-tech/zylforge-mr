@@ -366,9 +366,14 @@ pub fn probe_openai_models(
             .collect::<String>()
             .replace('\n', " ")
             .replace('\r', " ");
-        return Err(format!(
-            "AI_PROVIDER_UNAVAILABLE: /models returned HTTP {status} — {snippet}"
-        ));
+        let code = match status.as_u16() {
+            400 | 422 => "AI_BAD_REQUEST",
+            401 | 403 => "AI_AUTH_REJECTED",
+            404 => "AI_MODEL_NOT_FOUND",
+            429 => "AI_RATE_LIMITED",
+            _ => "AI_PROVIDER_UNAVAILABLE",
+        };
+        return Err(format!("{code}: /models returned HTTP {status} — {snippet}"));
     }
     parse_models_json(&text)
 }

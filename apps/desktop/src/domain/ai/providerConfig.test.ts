@@ -437,6 +437,10 @@ describe("providerConfig typed connection states", () => {
     expect(classifyConnectionError("could not reach provider (DNS)")).toBe("network_error");
     expect(classifyConnectionError("invalid URL: missing scheme")).toBe("invalid_configuration");
     expect(classifyConnectionError("some provider error")).toBe("provider_error");
+    // Error-truth mapping: a rejected request or a missing model id is a config
+    // problem, never an outage.
+    expect(classifyConnectionError("AI_BAD_REQUEST: provider rejected the request (HTTP 400)")).toBe("invalid_configuration");
+    expect(classifyConnectionError("AI_MODEL_NOT_FOUND: model or endpoint not found (HTTP 404)")).toBe("invalid_configuration");
   });
 
   it("store test(config, secret) persists the typed secret natively BEFORE the round trip", async () => {

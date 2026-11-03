@@ -26,6 +26,10 @@ pub enum AiErrorCode {
     Auth,
     /// The request itself was malformed before any provider ran.
     BadRequest,
+    /// The provider returned 404 — the model id or endpoint path does not exist.
+    ModelOrEndpointNotFound,
+    /// The provider returned 429 — rate limited (transient, retryable later).
+    RateLimited,
 }
 
 impl AiErrorCode {
@@ -39,16 +43,21 @@ impl AiErrorCode {
             AiErrorCode::Transport => "AI_TRANSPORT_ERROR",
             AiErrorCode::Auth => "AI_AUTH_REJECTED",
             AiErrorCode::BadRequest => "AI_BAD_REQUEST",
+            AiErrorCode::ModelOrEndpointNotFound => "AI_MODEL_NOT_FOUND",
+            AiErrorCode::RateLimited => "AI_RATE_LIMITED",
         }
     }
 
     /// Whether it is reasonable to try the next provider in the failover chain.
-    /// A malformed *request* or a rejected *key* will not be fixed by retrying
-    /// elsewhere in the same way a transient network/timeout might be, but for
-    /// intent resolution we still advance past auth/invalid because a *different*
-    /// configured provider may succeed. Only `BadRequest` is non-recoverable.
+    /// A malformed *request*, a rejected *key*, or a missing model/endpoint will
+    /// not be fixed by retrying elsewhere in the same way a transient
+    /// network/timeout/rate-limit might be. `BadRequest` and
+    /// `ModelOrEndpointNotFound` are non-recoverable by failover.
     pub const fn is_failover_candidate(self) -> bool {
-        !matches!(self, AiErrorCode::BadRequest)
+        !matches!(
+            self,
+            AiErrorCode::BadRequest | AiErrorCode::ModelOrEndpointNotFound
+        )
     }
 }
 
@@ -97,6 +106,12 @@ impl AiError {
     pub fn bad_request(message: impl Into<String>) -> Self {
         Self::new(AiErrorCode::BadRequest, message)
     }
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(AiErrorCode::ModelOrEndpointNotFound, message)
+    }
+    pub fn rate_limited(message: impl Into<String>) -> Self {
+        Self::new(AiErrorCode::RateLimited, message)
+    }
 
     pub const fn code_str(&self) -> &'static str {
         self.code.as_str()
@@ -128,6 +143,11 @@ mod tests {
         assert_eq!(AiErrorCode::Transport.as_str(), "AI_TRANSPORT_ERROR");
         assert_eq!(AiErrorCode::Auth.as_str(), "AI_AUTH_REJECTED");
         assert_eq!(AiErrorCode::BadRequest.as_str(), "AI_BAD_REQUEST");
+        assert_eq!(
+            AiErrorCode::ModelOrEndpointNotFound.as_str(),
+            "AI_MODEL_NOT_FOUND"
+        );
+        assert_eq!(AiErrorCode::RateLimited.as_str(), "AI_RATE_LIMITED");
     }
 
     #[test]
@@ -140,7 +160,9 @@ mod tests {
     #[test]
     fn bad_request_is_not_a_failover_candidate() {
         assert!(!AiErrorCode::BadRequest.is_failover_candidate());
+        assert!(!AiErrorCode::ModelOrEndpointNotFound.is_failover_candidate());
         assert!(AiErrorCode::Timeout.is_failover_candidate());
         assert!(AiErrorCode::ProviderUnavailable.is_failover_candidate());
+        assert!(AiErrorCode::RateLimited.is_failover_candidate());
     }
 }

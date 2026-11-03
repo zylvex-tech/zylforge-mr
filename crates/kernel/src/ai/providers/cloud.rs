@@ -25,18 +25,102 @@ use crate::ai::provider::{
 };
 use crate::ai::transport::{HttpRequest, HttpResponse, HttpTransport};
 
-/// Map a non-2xx HTTP status to a typed error. Auth (401/403) and transient
-/// (429/5xx/timeouts) are failover candidates; a 4xx we don't recognise is
-/// treated as `ProviderUnavailable` so a *different* protocol may still be
-/// tried, rather than `BadRequest` (which stops failover).
-fn status_to_error(status: u16, body: &str, provider_id: &str) -> AiError {
-    let _ = body;
+/// Sanitize a provider response body for inclusion in a diagnostic: strip
+/// newlines, truncate to 240 chars, and redact anything key-like. The body may
+/// be user/operator-facing, but never carries the request secret.
+fn sanitize_body(body: &str) -> String {
+    let text: String = body
+        .chars()
+        .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
+        .collect();
+    let text = redact_secrets(&text);
+    if text.chars().count() > 240 {
+        let truncated: String = text.chars().take(240).collect();
+        format!("{truncated}…")
+    } else {
+        text
+    }
+}
+
+/// Defensive redaction: replace `Bearer <token>` and `sk-…` tokens a provider
+/// might echo. The request secret never leaves the config, but never surface it
+/// even if a provider reflects it.
+fn redact_secrets(text: &str) -> String {
+    let mut out = text.to_string();
+    for prefix in ["Bearer ", "bearer "] {
+        let mut search_from = 0;
+        while let Some(idx) = out[search_from..].find(prefix) {
+            let start = search_from + idx + prefix.len();
+            let end = out[start..]
+                .find(|c: char| c.is_whitespace() || c == '"' || c == ',')
+                .map(|i| start + i)
+                .unwrap_or(out.len());
+            out.replace_range(start..end, "[REDACTED]");
+            search_from = start + "[REDACTED]".len();
+        }
+    }
+    let chars: Vec<char> = out.chars().collect();
+    let mut result = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == 's' && i + 2 < chars.len() && chars[i + 1] == 'k' && chars[i + 2] == '-' {
+            result.push_str("sk-[REDACTED]");
+            i += 3;
+            while i < chars.len()
+                && (chars[i].is_ascii_alphanumeric() || chars[i] == '-' || chars[i] == '_')
+            {
+                i += 1;
+            }
+        } else {
+            result.push(chars[i]);
+            i += 1;
+        }
+    }
+    result
+}
+
+/// Map a non-2xx HTTP status to a typed error, carrying a sanitized body
+/// snippet plus the request host/path and model for diagnosis. 400/422 →
+/// BadRequest (not a failover candidate), 401/403 → Auth, 404 →
+/// ModelOrEndpointNotFound, 408/504 → Timeout, 429 → RateLimited, 5xx →
+/// Unavailable. `AI_PROVIDER_UNAVAILABLE` therefore only appears for real
+/// outages, never for a malformed request or a bad model id.
+fn status_to_error(
+    status: u16,
+    body: &str,
+    provider_id: &str,
+    url: &str,
+    model: &str,
+) -> AiError {
+    let snippet = sanitize_body(body);
+    let snippet = if snippet.is_empty() {
+        String::new()
+    } else {
+        format!(" — {snippet}")
+    };
+    let context = format!("(POST {url}, model {model})");
     let err = match status {
-        401 | 403 => AiError::auth(format!("provider rejected credentials (HTTP {status})")),
-        408 | 504 => AiError::timeout(format!("provider gateway timeout (HTTP {status})")),
-        429 => AiError::unavailable(format!("provider rate-limited (HTTP {status})")),
-        500..=599 => AiError::unavailable(format!("provider server error (HTTP {status})")),
-        _ => AiError::unavailable(format!("provider returned HTTP {status}")),
+        400 | 422 => AiError::bad_request(format!(
+            "provider rejected the request (HTTP {status}) {context}{snippet}"
+        )),
+        401 | 403 => AiError::auth(format!(
+            "provider rejected credentials (HTTP {status}) {context}"
+        )),
+        404 => AiError::not_found(format!(
+            "model or endpoint not found (HTTP {status}) {context}{snippet}"
+        )),
+        408 | 504 => AiError::timeout(format!(
+            "provider gateway timeout (HTTP {status}) {context}"
+        )),
+        429 => AiError::rate_limited(format!(
+            "provider rate-limited (HTTP {status}) {context}"
+        )),
+        500..=599 => AiError::unavailable(format!(
+            "provider server error (HTTP {status}) {context}{snippet}"
+        )),
+        _ => AiError::unavailable(format!(
+            "provider returned HTTP {status} {context}{snippet}"
+        )),
     };
     err.from_provider(provider_id.to_string())
 }
@@ -106,9 +190,14 @@ impl OpenAiCompatibleProvider {
             .header("authorization", format!("Bearer {}", self.config.api_key))
     }
 
-    fn parse_response(&self, resp: &HttpResponse) -> Result<ProviderResponse, AiError> {
+    fn parse_response(
+        &self,
+        resp: &HttpResponse,
+        url: &str,
+        model: &str,
+    ) -> Result<ProviderResponse, AiError> {
         if !resp.is_success() {
-            return Err(status_to_error(resp.status, &resp.body, &self.id));
+            return Err(status_to_error(resp.status, &resp.body, &self.id, url, model));
         }
         let value: Value = serde_json::from_str(&resp.body).map_err(|e| {
             AiError::invalid_response(format!("provider envelope was not JSON: {e}"))
@@ -130,9 +219,14 @@ impl OpenAiCompatibleProvider {
         })
     }
 
-    fn parse_chat_response(&self, resp: &HttpResponse) -> Result<ChatProviderReply, AiError> {
+    fn parse_chat_response(
+        &self,
+        resp: &HttpResponse,
+        url: &str,
+        model: &str,
+    ) -> Result<ChatProviderReply, AiError> {
         if !resp.is_success() {
-            return Err(status_to_error(resp.status, &resp.body, &self.id));
+            return Err(status_to_error(resp.status, &resp.body, &self.id, url, model));
         }
         let value: Value = serde_json::from_str(&resp.body).map_err(|e| {
             AiError::invalid_response(format!("chat envelope was not JSON: {e}"))
@@ -189,7 +283,7 @@ impl AiProvider for OpenAiCompatibleProvider {
         );
         let http_req = self.build_request(request);
         let resp = self.transport.post_json(&http_req)?;
-        self.parse_response(&resp)
+        self.parse_response(&resp, &http_req.url, &self.config.model)
     }
 
     fn chat(&self, request: &ChatRequest) -> Result<ChatProviderReply, AiError> {
@@ -212,10 +306,10 @@ impl AiProvider for OpenAiCompatibleProvider {
         .to_string();
 
         let http_req =
-            HttpRequest::json_post(url, body, Duration::from_secs(self.config.timeout_secs))
+            HttpRequest::json_post(url.clone(), body, Duration::from_secs(self.config.timeout_secs))
                 .header("authorization", format!("Bearer {}", self.config.api_key));
         let resp = self.transport.post_json(&http_req)?;
-        self.parse_chat_response(&resp)
+        self.parse_chat_response(&resp, &url, &model)
     }
 }
 
@@ -261,9 +355,14 @@ impl AnthropicProvider {
             .header("anthropic-version", "2023-06-01")
     }
 
-    fn parse_response(&self, resp: &HttpResponse) -> Result<ProviderResponse, AiError> {
+    fn parse_response(
+        &self,
+        resp: &HttpResponse,
+        url: &str,
+        model: &str,
+    ) -> Result<ProviderResponse, AiError> {
         if !resp.is_success() {
-            return Err(status_to_error(resp.status, &resp.body, &self.id));
+            return Err(status_to_error(resp.status, &resp.body, &self.id, url, model));
         }
         let value: Value = serde_json::from_str(&resp.body).map_err(|e| {
             AiError::invalid_response(format!("provider envelope was not JSON: {e}"))
@@ -285,9 +384,14 @@ impl AnthropicProvider {
         })
     }
 
-    fn parse_chat_response(&self, resp: &HttpResponse) -> Result<ChatProviderReply, AiError> {
+    fn parse_chat_response(
+        &self,
+        resp: &HttpResponse,
+        url: &str,
+        model: &str,
+    ) -> Result<ChatProviderReply, AiError> {
         if !resp.is_success() {
-            return Err(status_to_error(resp.status, &resp.body, &self.id));
+            return Err(status_to_error(resp.status, &resp.body, &self.id, url, model));
         }
         let value: Value = serde_json::from_str(&resp.body).map_err(|e| {
             AiError::invalid_response(format!("chat envelope was not JSON: {e}"))
@@ -337,7 +441,7 @@ impl AiProvider for AnthropicProvider {
         log::info!("[{}] POST v1/messages model={}", self.id, self.config.model);
         let http_req = self.build_request(request);
         let resp = self.transport.post_json(&http_req)?;
-        self.parse_response(&resp)
+        self.parse_response(&resp, &http_req.url, &self.config.model)
     }
 
     fn chat(&self, request: &ChatRequest) -> Result<ChatProviderReply, AiError> {
@@ -363,14 +467,14 @@ impl AiProvider for AnthropicProvider {
         }
 
         let http_req = HttpRequest::json_post(
-            url,
+            url.clone(),
             body.to_string(),
             Duration::from_secs(self.config.timeout_secs),
         )
         .header("x-api-key", self.config.api_key.clone())
         .header("anthropic-version", "2023-06-01");
         let resp = self.transport.post_json(&http_req)?;
-        self.parse_chat_response(&resp)
+        self.parse_chat_response(&resp, &url, &model)
     }
 }
 
@@ -458,16 +562,75 @@ mod tests {
     }
 
     #[test]
-    fn provider_error_diagnostics_never_include_response_body_or_secret() {
+    fn openai_400_maps_to_bad_request_and_is_not_failover() {
+        let mock = Arc::new(MockTransport::new().push_post(Ok(HttpResponse {
+            status: 400,
+            body: "{\"error\":{\"message\":\"The supported API model names are deepseek-flash...\"}}"
+                .into(),
+        })));
+        let p = OpenAiCompatibleProvider::new("openai", "OpenAI", cfg(), mock);
+        let err = p.infer_intent(&IntentRequest::new("x", "s")).unwrap_err();
+        assert_eq!(err.code_str(), "AI_BAD_REQUEST");
+        assert!(!err.code.is_failover_candidate());
+        let text = err.to_string();
+        assert!(text.contains("HTTP 400"), "status must be named: {text}");
+        assert!(text.contains("deepseek-flash"), "body snippet must be surfaced: {text}");
+        assert!(text.contains("model test-model"), "model must be named: {text}");
+    }
+
+    #[test]
+    fn openai_404_maps_to_model_or_endpoint_not_found() {
+        let mock = Arc::new(MockTransport::new().push_post(Ok(HttpResponse {
+            status: 404,
+            body: "{\"error\":\"model not found\"}".into(),
+        })));
+        let p = OpenAiCompatibleProvider::new("openai", "OpenAI", cfg(), mock);
+        let err = p.infer_intent(&IntentRequest::new("x", "s")).unwrap_err();
+        assert_eq!(err.code_str(), "AI_MODEL_NOT_FOUND");
+        assert!(!err.code.is_failover_candidate());
+    }
+
+    #[test]
+    fn openai_429_maps_to_rate_limited_and_is_failover() {
+        let mock = Arc::new(MockTransport::new().push_post(Ok(HttpResponse {
+            status: 429,
+            body: "{\"error\":\"rate limited\"}".into(),
+        })));
+        let p = OpenAiCompatibleProvider::new("openai", "OpenAI", cfg(), mock);
+        let err = p.infer_intent(&IntentRequest::new("x", "s")).unwrap_err();
+        assert_eq!(err.code_str(), "AI_RATE_LIMITED");
+        assert!(err.code.is_failover_candidate());
+    }
+
+    #[test]
+    fn provider_error_diagnostics_include_body_but_never_the_secret() {
+        // The body must be surfaced (diagnosable failure), but a key the
+        // provider echoes must be redacted — the secret can never appear.
         let mock = Arc::new(MockTransport::new().push_post(Ok(HttpResponse {
             status: 500,
-            body: "secret-response-body not-a-real-secret".into(),
+            body: "boom: Bearer sk-secret-1234567890abcdef — extra detail".into(),
         })));
         let p = OpenAiCompatibleProvider::new("openai", "OpenAI", cfg(), mock);
         let error = p.infer_intent(&IntentRequest::new("x", "s")).unwrap_err();
         let text = error.to_string();
-        assert!(!text.contains("secret-response-body"));
-        assert!(!text.contains("sk-secret"));
+        assert!(text.contains("extra detail"), "body snippet must be surfaced: {text}");
+        assert!(!text.contains("sk-secret"), "key must be redacted: {text}");
+        assert!(!text.contains("1234567890abcdef"), "key must be redacted: {text}");
+    }
+
+    #[test]
+    fn provider_error_snippet_is_truncated_to_240_chars() {
+        let long = "x".repeat(5000);
+        let mock = Arc::new(MockTransport::new().push_post(Ok(HttpResponse {
+            status: 502,
+            body: long.clone(),
+        })));
+        let p = OpenAiCompatibleProvider::new("openai", "OpenAI", cfg(), mock);
+        let error = p.infer_intent(&IntentRequest::new("x", "s")).unwrap_err();
+        let text = error.to_string();
+        // The message carries the fixed context plus at most a 240-char snippet.
+        assert!(text.len() < 500, "snippet must be bounded: {} chars", text.len());
+        assert!(text.contains('…'), "truncation marker expected: {text}");
     }
 
     #[test]

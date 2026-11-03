@@ -38,7 +38,7 @@ Baseline commits:
 | 1 | Baseline recorded | — | docs commit | n/a | baseline above | this file |
 | 2 | Restore build gate (handle OffsetFace/BsplineSolid everywhere) | C1, C2 | `fix(geometry): wire OffsetFace/BsplineSolid + worker offset crash` | Desktop: 3 validation tests; kernel: 2 canonical-discriminant + offset-volume + B-spline watertight tests; TS: 3 modelling validation tests; daemon tag guard 38 | `tsc` 0, `build` PASS, Vitest **1233 passed / 1 skipped**, `cargo check` PASS, `cargo test --workspace` **1181 passed** | `_audit_tmp/{vitest-item2,cargo-test-item2b}.log`; release/staging hash below |
 | 3 | DeepSeek model correctness | H1 | `fix(ai): DeepSeek preset + model-id validation + fetch models` | kernel `parse_models_json` test; 5 frontend tests (validateModelId, fetchModels) | `tsc` 0, `build` PASS, `cargo check` PASS, Vitest **1238 passed / 1 skipped**, `cargo test --workspace` **1182 passed** | `_audit_tmp/{vitest-item3b,cargo-test-item3}.log` |
-| 4 | Error truth | H3 | pending | pending | pending | pending |
+| 4 | Error truth | H3 | `fix(ai): surface provider error bodies + correct status mapping` | 4 kernel cloud tests (400/404/429/snippet truncation) + rewritten secret-redaction test; 2 frontend classifier assertions | `tsc` 0, `build` PASS, `cargo check` PASS, Vitest **1238 passed / 1 skipped**, `cargo test --workspace` **1186 passed** | `_audit_tmp/{vitest-item4,cargo-test-item4}.log` |
 | 5 | Truthful availability | H2 | pending | pending | pending | pending |
 | 6 | Test vs saved config | H6 | pending | pending | pending | pending |
 | 7 | Secret hygiene / scanner | H4 | pending | pending | pending | pending |

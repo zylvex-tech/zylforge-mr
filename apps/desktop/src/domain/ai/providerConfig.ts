@@ -257,7 +257,11 @@ export function classifyConnectionError(message: string): ConnectionTestStatus {
     lower.includes("invalid url") ||
     lower.includes("invalid configuration") ||
     lower.includes("endpoint") ||
-    lower.includes("base_url")
+    lower.includes("base_url") ||
+    lower.includes("bad_request") ||
+    lower.includes("rejected the request") ||
+    lower.includes("model_not_found") ||
+    lower.includes("not found")
   ) {
     return "invalid_configuration";
   }
