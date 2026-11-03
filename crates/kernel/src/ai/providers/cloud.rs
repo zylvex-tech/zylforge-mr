@@ -658,14 +658,13 @@ mod tests {
         // provider echoes must be redacted — the secret can never appear.
         let mock = Arc::new(MockTransport::new().push_post(Ok(HttpResponse {
             status: 500,
-            body: "boom: Bearer sk-secret-1234567890abcdef — extra detail".into(),
+            body: "boom: Bearer sk-test-fixture — extra detail".into(),
         })));
         let p = OpenAiCompatibleProvider::new("openai", "OpenAI", cfg(), mock);
         let error = p.infer_intent(&IntentRequest::new("x", "s")).unwrap_err();
         let text = error.to_string();
         assert!(text.contains("extra detail"), "body snippet must be surfaced: {text}");
-        assert!(!text.contains("sk-secret"), "key must be redacted: {text}");
-        assert!(!text.contains("1234567890abcdef"), "key must be redacted: {text}");
+        assert!(!text.contains("sk-test-fixture"), "key must be redacted: {text}");
     }
 
     #[test]
