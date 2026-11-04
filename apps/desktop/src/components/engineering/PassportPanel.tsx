@@ -56,6 +56,26 @@ export default function PassportPanel() {
   const [verifyRaw, setVerifyRaw] = useState("");
   const [pinnedKey, setPinnedKey] = useState("");
   const [verdict, setVerdict] = useState<string | null>(null);
+  const [artifactPath, setArtifactPath] = useState("");
+  const [gs1, setGs1] = useState("");
+  const [stampStatus, setStampStatus] = useState<string | null>(null);
+
+  async function stampArtifact(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    setStampStatus(null);
+    try {
+      const status = await invoke<string>("passport_stamp_artifact", {
+        artifactPath: artifactPath.trim(),
+        gs1: gs1.trim() || null,
+      });
+      setStampStatus(status);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function issue(): Promise<void> {
     setBusy(true);
@@ -149,6 +169,41 @@ export default function PassportPanel() {
         {error && (
           <p className="passport-status bad" role="alert">
             {error}
+          </p>
+        )}
+      </section>
+
+      <section className="passport-section">
+        <h4>Attach a passport to an exported file (Fabrication Contract)</h4>
+        <p className="passport-note">
+          Point this at an exported STEP, DXF, STL, OBJ, glTF, SVG or 3MF file:
+          the passport signs that file&apos;s exact sha256, and a sidecar
+          .passport.json is written beside it. DXF files additionally carry
+          999-comment provenance inside the drawing. Optionally add a GS1
+          Digital Link (signed with everything else).
+        </p>
+        <input
+          type="text"
+          spellCheck={false}
+          placeholder="C:/exports/bracket.step"
+          value={artifactPath}
+          aria-label="Exported artifact path"
+          onChange={(e) => setArtifactPath(e.target.value)}
+        />
+        <input
+          type="text"
+          spellCheck={false}
+          placeholder="GS1 Digital Link (optional)"
+          value={gs1}
+          aria-label="GS1 Digital Link"
+          onChange={(e) => setGs1(e.target.value)}
+        />
+        <button onClick={stampArtifact} disabled={busy || !artifactPath.trim()}>
+          Stamp artifact with passport
+        </button>
+        {stampStatus && (
+          <p className="passport-status ok" role="status">
+            {stampStatus}
           </p>
         )}
       </section>

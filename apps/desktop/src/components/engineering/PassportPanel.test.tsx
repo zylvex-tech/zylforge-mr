@@ -108,6 +108,28 @@ describe("PassportPanel", () => {
     });
   });
 
+  it("stamps an exported artifact with the session passport (Fabrication Contract)", async () => {
+    render(<PassportPanel />);
+    const path = screen.getByLabelText("Exported artifact path") as HTMLInputElement;
+    fireEvent.change(path, { target: { value: "C:/exports/bracket.step" } });
+    const gs1 = screen.getByLabelText("GS1 Digital Link") as HTMLInputElement;
+    fireEvent.change(gs1, { target: { value: "https://gs1.example/01/09506000134352" } });
+    ipc.mockResolvedValueOnce(
+      "Stamped C:/exports/bracket.step (step 15374 bytes, sha256 5ef9d90cf8f90fc9) — passport f2ea1c44 written to C:/exports/bracket.passport.json; DXF 999 provenance comments embedded",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Stamp artifact with passport" }));
+    await waitFor(() => {
+      expect(ipc).toHaveBeenCalledWith(
+        "passport_stamp_artifact",
+        expect.objectContaining({
+          artifactPath: "C:/exports/bracket.step",
+          gs1: "https://gs1.example/01/09506000134352",
+        }),
+      );
+      expect(screen.getByText(/DXF 999 provenance/)).toBeTruthy();
+    });
+  });
+
   it("surfaces kernel refusals verbatim (no active body)", async () => {
     render(<PassportPanel />);
     ipc.mockRejectedValueOnce("PASSPORT_NO_BODY: the session has no active body to passport");

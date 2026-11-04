@@ -176,6 +176,11 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
         };
+        let artifact = argv
+            .iter()
+            .position(|a| a == "--step")
+            .and_then(|i| argv.get(i + 1))
+            .map(std::path::PathBuf::from);
         let pin = argv
             .iter()
             .position(|a| a == "--pin")
@@ -198,6 +203,25 @@ fn main() -> ExitCode {
         };
         passport::print_report(&parsed);
         let verdict = passport::verify_passport(&parsed, pin.as_deref());
+        // The Fabrication Contract check: re-hash the shipped artifact and
+        // compare with the SIGNED binding (exit 12 = genuine passport, wrong
+        // file — the same code the release certificate uses).
+        if verdict == zylforge_kernel::fabrication::PassportVerdict::Authentic {
+            if let Some(step) = &artifact {
+                match passport::check_artifact(&parsed, step) {
+                    Ok(None) => println!("artifact: matches the signed binding"),
+                    Ok(Some(detail)) => {
+                        println!("artifact: MISMATCH — {detail}");
+                        println!("verdict: wrong_artifact");
+                        return ExitCode::from(12);
+                    }
+                    Err(message) => {
+                        eprintln!("{message}");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+        }
         println!("verdict: {}", verdict.as_str());
         return ExitCode::from(passport::exit_code(verdict));
     }

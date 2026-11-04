@@ -1172,6 +1172,8 @@ export const NAME_TO_OP: Record<string, ModellingOperation["op"]> = {
   Draft: "draft_angle",
   "Split Body": "split_body",
   "Path Pattern": "path_pattern_active",
+  "Offset Face": "offset_face",
+  "Spline Tube": "bspline_solid",
 };
 
 /**

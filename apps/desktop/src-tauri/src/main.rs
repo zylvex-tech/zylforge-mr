@@ -948,12 +948,15 @@ fn uuid_v4() -> String {
 /// public key so ANYONE can verify the file offline. Nothing here measures —
 /// the claims come from the session shape the kernel measured on load/regen.
 #[tauri::command]
-fn passport_issue_for_session(state: State<'_, AppState>) -> Result<String, String> {
+fn passport_issue_for_session(
+    state: State<'_, AppState>,
+    gs1: Option<String>,
+) -> Result<String, String> {
     let keys = proof_keypair().ok_or_else(|| {
         "PASSPORT_KEY_UNAVAILABLE: no credential backend is available, so no fabrication          passport can be signed"
             .to_string()
     })?;
-    let (shape, fingerprint, feature_id, provenance) = {
+    let (shape, fingerprint, feature_id, provenance, artifact_binding) = {
         let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
         let active = doc
             .active_body()
@@ -967,7 +970,15 @@ fn passport_issue_for_session(state: State<'_, AppState>) -> Result<String, Stri
             .iter()
             .map(|f| format!("{:?}:{}", f.kind, f.id))
             .collect();
-        (active.shape.clone(), fingerprint, active.feature_id.clone(), provenance)
+        // T3 Fabrication Contract: the passport signs the active body's STEP
+        // payload as its ARTIFACT — the file a shop floor receives must hash
+        // to exactly what was signed.
+        let artifact_binding = zylforge_kernel::fabrication::ArtifactBinding {
+            sha256: zylforge_kernel::release::step_digest(&active.step_bytes),
+            name: format!("{}.step", active.id),
+            kind: "step".into(),
+        };
+        (active.shape.clone(), fingerprint, active.feature_id.clone(), provenance, Some(artifact_binding))
     };
     let subject = match feature_id {
         Some(id) => zylforge_kernel::proof::ProofSubject::Feature { id },
@@ -1006,11 +1017,96 @@ fn passport_issue_for_session(state: State<'_, AppState>) -> Result<String, Stri
         fingerprint,
         claims,
         provenance,
-        None,
+        gs1,
+        artifact_binding,
         chrono_like_now(),
         uuid_v4(),
     );
     serde_json::to_string(&passport).map_err(|e| e.to_string())
+}
+
+/// T3 Fabrication Contract — stamp an EXPORTED artifact file with the
+/// session model's passport: hashes the artifact's exact bytes, signs the
+/// binding (sha256 + name + kind) together with the kernel-measured claims
+/// and provenance, and writes `<stem>.passport.json` next to the artifact.
+/// For DXF artifacts the passport id + fingerprint are ALSO embedded into
+/// the DXF itself as 999 comment group codes, so the drawing carries its
+/// provenance even when separated from the sidecar file.
+#[tauri::command]
+fn passport_stamp_artifact(
+    state: State<'_, AppState>,
+    artifact_path: String,
+    gs1: Option<String>,
+) -> Result<String, String> {
+    let artifact = std::path::Path::new(&artifact_path);
+    if !artifact.is_file() {
+        return Err(format!("STAMP_ARTIFACT_MISSING: no file at {artifact_path}"));
+    }
+    let bytes = std::fs::read(artifact).map_err(|e| format!("STAMP_READ_FAILED: {e}"))?;
+    let stem = artifact
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("part")
+        .to_string();
+    let kind = artifact
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase())
+        .unwrap_or_else(|| "unknown".into());
+    let artifact_binding = zylforge_kernel::fabrication::ArtifactBinding {
+        sha256: zylforge_kernel::release::step_digest(&bytes),
+        name: artifact
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("artifact")
+            .to_string(),
+        kind: kind.clone(),
+    };
+
+    // Issue the session passport with the artifact binding (reuses the
+    // issue path; the artifact here overrides the default STEP-payload one).
+    let json_body = passport_issue_for_session(state, gs1)?;
+    let mut passport: zylforge_kernel::fabrication::FabricationPassport =
+        serde_json::from_str(&json_body).map_err(|e| format!("STAMP_REISSUE_FAILED: {e}"))?;
+    passport.artifact = Some(artifact_binding);
+    // Re-sign: the payload changed with the real artifact binding.
+    let keys = proof_keypair().ok_or("PASSPORT_KEY_UNAVAILABLE")?;
+    let reissued = zylforge_kernel::fabrication::re_sign_passport(&keys, passport);
+    passport = reissued;
+
+    let json = serde_json::to_string_pretty(&passport).map_err(|e| e.to_string())?;
+    let sidecar = artifact.with_file_name(format!("{stem}.passport.json"));
+    std::fs::write(&sidecar, &json).map_err(|e| format!("STAMP_WRITE_FAILED: {e}"))?;
+
+    let mut status = format!(
+        "Stamped {} ({} {} bytes, sha256 {}) — passport {} written to {}",
+        artifact.display(),
+        kind,
+        bytes.len(),
+        &passport.artifact.as_ref().unwrap().sha256[..16],
+        passport.passport_id,
+        sidecar.display()
+    );
+
+    // DXF 999 comments: provenance travels inside the drawing too.
+    if kind == "dxf" {
+        let mut dxf = std::fs::read_to_string(artifact).unwrap_or_default();
+        dxf.push_str(&format!(
+            "999
+Fabrication Passport (ZylForge)
+999
+id: {}
+999
+fingerprint: {}
+999
+issuer-key: {}
+",
+            passport.passport_id, passport.model_fingerprint, passport.issuer_public_key_hex
+        ));
+        std::fs::write(artifact, dxf).map_err(|e| format!("STAMP_DXF_WRITE_FAILED: {e}"))?;
+        status.push_str("; DXF 999 provenance comments embedded");
+    }
+    Ok(status)
 }
 
 /// Verify a passport JSON offline against its EMBEDDED issuer key, with an
@@ -1038,7 +1134,7 @@ fn passport_verify_json(passport: serde_json::Value, pinned_key: Option<String>)
 /// shop floor receives alongside the STEP/DXF.
 #[tauri::command]
 fn passport_issue_to_file(state: State<'_, AppState>, path: String) -> Result<String, String> {
-    let json = passport_issue_for_session(state)?;
+    let json = passport_issue_for_session(state, None)?;
     let target = commands::util::resolve_export_path(&path)?;
     commands::util::prepare_export_target(&target, &["passport.json"])?;
     std::fs::write(&target, json.as_bytes()).map_err(|e| e.to_string())?;
@@ -2915,6 +3011,7 @@ fn main() {
             interop_convert_file,
             interop_import_mesh_file,
             passport_issue_for_session,
+            passport_stamp_artifact,
             passport_verify_json,
             passport_issue_to_file,
             badge_issue_for_lesson,

@@ -27,6 +27,21 @@ pub const FABRICATION_PASSPORT_VERSION: u32 = 1;
 /// replayed as a proof-of-geometry or release-certificate signature.
 const PASSPORT_DOMAIN: &[u8] = b"zylforge.fabrication-passport.v1\0";
 
+/// The exported ARTIFACT this passport accompanies — a signed sha256 over the
+/// exact file bytes plus a display name. This is the Fabrication Contract
+/// binding: a passport shipped beside a STEP/DXF file is ABOUT that file, and
+/// any downstream verifier can re-hash the file and compare.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtifactBinding {
+    /// Lowercase hex sha256 over the artifact file's exact bytes.
+    pub sha256: String,
+    /// The artifact file's name (no directory) for display and matching.
+    pub name: String,
+    /// Machine-readable artifact kind: "step", "iges", "stl", "obj", "gltf",
+    /// "dxf", "svg", "3mf".
+    pub kind: String,
+}
+
 pub use crate::proof::{ProofClaim, ProofClaimKind, ProofKeypair, ProofSubject};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -50,6 +65,10 @@ pub struct FabricationPassport {
     /// minted). Signed when present so it cannot be swapped downstream.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gs1_digital_link: Option<String>,
+    /// The exported artifact this passport accompanies (signed sha256 + name
+    /// + kind). `None` for a model-only passport issued before any export.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<ArtifactBinding>,
     /// The issuer's Ed25519 public key (hex) — embedded so a verifier needs
     /// ONLY this file. It is part of the signing payload: swapping the key
     /// (and re-embedding) invalidates the signature unless re-signed, and a
@@ -110,6 +129,15 @@ impl FabricationPassport {
             }
             None => append_field(&mut bytes, b"gs1-absent"),
         }
+        match &self.artifact {
+            Some(a) => {
+                append_field(&mut bytes, b"artifact");
+                append_field(&mut bytes, a.sha256.as_bytes());
+                append_field(&mut bytes, a.name.as_bytes());
+                append_field(&mut bytes, a.kind.as_bytes());
+            }
+            None => append_field(&mut bytes, b"artifact-absent"),
+        }
         append_field(&mut bytes, self.issuer_public_key_hex.as_bytes());
         bytes
     }
@@ -148,6 +176,7 @@ pub fn issue_fabrication_passport(
     geometry_claims: Vec<ProofClaim>,
     provenance: Vec<String>,
     gs1_digital_link: Option<String>,
+    artifact: Option<ArtifactBinding>,
     issued_at: String,
     passport_id: String,
 ) -> FabricationPassport {
@@ -160,12 +189,25 @@ pub fn issue_fabrication_passport(
         geometry_claims,
         provenance,
         gs1_digital_link,
+        artifact,
         issuer_public_key_hex: keypair.public_hex.clone(),
         signature: String::new(),
     };
     let payload = passport.signing_payload();
     let pair = Ed25519KeyPair::from_pkcs8(&keypair.private_pkcs8)
         .expect("a held keypair must parse");
+    passport.signature = hex(pair.sign(&payload).as_ref());
+    passport
+}
+
+/// Re-sign a passport after the caller amended a field (e.g. attached the
+/// real artifact binding post-issue). The held keypair must be the SAME
+/// issuer key already embedded — this re-signature never changes authorship.
+pub fn re_sign_passport(keypair: &ProofKeypair, mut passport: FabricationPassport) -> FabricationPassport {
+    let pair = Ed25519KeyPair::from_pkcs8(&keypair.private_pkcs8)
+        .expect("a held keypair must parse");
+    passport.issuer_public_key_hex = keypair.public_hex.clone();
+    let payload = passport.signing_payload();
     passport.signature = hex(pair.sign(&payload).as_ref());
     passport
 }
@@ -246,6 +288,11 @@ mod tests {
                 "HoleBody:f-plate-bore-b".into(),
             ],
             Some("https://gs1.example/01/09506000134352".into()),
+            Some(ArtifactBinding {
+                sha256: "e".repeat(64),
+                name: "bracket.step".into(),
+                kind: "step".into(),
+            }),
             "2026-11-02T10:00:00Z".into(),
             "f2ea1c44-0000-4000-8000-000000000001".into(),
         )
@@ -321,6 +368,7 @@ mod tests {
             }],
             vec![],
             None,
+            None,
             "2026-11-02T10:00:00Z".into(),
             "f2ea1c44-0000-4000-8000-000000000002".into(),
         );
@@ -352,6 +400,31 @@ mod tests {
         assert_eq!(
             verify_fabrication_passport(&junk),
             PassportVerdict::Malformed
+        );
+    }
+
+    #[test]
+    fn tampering_the_artifact_binding_flips_the_verdict() {
+        // The Fabrication Contract guarantee: swap the shipped file (or its
+        // hash) and the passport stops verifying.
+        let mut tampered = sample_passport();
+        tampered.artifact.as_mut().unwrap().sha256 = "f".repeat(64);
+        assert_eq!(
+            verify_fabrication_passport(&tampered),
+            PassportVerdict::Tampered
+        );
+        let mut renamed = sample_passport();
+        renamed.artifact.as_mut().unwrap().name = "other.step".into();
+        assert_eq!(
+            verify_fabrication_passport(&renamed),
+            PassportVerdict::Tampered
+        );
+        // Strip the binding entirely: also a tamper.
+        let mut stripped = sample_passport();
+        stripped.artifact = None;
+        assert_eq!(
+            verify_fabrication_passport(&stripped),
+            PassportVerdict::Tampered
         );
     }
 

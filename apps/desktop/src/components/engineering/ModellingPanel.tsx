@@ -62,6 +62,8 @@ export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = 
   { id: "loft_active", label: "Loft", hint: "Blend between two or more cross-section profiles." },
   { id: "sweep_active", label: "Sweep", hint: "Sweep a profile along a spine path." },
   { id: "sweep_spline", label: "Sweep Spline", hint: "Sweep a profile along a smooth B-spline curve through the spine points." },
+  { id: "offset_face", label: "Offset Face", hint: "Push/pull every planar face on a named plane along its outward normal." },
+  { id: "bspline_solid", label: "Spline Tube", hint: "Watertight B-spline tube through a u-by-v grid of points." },
   { id: "revolve_active", label: "Revolve", hint: "Revolve a profile around an axis." },
   { id: "revolve_cut", label: "Revolve Cut", hint: "Revolve a profile and subtract it from one named body." },
   // Wave D2 / Vertical B
@@ -270,6 +272,13 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
   const [threadPitch, setThreadPitch] = useState("2");
   const [threadHeight, setThreadHeight] = useState("20");
   const [threadRidge, setThreadRidge] = useState("0.6");
+  const [offPlanePoint, setOffPlanePoint] = useState("0, 0, 20");
+  const [offNormal, setOffNormal] = useState("0, 0, 1");
+  const [offDistance, setOffDistance] = useState("5");
+  const [tubeU, setTubeU] = useState("4");
+  const [tubeV, setTubeV] = useState("12");
+  const [tubePeriodic, setTubePeriodic] = useState(true);
+  const [tubeGrid, setTubeGrid] = useState("");
 
   // Wave I-2: while the Thread tool is configured, report its parameters so the
   // workbench can draw the kernel-exact helix preview over the viewport. The
@@ -621,6 +630,55 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
           spine_points_mm: spinePoints,
         };
       }
+      case "offset_face": {
+        const point = offPlanePoint
+          .split(",")
+          .map(Number) as [number, number, number];
+        const normal = offNormal
+          .split(",")
+          .map(Number) as [number, number, number];
+        return {
+          op: "offset_face",
+          plane_point_mm: point,
+          plane_normal_mm: normal,
+          tol_mm: 0.01,
+          distance_mm: num(offDistance),
+        };
+      }
+      case "bspline_solid": {
+        const u = num(tubeU);
+        const v = num(tubeV);
+        if (tubeGrid.trim()) {
+          // Explicit grid: semicolon-separated points, row-major (i*v + j).
+          const points = tubeGrid
+            .split(";")
+            .map((p) => p.split(",").map(Number) as [number, number, number]);
+          return {
+            op: "bspline_solid",
+            u,
+            v,
+            u_periodic: tubePeriodic,
+            points_mm: points,
+          };
+        }
+        // Default demo grid: a smooth wavy tube (u along the axis, v around).
+        const points: [number, number, number][] = [];
+        for (let i = 0; i < u; i++) {
+          for (let j = 0; j < v; j++) {
+            const t = (i / Math.max(1, u - 1)) * 90;
+            const wave = Math.sin((i / Math.max(1, u - 1)) * Math.PI * 2) * 8;
+            const ang = (j / v) * Math.PI * 2;
+            points.push([t, wave + Math.cos(ang) * 6, Math.sin(ang) * 6]);
+          }
+        }
+        return {
+          op: "bspline_solid",
+          u,
+          v,
+          u_periodic: tubePeriodic,
+          points_mm: points,
+        };
+      }
       case "create_wedge":
         return {
           op: "create_wedge",
@@ -953,7 +1011,7 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
       <div className="governance-block">
         <h3 className="governance-block-title">Operation</h3>
         <div className="modelling-op-row">
-          {OPERATIONS.filter((op) => availableOps === null || availableOps.has(op.id) || (op.id === "sweep_spline" && availableOps.has("sweep_active"))).map((op) => (
+          {OPERATIONS.filter((op) => availableOps === null || availableOps.has(op.id) || (op.id === "sweep_spline" && availableOps.has("sweep_active")) || op.id === "bspline_solid").map((op) => (
             <button
               key={op.id}
               type="button"
@@ -1271,6 +1329,86 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
             end conditions) — not a polyline. Collinear points are refused; use
             Sweep for straight runs. The result is measured and watertight-checked
             like every operation.
+          </p>
+        </div>
+      )}
+      {kind === "offset_face" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Offset Face (push/pull)</h3>
+          <label>
+            Plane point (x, y, z)
+            <input
+              data-testid="offset-plane-point"
+              value={offPlanePoint}
+              onChange={(e) => setOffPlanePoint(e.target.value)}
+            />
+          </label>
+          <label>
+            Plane normal (x, y, z)
+            <input
+              data-testid="offset-plane-normal"
+              value={offNormal}
+              onChange={(e) => setOffNormal(e.target.value)}
+            />
+          </label>
+          <label>
+            Distance (mm — positive pushes material out, negative pulls in)
+            <input
+              data-testid="offset-distance"
+              value={offDistance}
+              onChange={(e) => setOffDistance(e.target.value)}
+            />
+          </label>
+          <p className="governance-note">
+            DIRECT-002: every planar face lying on the named plane moves along its
+            outward normal by the signed distance. The selector is the PLANE
+            itself — never a topology id — so the operation replays on
+            regenerated geometry. The kernel refuses when no planar face lies on
+            the plane.
+          </p>
+        </div>
+      )}
+      {kind === "bspline_solid" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Spline Tube (B-spline solid)</h3>
+          <label>
+            Grid U (points along the axis)
+            <input
+              data-testid="tube-u"
+              value={tubeU}
+              onChange={(e) => setTubeU(e.target.value)}
+            />
+          </label>
+          <label>
+            Grid V (points around, always periodic)
+            <input
+              data-testid="tube-v"
+              value={tubeV}
+              onChange={(e) => setTubeV(e.target.value)}
+            />
+          </label>
+          <label>
+            Periodic in U (first and last rows coincide)
+            <input
+              type="checkbox"
+              data-testid="tube-periodic"
+              checked={tubePeriodic}
+              onChange={(e) => setTubePeriodic(e.target.checked)}
+            />
+          </label>
+          <label>
+            Custom grid points (optional — semicolon-separated x,y,z, row-major;
+            leave empty for the generated wave tube)
+            <input
+              data-testid="tube-grid"
+              value={tubeGrid}
+              onChange={(e) => setTubeGrid(e.target.value)}
+            />
+          </label>
+          <p className="governance-note">
+            D3 freeform: the kernel interpolates a tensor-product B-spline
+            surface through the grid and sews it into a watertight solid —
+            measured, exportable, passport-able like every other body.
           </p>
         </div>
       )}

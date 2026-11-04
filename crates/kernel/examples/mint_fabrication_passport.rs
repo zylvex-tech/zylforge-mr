@@ -46,6 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "HoleBody:f-plate-bore-b".to_string(),
         ],
         None,
+        None,
         "2026-11-02T10:00:00Z".to_string(),
         uuid::Uuid::new_v4().to_string(),
     );

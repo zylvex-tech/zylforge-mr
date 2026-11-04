@@ -49,6 +49,33 @@ pub fn verify_passport(
     }
 }
 
+/// The artifact check behind `--step <file>`: re-hash the shipped file's
+/// exact bytes and compare with the SIGNED binding. `Ok(Some(detail))`
+/// reports the mismatch; `Ok(None)` means the artifact matches (or the
+/// passport carries no binding, which is not a failure).
+pub fn check_artifact(
+    passport: &FabricationPassport,
+    artifact_path: &std::path::Path,
+) -> Result<Option<String>, String> {
+    let binding = match &passport.artifact {
+        Some(a) => a,
+        None => return Ok(None),
+    };
+    let bytes = std::fs::read(artifact_path)
+        .map_err(|e| format!("could not read the artifact file: {e}"))?;
+    let actual = zylforge_kernel::release::step_digest(&bytes);
+    if actual == binding.sha256 {
+        Ok(None)
+    } else {
+        Ok(Some(format!(
+            "the artifact hashes to {} but the passport signs {} ({})",
+            &actual[..16],
+            &binding.sha256[..16],
+            binding.name
+        )))
+    }
+}
+
 /// Print the operator-facing report (the passport's claims, verbatim).
 pub fn print_report(passport: &FabricationPassport) {
     println!("Fabrication Passport {}", passport.passport_id);
@@ -73,6 +100,9 @@ pub fn print_report(passport: &FabricationPassport) {
     if let Some(link) = &passport.gs1_digital_link {
         println!("  gs1:       {link}");
     }
+    if let Some(a) = &passport.artifact {
+        println!("  artifact:  {} ({}, sha256 {}…)", a.name, a.kind, &a.sha256[..16]);
+    }
 }
 
 #[cfg(test)]
@@ -92,6 +122,7 @@ mod tests {
                 tolerance: 1e-7,
             }],
             vec!["ExtrudeProfile:f-plate".into()],
+            None,
             None,
             "2026-11-02T10:00:00Z".into(),
             "f2ea1c44-0000-4000-8000-000000000003".into(),
@@ -129,6 +160,42 @@ mod tests {
             verify_passport(&passport, None),
             PassportVerdict::Tampered
         );
+    }
+
+    #[test]
+    fn the_artifact_check_matches_exact_bytes_only() {
+        use zylforge_kernel::fabrication::ArtifactBinding;
+        let keypair = proof::generate_proof_keypair().expect("keypair");
+        let passport = fabrication::issue_fabrication_passport(
+            &keypair,
+            ProofSubject::Model,
+            "fp".into(),
+            vec![],
+            vec![],
+            None,
+            Some(ArtifactBinding {
+                sha256: zylforge_kernel::release::step_digest(b"exact step bytes"),
+                name: "part.step".into(),
+                kind: "step".into(),
+            }),
+            "2026-11-02T10:00:00Z".into(),
+            "f2ea1c44-0000-4000-8000-000000000004".into(),
+        );
+        let dir = std::env::temp_dir().join(format!(
+            "zf-artifact-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("part.step");
+        std::fs::write(&path, b"exact step bytes").unwrap();
+        assert!(check_artifact(&passport, &path).unwrap().is_none());
+        std::fs::write(&path, b"TAMPERED bytes").unwrap();
+        assert!(check_artifact(&passport, &path).unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
