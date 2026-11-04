@@ -57,6 +57,18 @@ EXIT CODES:
 Any code other than 0 means DO NOT MACHINE.
 ";
 
+/// Decode a hex key argument (with even-length + hexdigit validation).
+fn decode_hex_key(value: &str) -> Result<Vec<u8>, String> {
+    let t = value.trim();
+    if t.len() % 2 != 0 || !t.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("the key is not valid hex".into());
+    }
+    (0..t.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&t[i..i + 2], 16).map_err(|e| e.to_string()))
+        .collect()
+}
+
 fn exit_code(verdict: &ReleaseVerdict) -> u8 {
     match verdict {
         ReleaseVerdict::Authentic => 0,
@@ -163,6 +175,207 @@ pub fn verify_from_paths(
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+
+    // T4 as-built mode: close a passport with the ACTUAL part.
+    // zylforge-verify --as-built --passport <file> --step <actual.step>
+    //   --volume <mm3> --machine <id> --operator <name> --key <gateway hex|file> --out <event.json>
+    if argv.first().map(String::as_str) == Some("--as-built") {
+        let nn = "\n\n";
+        let get = |flag: &str| -> Result<String, String> {
+            let i = argv
+                .iter()
+                .position(|a| a == flag)
+                .ok_or_else(|| {
+                    format!("{flag} is required for --as-built{nn}{USAGE}")
+                })?;
+            Ok(argv
+                .get(i + 1)
+                .map(|s| s.clone())
+                .ok_or_else(|| {
+                    format!("{flag} needs a value{nn}{USAGE}")
+                })?)
+        };
+        let run = || -> Result<(zylforge_kernel::fabrication::FabricationPassport, zylforge_kernel::as_built::AsBuiltEvent), String> {
+            let passport_file = get("--passport")?;
+            let passport = passport::read_passport(Path::new(&passport_file))?;
+            let claimed = passport.claimed_volume_mm3().ok_or_else(|| {
+                "the passport carries no volume_exact_mm3 claim; the pilot gateway cannot judge deviation"
+                    .to_string()
+            })?;
+            let step = get("--step")?;
+            let step_bytes = std::fs::read(&step)
+                .map_err(|e| format!("could not read the as-built STEP file: {e}"))?;
+            let volume = get("--volume")?.trim().parse::<f64>().map_err(|_| {
+                "--volume must be a number in mm3 (kernel-measured actual volume)".to_string()
+            })?;
+            let machine = get("--machine")?;
+            let operator = get("--operator").unwrap_or_else(|_| "unrecorded".to_string());
+            let gateway_key = resolve_key(&get("--key")?)?;
+            let out = get("--out")?;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let private_pkcs8 = decode_hex_key(&gateway_key)?;
+            let keypair = zylforge_kernel::proof::ProofKeypair {
+                public_hex: zylforge_kernel::proof::proof_public_key_of(&private_pkcs8)
+                    .map_err(|()| "gateway key unparseable".to_string())?,
+                private_pkcs8,
+            };
+            let event = passport::issue_as_built(
+                &keypair,
+                &passport,
+                &step_bytes,
+                machine.trim(),
+                operator.trim(),
+                claimed,
+                volume,
+                &format!("2026-01-01T00:00:{now:02}Z"),
+                &format!("asbuilt-{now}-{}", &zylforge_kernel::release::step_digest(step_bytes.as_slice())[..8]),
+            );
+            let json = serde_json::to_string_pretty(&event)
+                .map_err(|e| format!("event serialization: {e}"))?;
+            std::fs::write(&out, json).map_err(|e| format!("could not write the event: {e}"))?;
+            Ok((passport, event))
+        };
+        return match run() {
+            Ok((passport, event)) => {
+                passport::print_report(&passport);
+                println!(
+                    "as-built event {} written: machine {} measured {} mm3 vs claimed {} mm3 (deviation {:.3}%) — verdict {}",
+                    event.event_id,
+                    event.machine_id,
+                    event.actual_volume_mm3,
+                    event.claimed_volume_mm3,
+                    event.deviation_pct,
+                    event.verdict
+                );
+                ExitCode::from(0)
+            }
+            Err(message) => {
+                eprintln!("{message}");
+                ExitCode::from(2)
+            }
+        };
+    }
+
+    // As-built verify mode: zylforge-verify --as-built-verify <event.json> [--pin <gateway key>]
+    if argv.first().map(String::as_str) == Some("--as-built-verify") {
+        let file = argv
+            .get(1)
+            .ok_or_else(|| "--as-built-verify needs the event.json path".to_string());
+        let file = match file {
+            Ok(f) => PathBuf::from(f),
+            Err(message) => {
+                eprint!("{message}");
+                return ExitCode::from(2);
+            }
+        };
+        let pin = argv
+            .iter()
+            .position(|a| a == "--pin")
+            .and_then(|i| argv.get(i + 1))
+            .map(|s| {
+                if Path::new(s).is_file() {
+                    std::fs::read_to_string(s).map(|c| c.trim().to_string()).unwrap_or_else(|_| s.clone())
+                } else {
+                    s.clone()
+                }
+            });
+        let text = match std::fs::read_to_string(&file) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("could not read the event: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        let event: zylforge_kernel::as_built::AsBuiltEvent = match serde_json::from_str(&text) {
+            Ok(e) => e,
+            Err(e) => {
+                eprintln!("the event is not valid JSON: {e}");
+                return ExitCode::from(14);
+            }
+        };
+        let verdict = match pin.as_deref() {
+            Some(key) => zylforge_kernel::as_built::verify_as_built_event_pinned(&event, key),
+            None => zylforge_kernel::as_built::verify_as_built_event(&event),
+        };
+        println!(
+            "as-built {} — machine {} deviation {:.3}% verdict {}",
+            event.event_id, event.machine_id, event.deviation_pct, event.verdict
+        );
+        println!("verdict: {}", verdict.as_str());
+        return ExitCode::from(match verdict {
+            zylforge_kernel::as_built::AsBuiltVerdict::Authentic => 0,
+            zylforge_kernel::as_built::AsBuiltVerdict::Tampered => 11,
+            zylforge_kernel::as_built::AsBuiltVerdict::Malformed => 14,
+        });
+    }
+
+    // W-5 license mode: zylforge-verify --license <file> [--pin <issuer key>] [--now <ISO>]
+    if argv.first().map(String::as_str) == Some("--license") {
+        let file = argv
+            .get(1)
+            .ok_or_else(|| "--license needs the license json path".to_string());
+        let file = match file {
+            Ok(f) => PathBuf::from(f),
+            Err(message) => {
+                eprint!("{message}");
+                return ExitCode::from(2);
+            }
+        };
+        let pin = argv
+            .iter()
+            .position(|a| a == "--pin")
+            .and_then(|i| argv.get(i + 1))
+            .map(|s| {
+                if Path::new(s).is_file() {
+                    std::fs::read_to_string(s).map(|c| c.trim().to_string()).unwrap_or_else(|_| s.clone())
+                } else {
+                    s.clone()
+                }
+            });
+        let now = argv
+            .iter()
+            .position(|a| a == "--now")
+            .and_then(|i| argv.get(i + 1))
+            .cloned()
+            .unwrap_or_else(|| "2999-12-31T23:59:59Z".into());
+        let text = match std::fs::read_to_string(&file) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("could not read the license: {e}");
+                return ExitCode::from(2);
+            }
+        };
+        let license: zylforge_kernel::license::LicenseDocument = match serde_json::from_str(&text) {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("the license is not valid JSON: {e}");
+                return ExitCode::from(14);
+            }
+        };
+        let (verdict, expired) = passport::check_license(&license, pin.as_deref(), &now);
+        println!(
+            "license {} — {} for {} ({} seats, {})",
+            license.license_id,
+            license.edition,
+            license.licensee,
+            license.seats,
+            license
+                .expires_at
+                .clone()
+                .unwrap_or_else(|| "perpetual".into())
+        );
+        println!("features: {}", if license.features.is_empty() { "base only".to_string() } else { license.features.join(", ") });
+        println!("verdict: {}{}", verdict.as_str(), if expired { " (EXPIRED at check time)" } else { "" });
+        return ExitCode::from(match verdict {
+            zylforge_kernel::license::LicenseVerdict::Authentic if !expired => 0,
+            zylforge_kernel::license::LicenseVerdict::Authentic => 11,
+            zylforge_kernel::license::LicenseVerdict::Tampered => 11,
+            zylforge_kernel::license::LicenseVerdict::Malformed => 14,
+        });
+    }
 
     // Passport mode: zylforge-verify --passport <file> [--pin <key>]
     if argv.first().map(String::as_str) == Some("--passport") {

@@ -166,6 +166,20 @@ impl PassportVerdict {
     }
 }
 
+impl FabricationPassport {
+    /// The signed `volume_exact_mm3` claim, if the passport carries one.
+    pub fn claimed_volume_mm3(&self) -> Option<f64> {
+        self.geometry_claims.iter().find_map(|c| {
+            (c.kind == ProofClaimKind::VolumeExactMm3).then_some(c.value)
+        })
+    }
+
+    /// The signed artifact sha256, if the passport binds an artifact.
+    pub fn artifact_sha256(&self) -> Option<&str> {
+        self.artifact.as_ref().map(|a| a.sha256.as_str())
+    }
+}
+
 /// Mint a passport: measure-free by design — the CALLER supplies claims that
 /// came from the kernel measurement path (the IPC layer reads them from the
 /// session shape), so this function stays pure and testable.

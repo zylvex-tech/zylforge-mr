@@ -1,0 +1,12 @@
+{
+  "license_version": 1,
+  "license_id": "lic-a67f8c3a5b7b",
+  "licensee": "Expiry Pilot",
+  "edition": "professional",
+  "features": [],
+  "seats": 2,
+  "expires_at": "2027-01-01T00:00:00Z",
+  "issued_at": "2026-01-01T00:00:00Z",
+  "issuer_public_key_hex": "a67f8c3a5b7b6f540a69f0d90656468694cbd46d62f33d757eeb955d5ab75872",
+  "signature": "4a30cade58690bfc675d38bcbfda55657f7632ce2b47ea1db0e1ca57e75a62aa2c5bc0c54c09dacb3d7a72cd7c9f88a23d0709552f9ab4237faff05505b7270c"
+}

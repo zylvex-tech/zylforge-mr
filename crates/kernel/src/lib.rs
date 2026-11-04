@@ -3,6 +3,7 @@
 
 pub mod ai;
 pub mod approval;
+pub mod as_built;
 pub mod assembly;
 pub mod cam;
 pub mod collaboration;
@@ -18,6 +19,7 @@ pub mod gate;
 pub mod geometry;
 pub mod institution;
 pub mod interop;
+pub mod license;
 pub mod manufacturing;
 pub mod materials;
 pub mod measurement;

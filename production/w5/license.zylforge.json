@@ -1,0 +1,14 @@
+{
+  "license_version": 1,
+  "license_id": "lic-adcc37db82e8",
+  "licensee": "Zylvex Pilot",
+  "edition": "professional",
+  "features": [
+    "fabrication.passport",
+    "surf.bspline_tube"
+  ],
+  "seats": 5,
+  "issued_at": "2026-01-01T00:00:00Z",
+  "issuer_public_key_hex": "adcc37db82e80c0b72ae7e4174f57c950a648862a87fc6830ee8f0888a47f396",
+  "signature": "82a59703f2da1e9fca08ca5727b5e049eb45adf8b41cdf05528e96546a02a372b06f106ddf167d1913db9c30ab1b8ded4c4b30f10a4362ad56e94322713b2206"
+}

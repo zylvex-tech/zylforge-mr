@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { buildSystemPrompt } from "./systemPrompt";
 
 const state = vi.hoisted(() => ({
   invokeMock: vi.fn(),
@@ -27,7 +28,6 @@ import {
   CHAT_STORAGE_KEY,
   CHAT_STORAGE_LIMIT,
   ENGINEERING_TOOLS,
-  SYSTEM_PROMPT,
   buildChatRequest,
   initialChatState,
   loadActiveSessionId,
@@ -86,7 +86,12 @@ describe("chatStore pure helpers", () => {
     expect(request.provider).toBe("openai");
     expect(request.model).toBe("gpt-4o-mini");
     expect(request.temperature).toBe(0.7);
-    expect(request.messages[0]).toEqual({ role: "system", content: SYSTEM_PROMPT });
+    // The charter prompt: identity line + prime directives, with placeholders
+    // filled (no raw {{TOKENS}} may leak into the wire prompt).
+    const system = request.messages[0].content;
+    expect(system.startsWith("You are ZylForge AI Engineer")).toBe(true);
+    expect(system).toContain("1. TRUTH");
+    expect(system).not.toContain("{{");
     const roles = request.messages.map((m) => m.role);
     expect(roles).not.toContain("assistant"); // error-kind assistant filtered
     expect(
@@ -175,11 +180,17 @@ describe("chatStore pure helpers", () => {
   });
 
   it("system prompt instructs the model how to use each geometry tool", () => {
-    expect(SYSTEM_PROMPT).toContain("create_primitive_box");
-    expect(SYSTEM_PROMPT).toContain("create_primitive_cylinder");
-    expect(SYSTEM_PROMPT).toContain("translate_geometry");
-    expect(SYSTEM_PROMPT).toContain("millimetres");
-    expect(SYSTEM_PROMPT).toContain("revolve_active");
+    // The charter prompt lists every wire tool by name in its section-11 catalog.
+    const prompt = buildSystemPrompt({}, ENGINEERING_TOOLS);
+    for (const name of [
+      "create_primitive_box",
+      "create_primitive_cylinder",
+      "translate_geometry",
+      "revolve_active",
+    ]) {
+      expect(prompt).toContain(name);
+    }
+    expect(prompt).toContain("millimetres");
   });
 
   // ── Wave B parity: the AI surface carries the new/changed operations ──────

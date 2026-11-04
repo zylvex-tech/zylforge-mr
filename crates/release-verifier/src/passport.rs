@@ -76,6 +76,52 @@ pub fn check_artifact(
     }
 }
 
+/// T4 machine-closure pilot: issue an AsBuiltEvent closing a passport with
+/// the ACTUAL part. Reads the as-built STEP file bytes, re-measures nothing
+/// here (the caller supplies the kernel-measured actual volume — the CLI
+/// gets it from the same kernel path), computes the deviation against the
+/// passport's signed claim, and signs the gateway event.
+#[allow(clippy::too_many_arguments)]
+pub fn issue_as_built(
+    gateway_keypair: &zylforge_kernel::proof::ProofKeypair,
+    passport: &FabricationPassport,
+    as_built_step_bytes: &[u8],
+    machine_id: &str,
+    operator: &str,
+    claimed_volume_mm3: f64,
+    actual_volume_mm3: f64,
+    now: &str,
+    event_id: &str,
+) -> zylforge_kernel::as_built::AsBuiltEvent {
+    zylforge_kernel::as_built::issue_as_built_event(
+        gateway_keypair,
+        passport.passport_id.clone(),
+        passport.artifact_sha256().unwrap_or_default().to_string(),
+        zylforge_kernel::release::step_digest(as_built_step_bytes),
+        machine_id.to_string(),
+        operator.to_string(),
+        actual_volume_mm3,
+        claimed_volume_mm3,
+        now.to_string(),
+        event_id.to_string(),
+    )
+}
+
+/// W-5 offline entitlement check: verify a license document against its
+/// embedded issuer key (optionally pinned to Zylvex's published key) and
+/// report expiry + feature state at `now`.
+pub fn check_license(
+    license: &zylforge_kernel::license::LicenseDocument,
+    pinned_key: Option<&str>,
+    now: &str,
+) -> (zylforge_kernel::license::LicenseVerdict, bool) {
+    let verdict = match pinned_key {
+        Some(key) => zylforge_kernel::license::verify_license_pinned(license, key),
+        None => zylforge_kernel::license::verify_license(license),
+    };
+    (verdict, license.is_expired_at(now))
+}
+
 /// Print the operator-facing report (the passport's claims, verbatim).
 pub fn print_report(passport: &FabricationPassport) {
     println!("Fabrication Passport {}", passport.passport_id);
@@ -196,6 +242,66 @@ mod tests {
         std::fs::write(&path, b"TAMPERED bytes").unwrap();
         assert!(check_artifact(&passport, &path).unwrap().is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_as_built_pilot_signs_deviation_and_verifies() {
+        use zylforge_kernel::as_built::{verify_as_built_event, AsBuiltVerdict};
+        use zylforge_kernel::proof::{ProofClaim, ProofClaimKind};
+        let gateway = proof::generate_proof_keypair().expect("gateway keypair");
+        let issuer = proof::generate_proof_keypair().expect("issuer keypair");
+        let passport = fabrication::issue_fabrication_passport(
+            &issuer,
+            ProofSubject::Model,
+            "fp".into(),
+            vec![ProofClaim {
+                kind: ProofClaimKind::VolumeExactMm3,
+                value: 100_000.0,
+                tolerance: 1e-7,
+            }],
+            vec![],
+            None,
+            None,
+            "2026-11-04T09:00:00Z".into(),
+            "eeee2c44-0000-4000-8000-00000000000e".into(),
+        );
+        let event = issue_as_built(
+            &gateway,
+            &passport,
+            b"as-built step bytes",
+            "PRUSA-MK4-01",
+            "shop-floor",
+            passport.claimed_volume_mm3().unwrap(),
+            100_500.0, // +0.5%: within the pilot band
+            "2026-11-04T10:00:00Z",
+            "ffff2c44-0000-4000-8000-00000000000f",
+        );
+        assert_eq!(event.verdict, "within_tolerance");
+        assert_eq!(verify_as_built_event(&event), AsBuiltVerdict::Authentic);
+        // The event chains to the passport id and carries the artifact sha
+        // the passport signed (empty here — the sample passport binds none).
+        assert_eq!(event.passport_id, passport.passport_id);
+    }
+
+    #[test]
+    fn license_check_reports_verdict_and_expiry() {
+        use zylforge_kernel::license::{self, LicenseVerdict};
+        let issuer = proof::generate_proof_keypair().expect("issuer keypair");
+        let license = license::issue_license(
+            &issuer,
+            "cccc2c44-license".into(),
+            "Pilot Ltd".into(),
+            "professional".into(),
+            vec!["fabrication.passport".into()],
+            3,
+            Some("2099-01-01T00:00:00Z".into()),
+            "2026-11-04T08:00:00Z".into(),
+        );
+        let (verdict, expired) = check_license(&license, None, "2026-11-04T09:00:00Z");
+        assert_eq!(verdict, LicenseVerdict::Authentic);
+        assert!(!expired);
+        assert!(license.unlocks("fabrication.passport"));
+        assert!(!license.unlocks("fea.static"));
     }
 
     #[test]

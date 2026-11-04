@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { setSystemPromptLiveState } from "../domain/ai/chatStore";
+import { useExperience } from "../contexts/ExperienceContext";
 import { Outlet, Link, useNavigate } from "react-router-dom";
 import ScrollTopOnRouteChange from "./ScrollTopOnRouteChange";
 import NotificationToasts from "./NotificationToasts";
@@ -63,6 +65,12 @@ function ApplicationShell() {
   });
   const [statusBarVisible, setStatusBarVisible] = useState(true);
   const [kernelLabel, setKernelLabel] = useState<string>("Kernel: checking…");
+  // W-5 prompt overhaul: feed the AI Engineer charter LIVE session state —
+  // the send path reads this at request-build time, so the system prompt
+  // always describes the session as it is. Kernel status arrives below via
+  // get_kernel_status; selection arrives from the viewport store; the doc
+  // summary is injected by the existing project-context cache.
+  const { experience } = useExperience();
   const navigate = useNavigate();
   const { authentication, signOut } = useAuthentication();
   const { workspace } = useWorkspace();
@@ -103,9 +111,17 @@ function ApplicationShell() {
       return;
     }
     invoke<string>("get_kernel_status")
-      .then((status) => setKernelLabel(`Kernel: ${status}`))
+      .then((status) => {
+        setKernelLabel(`Kernel: ${status}`);
+        setSystemPromptLiveState({ kernelStatus: status });
+      })
       .catch(() => setKernelLabel("Kernel: unavailable"));
   }, []);
+
+  // Keep the AI charter's session-context block current (prompt §10).
+  useEffect(() => {
+    setSystemPromptLiveState({ experienceLevel: experience.mode });
+  }, [experience.mode]);
 
   // UI chrome commands: the shell owns the AI sidebar, the status bar, and the
   // notifications popover. Window commands go to the native side (guarded).
