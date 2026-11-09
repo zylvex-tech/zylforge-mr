@@ -8,6 +8,7 @@ import {
   type ProviderConfig,
 } from "../../domain/ai/providerConfig";
 import { PROVIDER_PRESETS, applyProviderPreset } from "../../domain/aiProviderConfiguration";
+import { setSttConfig, probeStt, setSttCredential, type SttStatus } from "../../domain/ai/stt";
 import { isTauriRuntime } from "../../domain/ai/runtime";
 import { useChatStore } from "../../domain/ai/chatStore";
 import { AUTO_MODE_LABELS, AUTO_MODE_DESCRIPTIONS, type AutoModeLevel } from "../../domain/ai/autoMode";
@@ -33,6 +34,12 @@ export default function SettingsScreen() {
   const [endpointDraft, setEndpointDraft] = useState("");
   const [modelDraft, setModelDraft] = useState("");
   const [secret, setSecret] = useState("");
+  const [sttEndpoint, setSttEndpoint] = useState("");
+  const [sttModel, setSttModel] = useState("");
+  const [sttSecret, setSttSecret] = useState("");
+  const [sttStatus, setSttStatus] = useState<SttStatus | null>(null);
+  const [sttTesting, setSttTesting] = useState(false);
+  const [sttBusy, setSttBusy] = useState(false);
 
   const selected = useMemo(
     () => providers.configs.find((c) => c.id === selectedId) ?? providers.configs[0] ?? null,
@@ -80,6 +87,16 @@ export default function SettingsScreen() {
   const draftChanged =
     selected !== null &&
     (endpointDraft.trim() !== selected.endpoint || modelDraft.trim() !== selected.model);
+
+  const sttReport = providers.report?.caps.speechToText ?? null;
+  const sttCurrent: SttStatus | null = sttStatus ?? (sttReport
+    ? {
+        endpoint: sttReport.endpoint ?? "",
+        model: sttReport.model ?? "",
+        status: sttReport.status === "verified" || sttReport.status === "configured" || sttReport.status === "failed" ? sttReport.status : "not_configured",
+        reason: sttReport.reason,
+      }
+    : null);
 
   function handleFetchModels(): void {
     if (!selected || !endpointDraft.trim()) return;
@@ -337,6 +354,64 @@ export default function SettingsScreen() {
           </div>
           {capability && (
             <p className="settings-status">Registry: {capability.availability}{capability.model ? ` · ${capability.model}` : ""}</p>
+          )}
+        </div>
+      </section>
+
+      <section className="section-block">
+        <div className="section-block-head">
+          <h2 className="section-block-title">Speech-to-text</h2>
+          <span className="section-block-sub">a dedicated transcription provider, separate from chat (DeepSeek cannot transcribe)</span>
+        </div>
+        <div className="section-block-body settings-form">
+          <div className="settings-actions" aria-label="Speech-to-text presets">
+            <button type="button" className="btn" onClick={() => { setSttEndpoint("https://api.openai.com/v1"); setSttModel("whisper-1"); }}>Use OpenAI preset</button>
+            <button type="button" className="btn" onClick={() => { setSttEndpoint("https://api.groq.com/openai/v1"); setSttModel("whisper-large-v3-turbo"); }}>Use Groq preset</button>
+          </div>
+          <label className="settings-field">
+            <span>Endpoint</span>
+            <input type="text" value={sttEndpoint} onChange={(event) => setSttEndpoint(event.target.value)} placeholder="https://api.openai.com/v1" spellCheck={false} />
+          </label>
+          <label className="settings-field">
+            <span>Model</span>
+            <input type="text" value={sttModel} onChange={(event) => setSttModel(event.target.value)} placeholder="whisper-1" spellCheck={false} />
+          </label>
+          <label className="settings-field">
+            <span>API key (stored natively under "stt", never displayed)</span>
+            <input type="password" value={sttSecret} onChange={(event) => setSttSecret(event.target.value)} autoComplete="off" placeholder="Paste API key" />
+          </label>
+          <div className="settings-actions">
+            <button type="button" className="btn" disabled={sttBusy} onClick={() => {
+              void (async () => {
+                setSttBusy(true);
+                try {
+                  if (sttSecret.trim()) await setSttCredential(sttSecret.trim());
+                  setSttStatus(await setSttConfig(sttEndpoint, sttModel));
+                  setSttSecret("");
+                } catch (error) {
+                  setSttStatus({ endpoint: sttEndpoint, model: sttModel, status: "failed", reason: `STT not saved: ${error instanceof Error ? error.message : String(error)}` });
+                } finally {
+                  setSttBusy(false);
+                }
+              })();
+            }}>Save STT</button>
+            <button type="button" className="btn primary" disabled={sttTesting} onClick={() => {
+              void (async () => {
+                setSttTesting(true);
+                try {
+                  setSttStatus(await probeStt());
+                } catch (error) {
+                  setSttStatus({ endpoint: sttEndpoint, model: sttModel, status: "failed", reason: `STT test failed: ${error instanceof Error ? error.message : String(error)}` });
+                } finally {
+                  setSttTesting(false);
+                }
+              })();
+            }}>{sttTesting ? "Testing…" : "Test STT"}</button>
+          </div>
+          {sttCurrent && (
+            <p className={`settings-status ${sttCurrent.status === "verified" ? "ok" : sttCurrent.status === "failed" ? "err" : ""}`} role="status" data-status={sttCurrent.status}>
+              {sttCurrent.status === "verified" ? "Speech-to-text verified" : sttCurrent.status === "failed" ? "Speech-to-text failed" : sttCurrent.status === "configured" ? "Speech-to-text configured (unverified)" : "Speech-to-text not configured"}{sttCurrent.reason ? ` — ${sttCurrent.reason}` : ""}
+            </p>
           )}
         </div>
       </section>

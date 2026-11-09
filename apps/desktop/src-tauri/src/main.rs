@@ -2925,7 +2925,8 @@ fn main() {
             get_feature_history,
             get_session_project_status,
             ai_capabilities,
-            debug_voice_log,
+            ai_set_stt_config,
+            ai_probe_stt,
             credential_status,
             credential_set,
             credential_delete,
@@ -3191,8 +3192,9 @@ mod tests {
                 zylforge_kernel::model::ModelId::from_string("test-session-model"),
             )),
             undo_stack: Mutex::new(zylforge_kernel::plan::undo::UndoRedoStack::default()),
-        latest_proofs: Mutex::new(None),
+            latest_proofs: Mutex::new(None),
             sync_engine: Mutex::new(zylforge_kernel::sync::SyncEngine::new()),
+            stt: Mutex::new(crate::commands::startup::SttState::default()),
         }
     }
 
@@ -4168,7 +4170,7 @@ mod tests {
                 true,
             ),
         ];
-        let report = ai_capability_report(&statuses);
+        let report = ai_capability_report(&statuses, &crate::commands::startup::SttState::default());
 
         // Text intent MUST mirror resolve: a real (model-derived) provider is
         // configured (openai) but not ready, so resolve returns
@@ -4208,8 +4210,29 @@ mod tests {
             false,
             true,
         )];
-        let report = ai_capability_report(&statuses);
+        let report = ai_capability_report(&statuses, &crate::commands::startup::SttState::default());
         assert_eq!(report["text_intent"]["available"], false);
+    }
+
+    #[test]
+    fn ai_capability_report_derives_stt_from_the_dedicated_provider() {
+        let statuses: Vec<ProviderStatus> = vec![];
+        // Not configured: honest, no fabricated STT.
+        let unconfigured = ai_capability_report(&statuses, &crate::commands::startup::SttState::default());
+        assert_eq!(unconfigured["speech_to_text"]["available"], false);
+        assert_eq!(unconfigured["speech_to_text"]["status"], "not_configured");
+
+        // Verified: the mic can rely on it.
+        let mut verified = crate::commands::startup::SttState::default();
+        verified.endpoint = "https://api.openai.com/v1".into();
+        verified.model = "whisper-1".into();
+        verified.status = "verified".into();
+        verified.reason = "Speech-to-text provider reachable.".into();
+        let report = ai_capability_report(&statuses, &verified);
+        assert_eq!(report["speech_to_text"]["available"], true);
+        assert_eq!(report["speech_to_text"]["status"], "verified");
+        assert_eq!(report["speech_to_text"]["model"], "whisper-1");
+        assert_eq!(report["speech_to_text"]["endpoint"], "https://api.openai.com/v1");
     }
 
     // -----------------------------------------------------------------------

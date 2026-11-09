@@ -29,6 +29,24 @@ pub struct SessionProjectContext {
     pub saved_fingerprint: Option<String>,
 }
 
+/// Dedicated speech-to-text provider state. Kept separate from the chat
+/// providers: STT needs its own endpoint/model/credential, and a chat-only
+/// provider (e.g. DeepSeek) can never transcribe. `status` is one of
+/// `not_configured`, `configured`, `verified`, or `failed`.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct SttState {
+    pub endpoint: String,
+    pub model: String,
+    pub status: String,
+    pub reason: String,
+}
+
+impl SttState {
+    pub fn available(&self) -> bool {
+        self.status == "verified"
+    }
+}
+
 /// Everything the Tauri command surface shares.
 pub struct AppState {
     pub geometry: Mutex<GeometryEngine>,
@@ -62,6 +80,8 @@ pub struct AppState {
     /// proofs are issued on demand, never fabricated on mount.
     /// CRDT-based sync engine for collaboration (Automerge-backed).
     pub sync_engine: Mutex<SyncEngine>,
+    /// Dedicated speech-to-text provider (endpoint/model/credential + status).
+    pub stt: Mutex<SttState>,
 }
 
 /// Initialize the kernel. Nothing in the app works without it, so a failure is
@@ -96,5 +116,6 @@ pub fn build_app_state() -> Result<AppState, String> {
         undo_stack: Mutex::new(zylforge_kernel::plan::undo::UndoRedoStack::default()),
         latest_proofs: Mutex::new(None),
         sync_engine: Mutex::new(SyncEngine::new()),
+        stt: Mutex::new(SttState::default()),
     })
 }

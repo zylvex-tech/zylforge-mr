@@ -127,11 +127,11 @@ history-retrieval IPC command.
 
 ### Registered, no UI caller yet
 
-These 8 commands are fully implemented and registered, but no renderer code invokes
+These 7 commands are fully implemented and registered, but no renderer code invokes
 them as of this writing. They are kept as backend capability surface — wire or remove
 is a product decision, not a documentation claim:
 
-`get_geometry_document`, `clear_geometry_document`, `debug_voice_log`,
+`get_geometry_document`, `clear_geometry_document`,
 `submission_attest`, `submission_model_evaluate`, `cam_extract_face_boundary`,
 `interop_export`, `interop_export_iges`.
 

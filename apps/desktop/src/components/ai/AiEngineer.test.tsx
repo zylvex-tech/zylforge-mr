@@ -80,9 +80,11 @@ vi.mock("../../domain/ai/providerConfig", () => {
             ],
           },
           speechToText: {
-            available: false,
-            status: "unavailable",
-            reason: "This provider exposes no audio transcription endpoint.",
+            available: true,
+            status: "verified",
+            reason: "Speech-to-text provider reachable (dedicated STT credential).",
+            endpoint: "https://integrate.api.nvidia.com/v1",
+            model: "whisper-1",
           },
           realtimeVoice: {
             available: false,

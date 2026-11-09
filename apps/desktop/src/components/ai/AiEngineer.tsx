@@ -274,31 +274,27 @@ export default function AiEngineer() {
   // enabled only when BOTH the MediaRecorder API exists AND a ready provider
   // with an endpoint is configured; otherwise it is honestly disabled.
   const caps = providers.report?.caps ?? null;
-  // The kernel reports provider kind as `openai_compatible` (snake_case).
-  const readyCloudProvider = providers.report?.providers.find(
-    (p) => p.ready && !p.offline && p.kind === "openai_compatible",
-  );
+  // The dedicated speech-to-text provider (verified) drives transcription. A
+  // chat-only provider (e.g. DeepSeek) can never transcribe, so the mic must
+  // NOT turn green from a chat key alone.
+  const sttCapability = caps?.speechToText ?? null;
   const sttConfig: ProviderSttConfig | null = (() => {
-    if (!readyCloudProvider) return null;
-    const config = providers.configs.find((c) => c.id === readyCloudProvider.id);
-    if (!config || !config.endpoint.trim() || !config.model.trim()) return null;
-    const sttEndpoint = config.endpoint.trim();
-    const sttProvider = config.id;
-    const sttProfile = config.profile;
-    // Whisper transcription model per the OpenAI-compatible convention; the
-    // provider's chat model is NOT the transcription model.
-    const sttModel = "whisper-1";
+    if (!sttCapability?.available || !sttCapability.endpoint || !sttCapability.model) {
+      return null;
+    }
+    const sttEndpoint = sttCapability.endpoint;
+    const sttModel = sttCapability.model;
     return {
-      provider: sttProvider,
-      profile: sttProfile,
+      provider: "stt",
+      profile: "default",
       endpoint: sttEndpoint,
       model: sttModel,
       transcribe: async (audio, mimeType) => {
         const bytes = Array.from(new Uint8Array(await audio.arrayBuffer()));
         return invokeCommand<string>("ai_transcribe_audio", {
           request: {
-            provider: sttProvider,
-            profile: sttProfile,
+            provider: "stt",
+            profile: "default",
             endpoint: sttEndpoint,
             model: sttModel,
             audio: bytes,

@@ -1,6 +1,5 @@
 //! AI provider management, chat, streaming, and transcription commands.
 
-use std::io::Write;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 
@@ -8,12 +7,13 @@ use zylforge_kernel::ai::provider::AiProvider;
 use zylforge_kernel::ai::provider::{Availability, ProviderKind, ProviderStatus};
 
 use crate::AppState;
+use crate::commands::startup::SttState;
 
 // ---------------------------------------------------------------------------
 // Capability report
 // ---------------------------------------------------------------------------
 
-pub fn ai_capability_report(statuses: &[ProviderStatus]) -> serde_json::Value {
+pub fn ai_capability_report(statuses: &[ProviderStatus], stt: &SttState) -> serde_json::Value {
     let providers = statuses
         .iter()
         .map(|status| {
@@ -90,9 +90,24 @@ pub fn ai_capability_report(statuses: &[ProviderStatus]) -> serde_json::Value {
             "providers": providers,
         },
         "speech_to_text": {
-            "available": false,
-            "status": "not_configured",
-            "reason": "No speech-to-text provider is configured in this build, so spoken prompts cannot be transcribed. Type your request instead.",
+            "available": stt.available(),
+            "status": if stt.status.is_empty() {
+                "not_configured".to_string()
+            } else {
+                stt.status.clone()
+            },
+            "reason": if stt.reason.is_empty() {
+                match stt.status.as_str() {
+                    "verified" => "Speech-to-text is configured and verified.".to_string(),
+                    "configured" => "Speech-to-text is configured but not yet verified.".to_string(),
+                    "failed" => "Speech-to-text verification failed.".to_string(),
+                    _ => "No speech-to-text provider is configured, so spoken prompts cannot be transcribed. Type your request instead.".to_string(),
+                }
+            } else {
+                stt.reason.clone()
+            },
+            "model": if stt.model.is_empty() { serde_json::Value::Null } else { serde_json::json!(stt.model) },
+            "endpoint": if stt.endpoint.is_empty() { serde_json::Value::Null } else { serde_json::json!(stt.endpoint) },
         },
         "realtime_voice": {
             "available": false,
@@ -109,33 +124,74 @@ pub fn ai_capability_report(statuses: &[ProviderStatus]) -> serde_json::Value {
 #[tauri::command]
 pub fn ai_capabilities(state: State<'_, AppState>) -> Result<String, String> {
     let ai = state.ai.lock().map_err(|e| e.to_string())?;
-    let report = ai_capability_report(&ai.provider_statuses());
+    let stt = state.stt.lock().map_err(|e| e.to_string())?.clone();
+    let report = ai_capability_report(&ai.provider_statuses(), &stt);
     serde_json::to_string(&report).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn debug_voice_log(line: String) -> Result<String, String> {
-    let mut path = std::env::temp_dir();
-    path.push("zylforge-voice-diag.log");
-    let entry = format!(
-        "[{}] {}\n",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis().to_string())
-            .unwrap_or_else(|_| "?".into()),
-        line
-    );
-    match std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-    {
-        Ok(mut f) => {
-            let _ = f.write_all(entry.as_bytes());
-            Ok(path.to_string_lossy().into_owned())
-        }
-        Err(e) => Err(format!("cannot open diag log: {e}")),
+pub fn ai_set_stt_config(
+    state: State<'_, AppState>,
+    endpoint: String,
+    model: String,
+) -> Result<String, String> {
+    let endpoint = endpoint.trim().to_string();
+    let model = model.trim().to_string();
+    if !endpoint.is_empty() {
+        zylforge_kernel::ai::validate_provider_endpoint(&endpoint, false)?;
     }
+    let mut stt = state.stt.lock().map_err(|e| e.to_string())?;
+    stt.endpoint = endpoint;
+    stt.model = model;
+    if stt.endpoint.is_empty() || stt.model.is_empty() {
+        stt.status = "not_configured".into();
+        stt.reason = "Set an endpoint and model for speech-to-text.".into();
+    } else {
+        stt.status = "configured".into();
+        stt.reason = "Configured but not verified — run a test.".into();
+    }
+    serde_json::to_string(&*stt).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn ai_probe_stt(state: State<'_, AppState>) -> Result<String, String> {
+    let (endpoint, model) = {
+        let stt = state.stt.lock().map_err(|e| e.to_string())?;
+        (stt.endpoint.clone(), stt.model.clone())
+    };
+    let mut stt = state.stt.lock().map_err(|e| e.to_string())?;
+    if endpoint.is_empty() || model.is_empty() {
+        stt.status = "not_configured".into();
+        stt.reason = "Set an endpoint and model for speech-to-text first.".into();
+        return serde_json::to_string(&*stt).map_err(|e| e.to_string());
+    }
+    let secret = match crate::credential::read_secret("stt", "default") {
+        Ok(Some(s)) if !s.is_empty() => s,
+        Ok(_) => {
+            stt.status = "configured".into();
+            stt.reason = "No STT credential is configured.".into();
+            return serde_json::to_string(&*stt).map_err(|e| e.to_string());
+        }
+        Err(e) => {
+            stt.status = "failed".into();
+            stt.reason = format!("Native credential storage could not be queried: {e}");
+            return serde_json::to_string(&*stt).map_err(|e| e.to_string());
+        }
+    };
+    match zylforge_kernel::ai::probe_openai_models(&endpoint, &secret, 10) {
+        Ok(models) => {
+            stt.status = "verified".into();
+            stt.reason = format!(
+                "Speech-to-text provider reachable ({} model(s) advertised).",
+                models.len()
+            );
+        }
+        Err(e) => {
+            stt.status = "failed".into();
+            stt.reason = format!("Speech-to-text verification failed: {e}");
+        }
+    }
+    serde_json::to_string(&*stt).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -626,8 +682,8 @@ pub struct TranscribeAudioRequest {
 
 #[tauri::command]
 pub fn ai_transcribe_audio(request: TranscribeAudioRequest) -> Result<String, String> {
-    if !matches!(request.provider.as_str(), "openai-compatible" | "openai") {
-        return Err("AI_BAD_REQUEST: transcription is supported only by OpenAI-compatible providers in this build".into());
+    if !matches!(request.provider.as_str(), "openai-compatible" | "openai" | "stt") {
+        return Err("AI_BAD_REQUEST: transcription is supported only by OpenAI-compatible providers or the dedicated STT provider".into());
     }
     let secret = match crate::credential::read_secret(&request.provider, &request.profile) {
         Ok(Some(secret)) if !secret.is_empty() => secret,

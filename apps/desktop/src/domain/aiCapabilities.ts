@@ -25,6 +25,8 @@ export type ModalityStatus = {
   available: boolean;
   status: string;
   reason: string;
+  model?: string | null;
+  endpoint?: string | null;
 };
 
 export type AiCapabilities = {
@@ -47,6 +49,8 @@ function parseModality(raw: unknown, fallbackReason: string): ModalityStatus {
     available: item.available === true,
     status: typeof item.status === "string" ? item.status : "unknown",
     reason: typeof item.reason === "string" && item.reason ? item.reason : fallbackReason,
+    model: typeof item.model === "string" ? item.model : null,
+    endpoint: typeof item.endpoint === "string" ? item.endpoint : null,
   };
 }
 
@@ -94,8 +98,11 @@ export function voiceControlState(
   return {
     enabled: available,
     label: "Voice",
+    // The server STT IS wired to live capture now (dedicated `stt` provider:
+    // record -> ai_transcribe_audio); if the control is still disabled while
+    // STT reports available, the blocker is capture-side, not wiring.
     reason: !available && caps.speechToText.available
-      ? "The configured server STT is not wired to live capture."
+      ? "Audio capture is unavailable in this environment."
       : reason,
   };
 }
