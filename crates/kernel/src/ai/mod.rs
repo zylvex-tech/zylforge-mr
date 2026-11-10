@@ -388,6 +388,57 @@ pub fn probe_openai_models(
     parse_models_json(&text)
 }
 
+/// Verify the provider actually exposes a speech-to-text endpoint. Many
+/// OpenAI-compatible APIs serve `/models` and `/chat/completions` but have NO
+/// `/audio/transcriptions` (verified: DeepSeek and NVIDIA both return 404
+/// there), so a `/models` probe alone would verify a provider that can never
+/// transcribe. A GET is sent to the transcription endpoint: HTTP 404 proves
+/// the endpoint is absent; ANY other status (405 method-not-allowed, 400 bad
+/// request, 401 auth, 200) proves it is present. The response body is never
+/// read beyond the status.
+#[cfg(feature = "cloud-http")]
+pub fn probe_transcription_endpoint(
+    base_url: &str,
+    api_key: &str,
+    timeout_secs: u64,
+) -> Result<(), String> {
+    let url = format!("{}/audio/transcriptions", base_url.trim_end_matches('/'));
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("zylforge-kernel/0.1")
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| format!("AI_TRANSPORT_ERROR: could not build HTTP client: {e}"))?;
+    let response = client
+        .get(&url)
+        .timeout(std::time::Duration::from_secs(timeout_secs))
+        .header("authorization", format!("Bearer {api_key}"))
+        .send()
+        .map_err(|e| {
+            let kind = if e.is_timeout() {
+                "AI_TIMEOUT"
+            } else {
+                "AI_TRANSPORT_ERROR"
+            };
+            format!("{kind}: {e}")
+        })?;
+    let status = response.status().as_u16();
+    transcription_probe_verdict(&url, status)
+}
+
+/// The status-only decision of [`probe_transcription_endpoint`], split out so
+/// it can be pinned by tests without a live HTTP server. 404 → no endpoint;
+/// every other status proves the endpoint exists.
+fn transcription_probe_verdict(url: &str, status: u16) -> Result<(), String> {
+    if status == 404 {
+        return Err(format!(
+            "AI_TRANSCRIPTION_UNAVAILABLE: {url} — this provider exposes no audio \
+             transcription endpoint. Voice input needs a provider with POST \
+             /audio/transcriptions; chat completions on this provider are unaffected."
+        ));
+    }
+    Ok(())
+}
+
 /// Validate a provider endpoint before any credentialed request is made.
 ///
 /// Rules (SSRF / credential-leak guard):
@@ -590,5 +641,24 @@ mod tests {
         assert!(validate_provider_endpoint("http://192.168.1.10:8000", true).is_ok());
         assert!(validate_provider_endpoint("https://169.254.169.254", false).is_err());
         assert!(validate_provider_endpoint("https://169.254.169.254", true).is_ok());
+    }
+
+    #[test]
+    fn transcription_probe_404_means_no_endpoint_any_other_status_means_present() {
+        let url = "https://api.example.com/v1/audio/transcriptions";
+        // 404: the endpoint is absent (DeepSeek / NVIDIA chat-only APIs).
+        let err = transcription_probe_verdict(url, 404).unwrap_err();
+        assert!(err.starts_with("AI_TRANSCRIPTION_UNAVAILABLE:"), "{err}");
+        assert!(err.contains(url), "the probed URL must be named: {err}");
+        assert!(
+            err.contains("chat completions on this provider are unaffected"),
+            "the verdict must not imply chat is broken: {err}"
+        );
+        // Every other status proves presence: 405 (method not allowed on GET),
+        // 400 (missing form fields), 401 (bad key), 200.
+        assert!(transcription_probe_verdict(url, 405).is_ok());
+        assert!(transcription_probe_verdict(url, 400).is_ok());
+        assert!(transcription_probe_verdict(url, 401).is_ok());
+        assert!(transcription_probe_verdict(url, 200).is_ok());
     }
 }

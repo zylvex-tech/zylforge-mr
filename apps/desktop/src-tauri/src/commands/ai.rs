@@ -178,14 +178,25 @@ pub fn ai_probe_stt(state: State<'_, AppState>) -> Result<String, String> {
             return serde_json::to_string(&*stt).map_err(|e| e.to_string());
         }
     };
+    // Two-part verification: the provider must be reachable (models listed)
+    // AND actually expose /audio/transcriptions — DeepSeek and NVIDIA serve
+    // /models but 404 the transcription endpoint, which would otherwise pass
+    // verification and break the mic on first use.
     match zylforge_kernel::ai::probe_openai_models(&endpoint, &secret, 10) {
-        Ok(models) => {
-            stt.status = "verified".into();
-            stt.reason = format!(
-                "Speech-to-text provider reachable ({} model(s) advertised).",
-                models.len()
-            );
-        }
+        Ok(models) => match zylforge_kernel::ai::probe_transcription_endpoint(&endpoint, &secret, 10)
+        {
+            Ok(()) => {
+                stt.status = "verified".into();
+                stt.reason = format!(
+                    "Speech-to-text verified — endpoint exposes /audio/transcriptions ({} model(s) advertised).",
+                    models.len()
+                );
+            }
+            Err(e) => {
+                stt.status = "failed".into();
+                stt.reason = e;
+            }
+        },
         Err(e) => {
             stt.status = "failed".into();
             stt.reason = format!("Speech-to-text verification failed: {e}");
