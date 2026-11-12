@@ -6,8 +6,8 @@ use tauri::{AppHandle, Emitter, State};
 use zylforge_kernel::ai::provider::AiProvider;
 use zylforge_kernel::ai::provider::{Availability, ProviderKind, ProviderStatus};
 
-use crate::AppState;
 use crate::commands::startup::SttState;
+use crate::AppState;
 
 // ---------------------------------------------------------------------------
 // Capability report
@@ -183,20 +183,21 @@ pub fn ai_probe_stt(state: State<'_, AppState>) -> Result<String, String> {
     // /models but 404 the transcription endpoint, which would otherwise pass
     // verification and break the mic on first use.
     match zylforge_kernel::ai::probe_openai_models(&endpoint, &secret, 10) {
-        Ok(models) => match zylforge_kernel::ai::probe_transcription_endpoint(&endpoint, &secret, 10)
-        {
-            Ok(()) => {
-                stt.status = "verified".into();
-                stt.reason = format!(
+        Ok(models) => {
+            match zylforge_kernel::ai::probe_transcription_endpoint(&endpoint, &secret, 10) {
+                Ok(()) => {
+                    stt.status = "verified".into();
+                    stt.reason = format!(
                     "Speech-to-text verified — endpoint exposes /audio/transcriptions ({} model(s) advertised).",
                     models.len()
                 );
+                }
+                Err(e) => {
+                    stt.status = "failed".into();
+                    stt.reason = e;
+                }
             }
-            Err(e) => {
-                stt.status = "failed".into();
-                stt.reason = e;
-            }
-        },
+        }
         Err(e) => {
             stt.status = "failed".into();
             stt.reason = format!("Speech-to-text verification failed: {e}");
@@ -539,8 +540,7 @@ pub fn ai_list_models(request: ProviderConnectionRequest) -> Result<String, Stri
     zylforge_kernel::ai::validate_provider_endpoint(&request.endpoint, request.allow_private)?;
     if request.provider == "local-ollama" || request.provider == "ollama" {
         return Err(
-            "AI_BAD_REQUEST: model listing is not supported for local Ollama in this build"
-                .into(),
+            "AI_BAD_REQUEST: model listing is not supported for local Ollama in this build".into(),
         );
     }
     if request.provider != "openai-compatible" && request.provider != "openai" {
@@ -551,8 +551,16 @@ pub fn ai_list_models(request: ProviderConnectionRequest) -> Result<String, Stri
     }
     let secret = match crate::credential::read_secret(&request.provider, &request.profile) {
         Ok(Some(secret)) if !secret.is_empty() => secret,
-        Ok(_) => return Err("AI_NOT_CONFIGURED: no native credential is configured for this provider".into()),
-        Err(_) => return Err("AI_CREDENTIAL_ERROR: native credential storage could not be queried".into()),
+        Ok(_) => {
+            return Err(
+                "AI_NOT_CONFIGURED: no native credential is configured for this provider".into(),
+            )
+        }
+        Err(_) => {
+            return Err(
+                "AI_CREDENTIAL_ERROR: native credential storage could not be queried".into(),
+            )
+        }
     };
     let models = zylforge_kernel::ai::probe_openai_models(&request.endpoint, &secret, 10)?;
     serde_json::to_string(&serde_json::json!({ "models": models })).map_err(|e| e.to_string())
@@ -693,7 +701,10 @@ pub struct TranscribeAudioRequest {
 
 #[tauri::command]
 pub fn ai_transcribe_audio(request: TranscribeAudioRequest) -> Result<String, String> {
-    if !matches!(request.provider.as_str(), "openai-compatible" | "openai" | "stt") {
+    if !matches!(
+        request.provider.as_str(),
+        "openai-compatible" | "openai" | "stt"
+    ) {
         return Err("AI_BAD_REQUEST: transcription is supported only by OpenAI-compatible providers or the dedicated STT provider".into());
     }
     let secret = match crate::credential::read_secret(&request.provider, &request.profile) {

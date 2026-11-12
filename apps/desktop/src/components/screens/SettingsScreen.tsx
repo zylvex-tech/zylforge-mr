@@ -407,6 +407,32 @@ export default function SettingsScreen() {
                 }
               })();
             }}>{sttTesting ? "Testing…" : "Test STT"}</button>
+            <button type="button" className="btn ghost" onClick={() => {
+              void (async () => {
+                const confirmed = window.confirm("Are you sure you want to clear the STT configuration? This will remove the saved endpoint and model.");
+                if (!confirmed) return;
+                setSttBusy(true);
+                try {
+                  const status = await setSttConfig("", "");
+                  setSttStatus(status);
+
+                  // Only reset form state after a successful clear.
+                  // Persistence-removal failure still returns "not_configured"
+                  // but with a different reason; we guard against that here.
+                  if (
+                    status.status === "not_configured" &&
+                    status.reason.includes("saved configuration removed")
+                  ) {
+                    setSttEndpoint("");
+                    setSttModel("");
+                  }
+                } catch (error) {
+                  setSttStatus({ endpoint: sttEndpoint, model: sttModel, status: "failed", reason: `STT clear failed: ${error instanceof Error ? error.message : String(error)}` });
+                } finally {
+                  setSttBusy(false);
+                }
+              })();
+            }}>Clear STT</button>
           </div>
           {sttCurrent && (
             <p className={`settings-status ${sttCurrent.status === "verified" ? "ok" : sttCurrent.status === "failed" ? "err" : ""}`} role="status" data-status={sttCurrent.status}>

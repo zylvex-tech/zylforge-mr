@@ -156,6 +156,12 @@ pub struct ChatReply {
     pub is_template: bool,
     pub reason: String,
     pub usage_ms: u128,
+    /// Tool calls the model requested this turn, in place of (or alongside) a
+    /// text reply. Additive + defaulted: responses persisted or parsed before
+    /// this field existed still deserialize unchanged. The runtime never
+    /// executes these; the consumer surfaces them for approval.
+    #[serde(default)]
+    pub tool_calls: Vec<ToolCall>,
 }
 
 /// The provider-side raw result before the runtime stamps provenance/timing.
@@ -163,6 +169,12 @@ pub struct ChatReply {
 pub struct ChatProviderReply {
     pub reply: String,
     pub model: Option<String>,
+    /// Tool calls the model requested instead of replying in prose. Empty for
+    /// text replies. Only the OpenAI-compatible non-streaming path populates
+    /// this today; the streaming path emits tool calls as `StreamEvent::ToolCall`
+    /// events instead, and providers whose reply parsers do not understand
+    /// tool calls leave it empty.
+    pub tool_calls: Vec<ToolCall>,
 }
 
 /// One event in a streaming chat session.
@@ -665,6 +677,7 @@ impl super::AiRuntime {
                 format!("Model-derived reply from provider '{}'.", descriptor.id)
             },
             usage_ms,
+            tool_calls: provider_reply.tool_calls,
         })
     }
 

@@ -93,6 +93,8 @@ impl AiProvider for TemplateProvider {
         Ok(ChatProviderReply {
             reply: crate::ai::chat::template_chat_text(request),
             model: None,
+            // The deterministic template never calls tools.
+            tool_calls: Vec::new(),
         })
     }
 }

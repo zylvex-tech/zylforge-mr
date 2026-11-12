@@ -217,6 +217,8 @@ impl AiProvider for LocalProvider {
         Ok(ChatProviderReply {
             reply: reply.to_string(),
             model,
+            // Ollama tool-call parsing is not implemented in this build.
+            tool_calls: Vec::new(),
         })
     }
 }

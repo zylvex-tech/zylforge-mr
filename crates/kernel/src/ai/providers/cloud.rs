@@ -15,7 +15,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::ai::chat::{
-    openai_messages_json, split_system_messages, ChatProviderReply, ChatRequest,
+    openai_messages_json, parse_openai_tool_calls, split_system_messages, ChatProviderReply,
+    ChatRequest, ToolCall,
 };
 use crate::ai::config::CloudProviderConfig;
 use crate::ai::error::AiError;
@@ -243,18 +244,29 @@ impl OpenAiCompatibleProvider {
             AiError::invalid_response(format!("chat envelope was not JSON: {e}"))
                 .from_provider(self.id.clone())
         })?;
+        // A model answering a tools-advertised request may reply with
+        // `tool_calls` and a null `content`. Text replies keep the strict
+        // "content must be a string" contract; tool-call replies surface the
+        // parsed calls (never executed here).
         let reply = value["choices"][0]["message"]["content"]
             .as_str()
-            .ok_or_else(|| {
-                AiError::invalid_response(
+            .map(str::to_string);
+        let tool_calls: Vec<ToolCall> = parse_openai_tool_calls(&resp.body);
+        let reply = match reply {
+            Some(text) => text,
+            None if !tool_calls.is_empty() => String::new(),
+            None => {
+                return Err(AiError::invalid_response(
                     "provider chat response had no choices[0].message.content",
                 )
-                .from_provider(self.id.clone())
-            })?;
+                .from_provider(self.id.clone()))
+            }
+        };
         let model = value["model"].as_str().map(str::to_string);
         Ok(ChatProviderReply {
-            reply: reply.to_string(),
+            reply,
             model,
+            tool_calls,
         })
     }
 }
@@ -310,18 +322,36 @@ impl AiProvider for OpenAiCompatibleProvider {
             "{}/chat/completions",
             self.config.base_url.trim_end_matches('/')
         );
-        let body = json!({
+        let mut body = json!({
             "model": model,
             "temperature": request.temperature,
             // Per-turn wire form: plain string content for text-only turns,
             // content parts with a data-URL image for turns carrying images.
             "messages": openai_messages_json(request),
             "stream": false,
-        })
-        .to_string();
+        });
+        // Tool advertisement mirrors the streaming worker (`chat::stream_request`)
+        // exactly: without it, a fallback from streaming to this path would
+        // silently drop every kernel tool the prompt advertises. Tool calls in
+        // the reply are parsed below and surfaced to the consumer — never
+        // executed here.
+        if !request.tools.is_empty() {
+            body["tools"] = json!(request
+                .tools
+                .iter()
+                .map(|tool| json!({
+                    "type": "function",
+                    "function": {
+                        "name": tool.name,
+                        "description": tool.description,
+                        "parameters": tool.parameters,
+                    }
+                }))
+                .collect::<Vec<_>>());
+        }
 
         let http_req =
-            HttpRequest::json_post(url.clone(), body, Duration::from_secs(self.config.timeout_secs))
+            HttpRequest::json_post(url.clone(), body.to_string(), Duration::from_secs(self.config.timeout_secs))
                 .header("authorization", format!("Bearer {}", self.config.api_key));
         let resp = self.transport.post_json(&http_req)?;
         self.parse_chat_response(&resp, &url, &model)
@@ -433,6 +463,10 @@ impl AnthropicProvider {
         Ok(ChatProviderReply {
             reply: reply.to_string(),
             model,
+            // The Anthropic reply parser does not consume `tool_use` blocks in
+            // this build; tool advertisement is therefore not sent to this
+            // provider (see `chat::stream_request`), so this stays empty.
+            tool_calls: Vec::new(),
         })
     }
 }
@@ -509,6 +543,7 @@ impl AiProvider for AnthropicProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::chat::{ChatMessage, ToolDefinition};
     use crate::ai::intent::validate_and_normalize;
     use crate::ai::testutil::MockTransport;
 
@@ -597,6 +632,87 @@ mod tests {
         let err = p.infer_intent(&IntentRequest::new("x", "s")).unwrap_err();
         assert_eq!(err.code_str(), "AI_AUTH_REJECTED");
         assert_eq!(err.provider_id.as_deref(), Some("openai"));
+    }
+
+    /// G-2 fix (2026-11-11): the non-streaming `chat()` path must advertise the
+    /// request's tools exactly like the streaming worker does, and must parse
+    /// tool-call replies instead of failing on a null `content`.
+    #[test]
+    fn openai_nonstreaming_chat_advertises_tools_and_parses_tool_calls() {
+        let body = json!({
+            "model": "test-model",
+            "choices": [ { "message": {
+                "content": null,
+                "tool_calls": [ {
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {
+                        "name": "create_primitive_box",
+                        "arguments": "{\"dx_mm\":100,\"dy_mm\":50,\"dz_mm\":20}"
+                    }
+                } ]
+            } } ]
+        })
+        .to_string();
+        let mock =
+            Arc::new(MockTransport::new().push_post(Ok(HttpResponse { status: 200, body })));
+        let p = OpenAiCompatibleProvider::new("openai", "OpenAI", cfg(), mock.clone());
+        let req = ChatRequest {
+            provider: None,
+            model: None,
+            messages: vec![ChatMessage {
+                role: "user".into(),
+                content: "make a 100x50x20 box".into(),
+                images: Vec::new(),
+            }],
+            temperature: 0.2,
+            tools: vec![ToolDefinition {
+                name: "create_primitive_box".into(),
+                description: "propose an axis-aligned box".into(),
+                parameters: json!({ "type": "object", "properties": {} }),
+            }],
+            max_output_tokens: None,
+            context_window_tokens: None,
+        };
+        let reply = p.chat(&req).unwrap();
+
+        // Tool call parsed; no prose reply.
+        assert!(reply.reply.is_empty());
+        assert_eq!(reply.tool_calls.len(), 1);
+        assert_eq!(reply.tool_calls[0].name, "create_primitive_box");
+        assert_eq!(reply.tool_calls[0].id, "call-1");
+
+        // The request body advertised the tool (mirrors the streaming worker).
+        let sent = mock.last_post();
+        assert!(sent.body.contains("\"tools\""), "tools must be advertised");
+        assert!(sent.body.contains("create_primitive_box"));
+    }
+
+    #[test]
+    fn openai_nonstreaming_chat_text_reply_has_no_tool_calls_and_no_tool_advertisement() {
+        let mock = Arc::new(MockTransport::new().push_post(Ok(HttpResponse {
+            status: 200,
+            body: openai_success_body(),
+        })));
+        let p = OpenAiCompatibleProvider::new("openai", "OpenAI", cfg(), mock.clone());
+        let req = ChatRequest {
+            provider: None,
+            model: None,
+            messages: vec![ChatMessage {
+                role: "user".into(),
+                content: "summarize the model".into(),
+                images: Vec::new(),
+            }],
+            temperature: 0.2,
+            tools: Vec::new(),
+            max_output_tokens: None,
+            context_window_tokens: None,
+        };
+        let reply = p.chat(&req).unwrap();
+        assert!(!reply.reply.is_empty());
+        assert!(reply.tool_calls.is_empty());
+        // No `tools` key on the wire when the request carries none.
+        assert!(!mock.last_post().body.contains("\"tools\""));
     }
 
     #[test]
