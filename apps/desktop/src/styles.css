@@ -1448,3 +1448,16 @@ textarea::placeholder { color: var(--zf-text-muted); }
 .lesson-badge-issued code { font-size: 11px; }
 .lesson-badge-ok { font-size: 12px; color: var(--zf-status-success, #34d399); font-weight: 600; }
 .lesson-badge-error { font-size: 12px; color: var(--zf-status-error, #f87171); }
+
+/* Prompt C Step 1 - owner-proposed palette, additive aliases only.
+   PROPOSED values (docs/brand/BRAND.md token gate: not promoted, not certified).
+   Referenced by nothing yet - zero visual change; wired in later steps only
+   where explicitly noted. See docs/brand/TOKENS.md. */
+:root {
+    --brand-graphite: #0B0F14;
+    --brand-panel:    #141B26;
+    --brand-cyan:     #3DD6F5;
+    --brand-ember:    #FF7A1A;
+    --brand-text:     #E6EDF3;
+    --brand-muted:    #8B98A9;
+}
