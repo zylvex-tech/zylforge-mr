@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use zylforge_kernel::sketch::{
-    ConstraintViolation, ConflictKind, SketchArc, SketchCircle, SketchConstraint, SketchEdge,
+    ConflictKind, ConstraintViolation, SketchArc, SketchCircle, SketchConstraint, SketchEdge,
     SketchPoint, SketchSolver,
 };
 
@@ -113,7 +113,10 @@ impl SketchConstraintRejection {
             // Serializing three owned fields cannot realistically fail; if it
             // somehow does, degrade to a readable prefix rather than panicking
             // inside a command handler.
-            format!("{{\"constraint_type\":\"{}\",\"violation\":\"serialization_failed: {e}\"}}", self.constraint_type)
+            format!(
+                "{{\"constraint_type\":\"{}\",\"violation\":\"serialization_failed: {e}\"}}",
+                self.constraint_type
+            )
         });
         format!("{CONSTRAINT_REJECTED_PREFIX}{json}")
     }
@@ -251,9 +254,7 @@ pub fn solve_sketch(input: SketchSolveInput) -> Result<SketchSolveOutput, String
                 SketchSolverStatus::OverConstrained
             }
             zylforge_kernel::sketch::SolverStatus::Conflicting => SketchSolverStatus::Conflicting,
-            zylforge_kernel::sketch::SolverStatus::NonConverged => {
-                SketchSolverStatus::NonConverged
-            }
+            zylforge_kernel::sketch::SolverStatus::NonConverged => SketchSolverStatus::NonConverged,
             zylforge_kernel::sketch::SolverStatus::Indeterminate => {
                 SketchSolverStatus::Indeterminate
             }
@@ -319,11 +320,7 @@ pub struct SketchProbeOutput {
 
 pub fn probe_sketch_constraint(input: SketchProbeInput) -> Result<SketchProbeOutput, String> {
     let SketchProbeInput { sketch, candidate } = input;
-    let mut solver = SketchSolver::new(
-        sketch.points,
-        sketch.edges,
-        sketch.constraints.clone(),
-    );
+    let mut solver = SketchSolver::new(sketch.points, sketch.edges, sketch.constraints.clone());
     for circle in sketch.circles {
         solver.add_circle(circle);
     }
@@ -419,27 +416,99 @@ pub struct SketchEditInput {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum SketchEditOp {
-    DeleteEntity { entity: EntityRef },
-    MovePoint { point: usize, x: f64, y: f64 },
-    MoveLineEndpoint { edge: usize, end: LineEnd, x: f64, y: f64 },
-    ExtendToIntersection { edge: usize, other: usize },
-    SplitLine { edge: usize, t: f64 },
-    OffsetLines { edges: Vec<usize>, distance: f64 },
-    MirrorEntities { edges: Vec<usize>, axis: usize },
-    CopyEntities { edges: Vec<usize>, dx: f64, dy: f64 },
-    TranslatePoints { points: Vec<usize>, dx: f64, dy: f64 },
-    RotatePoints { points: Vec<usize>, cx: f64, cy: f64, angle_deg: f64 },
-    ScalePoints { points: Vec<usize>, cx: f64, cy: f64, factor: f64 },
-    PatternLinear { edges: Vec<usize>, count: usize, dx: f64, dy: f64 },
-    PatternCircular { edges: Vec<usize>, count: usize, cx: f64, cy: f64, angle_deg: f64 },
-    FilletCorner { edge_a: usize, edge_b: usize, radius: f64 },
-    ChamferCorner { edge_a: usize, edge_b: usize, first: f64, second: f64 },
+    DeleteEntity {
+        entity: EntityRef,
+    },
+    MovePoint {
+        point: usize,
+        x: f64,
+        y: f64,
+    },
+    MoveLineEndpoint {
+        edge: usize,
+        end: LineEnd,
+        x: f64,
+        y: f64,
+    },
+    ExtendToIntersection {
+        edge: usize,
+        other: usize,
+    },
+    SplitLine {
+        edge: usize,
+        t: f64,
+    },
+    OffsetLines {
+        edges: Vec<usize>,
+        distance: f64,
+    },
+    MirrorEntities {
+        edges: Vec<usize>,
+        axis: usize,
+    },
+    CopyEntities {
+        edges: Vec<usize>,
+        dx: f64,
+        dy: f64,
+    },
+    TranslatePoints {
+        points: Vec<usize>,
+        dx: f64,
+        dy: f64,
+    },
+    RotatePoints {
+        points: Vec<usize>,
+        cx: f64,
+        cy: f64,
+        angle_deg: f64,
+    },
+    ScalePoints {
+        points: Vec<usize>,
+        cx: f64,
+        cy: f64,
+        factor: f64,
+    },
+    PatternLinear {
+        edges: Vec<usize>,
+        count: usize,
+        dx: f64,
+        dy: f64,
+    },
+    PatternCircular {
+        edges: Vec<usize>,
+        count: usize,
+        cx: f64,
+        cy: f64,
+        angle_deg: f64,
+    },
+    FilletCorner {
+        edge_a: usize,
+        edge_b: usize,
+        radius: f64,
+    },
+    ChamferCorner {
+        edge_a: usize,
+        edge_b: usize,
+        first: f64,
+        second: f64,
+    },
     /// Wave D2 / SKETCH-008: a stadium slot between the two arc centres with
     /// rim radius `r`.
-    CreateSlot { x1: f64, y1: f64, x2: f64, y2: f64, r: f64 },
+    CreateSlot {
+        x1: f64,
+        y1: f64,
+        x2: f64,
+        y2: f64,
+        r: f64,
+    },
     /// Wave D2 / SKETCH-005: a regular `sides`-gon inscribed in the circle of
     /// centre `(cx, cy)` and circumradius `r`.
-    CreatePolygon { cx: f64, cy: f64, r: f64, sides: usize },
+    CreatePolygon {
+        cx: f64,
+        cy: f64,
+        r: f64,
+        sides: usize,
+    },
 }
 
 /// Output of a successful edit: the typed outcome AND the fresh solve over
@@ -508,9 +577,7 @@ pub fn edit_sketch(input: SketchEditInput) -> Result<SketchEditOutput, String> {
 
     // (dispatch implemented below — see `dispatch_edit`)
     match dispatch_edit(&mut solver, op) {
-        Err(error) => {
-            Err(SketchEditRejection { op: op_name, error }.to_error_string())
-        }
+        Err(error) => Err(SketchEditRejection { op: op_name, error }.to_error_string()),
         Ok((deletion, creation)) => {
             let result = solver.solve(sketch.max_iterations, sketch.tolerance);
             let conflicts = solver.probe_all();
@@ -531,14 +598,16 @@ pub fn edit_sketch(input: SketchEditInput) -> Result<SketchEditOutput, String> {
                 points: solver.points,
                 conflicts,
             };
-            Ok(SketchEditOutput { deletion, creation, solve })
+            Ok(SketchEditOutput {
+                deletion,
+                creation,
+                solve,
+            })
         }
     }
 }
 
-fn to_wire_status(
-    status: zylforge_kernel::sketch::SolverStatus,
-) -> SketchSolverStatus {
+fn to_wire_status(status: zylforge_kernel::sketch::SolverStatus) -> SketchSolverStatus {
     match status {
         zylforge_kernel::sketch::SolverStatus::FullyConstrained => {
             SketchSolverStatus::FullyConstrained
@@ -606,31 +675,61 @@ fn dispatch_edit(
             solver.translate_points(&ids, dx, dy)?;
             Ok((None, None))
         }
-        SketchEditOp::RotatePoints { points, cx, cy, angle_deg } => {
+        SketchEditOp::RotatePoints {
+            points,
+            cx,
+            cy,
+            angle_deg,
+        } => {
             let ids: Vec<_> = points.into_iter().map(pid).collect();
             solver.rotate_points(&ids, cx, cy, angle_deg.to_radians())?;
             Ok((None, None))
         }
-        SketchEditOp::ScalePoints { points, cx, cy, factor } => {
+        SketchEditOp::ScalePoints {
+            points,
+            cx,
+            cy,
+            factor,
+        } => {
             let ids: Vec<_> = points.into_iter().map(pid).collect();
             solver.scale_points(&ids, cx, cy, factor)?;
             Ok((None, None))
         }
-        SketchEditOp::PatternLinear { edges, count, dx, dy } => {
+        SketchEditOp::PatternLinear {
+            edges,
+            count,
+            dx,
+            dy,
+        } => {
             let ids: Vec<_> = edges.into_iter().map(eid).collect();
             let c = solver.pattern_linear(&ids, count, dx, dy)?;
             Ok((None, Some(c)))
         }
-        SketchEditOp::PatternCircular { edges, count, cx, cy, angle_deg } => {
+        SketchEditOp::PatternCircular {
+            edges,
+            count,
+            cx,
+            cy,
+            angle_deg,
+        } => {
             let ids: Vec<_> = edges.into_iter().map(eid).collect();
             let c = solver.pattern_circular(&ids, count, cx, cy, angle_deg.to_radians())?;
             Ok((None, Some(c)))
         }
-        SketchEditOp::FilletCorner { edge_a, edge_b, radius } => {
+        SketchEditOp::FilletCorner {
+            edge_a,
+            edge_b,
+            radius,
+        } => {
             let c = solver.fillet_corner(eid(edge_a), eid(edge_b), radius)?;
             Ok((None, Some(c)))
         }
-        SketchEditOp::ChamferCorner { edge_a, edge_b, first, second } => {
+        SketchEditOp::ChamferCorner {
+            edge_a,
+            edge_b,
+            first,
+            second,
+        } => {
             let c = solver.chamfer_corner(eid(edge_a), eid(edge_b), first, second)?;
             Ok((None, Some(c)))
         }
@@ -840,11 +939,14 @@ mod tests {
             tolerance: 1e-9,
         };
         let err = solve_sketch(input).expect_err("a dangling D1.2 reference must be refused");
-        let rejection =
-            SketchConstraintRejection::from_error_string(&err).expect("the error must carry typed evidence");
+        let rejection = SketchConstraintRejection::from_error_string(&err)
+            .expect("the error must carry typed evidence");
         assert_eq!(rejection.constraint_index, 0);
         assert_eq!(rejection.constraint_type, "midpoint");
-        assert_eq!(rejection.violation, ConstraintViolation::UnknownEdge { edge: 9 });
+        assert_eq!(
+            rejection.violation,
+            ConstraintViolation::UnknownEdge { edge: 9 }
+        );
     }
 
     /// An error string WITHOUT the prefix must not parse as a typed rejection.
@@ -854,7 +956,10 @@ mod tests {
     fn an_unrelated_error_string_is_not_mistaken_for_a_typed_rejection() {
         assert!(SketchConstraintRejection::from_error_string("disk on fire").is_none());
         assert!(SketchConstraintRejection::from_error_string("").is_none());
-        assert!(SketchConstraintRejection::from_error_string("SKETCH_CONSTRAINT_REJECTED:{bad").is_none());
+        assert!(
+            SketchConstraintRejection::from_error_string("SKETCH_CONSTRAINT_REJECTED:{bad")
+                .is_none()
+        );
     }
 
     /// Concentric requires two ROUND entities. A line must be refused by type —
@@ -864,8 +969,16 @@ mod tests {
         let input = SketchSolveInput {
             points: vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 0.0, 10.0)],
             edges: vec![
-                zylforge_kernel::sketch::SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) },
-                zylforge_kernel::sketch::SketchEdge { id: EdgeId(1), start: PointId(0), end: PointId(2) },
+                zylforge_kernel::sketch::SketchEdge {
+                    id: EdgeId(0),
+                    start: PointId(0),
+                    end: PointId(1),
+                },
+                zylforge_kernel::sketch::SketchEdge {
+                    id: EdgeId(1),
+                    start: PointId(0),
+                    end: PointId(2),
+                },
             ],
             circles: vec![],
             arcs: vec![],
@@ -908,7 +1021,10 @@ mod tests {
         };
         let err = solve_sketch(input).expect_err("a circle is not a line entity");
         let rejection = SketchConstraintRejection::from_error_string(&err).expect("typed");
-        assert_eq!(rejection.violation, ConstraintViolation::NotALineEntity { edge: 1 });
+        assert_eq!(
+            rejection.violation,
+            ConstraintViolation::NotALineEntity { edge: 1 }
+        );
     }
 
     /// The solve output must NAME the conflicting pair. The gate requirement is a
@@ -929,13 +1045,21 @@ mod tests {
             tolerance: 1e-9,
         };
         let out = solve_sketch(input).expect("a conflicting set still returns a result");
-        assert!(!out.converged, "two contradictory distances cannot converge");
+        assert!(
+            !out.converged,
+            "two contradictory distances cannot converge"
+        );
         let contradictions: Vec<&SketchConflict> = out
             .conflicts
             .iter()
             .filter(|f| !matches!(f.kind, ConflictKind::Duplicate))
             .collect();
-        assert_eq!(contradictions.len(), 1, "one pair must be named: {:?}", out.conflicts);
+        assert_eq!(
+            contradictions.len(),
+            1,
+            "one pair must be named: {:?}",
+            out.conflicts
+        );
         assert_eq!(contradictions[0].existing, 0);
         assert_eq!(contradictions[0].candidate, 1);
         assert_eq!(contradictions[0].existing_type, "distance");
@@ -948,7 +1072,10 @@ mod tests {
 
     // ── Wave D1.2 / SKETCH-043: the pre-commit probe ──
 
-    fn probe(over: impl FnOnce(SketchSolveInput) -> SketchSolveInput, candidate: SketchConstraint) -> SketchProbeOutput {
+    fn probe(
+        over: impl FnOnce(SketchSolveInput) -> SketchSolveInput,
+        candidate: SketchConstraint,
+    ) -> SketchProbeOutput {
         let sketch = over(SketchSolveInput {
             points: vec![pt(0, 0.0, 0.0), pt(1, 3.0, 0.0)],
             edges: vec![],
@@ -967,10 +1094,7 @@ mod tests {
     /// edit and be switched off.
     #[test]
     fn a_clean_candidate_is_allowed() {
-        let out = probe(
-            |s| s,
-            SketchConstraint::Horizontal(PointId(0)),
-        );
+        let out = probe(|s| s, SketchConstraint::Horizontal(PointId(0)));
         assert_eq!(out.verdict, ConflictVerdict::Allow);
         assert!(out.violation.is_none());
         assert!(out.findings.is_empty());
@@ -988,8 +1112,14 @@ mod tests {
         assert_eq!(out.verdict, ConflictVerdict::Blocked);
         assert_eq!(out.findings.len(), 1);
         assert_eq!(out.findings[0].kind, ConflictKind::ConflictingDimension);
-        assert_eq!(out.findings[0].existing, 0, "names the existing constraint's index");
-        assert_eq!(out.findings[0].candidate, 1, "names the candidate's would-be index");
+        assert_eq!(
+            out.findings[0].existing, 0,
+            "names the existing constraint's index"
+        );
+        assert_eq!(
+            out.findings[0].candidate, 1,
+            "names the candidate's would-be index"
+        );
         assert_eq!(out.findings[0].candidate_type, "distance");
     }
 
@@ -1004,7 +1134,10 @@ mod tests {
         assert_eq!(out.verdict, ConflictVerdict::Redundant);
         assert_eq!(out.findings.len(), 1);
         assert_eq!(out.findings[0].kind, ConflictKind::Duplicate);
-        assert!(out.violation.is_none(), "a duplicate is applicable, just pointless");
+        assert!(
+            out.violation.is_none(),
+            "a duplicate is applicable, just pointless"
+        );
     }
 
     /// A candidate that cannot be applied at all must be BLOCKED with the typed
@@ -1023,7 +1156,10 @@ mod tests {
         // A PRE-D1.2 variant gets the same treatment here, unlike on the solve path.
         let out = probe(|s| s, SketchConstraint::Radius(EdgeId(4), 3.0));
         assert_eq!(out.verdict, ConflictVerdict::Blocked);
-        assert_eq!(out.violation, Some(ConstraintViolation::UnknownEdge { edge: 4 }));
+        assert_eq!(
+            out.violation,
+            Some(ConstraintViolation::UnknownEdge { edge: 4 })
+        );
     }
 
     /// A pre-existing problem must be reported separately from one the candidate
@@ -1042,9 +1178,20 @@ mod tests {
             },
             SketchConstraint::Horizontal(PointId(1)),
         );
-        assert_eq!(out.verdict, ConflictVerdict::Allow, "the candidate itself is fine");
-        assert!(out.findings.is_empty(), "the candidate conflicts with nothing");
-        assert_eq!(out.existing_conflicts.len(), 1, "but a pre-existing conflict is reported");
+        assert_eq!(
+            out.verdict,
+            ConflictVerdict::Allow,
+            "the candidate itself is fine"
+        );
+        assert!(
+            out.findings.is_empty(),
+            "the candidate conflicts with nothing"
+        );
+        assert_eq!(
+            out.existing_conflicts.len(),
+            1,
+            "but a pre-existing conflict is reported"
+        );
         assert_eq!(out.existing_conflicts[0].kind, ConflictKind::ConflictingFix);
     }
 
@@ -1063,7 +1210,10 @@ mod tests {
             },
             SketchConstraint::Horizontal(PointId(0)),
         );
-        assert!(out.existing_conflicts.is_empty(), "a repeated dimension is not a conflict");
+        assert!(
+            out.existing_conflicts.is_empty(),
+            "a repeated dimension is not a conflict"
+        );
         assert_eq!(out.verdict, ConflictVerdict::Allow);
     }
 
@@ -1078,12 +1228,19 @@ mod tests {
             !json.contains("dof"),
             "the probe must not expose DOF, which is D1.3 semantics: {json}"
         );
-        assert!(!json.contains("under_constrained"), "and no solver status either: {json}");
+        assert!(
+            !json.contains("under_constrained"),
+            "and no solver status either: {json}"
+        );
     }
 
     // ── Wave D1.4: kernel-owned editing over IPC ────────────────────────────
 
-    fn edit_input(points: Vec<SketchPoint>, edges: Vec<SketchEdge>, op: SketchEditOp) -> SketchEditInput {
+    fn edit_input(
+        points: Vec<SketchPoint>,
+        edges: Vec<SketchEdge>,
+        op: SketchEditOp,
+    ) -> SketchEditInput {
         SketchEditInput {
             sketch: SketchSolveInput {
                 points,
@@ -1091,7 +1248,7 @@ mod tests {
                 circles: vec![],
                 arcs: vec![],
                 constraints: vec![],
-            projections: vec![],
+                projections: vec![],
                 max_iterations: 500,
                 tolerance: 1e-6,
             },
@@ -1105,13 +1262,29 @@ mod tests {
     fn move_point_over_ipc_returns_fresh_solve_evidence() {
         let out = edit_sketch(edit_input(
             vec![pt(0, 0.0, 0.0), pt(1, 30.0, 40.0)],
-            vec![SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) }],
-            SketchEditOp::MovePoint { point: 1, x: 35.0, y: 40.0 },
+            vec![SketchEdge {
+                id: EdgeId(0),
+                start: PointId(0),
+                end: PointId(1),
+            }],
+            SketchEditOp::MovePoint {
+                point: 1,
+                x: 35.0,
+                y: 40.0,
+            },
         ))
         .expect("edit returns");
         assert!(out.deletion.is_none() && out.creation.is_none());
-        assert_eq!(out.solve.dof, 4, "a free line still has 4 DOF after the move");
-        let moved = out.solve.points.iter().find(|p| p.id == PointId(1)).unwrap();
+        assert_eq!(
+            out.solve.dof, 4,
+            "a free line still has 4 DOF after the move"
+        );
+        let moved = out
+            .solve
+            .points
+            .iter()
+            .find(|p| p.id == PointId(1))
+            .unwrap();
         assert_eq!((moved.x, moved.y), (35.0, 40.0));
     }
 
@@ -1120,8 +1293,14 @@ mod tests {
     fn delete_entity_over_ipc_reports_the_full_cascade() {
         let mut input = edit_input(
             vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0)],
-            vec![SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) }],
-            SketchEditOp::DeleteEntity { entity: EntityRef::Edge(0) },
+            vec![SketchEdge {
+                id: EdgeId(0),
+                start: PointId(0),
+                end: PointId(1),
+            }],
+            SketchEditOp::DeleteEntity {
+                entity: EntityRef::Edge(0),
+            },
         );
         input.sketch.constraints = vec![
             SketchConstraint::EdgeHorizontal(EdgeId(0)),
@@ -1141,14 +1320,24 @@ mod tests {
     fn offset_lines_over_ipc_carries_created_shape_and_link() {
         let out = edit_sketch(edit_input(
             vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0)],
-            vec![SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) }],
-            SketchEditOp::OffsetLines { edges: vec![0], distance: 3.0 },
+            vec![SketchEdge {
+                id: EdgeId(0),
+                start: PointId(0),
+                end: PointId(1),
+            }],
+            SketchEditOp::OffsetLines {
+                edges: vec![0],
+                distance: 3.0,
+            },
         ))
         .expect("edit returns");
         let c = out.creation.expect("a creation");
         assert_eq!(c.created.len(), 1);
         assert_eq!(c.created_constraints.len(), 1, "the Parallel link travels");
-        assert!(matches!(c.created_constraints[0], SketchConstraint::Parallel(EdgeId(0), _)));
+        assert!(matches!(
+            c.created_constraints[0],
+            SketchConstraint::Parallel(EdgeId(0), _)
+        ));
         assert_eq!(c.created_constraints.len(), 1);
         assert!(out.solve.converged);
     }
@@ -1158,36 +1347,60 @@ mod tests {
     /// stadium converges.
     #[test]
     fn create_slot_over_ipc_carries_tangencies_and_radii() {
-        let out = edit_sketch(edit_input(vec![], vec![], SketchEditOp::CreateSlot {
-            x1: 0.0,
-            y1: 0.0,
-            x2: 20.0,
-            y2: 0.0,
-            r: 5.0,
-        }))
+        let out = edit_sketch(edit_input(
+            vec![],
+            vec![],
+            SketchEditOp::CreateSlot {
+                x1: 0.0,
+                y1: 0.0,
+                x2: 20.0,
+                y2: 0.0,
+                r: 5.0,
+            },
+        ))
         .expect("edit returns");
         let c = out.creation.expect("a creation");
         assert_eq!(c.created.len(), 4, "two arcs + two lines");
-        assert_eq!(c.created_constraints.len(), 6, "four tangencies + two radii");
+        assert_eq!(
+            c.created_constraints.len(),
+            6,
+            "four tangencies + two radii"
+        );
         assert_eq!(c.new_points.len(), 6);
-        assert!(out.solve.converged, "the authored stadium solves: {:?}", out.solve);
+        assert!(
+            out.solve.converged,
+            "the authored stadium solves: {:?}",
+            out.solve
+        );
     }
 
     /// Wave D2 / SKETCH-005 over IPC: the polygon creation travels the wire
     /// with its inscriptions and equal chords, and the fresh solve converges.
     #[test]
     fn create_polygon_over_ipc_carries_inscriptions_and_equal_chords() {
-        let out = edit_sketch(edit_input(vec![], vec![], SketchEditOp::CreatePolygon {
-            cx: 0.0,
-            cy: 0.0,
-            r: 10.0,
-            sides: 6,
-        }))
+        let out = edit_sketch(edit_input(
+            vec![],
+            vec![],
+            SketchEditOp::CreatePolygon {
+                cx: 0.0,
+                cy: 0.0,
+                r: 10.0,
+                sides: 6,
+            },
+        ))
         .expect("edit returns");
         let c = out.creation.expect("a creation");
         assert_eq!(c.created.len(), 6, "six chords");
-        assert_eq!(c.created_constraints.len(), 11, "six inscriptions + five equal chords");
-        assert!(out.solve.converged, "the authored polygon solves: {:?}", out.solve);
+        assert_eq!(
+            c.created_constraints.len(),
+            11,
+            "six inscriptions + five equal chords"
+        );
+        assert!(
+            out.solve.converged,
+            "the authored polygon solves: {:?}",
+            out.solve
+        );
     }
 
     /// A fillet over IPC: created arc + two tangents + the explicit rebound.
@@ -1196,10 +1409,22 @@ mod tests {
         let out = edit_sketch(edit_input(
             vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 10.0, 10.0)],
             vec![
-                SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) },
-                SketchEdge { id: EdgeId(1), start: PointId(1), end: PointId(2) },
+                SketchEdge {
+                    id: EdgeId(0),
+                    start: PointId(0),
+                    end: PointId(1),
+                },
+                SketchEdge {
+                    id: EdgeId(1),
+                    start: PointId(1),
+                    end: PointId(2),
+                },
             ],
-            SketchEditOp::FilletCorner { edge_a: 0, edge_b: 1, radius: 2.0 },
+            SketchEditOp::FilletCorner {
+                edge_a: 0,
+                edge_b: 1,
+                radius: 2.0,
+            },
         ))
         .expect("edit returns");
         let c = out.creation.expect("a creation");
@@ -1219,8 +1444,17 @@ mod tests {
     fn pattern_linear_over_ipc_links_every_instance_point_to_the_seed() {
         let out = edit_sketch(edit_input(
             vec![pt(0, 0.0, 0.0), pt(1, 5.0, 0.0)],
-            vec![SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) }],
-            SketchEditOp::PatternLinear { edges: vec![0], count: 3, dx: 10.0, dy: 0.0 },
+            vec![SketchEdge {
+                id: EdgeId(0),
+                start: PointId(0),
+                end: PointId(1),
+            }],
+            SketchEditOp::PatternLinear {
+                edges: vec![0],
+                count: 3,
+                dx: 10.0,
+                dy: 0.0,
+            },
         ))
         .expect("edit returns");
         let c = out.creation.expect("a creation");
@@ -1249,7 +1483,11 @@ mod tests {
     fn pattern_circular_over_ipc_carries_rotation_links() {
         let out = edit_sketch(edit_input(
             vec![pt(0, 5.0, 0.0), pt(1, 8.0, 0.0)],
-            vec![SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) }],
+            vec![SketchEdge {
+                id: EdgeId(0),
+                start: PointId(0),
+                end: PointId(1),
+            }],
             SketchEditOp::PatternCircular {
                 edges: vec![0],
                 count: 2,
@@ -1309,9 +1547,15 @@ mod tests {
         let out = solve_sketch(input).expect("the projected sketch solves");
         assert!(out.converged);
         let p2 = out.points.iter().find(|p| p.id == PointId(2)).unwrap();
-        assert!((p2.x - 0.0).abs() < 1e-8 && (p2.y - 0.0).abs() < 1e-8, "projected start derived onto the source start");
+        assert!(
+            (p2.x - 0.0).abs() < 1e-8 && (p2.y - 0.0).abs() < 1e-8,
+            "projected start derived onto the source start"
+        );
         let p3 = out.points.iter().find(|p| p.id == PointId(3)).unwrap();
-        assert!((p3.x - 10.0).abs() < 1e-8 && (p3.y - 0.0).abs() < 1e-8, "projected end derived onto the source end");
+        assert!(
+            (p3.x - 10.0).abs() < 1e-8 && (p3.y - 0.0).abs() < 1e-8,
+            "projected end derived onto the source end"
+        );
 
         // An invalidated relation (source deleted from the wire input) is a
         // NAMED refusal - never a silent rebind.
@@ -1354,15 +1598,24 @@ mod tests {
     fn a_refused_edit_travels_the_typed_rejection_channel() {
         let err = edit_sketch(edit_input(
             vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0)],
-            vec![SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) }],
-            SketchEditOp::DeleteEntity { entity: EntityRef::Point(0) },
+            vec![SketchEdge {
+                id: EdgeId(0),
+                start: PointId(0),
+                end: PointId(1),
+            }],
+            SketchEditOp::DeleteEntity {
+                entity: EntityRef::Point(0),
+            },
         ))
         .unwrap_err();
         let rejection = SketchEditRejection::from_error_string(&err).expect("typed rejection");
         assert_eq!(rejection.op, "delete_entity");
         assert_eq!(
             rejection.error,
-            SketchEditError::DependentGeometry { point: 0, referenced_by_edges: vec![0] }
+            SketchEditError::DependentGeometry {
+                point: 0,
+                referenced_by_edges: vec![0]
+            }
         );
         // And an unrelated transport error must NOT parse as a rejection.
         assert!(SketchEditRejection::from_error_string("no shape loaded").is_none());
@@ -1370,7 +1623,10 @@ mod tests {
 
     // ── Wave D1.3: the status taxonomy and set-level evidence over IPC ──────
 
-    fn plain_input(points: Vec<SketchPoint>, constraints: Vec<SketchConstraint>) -> SketchSolveInput {
+    fn plain_input(
+        points: Vec<SketchPoint>,
+        constraints: Vec<SketchConstraint>,
+    ) -> SketchSolveInput {
         SketchSolveInput {
             points,
             edges: vec![],
@@ -1415,8 +1671,11 @@ mod tests {
     /// happy path (an empty sketch): absence would read as "no evidence".
     #[test]
     fn the_solve_output_always_carries_rank_redundancy_and_set_evidence() {
-        let out = solve_sketch(plain_input(vec![pt(0, 0.0, 0.0), pt(1, 30.0, 40.0)], vec![]))
-            .expect("solve returns");
+        let out = solve_sketch(plain_input(
+            vec![pt(0, 0.0, 0.0), pt(1, 30.0, 40.0)],
+            vec![],
+        ))
+        .expect("solve returns");
         assert_eq!(out.status, SketchSolverStatus::UnderConstrained { dof: 4 });
         assert_eq!(out.rank, 0);
         assert_eq!(out.redundant_rows, 0);
@@ -1482,7 +1741,10 @@ mod tests {
         ))
         .expect("solve returns");
         assert_eq!(out.status, SketchSolverStatus::Indeterminate);
-        assert_eq!(out.max_residual, -1.0, "NaN must become the sentinel, not null");
+        assert_eq!(
+            out.max_residual, -1.0,
+            "NaN must become the sentinel, not null"
+        );
         let json = serde_json::to_string(&out).expect("serializes");
         assert!(
             !json.contains("NaN"),

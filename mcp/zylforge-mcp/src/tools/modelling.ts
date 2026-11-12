@@ -101,6 +101,29 @@ export function registerModellingTools(server: McpServer, bridge: KernelBridge):
   });
 
   registerModellingTool(server, bridge, {
+    name: "zylforge_model_cut_extrude",
+    title: "Propose: cut extrude",
+    description: `Propose extruding a closed planar profile and SUBTRACTING the resulting tool from the body named by target_feature. Distinct from a generic boolean: both the cutting profile and the extrusion vector are bound to the approval token, and the target is named by FEATURE so the approved operation still denotes the same geometry after a restart. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      target_feature: z.string().min(1).describe("Feature id of the body to cut."),
+      profile: ProfileSchema,
+      vector_mm: Vec3Schema.describe("Extrusion vector for the cutting tool, in mm."),
+      plane_feature: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("Optional named work plane the profile is defined on."),
+    },
+    build: (a) => ({
+      op: "cut_extrude",
+      target_feature: a.target_feature,
+      profile: a.profile,
+      vector_mm: a.vector_mm,
+      ...(a.plane_feature ? { plane_feature: a.plane_feature } : {}),
+    }),
+  });
+
+  registerModellingTool(server, bridge, {
     name: "zylforge_model_boolean",
     title: "Propose: boolean",
     description: `Propose a boolean of the active body against the body from a named feature. kind = union | subtract | intersect. ${PROPOSE_ONLY_NOTE}`,
@@ -531,6 +554,68 @@ export function registerModellingTools(server: McpServer, bridge: KernelBridge):
       pitch_mm: a.pitch_mm,
       height_mm: a.height_mm,
       ridge_depth_mm: a.ridge_depth_mm,
+    }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_sweep_spline",
+    title: "Propose: spline sweep",
+    description: `Propose sweeping a profile along a 3D B-spline spine interpolating the given points (NotAKnot end conditions). The spline is the kernel's exact curve — the approved operation replays on the same points. Collinear spines are refused by the worker (use zylforge_model_sweep for straight runs). ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      profile: ProfileSchema,
+      spine_points_mm: z
+        .array(Vec3Schema)
+        .min(2, "a spline sweep needs at least 2 spine points")
+        .describe("B-spline spine interpolation points in mm."),
+    },
+    build: (a) => ({ op: "sweep_spline", profile: a.profile, spine_points_mm: a.spine_points_mm }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_offset_face",
+    title: "Propose: offset face",
+    description: `Propose DIRECT-002 planar push/pull: move every planar face lying on the named plane (point + normal, geometric selection with tol_mm tolerance) along its outward normal by a signed distance. Positive distance grows the body on that side; negative shrinks it. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      plane_point_mm: Vec3Schema.describe("A point on the target plane, in mm."),
+      plane_normal_mm: Vec3Schema.describe("Plane normal (non-zero), in mm."),
+      tol_mm: z
+        .number()
+        .finite()
+        .min(0)
+        .describe("Plane-coincidence tolerance in mm (>= 0)."),
+      distance_mm: z
+        .number()
+        .finite()
+        .refine((d) => d !== 0, "distance must be non-zero")
+        .describe("Signed offset distance in mm (non-zero)."),
+    },
+    build: (a) => ({
+      op: "offset_face",
+      plane_point_mm: a.plane_point_mm,
+      plane_normal_mm: a.plane_normal_mm,
+      tol_mm: a.tol_mm,
+      distance_mm: a.distance_mm,
+    }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_bspline_solid",
+    title: "Propose: B-spline solid",
+    description: `Propose a watertight lofted tube through a u×v point grid (row-major, u points per row, v rows). Stateless — no existing body participates. u_periodic closes the tube around its cross-section. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      u: posInt("Points per cross-section row"),
+      v: posInt("Number of rows"),
+      u_periodic: z.boolean().describe("Close the cross-section loop (tube) or leave it open."),
+      points_mm: z
+        .array(Vec3Schema)
+        .describe("Grid points in mm, row-major: u points per row, v rows."),
+    },
+    build: (a) => ({
+      op: "bspline_solid",
+      u: a.u,
+      v: a.v,
+      u_periodic: a.u_periodic,
+      points_mm: a.points_mm,
     }),
   });
 

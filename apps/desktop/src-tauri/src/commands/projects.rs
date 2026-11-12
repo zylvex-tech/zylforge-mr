@@ -1058,12 +1058,18 @@ mod owner_gate_persistence_tests {
             .and_then(|v| v.as_object())
             .expect("the sketch rides in the envelope");
         assert_eq!(
-            sketch.get("points").and_then(|v| v.as_array()).map(|a| a.len()),
+            sketch
+                .get("points")
+                .and_then(|v| v.as_array())
+                .map(|a| a.len()),
             Some(6),
             "all six sketch points survive"
         );
         assert_eq!(
-            sketch.get("segments").and_then(|v| v.as_array()).map(|a| a.len()),
+            sketch
+                .get("segments")
+                .and_then(|v| v.as_array())
+                .map(|a| a.len()),
             Some(5),
             "all five segments survive"
         );

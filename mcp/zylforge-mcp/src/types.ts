@@ -62,6 +62,13 @@ export type PlannedOperation =
   | { op: "create_cylinder"; r_mm: number; h_mm: number }
   | { op: "translate_active"; dx_mm: number; dy_mm: number; dz_mm: number }
   | { op: "extrude_profile"; profile: ProfileValue; vector_mm: Vec3; plane_feature?: string }
+  | {
+      op: "cut_extrude";
+      target_feature: string;
+      profile: ProfileValue;
+      vector_mm: Vec3;
+      plane_feature?: string;
+    }
   | { op: "boolean_active"; kind: BooleanKind; tool_feature: string }
   | { op: "fillet_active"; radius_mm: number; edges: EdgeSetValue }
   | { op: "chamfer_active"; distance_mm: number; edges: EdgeSetValue }
@@ -148,6 +155,21 @@ export type PlannedOperation =
       op: "path_pattern_active";
       target_feature: string;
       path_points_mm: Vec3[];
+    }
+  | { op: "sweep_spline"; profile: ProfileValue; spine_points_mm: Vec3[] }
+  | {
+      op: "offset_face";
+      plane_point_mm: Vec3;
+      plane_normal_mm: Vec3;
+      tol_mm: number;
+      distance_mm: number;
+    }
+  | {
+      op: "bspline_solid";
+      u: number;
+      v: number;
+      u_periodic: boolean;
+      points_mm: Vec3[];
     };
 
 /** Every kernel-executable `op` tag, in kernel order. */
@@ -156,6 +178,7 @@ export const PLANNED_OPERATION_TAGS: readonly PlannedOperation["op"][] = [
   "create_cylinder",
   "translate_active",
   "extrude_profile",
+  "cut_extrude",
   "boolean_active",
   "fillet_active",
   "chamfer_active",
@@ -187,6 +210,9 @@ export const PLANNED_OPERATION_TAGS: readonly PlannedOperation["op"][] = [
   "helical_thread",
   "split_body",
   "path_pattern_active",
+  "sweep_spline",
+  "offset_face",
+  "bspline_solid",
 ] as const;
 
 /** A summary of one persisted body in the stateful geometry document. */
@@ -568,5 +594,13 @@ export function summarizeOperation(op: PlannedOperation): string {
       return `Split "${op.target_feature}" with the plane through (${op.plane_origin.join(", ")}) normal (${op.plane_normal.join(", ")}) — the result is TWO bodies (piece_a positive side, piece_b negative side).`;
     case "path_pattern_active":
       return `Pattern "${op.target_feature}" along a ${op.path_points_mm.length}-point path — one translated copy per point (first = original), unioned into one body.`;
+    case "cut_extrude":
+      return `Cut-extrude a ${op.profile.profile} profile along (${op.vector_mm.join(", ")}) mm, subtracting from "${op.target_feature}"${op.plane_feature ? ` off work plane "${op.plane_feature}"` : ""}.`;
+    case "sweep_spline":
+      return `Sweep a ${op.profile.profile} profile along a ${op.spine_points_mm.length}-point B-spline spine (exact kernel curve; collinear spines are refused).`;
+    case "offset_face":
+      return `Push/pull every planar face on the plane through (${op.plane_point_mm.join(", ")}) normal (${op.plane_normal_mm.join(", ")}) by ${n(op.distance_mm)} mm (tolerance ${n(op.tol_mm)} mm; negative shrinks).`;
+    case "bspline_solid":
+      return `Create a ${op.u}×${op.v} B-spline ${op.u_periodic ? "closed tube" : "open sheet"} through ${op.points_mm.length} grid points.`;
   }
 }

@@ -56,6 +56,11 @@ pub const CAP_FILLET: &str = "fillet";
 pub const CAP_CHAMFER: &str = "chamfer";
 pub const CAP_LOFT: &str = "loft";
 pub const CAP_SWEEP: &str = "sweep";
+/// Helical sweep spine (`sweep_helix`): executed by `execute_op` in
+/// `session.rs` but absent from this list until 2026-11-11 — an
+/// advertised-vs-implemented drift (the worker ran it while claiming not to
+/// support it). Kept adjacent to `CAP_SWEEP` because the two share a spine.
+pub const CAP_SWEEP_HELIX: &str = "sweep_helix";
 pub const CAP_REVOLVE: &str = "revolve";
 pub const CAP_IMPORT_STEP: &str = "import_step";
 pub const CAP_IMPORT_STEP_MULTI: &str = "import_step_multi";
@@ -92,6 +97,7 @@ pub fn supported_capabilities() -> Vec<String> {
         CAP_CHAMFER.to_string(),
         CAP_LOFT.to_string(),
         CAP_SWEEP.to_string(),
+        CAP_SWEEP_HELIX.to_string(),
         CAP_REVOLVE.to_string(),
         CAP_IMPORT_STEP.to_string(),
         CAP_IMPORT_STEP_MULTI.to_string(),

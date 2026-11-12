@@ -18,10 +18,13 @@ reachable through Tauri IPC inside the desktop app. This MCP server puts a clean
 governed, MCP-native surface in front of that kernel via a `KernelBridge` abstraction
 (see [`docs/mcp/UNIVERSAL_MCP.md`](../../docs/mcp/UNIVERSAL_MCP.md)):
 
-- **Mock bridge (default):** returns representative, correctly-shaped data and computes
-  **real provenance hashes**, so `build` + a smoke test work with no app or daemon.
-- **HTTP daemon bridge (roadmap):** a real HTTP client written against the contract of
-  a future ZylForge local daemon. The daemon does not exist yet; the client does.
+- **Auto bridge (default):** probes the ZylForge local daemon at
+  `127.0.0.1:8787`; when it is running, live geometry/measurement/FEA/CAM values
+  come from the real kernel. The desktop app starts that daemon automatically as
+  a bundled sidecar.
+- **Mock bridge (fallback):** returns representative, correctly-shaped data and
+  computes **real provenance hashes**, clearly labelled so mock values can never
+  be mistaken for kernel output. Used only when the daemon is unreachable.
 
 ## Governance model — propose → approve → prove
 
@@ -47,8 +50,9 @@ human can confirm the thing approved is exactly the thing proposed.
 
 ## Tool catalog
 
-46 tools: 33 propose-only modelling tools (every kernel-executable operation)
-plus 13 read/executable tools. **Read** = safe, returns results directly.
+53 tools: 40 propose-only tools (39 modelling — every kernel-executable planned
+operation — plus approval-gated release issuance) and 13 read/executable tools.
+**Read** = safe, returns results directly.
 **Propose** = mutating, returns an `approval_required` envelope (human
 approves in-app).
 
@@ -68,11 +72,15 @@ approves in-app).
 | `zylforge_model_clean_active` | Propose | `clean_active` |
 | `zylforge_model_draft_angle` | Propose | `draft_angle` |
 | `zylforge_model_extrude_profile` | Propose | `extrude_profile` |
+| `zylforge_model_cut_extrude` | Propose | `cut_extrude` (profile + vector bound to the token) |
 | `zylforge_model_boolean` | Propose | `boolean_active` (union/subtract/intersect) |
 | `zylforge_model_fillet` | Propose | `fillet_active` |
 | `zylforge_model_chamfer` | Propose | `chamfer_active` |
 | `zylforge_model_loft` | Propose | `loft_active` |
 | `zylforge_model_sweep` | Propose | `sweep_active` |
+| `zylforge_model_sweep_spline` | Propose | `sweep_spline` (exact B-spline spine) |
+| `zylforge_model_offset_face` | Propose | `offset_face` (planar push/pull) |
+| `zylforge_model_bspline_solid` | Propose | `bspline_solid` (u×v point grid) |
 | `zylforge_model_revolve` | Propose | `revolve_active` |
 | `zylforge_model_revolve_cut` | Propose | `revolve_cut` |
 | `zylforge_model_sweep_cut` | Propose | `sweep_cut` |
@@ -88,7 +96,7 @@ approves in-app).
 | `zylforge_model_work_plane` | Propose | `create_work_plane` |
 | `zylforge_model_work_axis` | Propose | `create_work_axis` |
 | `zylforge_release_issue_certificate` | Propose | `release_issue_certificate` (Ed25519) |
-| `zylforge_model_list_operations` | Read | `model_available_operations` (33 tags) |
+| `zylforge_model_list_operations` | Read | `/v1/model/operations` (39 op tags) |
 | `zylforge_model_get_document` | Read | `get_geometry_document` |
 | `zylforge_fea_supported_check` | Read | `fea_supported_check` |
 | `zylforge_fea_mesh_generate` | Read | `fea_mesh_generate` |
@@ -102,11 +110,12 @@ approves in-app).
 | `zylforge_measure_edge_angle` | Read | `measure_edge_angle` |
 | `zylforge_release_verify_certificate` | Read | `release_verify_certificate` (Ed25519) |
 
-The 15 newest tools' provenance hashes are **cross-language pinned**: the
+Proposal provenance hashes are **cross-language pinned**: the
 kernel test `plan::tests::mcp_canonical_hash_vectors_match` recomputes the
 Rust `geometry_params_hash` for the same operations and asserts it equals the
 TypeScript encoder's output — the two encoders can no longer drift apart
-silently.
+silently. Operation-registry parity (kernel enum ↔ daemon gate ↔ MCP tags ↔
+worker advertisement) is enforced by `scripts/capability_drift_check.py` in CI.
 
 Materials in the library: `a36`, `6061-t6`, `7075-t6`, `304-stainless`, `ti-6al-4v`
 (each with E in Pa, ν, ρ in kg/m³, and yield in Pa).
@@ -124,10 +133,10 @@ npm run selftest     # offline smoke test (no app/daemon needed)
 ## Run
 
 ```bash
-# stdio transport, mock bridge (default)
+# stdio transport, auto bridge (daemon if running, else labelled mock)
 node dist/index.js
 
-# target the future local daemon
+# force the local daemon bridge
 ZYLFORGE_BRIDGE=http-daemon ZYLFORGE_DAEMON_URL=http://127.0.0.1:8787 node dist/index.js
 
 zylforge-mcp --help
@@ -154,18 +163,18 @@ Inspect interactively with `npx @modelcontextprotocol/inspector node dist/index.
 
 **Real now**
 - A compiling, type-checked (`tsc --noEmit` → 0 errors), runnable MCP server over stdio.
-- All 46 tools registered with Zod-validated inputs and MCP annotations.
+- All 53 tools registered with Zod-validated inputs and MCP annotations.
 - Governance enforced: mutating tools return `approval_required`; they cannot execute.
 - Provenance hashing that is a byte-exact port of the kernel's canonical encoding.
+- A real daemon bridge: the desktop app auto-starts `zylforge-daemon` on
+  `127.0.0.1:8787`, and the bridge prefers it when it responds (mock only as a
+  labelled fallback).
 - The mock bridge returns correctly-shaped data; real arithmetic where it is honest
   (provenance hashes, point-to-point distance, feeds & speeds, RPM).
 
-**Roadmap (needs the local daemon)**
-- `HttpDaemonKernelBridge` talks to a **future** ZylForge local daemon that fronts the
-  Tauri IPC / kernel. Until that daemon ships, live geometry/measurement/verification
-  results come from the mock. See [`docs/mcp/UNIVERSAL_MCP.md`](../../docs/mcp/UNIVERSAL_MCP.md).
-- A cross-language known-answer test asserting `provenance_hash` equals the kernel's
-  `geometry_params_hash` (the port is faithful by construction; a KAT would lock it in).
+**Roadmap**
+- A cross-language known-answer test extending the pinned vectors to every new
+  operation as the catalogue grows (the existing KAT pins the current set).
 
 ## Layout
 
@@ -185,7 +194,7 @@ mcp/zylforge-mcp/
     │   └── kernelBridge.ts   # KernelBridge interface + Mock + HttpDaemon + factory
     └── tools/
         ├── toolkit.ts    # registerReadTool helper
-        ├── modelling.ts  # 17 propose-only ops + 2 read tools
+        ├── modelling.ts  # 39 propose-only ops + 2 read tools
         ├── fea.ts
         ├── cam.ts
         ├── materials.ts

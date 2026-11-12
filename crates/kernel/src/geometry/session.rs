@@ -1759,6 +1759,9 @@ mod tests {
         assert!(caps.contains(&"sweep_spline".to_string()));
         assert!(caps.contains(&"bspline_solid".to_string()));
         assert!(caps.contains(&"offset_face".to_string()));
+        // 2026-11-11 drift fix: `sweep_helix` was executable in `execute_op`
+        // but absent from the advertised set.
+        assert!(caps.contains(&"sweep_helix".to_string()));
     }
 
     /// Drive the server loop over in-memory pipes (no subprocess, no temp files).
