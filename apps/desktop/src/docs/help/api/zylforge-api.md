@@ -27,9 +27,12 @@ see [SDK](#sdk).
 | Command | Purpose |
 |---------|---------|
 | `author_model_feature` | Author a model feature (AI-proposed or student-modified) |
-| `plan_modelling_operation` | Turn a frontend modelling operation into an executable plan |
-| `plan_geometry_operation` | Plan a kernel geometry operation (returns plan JSON) |
-| `execute_geometry_operation` | Execute an approved geometry operation |
+| `plan_modelling_operation` | Turn a frontend modelling operation into a pending plan (no authorization issued) |
+| `plan_geometry_operation` | Plan a kernel geometry operation (returns a pending plan JSON — no token) |
+| `approve_operation_plan` | Human APPROVAL of a pending plan — args `{ planId }`; returns the exact plan with its execution authorization |
+| `reject_operation_plan` | Human REJECTION of a pending plan — args `{ planId }`; terminal, the plan can never be executed |
+| `operation_plan_status` | Native lifecycle state of a plan — args `{ planId }`; `pending` / `approved` / `rejected` / `consumed` / `null` |
+| `execute_geometry_operation` | Execute an approved geometry operation (native ledger consumes the authorization first) |
 | `model_available_operations` | Operations the current model supports (JSON string) |
 | `get_session_model_fingerprint` | Session model fingerprint for evidence chains |
 | `regenerate_native_model` | Rebuild the native model state |
@@ -154,13 +157,13 @@ tokens; the daemon never does).
 
 ## MCP Server
 
-The MCP server is a separate Node package with 31 tools. Build and run it with:
+The MCP server is a separate Node package with 53 tools. Build and run it with:
 
 ```bash
 cd mcp/zylforge-mcp
 npm install
 npm run build
-node dist/index.js        # stdio transport, mock bridge (default)
+node dist/index.js        # stdio transport, auto bridge (daemon if running)
 ```
 
 See [MCP Interfaces](/help/api/mcp-interfaces) for the tool catalog and client

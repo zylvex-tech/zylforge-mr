@@ -97,16 +97,30 @@ export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = 
   { id: "path_pattern_active", label: "Path Pattern", hint: "Pattern one named body along a 3D path (D2-F, translated copies unioned)." },
 ];
 
-/** Read the kernel's plan JSON defensively; a malformed plan is never approved. */
+/** Read the kernel's plan JSON defensively; a malformed plan is never approved.
+ *
+ *  STAGE A: a freshly planned proposal carries NO approval token — planning must
+ *  not authorize anything. The token appears only on the plan returned by the
+ *  native `approve_operation_plan` command, which the approve handler checks
+ *  separately before execution. */
 function readPlan(raw: string): { summary: string; provenance: string } {
   const parsed: unknown = JSON.parse(raw);
   if (!parsed || typeof parsed !== "object") throw new Error("the kernel returned no plan");
   const plan = parsed as Record<string, unknown>;
+  if (typeof plan.plan_id !== "string" || plan.plan_id.trim() === "") {
+    throw new Error("the plan carries no identity to approve");
+  }
   if (typeof plan.summary !== "string" || plan.summary.trim() === "") {
     throw new Error("the plan carries no summary to approve");
   }
-  if (!plan.approval_token) {
-    throw new Error("the plan carries no approval token; it cannot be executed");
+  if (!plan.operation || typeof plan.operation !== "object") {
+    throw new Error("the plan carries no operation to approve");
+  }
+  // A token, if one is present (e.g. an already-approved plan re-rendered),
+  // must belong to THIS plan — a mismatched token is never accepted.
+  const token = plan.approval_token as Record<string, unknown> | null | undefined;
+  if (token != null && token.plan_id !== plan.plan_id) {
+    throw new Error("the plan's approval token belongs to a different plan");
   }
   return {
     summary: plan.summary,
@@ -915,9 +929,20 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
   async function approve(planJson: string): Promise<void> {
     setState({ phase: "building" });
     try {
-      // The approved payload is the plan the kernel produced, returned verbatim.
+      // The proposal the kernel produced, returned verbatim by planning.
       const plan = JSON.parse(planJson) as Record<string, unknown>;
-      const operation = plan.operation;
+
+      // STAGE B — the human decision happens NATIVELY: only the native ledger
+      // can confirm this exact pending plan and issue its execution token. The
+      // renderer's click is the request; the returned plan is the authority.
+      const approvedRaw = await invoke<string>("approve_operation_plan", {
+        planId: String(plan.plan_id ?? ""),
+      });
+      const approvedPlan = JSON.parse(approvedRaw) as Record<string, unknown>;
+      if (!approvedPlan.approval_token) {
+        throw new Error("native approval returned no execution authorization");
+      }
+      const operation = approvedPlan.operation;
 
       // Snapshot current state for undo (Gate 5). D0: the capture now happens
       // server-side inside execute_geometry_operation (a single capture point
@@ -934,10 +959,10 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
         ? null
         : await invoke<string>("execute_geometry_operation", {
             approved: {
-              plan_id: plan.plan_id,
-              request: plan.request,
+              plan_id: approvedPlan.plan_id,
+              request: approvedPlan.request,
               operation,
-              approval_token: plan.approval_token,
+              approval_token: approvedPlan.approval_token,
             },
           });
 

@@ -102,14 +102,30 @@ impl Event {
 pub enum EventType {
     /// A modelling intent was received from the frontend (plan_geometry_operation).
     IntentReceived,
+    /// The kernel resolved and validated a proposal. NO execution authorization
+    /// exists at this point — the plan still requires a human decision.
+    OperationPlanned,
     /// The operation was approved by the user/authority.
+    ///
+    /// LEGACY: emitted by the pre-ledger flow when a token was issued during
+    /// planning. Kept for telemetry-serialization compatibility; new code emits
+    /// [`EventType::HumanApproved`] and [`EventType::AuthorizationIssued`].
     OperationApproved,
+    /// A human approved the exact native plan (native approval command).
+    HumanApproved,
+    /// An execution authorization was issued, bound to the approved plan.
+    AuthorizationIssued,
+    /// A human rejected the proposal (terminal).
+    HumanRejected,
     /// The operation was rejected by the authority/validation.
     OperationRejected,
     /// The operation execution started on the kernel side.
     OperationStarted,
     /// The kernel produced a result (success or failure).
     OperationExecuted,
+    /// Execution was authorized but the kernel/worker failed. The authorization
+    /// is spent; retrying requires a new plan and approval.
+    OperationFailed,
     /// Real OCCT geometry was regenerated from a native model v3 definition.
     Regeneration,
     /// A measured volume/solid result was produced and stored as the loaded shape.
@@ -272,6 +288,23 @@ mod telemetry_tests {
     /// Regression for the feaf8f3 defect where `emit_with_session` constructed
     /// the event and dropped it without ever inserting it into EVENTS, so
     /// session-path events silently vanished from the evidence trail.
+    #[test]
+    fn new_lifecycle_events_serialize_with_their_stable_wire_names() {
+        let cases = [
+            (EventType::OperationPlanned, "operation_planned"),
+            (EventType::HumanApproved, "human_approved"),
+            (EventType::AuthorizationIssued, "authorization_issued"),
+            (EventType::HumanRejected, "human_rejected"),
+            (EventType::OperationFailed, "operation_failed"),
+            // Legacy wire name preserved for existing telemetry consumers.
+            (EventType::OperationApproved, "operation_approved"),
+        ];
+        for (event_type, expected) in cases {
+            let json = serde_json::to_value(Event::new(event_type)).unwrap();
+            assert_eq!(json["event_type"], expected);
+        }
+    }
+
     #[test]
     fn emitted_event_enters_buffer_then_flush_writes_deserializable_jsonl() {
         let guard = EnvGuard::acquire();

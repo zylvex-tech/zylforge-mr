@@ -57,6 +57,12 @@ pub struct AppState {
     /// earlier, not a fresh empty scene.
     pub geometry_document: Mutex<zylforge_kernel::plan::GeometryDocument>,
     pub approval_authority: ApprovalAuthority,
+    /// Native human-approval ledger (security boundary). Planning registers a
+    /// Pending proposal here; only an explicit native approval command can
+    /// transition it to Approved and issue execution authorization. Execution
+    /// consumes it atomically; rejection is terminal. The renderer cannot reach
+    /// this state directly.
+    pub approval_ledger: Mutex<zylforge_kernel::plan::PlanApprovalLedger>,
     /// Phase 5: the native engineering-decision authority context (current
     /// human role). The role is NEVER taken from a decision payload — only from
     /// this context, established through the authority lifecycle command.
@@ -108,6 +114,7 @@ pub fn build_app_state() -> Result<AppState, String> {
         loaded_shape: Mutex::new(None),
         geometry_document: Mutex::new(zylforge_kernel::plan::GeometryDocument::default()),
         approval_authority: ApprovalAuthority::generate(),
+        approval_ledger: Mutex::new(zylforge_kernel::plan::PlanApprovalLedger::new()),
         decision_authority: Mutex::new(DecisionAuthority::default()),
         session_project: Mutex::new(None),
         session_model: Mutex::new(zylforge_kernel::model::Model::new(

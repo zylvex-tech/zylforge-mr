@@ -191,7 +191,13 @@ export default function AIContextSidebar({ collapsed, onToggle }: Props) {
                   {/* D-19: the proposal text tells the user to "approve it
                       below" — render the SAME approval card the AI Engineer
                       route uses, so the promise has a control to click. */}
-                  {!isUser && msg.toolCall && <ToolCallCard toolCall={msg.toolCall} />}
+                  {!isUser &&
+                    (msg.toolCalls ?? (msg.toolCall ? [msg.toolCall] : [])).map((call, callIndex) => (
+                      <ToolCallCard
+                        key={`${msg.id}-tool-${callIndex}-${call.name}`}
+                        toolCall={call}
+                      />
+                    ))}
                   {msg.provenance && !isUser && (
                     <div className="ai-msg-mini-provenance">
                       {msg.provenance.provider_id}

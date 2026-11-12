@@ -188,7 +188,7 @@ The 3 PARTIAL operations (DraftAngle, Sew, Hole) all have complete OCCT FFI → 
 | Kernel tests | 481 passing | `cargo test --workspace` (475 prior + 6 P1-0) |
 | Frontend tests | 562 passing | `npm run test` |
 | Tauri tests | 50 passing | `cargo test` in src-tauri |
-| IPC commands | 77 registered, 0 stubs | `grep -r "#[tauri::command]"` |
+| IPC commands | 132 registered, 0 stubs | `generate_handler!` list parse (132 entries) = 132 unique `#[tauri::command]` definitions; the W1-07 registry test asserts set equality both ways (a raw grep counts 137 because 5 occurrences are string literals inside the tests module) |
 | Tier 1 modelling ops | 18 VERIFIED, 11 PARTIAL, 1 STUB, 4 MISSING | This matrix |
 | AI tool calls | 26 active + 1 stubbed (DraftAngle) | `chatStore.ts` |
 | Topology identity | Edge: VERIFIED, Face: VERIFIED, Shell: VERIFIED | `geometry/mod.rs` |

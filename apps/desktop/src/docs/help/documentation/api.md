@@ -6,7 +6,7 @@ daemon HTTP API, the MCP server, and the CLI. No SDK package is published.
 ## IPC Commands
 
 ZylForge uses Tauri's IPC mechanism for communication between the frontend and
-backend. **103 commands** are registered in the single `generate_handler!` list in
+backend. **132 commands** are registered in the single `generate_handler!` list in
 `apps/desktop/src-tauri/src/main.rs`; renderer code calls them through
 `invokeCommand` (`apps/desktop/src/domain/ai/runtime.ts`).
 
@@ -15,8 +15,11 @@ backend. **103 commands** are registered in the single `generate_handler!` list 
 | Command                        | Description                              |
 |--------------------------------|------------------------------------------|
 | `author_model_feature`         | Author a model feature                   |
-| `plan_modelling_operation`     | Plan a frontend modelling operation      |
-| `plan_geometry_operation`      | Plan a kernel geometry operation         |
+| `plan_modelling_operation`     | Plan a frontend modelling operation (proposal only — no authorization) |
+| `plan_geometry_operation`      | Plan a kernel geometry operation (proposal only — no authorization) |
+| `approve_operation_plan`       | Record the human APPROVAL of a pending plan; returns the plan with its execution authorization |
+| `reject_operation_plan`        | Record the human REJECTION of a pending plan (terminal) |
+| `operation_plan_status`        | Native lifecycle state of a plan (pending / approved / rejected / consumed) |
 | `execute_geometry_operation`   | Execute an approved geometry operation   |
 | `model_available_operations`   | Get available operations                 |
 | `get_session_model_fingerprint`| Session model fingerprint                |

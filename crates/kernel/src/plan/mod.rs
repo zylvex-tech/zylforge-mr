@@ -19,7 +19,10 @@
 //!   * No geometry is built and no state is mutated here. Planning is a pure,
 //!     side-effect-free proposal; execution happens only after approval.
 
+pub mod ledger;
 pub mod undo;
+
+pub use ledger::{PlanApprovalLedger, PlanRecord, PlanState, DEFAULT_PLAN_TTL_SECONDS};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -1760,7 +1763,20 @@ fn plan_translate(request: &str, lower: &str) -> KernelResult<OperationPlan> {
     })
 }
 
+/// Plan an operation WITHOUT authorization. This is the native command-layer
+/// entry point: the returned plan carries no approval token and is not
+/// executable. A human decision is recorded through [`PlanApprovalLedger`].
+pub fn plan_geometry_operation_unapproved(request: &str) -> KernelResult<OperationPlan> {
+    plan_from_request(request)
+}
+
 /// Plan and authorize a geometry operation at the native trust boundary.
+///
+/// TRUSTED-INTERNAL USE ONLY. The Tauri command layer must use
+/// [`plan_geometry_operation_unapproved`] plus [`PlanApprovalLedger`] so that a
+/// human decision is required between planning and authorization. This function
+/// remains for kernel tests, examples, model regeneration and other callers that
+/// are already inside the native trust boundary.
 ///
 /// `plan_from_request` remains the side-effect-free parser used when callers
 /// only need to inspect a proposal. Any caller that intends to execute or

@@ -30,6 +30,8 @@ export type GeometryExecutionResult = {
 export type GeometryPipelineStage =
   | "gate"
   | "plan"
+  | "approve"
+  | "reject"
   | "execute"
   | "unavailable";
 

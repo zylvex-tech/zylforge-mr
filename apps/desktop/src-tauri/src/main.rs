@@ -11,6 +11,8 @@ use zylforge_kernel::{
     geometry::ShapeHandle,
     institution::SystemRole,
     plan::ApprovedOperation,
+    telemetry,
+    Event, EventType,
 };
 mod commands;
 mod credential;
@@ -538,13 +540,49 @@ fn execute_geometry_operation(
     approved: Option<serde_json::Value>,
 ) -> Result<String, String> {
     let approved = parse_approved_operation(approved)?;
-    execute_geometry_operation_inner(state.inner(), approved)
+    execute_geometry_operation_gated(state.inner(), approved)
+}
+
+/// STAGE C — the native approval boundary, applied to a plain `&AppState` so
+/// the gate itself is unit-testable.
+///
+/// The ledger validates that a human approved this exact plan, that the payload
+/// still matches it, that the token is authentic and unexpired, and atomically
+/// consumes the execution authorization. This happens BEFORE any geometry or
+/// undo state is touched: a refusal leaves the document untouched and the
+/// model unmutated.
+fn execute_geometry_operation_gated(
+    state: &AppState,
+    approved: ApprovedOperation,
+) -> Result<String, String> {
+    {
+        let mut ledger = state
+            .approval_ledger
+            .lock()
+            .map_err(|e| e.to_string())?;
+        ledger
+            .authorize_execution(&approved, &state.approval_authority)
+            .map_err(|e| e.to_string())?;
+    }
+    telemetry::emit(Event::new(EventType::OperationStarted));
+    let result = execute_geometry_operation_inner(state, approved);
+    match &result {
+        Ok(_) => telemetry::emit(Event::new(EventType::OperationExecuted)),
+        Err(_) => telemetry::emit(Event::new(EventType::OperationFailed)),
+    }
+    result
 }
 
 fn execute_geometry_operation_inner(
     state: &AppState,
     approved: ApprovedOperation,
 ) -> Result<String, String> {
+    // Fail closed BEFORE the undo snapshot is captured: an unauthorized or
+    // tampered payload must not create a mutation-history frame (the caller's
+    // ledger already consumed the native authorization; this re-verifies the
+    // signed payload as defence in depth).
+    zylforge_kernel::plan::verify_approved(&approved, &state.approval_authority)
+        .map_err(|e| e.to_string())?;
     // The approved operation is verified against the native authority, then
     // executed against the STATEFUL document (Phase 2A). For CreateBox and
     // CreateCylinder, the result is registered as the active body in the
@@ -1562,6 +1600,18 @@ fn export_geometry_operation(
     path: String,
 ) -> Result<String, String> {
     let approved = parse_approved_operation(approved)?;
+    // Export is a separately authorized action over the SAME human-approved
+    // plan: valid while the record is Approved or already Consumed, and it
+    // never consumes the execution authorization.
+    {
+        let mut ledger = state
+            .approval_ledger
+            .lock()
+            .map_err(|e| e.to_string())?;
+        ledger
+            .authorize_export(&approved, &state.approval_authority)
+            .map_err(|e| e.to_string())?;
+    }
     export_geometry_operation_inner(&state, &state.approval_authority, approved, path)
 }
 
@@ -2943,6 +2993,9 @@ fn main() {
             get_app_version,
             get_build_provenance,
             plan_modelling_operation,
+            approve_operation_plan,
+            reject_operation_plan,
+            operation_plan_status,
             submission_evaluate,
             submission_attest,
             submission_verify,
@@ -3155,7 +3208,8 @@ mod tests {
     use super::commands::window::validate_window_action;
     use super::{
         ai_capability_report, decision_context_from_session, edit_feature_parameters_state,
-        execute_geometry_operation_inner, export_geometry_operation_inner,
+        execute_geometry_operation_gated, execute_geometry_operation_inner,
+        export_geometry_operation_inner,
         author_model_feature_state, submission_model_document_state,
         get_session_model_fingerprint_inner, get_feature_history_state,
         build_provenance,
@@ -3186,6 +3240,7 @@ mod tests {
             loaded_shape: Mutex::new(None),
             geometry_document: Mutex::new(zylforge_kernel::plan::GeometryDocument::default()),
             approval_authority: ApprovalAuthority::generate(),
+            approval_ledger: Mutex::new(zylforge_kernel::plan::PlanApprovalLedger::new()),
             decision_authority: Mutex::new(DecisionAuthority::default()),
             session_project: Mutex::new(None),
             session_model: Mutex::new(zylforge_kernel::model::Model::new(
@@ -5931,6 +5986,104 @@ mod tests {
             doc_json.contains("f-d14-continuity"),
             "the document carries the authored box feature id"
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // NATIVE APPROVAL GATE (Stage C): the execute command refuses anything the
+    // human did not explicitly approve — and spends that authorization so the
+    // same approved payload can never run twice.
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn execute_gate_refuses_a_plan_that_a_human_never_approved() {
+        let state = test_app_state();
+        let plan = zylforge_kernel::plan::plan_geometry_operation_unapproved("box 10x20x30")
+            .expect("the proposal resolves");
+        state
+            .approval_ledger
+            .lock()
+            .unwrap()
+            .register(plan.clone())
+            .expect("registered as pending");
+        assert_eq!(
+            state.approval_ledger.lock().unwrap().status(&plan.plan_id),
+            Some(zylforge_kernel::plan::PlanState::Pending),
+            "planning alone leaves the proposal Pending — never Approved"
+        );
+
+        let error = execute_geometry_operation_gated(&state, ApprovedOperation::from(&plan))
+            .expect_err("a never-approved plan must never execute");
+        assert!(
+            error.contains("PLAN_NOT_APPROVED"),
+            "the refusal names the missing human decision: {error}"
+        );
+        // The refusal happened BEFORE any mutation: no body was built and no
+        // undo frame was captured.
+        assert!(
+            state.geometry_document.lock().unwrap().bodies.is_empty(),
+            "an unapproved plan built nothing"
+        );
+        assert_eq!(state.undo_stack.lock().unwrap().undo_depth(), 0);
+    }
+
+    #[test]
+    fn execute_gate_spends_the_authorization_so_a_replay_is_refused() {
+        let state = test_app_state();
+        let plan = zylforge_kernel::plan::plan_geometry_operation_unapproved("box 10x20x30")
+            .expect("the proposal resolves");
+        let approved_plan = {
+            let mut ledger = state.approval_ledger.lock().unwrap();
+            ledger.register(plan.clone()).expect("registered");
+            ledger
+                .approve(&plan.plan_id, &state.approval_authority)
+                .expect("the human approves")
+        };
+        assert!(approved_plan.approval_token.is_some());
+
+        // First run: the approved payload executes for real (worker sidecar).
+        execute_geometry_operation_gated(&state, ApprovedOperation::from(&approved_plan))
+            .expect("the approved build runs once");
+        assert_eq!(
+            state.approval_ledger.lock().unwrap().status(&plan.plan_id),
+            Some(zylforge_kernel::plan::PlanState::Consumed),
+            "successful execution consumes the authorization"
+        );
+
+        // Replay: the SAME approved payload, again. Refused by the ledger even
+        // though the signature is still authentic and unexpired.
+        let error = execute_geometry_operation_gated(&state, ApprovedOperation::from(&approved_plan))
+            .expect_err("the authorization is single-use");
+        assert!(
+            error.contains("PLAN_ALREADY_EXECUTED"),
+            "replay is refused by name: {error}"
+        );
+    }
+
+    #[test]
+    fn execute_gate_refuses_a_rejected_plan() {
+        let state = test_app_state();
+        let plan = zylforge_kernel::plan::plan_geometry_operation_unapproved("box 10x20x30")
+            .expect("the proposal resolves");
+        {
+            let mut ledger = state.approval_ledger.lock().unwrap();
+            ledger.register(plan.clone()).expect("registered");
+            ledger.reject(&plan.plan_id).expect("the human rejects");
+        }
+        // Even a payload carrying a genuine token signed by this build's
+        // authority (i.e. a renderer that forged its own "approval") cannot
+        // run: rejection is terminal and the ledger checks the recorded state
+        // before it ever looks at a signature.
+        let mut forged = plan.clone();
+        zylforge_kernel::plan::authorize_plan(&mut forged, &state.approval_authority)
+            .expect("the authority can sign — but signing is not approval");
+        let error =
+            execute_geometry_operation_gated(&state, ApprovedOperation::from(&forged))
+                .expect_err("a rejected plan can never execute");
+        assert!(
+            error.contains("PLAN_REJECTED"),
+            "the refusal is specific: {error}"
+        );
+        assert!(state.geometry_document.lock().unwrap().bodies.is_empty());
     }
 
     /// The provenance stamp is honest: never fabricated, and always

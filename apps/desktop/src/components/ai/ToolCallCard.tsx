@@ -1,29 +1,31 @@
 // ToolCallCard - the approval surface for AI tool-call proposals.
 //
-// Extracted from AiEngineer.tsx so BOTH conversation surfaces render it:
-// the AI Engineer route and the Engineering Copilot sidebar
-// (AIContextSidebar). The proposal text promises "approve it below" - this
-// card IS the "below": plan -> native HMAC approval token -> isolated OCCT
-// worker -> measured geometry in the viewport. At auto-mode level 0
-// (Manual, the default) every tool call must surface here as a proposal;
-// rendering the proposal text without this card showed an approval
-// promise with nothing to approve (reproduced in the field).
+// TWO-STAGE NATIVE LIFECYCLE:
+//   Stage A (mount): the tool call is turned into a concrete kernel plan via
+//     `plan_modelling_operation` / `plan_geometry_operation`. The native layer
+//     registers the proposal as Pending and returns NO execution token. Nothing
+//     is built by planning.
+//   Stage B (buttons): Approve calls `approve_operation_plan` (the native human
+//     decision, which issues the token for exactly this plan) and only then
+//     executes it; Reject calls `reject_operation_plan` (terminal).
+//
+// The card never invents an approval state: every label is driven by the result
+// of a native command. Unsupported or unplannable tool calls are shown honestly
+// instead of silently disappearing, and one card is rendered per tool call.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAiViewportBridge } from "../../domain/ai/useAiViewportBridge";
+import type { OperationPlan } from "../../domain/geometryOperation";
+import { planGeometry } from "../../services/ipcGeometryService";
 
 import "./AiEngineer.css";
 
 // ---------------------------------------------------------------------------
-// Tool-call card — renders when the model requested a kernel-executable tool.
+// Tool-call argument readers (display + plan request construction)
 // ---------------------------------------------------------------------------
 
-type ToolCallCardProps = {
-  toolCall: { name: string; arguments: string };
-};
+type ToolCall = { name: string; arguments: string };
 
-/** Parse `create_primitive_box` arguments into a human-readable goal string
- *  the existing `bridge.execute` pipeline can consume. */
 function parseBoxGoal(args: string): string | null {
   try {
     const parsed = JSON.parse(args) as Record<string, unknown>;
@@ -39,7 +41,6 @@ function parseBoxGoal(args: string): string | null {
   }
 }
 
-/** Parse `create_primitive_cylinder` arguments into a goal string. */
 function parseCylinderGoal(args: string): string | null {
   try {
     const parsed = JSON.parse(args) as Record<string, unknown>;
@@ -54,7 +55,6 @@ function parseCylinderGoal(args: string): string | null {
   }
 }
 
-/** Parse `translate_geometry` arguments into a goal string. */
 function parseTranslateGoal(args: string): string | null {
   try {
     const parsed = JSON.parse(args) as Record<string, unknown>;
@@ -70,134 +70,20 @@ function parseTranslateGoal(args: string): string | null {
   }
 }
 
-/** Parse `extrude_profile` arguments into a goal string. */
-function parseExtrudeGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const vec = parsed.vector_mm;
-    if (!Array.isArray(vec) || vec.length !== 3) return null;
-    const profile = parsed.profile as Record<string, unknown> | undefined;
-    if (!profile) return null;
-    const kind = profile.profile === "circle" ? `circle r=${profile.r_mm}mm` : "polygon";
-    return `extrude ${kind} along (${vec[0]}, ${vec[1]}, ${vec[2]}) mm`;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `boolean_active` arguments into a goal string. */
-function parseBooleanGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const kind = typeof parsed.kind === "string" ? parsed.kind : null;
-    const tool = typeof parsed.tool_feature === "string" ? parsed.tool_feature : null;
-    if (kind && tool) return `${kind} boolean with tool "${tool}"`;
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `fillet_active` arguments into a goal string. */
-function parseFilletGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const r = typeof parsed.radius_mm === "number" ? parsed.radius_mm : NaN;
-    if (!Number.isFinite(r)) return null;
-    const edges = parsed.edges as Record<string, unknown> | undefined;
-    const edgeDesc = edges?.edges === "all" ? "all edges" : `edges at z=${edges?.z_mm}mm`;
-    return `fillet ${edgeDesc} with ${r} mm radius`;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `chamfer_active` arguments into a goal string. */
-function parseChamferGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const d = typeof parsed.distance_mm === "number" ? parsed.distance_mm : NaN;
-    if (!Number.isFinite(d)) return null;
-    const edges = parsed.edges as Record<string, unknown> | undefined;
-    const edgeDesc = edges?.edges === "all" ? "all edges" : `edges at z=${edges?.z_mm}mm`;
-    return `chamfer ${edgeDesc} with ${d} mm distance`;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `loft_active` arguments into a goal string. */
-function parseLoftGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const sections = parsed.sections;
-    if (!Array.isArray(sections) || sections.length < 2) return null;
-    const mode = parsed.ruled === true ? "ruled" : "smooth";
-    return `loft ${sections.length} sections (${mode} blending)`;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `sweep_active` arguments into a goal string. */
-function parseSweepGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const profile = parsed.profile as Record<string, unknown> | undefined;
-    if (!profile) return null;
-    const kind = profile.profile === "circle" ? `circle r=${profile.r_mm}mm` : "polygon";
-    const spine = parsed.spine_points_mm;
-    if (!Array.isArray(spine) || spine.length < 2) return null;
-    return `sweep ${kind} along ${spine.length}-point spine`;
-  } catch {
-    return null;
-  }
-}
-
-/** Parse `revolve_active` arguments into a goal string. */
-function parseRevolveGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const profile = parsed.profile as Record<string, unknown> | undefined;
-    if (!profile) return null;
-    const kind = profile.profile === "circle" ? `circle r=${profile.r_mm}mm` : "polygon";
-    const angle = typeof parsed.angle_rad === "number" ? parsed.angle_rad : 0;
-    const degrees = Math.round((angle * 180) / Math.PI);
-    return `revolve ${kind} ${degrees}°`;
-  } catch {
-    return null;
-  }
-}
-
-/** Names of tool calls that route through plan_modelling_operation (typed ops). */
+/** Names of tool calls that route through `plan_modelling_operation`. The tool
+ *  name IS the kernel's `op` serde tag for every member of this set. */
 const MODELLING_TOOL_NAMES = new Set([
   "extrude_profile", "boolean_active", "fillet_active", "chamfer_active",
   "loft_active", "sweep_active", "revolve_active", "revolve_cut",
-  // Tier 1
   "hole_active", "shell_active", "rect_pattern_active", "circ_pattern_active", "mirror_active",
   "create_work_plane", "create_work_axis",
-  // Tier 2
   "create_sphere", "create_cone", "create_torus",
   "scale_active", "rotate_active", "offset_active", "sew_active", "clean_active", "draft_angle",
 ]);
 
-/** Parse `revolve_cut` arguments into a goal string. */
-function parseRevolveCutGoal(args: string): string | null {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>;
-    const profile = parsed.profile as Record<string, unknown> | undefined;
-    const target = parsed.target_feature;
-    if (!profile || typeof target !== "string") return null;
-    const kind = profile.profile === "circle" ? `circle r=${profile.r_mm}mm` : "polygon";
-    const angle = typeof parsed.angle_rad === "number" ? parsed.angle_rad : 0;
-    const degrees = Math.round((angle * 180) / Math.PI);
-    return `revolve-cut ${kind} through ${target} ${degrees}°`;
-  } catch {
-    return null;
-  }
-}
-
-function toolCallGoal(toolCall: { name: string; arguments: string }): string | null {
+/** A human-readable goal for the NL primitive tools; null for anything the
+ *  native planner cannot represent as a plain-language goal. */
+function toolCallGoal(toolCall: ToolCall): string | null {
   switch (toolCall.name) {
     case "create_primitive_box":
       return parseBoxGoal(toolCall.arguments);
@@ -205,92 +91,202 @@ function toolCallGoal(toolCall: { name: string; arguments: string }): string | n
       return parseCylinderGoal(toolCall.arguments);
     case "translate_geometry":
       return parseTranslateGoal(toolCall.arguments);
-    case "extrude_profile":
-      return parseExtrudeGoal(toolCall.arguments);
-    case "boolean_active":
-      return parseBooleanGoal(toolCall.arguments);
-    case "fillet_active":
-      return parseFilletGoal(toolCall.arguments);
-    case "chamfer_active":
-      return parseChamferGoal(toolCall.arguments);
-    case "loft_active":
-      return parseLoftGoal(toolCall.arguments);
-    case "sweep_active":
-      return parseSweepGoal(toolCall.arguments);
-    case "revolve_active":
-      return parseRevolveGoal(toolCall.arguments);
-    case "revolve_cut":
-      return parseRevolveCutGoal(toolCall.arguments);
     default:
       return null;
   }
 }
 
-export function ToolCallCard({ toolCall }: ToolCallCardProps) {
+// ---------------------------------------------------------------------------
+// Lifecycle state — every transition is driven by a native result
+// ---------------------------------------------------------------------------
+
+type CardState =
+  | { status: "planning" }
+  | { status: "pending"; plan: OperationPlan }
+  | { status: "approving"; plan: OperationPlan }
+  | { status: "built"; plan: OperationPlan; volume: number; ms: number }
+  | { status: "rejected"; plan: OperationPlan }
+  | { status: "failed"; plan: OperationPlan | null; stage: string; error: string }
+  | { status: "unsupported"; reason: string };
+
+export function ToolCallCard({ toolCall }: { toolCall: ToolCall }) {
   const bridge = useAiViewportBridge();
-  const [buildState, setBuildState] = useState<
-    { status: "idle" } | { status: "building" } | { status: "built"; volume: number; ms: number } | { status: "failed"; error: string }
-  >({ status: "idle" });
+  const [state, setState] = useState<CardState>({ status: "planning" });
+  const plannedOnce = useRef(false);
+  // Single-shot decision guard: one card, one decision. A second click (or a
+  // double-fired event) can never submit a duplicate approval or rejection —
+  // the ref is checked synchronously, before React re-renders with `approving`.
+  const decidedRef = useRef(false);
+  // The bridge hook returns a fresh object each render; holding it in a ref
+  // keeps the mount-time planning effect from re-running (and cancelling
+  // itself) whenever this component re-renders.
+  const bridgeRef = useRef(bridge);
+  bridgeRef.current = bridge;
 
   const goal = toolCallGoal(toolCall);
-  if (!goal) return null; // unsupported tool call — render nothing
-  const goalStr: string = goal; // narrowed for the closure
+  const isModelling = MODELLING_TOOL_NAMES.has(toolCall.name);
+  // Stage A: resolve the proposal natively exactly once per card. This issues
+  // no authorization and builds nothing.
+  useEffect(() => {
+    if (plannedOnce.current) return;
+    plannedOnce.current = true;
+    let cancelled = false;
 
-  async function buildInViewport(): Promise<void> {
-    setBuildState({ status: "building" });
-    let outcome;
-    if (MODELLING_TOOL_NAMES.has(toolCall.name)) {
-      // Typed modelling op — route through plan_modelling_operation. The tool
-      // name IS the kernel's `op` serde tag for every member of this set, so
-      // the arguments' own tag is used verbatim. (The old ternary chain here
-      // dispatched every Tier 1/2 tool as `revolve_active` with mismatched
-      // arguments — a real dispatch defect this line replaces.)
-      try {
-        const operation = JSON.parse(toolCall.arguments) as Record<string, unknown>;
-        operation.op = toolCall.name;
-        outcome = await bridge.executeModelling(operation);
-      } catch {
-        outcome = { ok: false as const, stage: "parse", error: "Failed to parse tool call arguments." };
+    async function plan(): Promise<void> {
+      if (!isModelling && !goal) {
+        if (!cancelled) {
+          setState({
+            status: "unsupported",
+            reason: `This build exposes no native planner for the "${toolCall.name}" tool call, so it cannot be approved or executed. The proposal is shown here in full rather than silently discarded.`,
+          });
+        }
+        return;
       }
-    } else {
-      // NL primitive path (box/cylinder/translate)
-      outcome = await bridge.execute(goalStr);
+      try {
+        let plan: OperationPlan;
+        if (isModelling) {
+          const operation = JSON.parse(toolCall.arguments) as Record<string, unknown>;
+          operation.op = toolCall.name;
+          plan = await bridgeRef.current.planModelling(operation);
+        } else {
+          plan = await bridgePlanGoal(goal as string);
+        }
+        if (!cancelled) setState({ status: "pending", plan });
+      } catch (error) {
+        if (!cancelled) {
+          setState({
+            status: "failed",
+            plan: null,
+            stage: "plan",
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
     }
-    setBuildState(
+
+    void plan();
+    return () => {
+      cancelled = true;
+    };
+  }, [goal, isModelling, toolCall.arguments, toolCall.name]);
+
+  async function approve(): Promise<void> {
+    if (decidedRef.current || state.status !== "pending") return; // duplicate guard
+    decidedRef.current = true;
+    const plan = state.plan;
+    setState({ status: "approving", plan });
+    const outcome = await bridgeRef.current.approveAndExecute(plan);
+    setState(
       outcome.ok
-        ? { status: "built", volume: outcome.volumeMm3, ms: outcome.executionMs }
-        : { status: "failed", error: outcome.error },
+        ? { status: "built", plan, volume: outcome.volumeMm3, ms: outcome.executionMs }
+        : { status: "failed", plan, stage: outcome.stage, error: outcome.error },
     );
   }
 
+  async function reject(): Promise<void> {
+    if (decidedRef.current || state.status !== "pending") return;
+    decidedRef.current = true;
+    const plan = state.plan;
+    try {
+      await bridgeRef.current.reject(plan.plan_id);
+      setState({ status: "rejected", plan });
+    } catch (error) {
+      setState({
+        status: "failed",
+        plan,
+        stage: "reject",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   return (
-    <div className="aie-tool-call-card">
+    <div className="aie-tool-call-card" data-testid="tool-call-card">
       <div className="aie-tool-head">
         <span className="aie-tool-badge">Tool call: {toolCall.name}</span>
-        <span className="aie-tool-goal">{goal}</span>
+        <span className="aie-tool-goal">
+          {state.status === "pending" || state.status === "approving" || state.status === "built" || state.status === "rejected"
+            ? state.plan.summary
+            : goal ?? toolCall.name}
+        </span>
       </div>
       <p className="aie-tool-args"><code>{toolCall.arguments}</code></p>
+
+      {state.status === "planning" && (
+        <p className="aie-tool-pending" data-testid="planning">
+          Resolving the proposal in the native kernel — no authorization has been issued.
+        </p>
+      )}
+
+      {(state.status === "pending" || state.status === "approving") && (
+        <div className="aie-tool-plan" data-testid="pending-plan">
+          <p className="aie-tool-plan-summary" data-testid="plan-summary">{state.plan.summary}</p>
+          <p className="aie-tool-plan-provenance">{state.plan.provenance}</p>
+          <p className="aie-tool-plan-id">Plan <code>{state.plan.plan_id}</code> · awaiting your decision</p>
+        </div>
+      )}
+
+      {state.status === "unsupported" && (
+        <p className="aie-tool-failed" data-testid="unsupported">
+          Unsupported tool call — {state.reason}
+        </p>
+      )}
+
+      {state.status === "failed" && (
+        <p className="aie-tool-failed" data-testid="failed">
+          {state.stage === "plan"
+            ? "The kernel could not resolve this proposal"
+            : state.stage === "approve"
+              ? "Native approval refused"
+              : state.stage === "reject"
+                ? "Native rejection could not be recorded"
+                : "Native execution refused"}
+          : {state.error}
+        </p>
+      )}
+
+      {state.status === "rejected" && (
+        <p className="aie-tool-failed" data-testid="rejected">
+          Rejected — this proposal is terminal and cannot be executed.
+        </p>
+      )}
+
       <div className="aie-tool-actions">
         <button
           type="button"
           className="aie-primary-btn aie-tool-cta"
-          onClick={() => void buildInViewport()}
-          disabled={buildState.status === "building"}
-          title="Plan → native approval token → isolated OCCT worker → 3D viewport"
+          data-testid="approve"
+          onClick={() => void approve()}
+          disabled={state.status !== "pending"}
+          title="Native approval of this exact plan, then isolated OCCT execution"
         >
-          {buildState.status === "building" ? "Building in worker…" : "Build in 3D viewport"}
+          {state.status === "approving" ? "Approved — building in worker…" : "Approve & build"}
+        </button>
+        <button
+          type="button"
+          className="aie-secondary-btn"
+          data-testid="reject"
+          onClick={() => void reject()}
+          disabled={state.status !== "pending"}
+          title="Reject this proposal (terminal)"
+        >
+          Reject
         </button>
       </div>
-      {buildState.status === "built" && (
-        <p className="aie-tool-built">
-          Built and measured by the isolated worker: {buildState.volume.toFixed(2)} mm³ in {buildState.ms} ms.
+
+      {state.status === "built" && (
+        <p className="aie-tool-built" data-testid="built">
+          Built and measured by the isolated worker: {state.volume.toFixed(2)} mm³ in {state.ms} ms.
         </p>
-      )}
-      {buildState.status === "failed" && (
-        <p className="aie-tool-failed">Native execution refused: {buildState.error}</p>
       )}
     </div>
   );
+}
+
+// A small indirection keeps the plan call mockable in component tests without
+// exposing the service inside the bridge hook.
+async function bridgePlanGoal(goal: string): Promise<OperationPlan> {
+  return planGeometry(goal);
 }
 
 export default ToolCallCard;

@@ -84,8 +84,19 @@ pub fn plan_geometry_operation(
     state: State<'_, AppState>,
     prompt: String,
 ) -> Result<String, String> {
-    let plan = zylforge_kernel::plan::plan_geometry_operation(&prompt, &state.approval_authority)
+    // STAGE A (planning): the kernel resolves and validates the operation but
+    // issues NO execution authorization. The proposal is registered in the
+    // native ledger as Pending; a human decision is required before execution.
+    let plan = zylforge_kernel::plan::plan_geometry_operation_unapproved(&prompt)
         .map_err(|e| e.to_string())?;
+    {
+        let mut ledger = state.approval_ledger.lock().map_err(|e| e.to_string())?;
+        ledger
+            .register(plan.clone())
+            .map_err(|e| e.to_string())?;
+    }
+    telemetry::emit(Event::new(EventType::IntentReceived));
+    telemetry::emit(Event::new(EventType::OperationPlanned));
     serde_json::to_string(&plan).map_err(|e| e.to_string())
 }
 
@@ -121,25 +132,82 @@ pub fn plan_modelling_operation(
     // Emit intent-received event so the telemetry sink records the incoming plan.
     telemetry::emit(Event::new(EventType::IntentReceived));
 
-    validate_modelling_operation(&operation)?;
+    validate_modelling_operation(&operation).map_err(|error| {
+        telemetry::emit(Event::new(EventType::OperationRejected));
+        error
+    })?;
 
-    let mut plan = zylforge_kernel::plan::OperationPlan::for_operation(
+    let plan = zylforge_kernel::plan::OperationPlan::for_operation(
         operation,
         "modelling operation authored in the workspace",
     );
-    // Authorize the plan — if this fails, emit OperationRejected before
-    // returning the error to the caller, so the telemetry sink records
-    // the rejection alongside the intent.
-    match zylforge_kernel::plan::authorize_plan(&mut plan, &state.approval_authority) {
-        Ok(()) => {
-            telemetry::emit(Event::new(EventType::OperationApproved));
-            serde_json::to_string(&plan).map_err(|e| e.to_string())
-        }
-        Err(e) => {
-            telemetry::emit(Event::new(EventType::OperationRejected));
-            Err(e.to_string())
-        }
+    // STAGE A (planning): resolve and register the proposal only. No token is
+    // issued here — approve_operation_plan is the human decision boundary.
+    {
+        let mut ledger = state.approval_ledger.lock().map_err(|e| e.to_string())?;
+        ledger
+            .register(plan.clone())
+            .map_err(|e| e.to_string())?;
     }
+    telemetry::emit(Event::new(EventType::OperationPlanned));
+    serde_json::to_string(&plan).map_err(|e| e.to_string())
+}
+
+/// STAGE B (human decision): approve the exact native plan. Returns the same
+/// plan with the execution token attached. Only a Pending, unexpired, unchanged
+/// plan can be approved.
+#[tauri::command]
+pub fn approve_operation_plan(
+    state: State<'_, AppState>,
+    plan_id: String,
+) -> Result<String, String> {
+    let approved = {
+        let mut ledger = state.approval_ledger.lock().map_err(|e| e.to_string())?;
+        ledger
+            .approve(&plan_id, &state.approval_authority)
+            .map_err(|e| e.to_string())?
+    };
+    // Human approval and the authorization it produces are distinct facts.
+    telemetry::emit(Event::new(EventType::HumanApproved));
+    telemetry::emit(Event::new(EventType::AuthorizationIssued));
+    serde_json::to_string(&approved).map_err(|e| e.to_string())
+}
+
+/// STAGE B (human decision): reject the proposal. Terminal — a rejected plan
+/// can never be approved or executed, and its pending authorization is cleared.
+#[tauri::command]
+pub fn reject_operation_plan(
+    state: State<'_, AppState>,
+    plan_id: String,
+) -> Result<String, String> {
+    let rejected = {
+        let mut ledger = state.approval_ledger.lock().map_err(|e| e.to_string())?;
+        ledger
+            .reject(&plan_id)
+            .map_err(|e| e.to_string())?
+    };
+    telemetry::emit(Event::new(EventType::HumanRejected));
+    serde_json::to_string(&serde_json::json!({
+        "plan_id": plan_id,
+        "state": rejected,
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// Read-only lifecycle status for a native plan (Pending/Approved/Rejected/
+/// Consumed), used by the renderer to reflect actual native state.
+#[tauri::command]
+pub fn operation_plan_status(
+    state: State<'_, AppState>,
+    plan_id: String,
+) -> Result<String, String> {
+    let ledger = state.approval_ledger.lock().map_err(|e| e.to_string())?;
+    let state_value = ledger.status(&plan_id);
+    serde_json::to_string(&serde_json::json!({
+        "plan_id": plan_id,
+        "state": state_value,
+    }))
+    .map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------------------

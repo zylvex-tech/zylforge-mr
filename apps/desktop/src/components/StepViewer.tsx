@@ -1334,16 +1334,31 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
 
     async function buildApproved(plan: OperationPlan): Promise<void> {
       const t0 = performance.now();
-      opStatus.textContent = "Building real geometry in the kernel…";
-      geometryBadges.replaceChildren();
-      setBadge(geometryBadges, "Building…", "warn");
+      opStatus.textContent = "Awaiting native approval of this exact plan…";
       try {
+        // STAGE B — the human decision, executed natively. Planning issued no
+        // token; only the native ledger can confirm this pending plan and mint
+        // the execution authorization bound to it.
+        const approvedRaw = await invoke<string>("approve_operation_plan", {
+          planId: plan.plan_id,
+        });
+        const approved = parseOperationPlan(approvedRaw);
+        if (!approved.approval_token) {
+          throw new Error("native approval returned no execution authorization");
+        }
+        // Keep the state machine's plan in sync with the authorized one so a
+        // later STEP export presents the token the ledger actually issued.
+        dispatchOp({ type: "authorized", plan: approved });
+
+        opStatus.textContent = "Building real geometry in the kernel…";
+        geometryBadges.replaceChildren();
+        setBadge(geometryBadges, "Building…", "warn");
         const raw = await invoke<string>("execute_geometry_operation", {
           approved: {
-            plan_id: plan.plan_id,
-            request: plan.request,
-            operation: plan.operation,
-            approval_token: plan.approval_token,
+            plan_id: approved.plan_id,
+            request: approved.request,
+            operation: approved.operation,
+            approval_token: approved.approval_token,
           },
         });
         const shape = parseShapeResult(raw);
@@ -1368,7 +1383,7 @@ function StepViewer({ autoLoadSample = false }: StepViewerProps) {
           await invoke<string>("author_model_feature", {
             request: {
               feature_id: featureId,
-              operation: plan.operation,
+              operation: approved.operation,
               ai_proposed: true,
               student_modified: false,
             },

@@ -60,9 +60,16 @@ export type ChatMessage = {
   provenance?: ChatProvenance;
   /** A tool call the model requested this turn (structured, so the UI can
    *  render an actionable card rather than only prose). Present only when the
-   *  provider emitted a tool_call instead of a plain reply. */
-  toolCall?: { name: string; arguments: string } | null;
+   *  provider emitted a tool_call instead of a plain reply. Kept as the FIRST
+   *  call of `toolCalls` for persisted-message compatibility. */
+  toolCall?: ToolCallNotice | null;
+  /** EVERY tool call the model requested this turn, in order. One approval card
+   *  is rendered per entry so a multi-call reply is never silently collapsed
+   *  into a single proposal. */
+  toolCalls?: ToolCallNotice[];
 };
+
+export type ToolCallNotice = { name: string; arguments: string };
 
 export type AiChatRequestMessage = {
   role: ChatRole;
@@ -99,6 +106,11 @@ export type AiChatResponse = {
   is_template: boolean;
   reason: string;
   usage_ms: number;
+  /** Tool calls the model requested this turn (kernel `ChatReply.tool_calls`).
+   *  Additive + optional: the non-streaming path only populates it when the
+   *  provider answered with `tool_calls` instead of prose. Never executed
+   *  here — surfaced for approval like the streaming path's tool calls. */
+  tool_calls?: { id: string; name: string; arguments: string }[] | null;
 };
 
 export type StreamStartResponse = { stream_id: string };
@@ -891,7 +903,29 @@ export function parseAiChatResponse(raw: unknown): AiChatResponse {
     is_template: item.is_template === true,
     reason: item.reason,
     usage_ms: typeof item.usage_ms === "number" && Number.isFinite(item.usage_ms) ? item.usage_ms : 0,
+    tool_calls: parseAiChatToolCalls(item.tool_calls),
   };
+}
+
+/** Defensive parse of the kernel's additive `ChatReply.tool_calls` field.
+ *  Absent, null, or malformed shapes degrade to `null` (no tool calls) —
+ *  never fabricated. */
+function parseAiChatToolCalls(
+  raw: unknown,
+): { id: string; name: string; arguments: string }[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const calls: { id: string; name: string; arguments: string }[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const item = entry as Record<string, unknown>;
+    if (typeof item.name !== "string" || typeof item.arguments !== "string") continue;
+    calls.push({
+      id: typeof item.id === "string" ? item.id : "",
+      name: item.name,
+      arguments: item.arguments,
+    });
+  }
+  return calls.length > 0 ? calls : null;
 }
 
 /** Defensive parse of `ai_chat_stream_start`'s response. */
@@ -967,7 +1001,38 @@ function normalizeChatMessage(raw: unknown): ChatMessage | null {
             arguments: (item.toolCall as { arguments: string }).arguments,
           }
         : undefined,
+    toolCalls: normalizeToolCalls(item.toolCalls, item.toolCall),
   };
+}
+
+/** Defensive parse of the persisted tool-call list: only well-formed entries
+ *  survive, and a legacy single `toolCall` message becomes a one-entry list. */
+function normalizeToolCalls(
+  rawCalls: unknown,
+  legacyCall: unknown,
+): ToolCallNotice[] | undefined {
+  const valid = (entry: unknown): ToolCallNotice | null =>
+    entry &&
+    typeof entry === "object" &&
+    typeof (entry as { name?: unknown }).name === "string" &&
+    typeof (entry as { arguments?: unknown }).arguments === "string"
+      ? {
+          name: (entry as { name: string }).name,
+          arguments: (entry as { arguments: string }).arguments,
+        }
+      : null;
+  const calls: ToolCallNotice[] = [];
+  if (Array.isArray(rawCalls)) {
+    for (const entry of rawCalls) {
+      const call = valid(entry);
+      if (call) calls.push(call);
+    }
+  }
+  if (calls.length === 0) {
+    const legacy = valid(legacyCall);
+    if (legacy) calls.push(legacy);
+  }
+  return calls.length > 0 ? calls : undefined;
 }
 
 export function loadChatMessages(): ChatMessage[] {
@@ -1121,6 +1186,9 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         reason: response.reason,
         usage_ms: response.usage_ms,
       });
+      // G-2 parity with the streaming path: surface any tool calls the model
+      // requested, as notices — never executed here.
+      surfaceToolCallNotices(assistantId, response.tool_calls ?? []);
       return response;
     } catch (error) {
       failAssistant(assistantId, error);
@@ -1391,10 +1459,26 @@ async function completeNonStreaming(
       reason: response.reason,
       usage_ms: response.usage_ms,
     });
+    // G-2 parity: a non-streaming reply may carry tool calls (same contract as
+    // the streaming path's `ai://stream-tool-call` events). Surface them the
+    // same honest way — as a notice with an approval card, never executed here.
+    surfaceToolCallNotices(assistantId, response.tool_calls ?? []);
     return response;
   } catch (error) {
     failAssistant(assistantId, error);
     return null;
+  }
+}
+
+/** Surface non-streaming tool calls the same honest way as the streaming
+ *  path: one notice + approval card per call, in order. Never executed here.
+ *  Every call is surfaced — none is dropped. */
+function surfaceToolCallNotices(
+  assistantId: string,
+  calls: { id: string; name: string; arguments: string }[],
+): void {
+  for (const call of calls) {
+    handleToolCall(assistantId, call);
   }
 }
 
@@ -1462,11 +1546,24 @@ function handleToolCall(
   }
   const full = `${summary}\n\nTool call: ${call.name}(${call.arguments})`;
   useChatStore.setState((state) => ({
-    messages: state.messages.map((message) =>
-      message.id === assistantId
-        ? { ...message, content: full, kind: "notice", toolCall: { name: call.name, arguments: call.arguments } }
-        : message,
-    ),
+    messages: state.messages.map((message) => {
+      if (message.id !== assistantId) return message;
+      const prior = message.toolCalls ?? (message.toolCall ? [message.toolCall] : []);
+      // A reply may carry SEVERAL tool calls. Every one is kept, in order, so
+      // the UI renders one approval card per proposal — extras are appended to
+      // the notice prose instead of overwriting the first proposal.
+      const toolCalls = [...prior, { name: call.name, arguments: call.arguments }];
+      return {
+        ...message,
+        content:
+          prior.length === 0
+            ? full
+            : `${message.content}\n\nAlso proposed: ${call.name}(${call.arguments})`,
+        kind: "notice",
+        toolCall: toolCalls[0],
+        toolCalls,
+      };
+    }),
   }));
   persistChatMessages(useChatStore.getState().messages);
 }

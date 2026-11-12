@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { provenanceFromExecution } from "../services/ipcGeometryService";
+import type { GeometryExecutionResult } from "./geometryTypes";
 import {
   approvedOperation,
   currentPlan,
@@ -41,7 +43,7 @@ describe("parseOperationPlan", () => {
     expect(plan.provenance.toLowerCase()).toContain("deterministic");
     expect(plan.request).toBe("create a 100x50x20 box");
     expect(plan.plan_id).toBe("plan-123");
-    expect(plan.approval_token.signature).toHaveLength(64);
+    expect(plan.approval_token?.signature).toHaveLength(64);
   });
 
   it("rejects a non-JSON payload", () => {
@@ -78,7 +80,7 @@ describe("parseOperationPlan", () => {
     expect(() => parseOperationPlan(raw)).toThrow("invalid plan response");
   });
 
-  it("rejects a plan without a native approval token", () => {
+  it("accepts a Stage-A plan with no approval token (planning never authorizes)", () => {
     const raw = JSON.stringify({
       plan_id: "plan-123",
       operation: { op: "create_box", dx_mm: 100, dy_mm: 50, dz_mm: 20 },
@@ -87,8 +89,18 @@ describe("parseOperationPlan", () => {
       request: "r",
       source_intent_hash: "a".repeat(64),
       geometry_params_hash: "b".repeat(64),
+      approval_token: null,
     });
-    expect(() => parseOperationPlan(raw)).toThrow("invalid plan response");
+    const plan = parseOperationPlan(raw);
+    expect(plan.approval_token).toBeNull();
+    // An unapproved plan must not be treated as executable by the service layer.
+    expect(() =>
+      provenanceFromExecution({
+        plan,
+        executionMs: 1,
+        shape: {} as GeometryExecutionResult["shape"],
+      }),
+    ).toThrow(/no native authorization/);
   });
 
   it("rejects a token whose signed claims are not bound to the plan", () => {
@@ -236,7 +248,7 @@ describe("parseOperationPlan — cylinder and translate (I-2.2)", () => {
       planJsonFor({ op: "create_cylinder", r_mm: 10, h_mm: 30 }),
     );
     expect(plan.operation).toEqual({ op: "create_cylinder", r_mm: 10, h_mm: 30 });
-    expect(plan.approval_token.plan_id).toBe("plan-cyl");
+    expect(plan.approval_token?.plan_id).toBe("plan-cyl");
   });
 
   it("parses a translate_active plan (signed components allowed)", () => {

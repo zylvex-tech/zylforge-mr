@@ -25,7 +25,7 @@ lightweight manufacturing. It is built on three layers:
 | Kernel tests | 461 / 0 failing |
 | Frontend tests | 562 / 0 failing |
 | Desktop (Tauri) tests | 50 / 0 failing |
-| IPC commands | 77 registered, 0 stubs |
+| IPC commands | 132 registered, 0 stubs |
 | AI tool-call schemas | 27 (26 active + 1 stubbed: DraftAngle) |
 | Modelling operations | 26 of 27 implemented (DraftAngle blocked on cadrum C++ extension) |
 
@@ -278,10 +278,11 @@ There is no plugin system, marketplace, or external integration framework.
 
 ### 7.2 MCP bridge
 
-`mcp/zylforge-mcp/` provides 31 tools (13 read, 18 propose-only) via stdio
+`mcp/zylforge-mcp/` provides 53 tools (13 read/executable, 40 propose-only) via stdio
 JSON-RPC. The `approval_required` envelope ensures all mutating operations go
-through the in-app approval gate. The bridge is currently a mock implementation
-for development; the production bridge is planned as a daemon.
+through the in-app approval gate. The bridge auto-probes the bundled local daemon
+(`crates/daemon`, `127.0.0.1:8787`, auto-started by the desktop app) and falls back
+to a clearly labelled mock only when the daemon is unreachable.
 
 ### 7.3 AI provider ecosystem
 

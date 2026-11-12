@@ -14,7 +14,25 @@ const PLAN = JSON.stringify({
   operation: { op: "extrude_profile" },
   summary: "Extrude a closed 4-point profile 10 mm along (0, 0, 10). Expected volume 60000 mm³",
   provenance: "Parameters resolved deterministically from the persisted feature document",
-  approval_token: { signature: "deadbeef" },
+  approval_token: null,
+});
+
+// What the NATIVE approval command returns for that same plan: identical plan,
+// plus the execution authorization bound to it (Stage B).
+const APPROVED = JSON.stringify({
+  plan_id: "plan-1",
+  request: "modelling operation authored in the workspace",
+  operation: { op: "extrude_profile" },
+  summary: "Extrude a closed 4-point profile 10 mm along (0, 0, 10). Expected volume 60000 mm³",
+  provenance: "Parameters resolved deterministically from the persisted feature document",
+  approval_token: {
+    plan_id: "plan-1",
+    source_intent_hash: "a".repeat(64),
+    geometry_params_hash: "b".repeat(64),
+    timestamp: 1000,
+    expiration: 1900,
+    signature: "deadbeef",
+  },
 });
 
 const BUILT = JSON.stringify({ volume_mm3: 60000, is_watertight: true });
@@ -39,7 +57,8 @@ describe("ModellingPanel — provenance capture (N3)", () => {
     const invoke = vi
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
-      .mockResolvedValueOnce(PLAN)
+      .mockResolvedValueOnce(PLAN) // plan
+      .mockResolvedValueOnce(APPROVED) // native approve (issues the token)
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
     render(
@@ -62,7 +81,8 @@ describe("ModellingPanel — provenance capture (N3)", () => {
     const invoke = vi
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
-      .mockResolvedValueOnce(PLAN)
+      .mockResolvedValueOnce(PLAN) // plan
+      .mockResolvedValueOnce(APPROVED) // native approve (issues the token)
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
     render(
@@ -119,7 +139,8 @@ describe("ModellingPanel — provenance capture (N3)", () => {
     const invoke = vi
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
-      .mockResolvedValueOnce(PLAN)
+      .mockResolvedValueOnce(PLAN) // plan
+      .mockResolvedValueOnce(APPROVED) // native approve (issues the token)
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
     render(
@@ -146,7 +167,8 @@ describe("ModellingPanel — provenance capture (N3)", () => {
     const invoke = vi
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
-      .mockResolvedValueOnce(PLAN)
+      .mockResolvedValueOnce(PLAN) // plan
+      .mockResolvedValueOnce(APPROVED) // native approve (issues the token)
       .mockResolvedValueOnce(BUILT)
       .mockRejectedValueOnce(new Error("AUTHOR_REQUEST_INVALID"));
     render(
@@ -169,7 +191,8 @@ describe("ModellingPanel — provenance capture (N3)", () => {
     const invoke = vi
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
-      .mockResolvedValueOnce(PLAN)
+      .mockResolvedValueOnce(PLAN) // plan
+      .mockResolvedValueOnce(APPROVED) // native approve (issues the token)
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValueOnce(AUTHORING);
     render(
@@ -223,7 +246,8 @@ describe("ModellingPanel — approval gate", () => {
     const invoke = vi
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
-      .mockResolvedValueOnce(PLAN)
+      .mockResolvedValueOnce(PLAN) // plan
+      .mockResolvedValueOnce(APPROVED) // native approve (issues the token)
       .mockResolvedValueOnce(BUILT)
       .mockResolvedValue(AUTHORING);
     render(
@@ -237,19 +261,30 @@ describe("ModellingPanel — approval gate", () => {
     fireEvent.click(screen.getByTestId("approve"));
 
     await waitFor(() => expect(screen.getByTestId("built")).toBeTruthy());
+    // The human decision went through the NATIVE approval route first…
+    const approvals = invoke.mock.calls.filter(([cmd]) => cmd === "approve_operation_plan");
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0][1]).toEqual({ planId: "plan-1" });
     const executions = invoke.mock.calls.filter(([cmd]) => cmd === "execute_geometry_operation");
     expect(executions).toHaveLength(1);
     const [cmd, args] = executions[0];
     expect(cmd).toBe("execute_geometry_operation");
     const approved = (args as { approved: Record<string, unknown> }).approved;
     expect(approved.plan_id).toBe("plan-1");
-    expect(approved.approval_token).toEqual({ signature: "deadbeef" });
+    expect(approved.approval_token).toEqual({
+      plan_id: "plan-1",
+      source_intent_hash: "a".repeat(64),
+      geometry_params_hash: "b".repeat(64),
+      timestamp: 1000,
+      expiration: 1900,
+      signature: "deadbeef",
+    });
     expect(screen.getByTestId("built").textContent).toContain("60000");
   });
 
-  it("refuses a plan whose token is missing, rather than offering it for approval", async () => {
-    const tokenless = JSON.stringify({ plan_id: "p", summary: "something", provenance: "" });
-    const invoke = vi.fn().mockResolvedValue(tokenless);
+  it("refuses a plan the kernel did not resolve, rather than offering it for approval", async () => {
+    const incomplete = JSON.stringify({ plan_id: "p", summary: "something", provenance: "" });
+    const invoke = vi.fn().mockResolvedValue(incomplete);
     render(
       <SketchProvider>
         <ModellingPanel invoke={invoke} />
@@ -257,9 +292,35 @@ describe("ModellingPanel — approval gate", () => {
     );
     fireEvent.click(screen.getByTestId("plan"));
     await waitFor(() =>
-      expect(screen.getByTestId("failure").textContent).toContain("no approval token"),
+      expect(screen.getByTestId("failure").textContent).toContain("no operation to approve"),
     );
     expect(screen.queryByTestId("approve")).toBeNull();
+  });
+
+  // STAGE A: planning must NOT authorize. A proposal with `approval_token: null`
+  // is exactly what the native planner returns, and it is what the user reviews.
+  it("offers a Stage-A plan that carries no approval token (planning never authorizes)", async () => {
+    const stageA = JSON.stringify({
+      plan_id: "plan-stage-a",
+      request: "modelling operation authored in the workspace",
+      operation: { op: "extrude_profile" },
+      summary: "Extrude a closed 4-point profile 10 mm along (0, 0, 10). Expected volume 60000 mm³",
+      provenance: "Parameters resolved deterministically from the persisted feature document",
+      source_intent_hash: "a".repeat(64),
+      geometry_params_hash: "b".repeat(64),
+      approval_token: null,
+    });
+    const invoke = vi.fn().mockResolvedValueOnce('["Extrude"]').mockResolvedValueOnce(stageA);
+    render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>
+    );
+    fireEvent.click(screen.getByTestId("plan"));
+    await waitFor(() => expect(screen.getByTestId("approve")).toBeTruthy());
+    // The proposal is shown — and NOTHING has executed or been approved yet.
+    expect(invoke).not.toHaveBeenCalledWith("execute_geometry_operation", expect.anything());
+    expect(invoke).not.toHaveBeenCalledWith("approve_operation_plan", expect.anything());
   });
 
   it("surfaces the kernel's refusal verbatim instead of a generic message", async () => {
@@ -282,7 +343,8 @@ describe("ModellingPanel — approval gate", () => {
     const invoke = vi
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
-      .mockResolvedValueOnce(PLAN)
+      .mockResolvedValueOnce(PLAN) // plan
+      .mockResolvedValueOnce(APPROVED) // native approve (issues the token)
       .mockResolvedValueOnce(leaky)
       .mockResolvedValue(AUTHORING);
     render(
@@ -344,7 +406,7 @@ describe("ModellingPanel — local validation blocks a doomed round trip", () =>
           request: "split",
           operation: { op: "split_body" },
           summary: "Split body f-plate with the plane through (0, 0, 10).",
-          approval_token: { signature: "cafe" },
+          approval_token: null,
         }),
       );
     render(
@@ -409,9 +471,9 @@ describe("ModellingPanel — local validation blocks a doomed round trip", () =>
     const invoke = vi
       .fn()
       .mockResolvedValueOnce('["Extrude","Boolean","Fillet","Chamfer"]')
-      .mockResolvedValueOnce(PLAN)
-      .mockResolvedValueOnce("42") // undo_snapshot
-      .mockResolvedValueOnce(BUILT)
+      .mockResolvedValueOnce(PLAN) // plan
+      .mockResolvedValueOnce(APPROVED) // native approve (issues the token)
+      .mockResolvedValueOnce(BUILT) // execute
       .mockResolvedValue(AUTHORING);
     render(
       <SketchProvider>
@@ -612,6 +674,7 @@ describe("ModellingPanel — defect fixes (D-06, D-07)", () => {
       .fn()
       .mockResolvedValueOnce('["Extrude","Fillet"]') // mount: restricted list
       .mockResolvedValueOnce(PLAN) // plan
+      .mockResolvedValueOnce(APPROVED) // native approve (issues the token)
       .mockResolvedValueOnce(BUILT) // execute
       .mockResolvedValueOnce(AUTHORING) // author
       .mockResolvedValueOnce(FULL_OPS); // post-build: full 26-name list
@@ -674,6 +737,7 @@ describe("ModellingPanel — defect fixes (D-06, D-07)", () => {
       .fn()
       .mockResolvedValueOnce(FULL_OPS) // mount: capability fetch
       .mockResolvedValueOnce(PLAN) // plan
+      .mockResolvedValueOnce(APPROVED) // native approve (issues the token)
       .mockResolvedValueOnce(BUILT) // execute
       .mockResolvedValueOnce(AUTHORING) // author
       .mockResolvedValueOnce('["Extrude"]'); // post-build capability refetch

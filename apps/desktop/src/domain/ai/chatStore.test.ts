@@ -332,6 +332,82 @@ describe("chatStore send flows", () => {
     expect(useChatStore.getState().lastSendError).toContain("not found");
   });
 
+  // G-2 parity (2026-11-11): a non-streaming reply may carry tool calls; they
+  // must surface as a notice with an approval card — never executed silently.
+  it("sendMessage surfaces tool_calls from a non-streaming reply as an approval notice", async () => {
+    state.invokeMock.mockResolvedValueOnce({
+      reply: "",
+      provider_id: "openai",
+      model: "gpt-4o-mini",
+      derived_from_model: true,
+      is_template: false,
+      reason: "ok",
+      usage_ms: 42,
+      tool_calls: [
+        {
+          id: "call-1",
+          name: "create_primitive_box",
+          arguments: '{"dx_mm":200,"dy_mm":120,"dz_mm":10}',
+        },
+      ],
+    });
+
+    const response = await useChatStore.getState().sendMessage("make a plate");
+    expect(response?.tool_calls).toHaveLength(1);
+    const messages = useChatStore.getState().messages;
+    const assistant = messages[1];
+    expect(assistant.kind).toBe("notice");
+    expect(assistant.content).toContain("Nothing was built yet");
+    expect(assistant.content).toContain("200 × 120 × 10");
+    expect(assistant.toolCall?.name).toBe("create_primitive_box");
+  });
+
+  it("sendMessage lists additional non-streaming tool calls and keeps the first card", async () => {
+    state.invokeMock.mockResolvedValueOnce({
+      reply: "",
+      provider_id: "openai",
+      model: null,
+      derived_from_model: true,
+      is_template: false,
+      reason: "ok",
+      usage_ms: 7,
+      tool_calls: [
+        { id: "call-1", name: "create_primitive_box", arguments: '{"dx_mm":1,"dy_mm":2,"dz_mm":3}' },
+        { id: "call-2", name: "create_primitive_cylinder", arguments: '{"r_mm":5,"h_mm":10}' },
+      ],
+    });
+
+    await useChatStore.getState().sendMessage("two proposals");
+    const assistant = useChatStore.getState().messages[1];
+    expect(assistant.kind).toBe("notice");
+    expect(assistant.toolCall?.name).toBe("create_primitive_box");
+    // Every proposal survives: the full list drives one approval card each.
+    expect(assistant.toolCalls?.map((call) => call.name)).toEqual([
+      "create_primitive_box",
+      "create_primitive_cylinder",
+    ]);
+    expect(assistant.content).toContain("Also proposed: create_primitive_cylinder");
+  });
+
+  it("sendMessage keeps a plain reply when tool_calls is absent or malformed", async () => {
+    state.invokeMock.mockResolvedValueOnce({
+      reply: "plain text reply",
+      provider_id: "openai",
+      model: null,
+      derived_from_model: true,
+      is_template: false,
+      reason: "ok",
+      usage_ms: 3,
+      tool_calls: [{ nope: true }, null, "junk"],
+    });
+
+    await useChatStore.getState().sendMessage("hello");
+    const assistant = useChatStore.getState().messages[1];
+    expect(assistant.kind).toBeUndefined();
+    expect(assistant.content).toBe("plain text reply");
+    expect(assistant.toolCall).toBeUndefined();
+  });
+
   it("sendMessage in preview mode appends an honest notice and never invokes", async () => {
     state.tauriMock.mockReturnValue(false);
     await useChatStore.getState().sendMessage("hello");

@@ -34,7 +34,10 @@ export type ApprovalToken = {
 };
 
 /// A planned operation plus the provenance the approval UI displays, matching
-/// the Rust `OperationPlan` DTO returned by `plan_geometry_operation`.
+/// the Rust `OperationPlan` DTO. `approval_token` is null for a freshly planned
+/// proposal (Stage A): the kernel has resolved and validated it, but no human
+/// approval exists yet. Only `approve_operation_plan` (Stage B) returns a plan
+/// carrying an execution token.
 export type OperationPlan = {
   plan_id: string;
   operation: PlannedOperation;
@@ -43,7 +46,7 @@ export type OperationPlan = {
   request: string;
   source_intent_hash: string;
   geometry_params_hash: string;
-  approval_token: ApprovalToken;
+  approval_token: ApprovalToken | null;
 };
 
 function isFinitePositive(value: unknown): value is number {
@@ -94,7 +97,9 @@ export function parseOperationPlan(raw: string): OperationPlan {
     if (!value || typeof value !== "object") throw new Error();
     const item = value as Partial<OperationPlan> & { operation?: unknown };
     const operation = validateOperation(item.operation);
-    const token = item.approval_token as Partial<ApprovalToken> | undefined;
+    // Stage A plans carry no token (`null`/absent). If a token IS present it
+    // must be fully bound to the plan — a mismatched token is never accepted.
+    const token = item.approval_token as Partial<ApprovalToken> | null | undefined;
     if (
       typeof item.summary !== "string" ||
       typeof item.provenance !== "string" ||
@@ -104,23 +109,28 @@ export function parseOperationPlan(raw: string): OperationPlan {
       typeof item.source_intent_hash !== "string" ||
       !/^[0-9a-f]{64}$/.test(item.source_intent_hash) ||
       typeof item.geometry_params_hash !== "string" ||
-      !/^[0-9a-f]{64}$/.test(item.geometry_params_hash) ||
-      !token ||
-      typeof token.plan_id !== "string" ||
-      token.plan_id !== item.plan_id ||
-      typeof token.source_intent_hash !== "string" ||
-      token.source_intent_hash !== item.source_intent_hash ||
-      typeof token.geometry_params_hash !== "string" ||
-      token.geometry_params_hash !== item.geometry_params_hash ||
-      typeof token.timestamp !== "number" ||
-      !Number.isSafeInteger(token.timestamp) ||
-      typeof token.expiration !== "number" ||
-      !Number.isSafeInteger(token.expiration) ||
-      token.expiration <= token.timestamp ||
-      typeof token.signature !== "string" ||
-      !/^[0-9a-f]{64}$/.test(token.signature)
+      !/^[0-9a-f]{64}$/.test(item.geometry_params_hash)
     ) {
       throw new Error();
+    }
+    if (token !== null && token !== undefined) {
+      if (
+        typeof token.plan_id !== "string" ||
+        token.plan_id !== item.plan_id ||
+        typeof token.source_intent_hash !== "string" ||
+        token.source_intent_hash !== item.source_intent_hash ||
+        typeof token.geometry_params_hash !== "string" ||
+        token.geometry_params_hash !== item.geometry_params_hash ||
+        typeof token.timestamp !== "number" ||
+        !Number.isSafeInteger(token.timestamp) ||
+        typeof token.expiration !== "number" ||
+        !Number.isSafeInteger(token.expiration) ||
+        token.expiration <= token.timestamp ||
+        typeof token.signature !== "string" ||
+        !/^[0-9a-f]{64}$/.test(token.signature)
+      ) {
+        throw new Error();
+      }
     }
     return {
       plan_id: item.plan_id,
@@ -130,14 +140,16 @@ export function parseOperationPlan(raw: string): OperationPlan {
       request: item.request,
       source_intent_hash: item.source_intent_hash,
       geometry_params_hash: item.geometry_params_hash,
-      approval_token: {
-        plan_id: token.plan_id,
-        source_intent_hash: token.source_intent_hash,
-        geometry_params_hash: token.geometry_params_hash,
-        timestamp: token.timestamp,
-        expiration: token.expiration,
-        signature: token.signature,
-      },
+      approval_token: token
+        ? {
+            plan_id: token.plan_id as string,
+            source_intent_hash: token.source_intent_hash as string,
+            geometry_params_hash: token.geometry_params_hash as string,
+            timestamp: token.timestamp as number,
+            expiration: token.expiration as number,
+            signature: token.signature as string,
+          }
+        : null,
     };
   } catch {
     throw new Error("invalid plan response");
@@ -178,6 +190,7 @@ export type OperationAction =
   | { type: "planSucceeded"; plan: OperationPlan }
   | { type: "planFailed"; error: string }
   | { type: "approved" }
+  | { type: "authorized"; plan: OperationPlan }
   | { type: "buildSucceeded" }
   | { type: "buildFailed"; error: string }
   | { type: "reset" };
@@ -207,6 +220,11 @@ export function operationReducer(state: OperationState, action: OperationAction)
       // THE approval gate: only a plan the user has been shown can be built.
       if (state.status !== "planned") return state;
       return { status: "building", plan: state.plan };
+    case "authorized":
+      // Native approval has confirmed and signed the exact plan; replace the
+      // proposal with the authorized plan so execution and export use the token.
+      if (state.status !== "building") return state;
+      return { status: "building", plan: action.plan };
     case "buildSucceeded":
       if (state.status !== "building") return state;
       return { status: "built", plan: state.plan };

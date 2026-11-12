@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { invoke } from "@tauri-apps/api/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-router-dom", () => ({ useLocation: () => ({ pathname: "/app/engineering/workbench" }) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.reject(new Error("preview"))) }));
@@ -139,9 +140,37 @@ describe("AIContextSidebar — P1-2 real context rows", () => {
 // the AI Engineer route uses), otherwise the promise has no control to click
 // and users improvise approvals by typing "approved" into chat.
 describe("AIContextSidebar — D-19 tool-call approval surface", () => {
-  afterEach(cleanup);
+  // The approval card plans through the native IPC door, which refuses to run
+  // outside the Tauri runtime — pretend we ARE the desktop app for these tests.
+  const tauriWindow = window as unknown as { __TAURI_INTERNALS__?: unknown };
+  beforeEach(() => {
+    tauriWindow.__TAURI_INTERNALS__ = {};
+  });
+  afterEach(() => {
+    delete tauriWindow.__TAURI_INTERNALS__;
+    cleanup();
+  });
 
-  it("renders the approval card with a build control under a tool-call proposal", () => {
+  it("renders the approval card with a build control under a tool-call proposal", async () => {
+    // The card plans natively on mount (Stage A: no token) — return a real,
+    // unapproved plan so the review controls are live.
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      cmd === "plan_geometry_operation"
+        ? Promise.resolve(
+            JSON.stringify({
+              plan_id: "plan-cyl-1",
+              operation: { op: "create_cylinder", r_mm: 20, h_mm: 30 },
+              summary: "Create a cylinder, radius 20 mm, height 30 mm, on the Z axis.",
+              provenance:
+                "Dimensions parsed deterministically from the request text by the kernel planner.",
+              request: "create a cylinder with radius 20 mm and height 30 mm",
+              source_intent_hash: "a".repeat(64),
+              geometry_params_hash: "b".repeat(64),
+              approval_token: null,
+            }),
+          )
+        : Promise.reject(new Error("preview")),
+    );
     vi.mocked(useChatStore).mockReturnValueOnce({
       messages: [
         { id: "u1", role: "user", content: "build a cylinder for the crank", timestamp: 1 },
@@ -168,10 +197,26 @@ describe("AIContextSidebar — D-19 tool-call approval surface", () => {
 
     // The proposal promise is on screen…
     expect(screen.getByText(/approve it below/)).toBeTruthy();
-    // …and so is the control that fulfils it.
+    // …and so is the control that fulfils it: an APPROVE (not an auto-build)
+    // plus an explicit Reject, both enabled only once the native plan exists.
     expect(screen.getByText("Tool call: create_primitive_cylinder")).toBeTruthy();
     expect(screen.getByText(/create a cylinder with radius 20 mm and height 30 mm/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Build in 3D viewport" })).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Approve & build" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    expect(screen.getByRole("button", { name: "Reject" })).toHaveProperty("disabled", false);
+    // Planning alone must never execute anything.
+    expect(vi.mocked(invoke)).not.toHaveBeenCalledWith(
+      "execute_geometry_operation",
+      expect.anything(),
+    );
+    expect(vi.mocked(invoke)).not.toHaveBeenCalledWith(
+      "approve_operation_plan",
+      expect.anything(),
+    );
   });
 
   it("shows no approval control for a plain assistant message without a tool call", () => {
@@ -194,6 +239,7 @@ describe("AIContextSidebar — D-19 tool-call approval surface", () => {
     } as unknown as ReturnType<typeof useChatStore>);
 
     render(<AIContextSidebar collapsed={false} onToggle={() => undefined} />);
-    expect(screen.queryByRole("button", { name: "Build in 3D viewport" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve & build" })).toBeNull();
+    expect(screen.queryByTestId("approve")).toBeNull();
   });
 });

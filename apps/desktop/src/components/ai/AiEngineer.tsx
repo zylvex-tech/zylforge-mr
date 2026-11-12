@@ -715,9 +715,13 @@ export default function AiEngineer() {
                     <GateCard result={gate.lastGateResult} goal={gate.lastGateGoal ?? ""} />
                   )}
 
-                  {!isUser && !isSystem && msg.toolCall && (
-                    <ToolCallCard toolCall={msg.toolCall} />
-                  )}
+                  {!isUser && !isSystem &&
+                    (msg.toolCalls ?? (msg.toolCall ? [msg.toolCall] : [])).map((call, callIndex) => (
+                      <ToolCallCard
+                        key={`${msg.id}-tool-${callIndex}-${call.name}`}
+                        toolCall={call}
+                      />
+                    ))}
                 </div>
               );
             })}
