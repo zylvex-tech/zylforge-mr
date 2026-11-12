@@ -113,9 +113,11 @@ Contract rules:
   that genuinely require live geometry (loaded-solid measurements, FEA stresses,
   toolpaths, signature verification) are shaped and flagged (`note` / `mock_unverified`)
   so they can never be mistaken for kernel output.
-- **`HttpDaemonKernelBridge` (roadmap).** A real `fetch`-based client against the
-  contract of a future ZylForge **local daemon** that fronts the Tauri IPC surface. The
-  daemon is not built yet; the client is. Endpoints (draft): `POST /v1/model/plan`,
+- **`HttpDaemonKernelBridge` (shipped).** A real `fetch`-based client against the
+  ZylForge **local daemon** (`crates/daemon`, axum) that fronts the kernel. The daemon
+  binds `127.0.0.1:8787`, is bundled as a Tauri sidecar and auto-started by the desktop
+  app, and the bridge prefers it whenever it responds (mock is the labelled fallback).
+  Endpoints: `POST /v1/model/plan`,
   `GET /v1/model/operations`, `GET /v1/model/document`, `GET /v1/fea/supported`,
   `POST /v1/fea/mesh`, `POST /v1/fea/analysis`, `GET /v1/cam/feeds-speeds`,
   `POST /v1/cam/toolpath`, `GET /v1/materials`, `GET|POST /v1/measure/*`,
@@ -150,13 +152,19 @@ tool) can confirm the proposal in-app is byte-identical to what the AI proposed.
 
 ## 6. Full tool catalog
 
-31 tools. **R** = read-only (returns results). **P** = propose-only (returns
+53 tools. **R** = read-only (returns results). **P** = propose-only (returns
 `approval_required`).
 
 ### Modelling (`zylforge_model_*`)
-`create_box` (P), `create_cylinder` (P), `translate` (P), `extrude_profile` (P),
-`boolean` (P), `fillet` (P), `chamfer` (P), `loft` (P), `sweep` (P), `revolve` (P),
-`hole` (P), `shell` (P), `rect_pattern` (P), `circ_pattern` (P), `mirror` (P),
+`create_box` (P), `create_cylinder` (P), `create_sphere` (P), `create_cone` (P),
+`create_torus` (P), `create_wedge` (P), `translate` (P), `rotate_active` (P),
+`scale_active` (P), `offset_active` (P), `sew_active` (P), `clean_active` (P),
+`draft_angle` (P), `extrude_profile` (P), `cut_extrude` (P), `boolean` (P),
+`fillet` (P), `chamfer` (P), `loft` (P), `sweep` (P), `sweep_spline` (P),
+`offset_face` (P), `bspline_solid` (P), `revolve` (P), `revolve_cut` (P),
+`sweep_cut` (P), `loft_cut` (P), `rib_active` (P), `web_active` (P),
+`helical_thread` (P), `hole` (P), `shell` (P), `rect_pattern` (P),
+`circ_pattern` (P), `mirror` (P), `path_pattern` (P), `split_body` (P),
 `work_plane` (P), `work_axis` (P), `list_operations` (R), `get_document` (R).
 
 ### FEA (`zylforge_fea_*`)
@@ -194,20 +202,15 @@ vault key + human sign-off).
   enums, discriminated unions). Nothing is interpolated into SQL or shell strings.
 - **Token confinement.** Approval tokens are never returned to the AI client. The HTTP
   bridge reads only whitelisted proposal fields from the daemon.
-- **Air-gap compatibility.** stdio transport, no outbound network in the default mock
-  bridge, and offline-verifiable Ed25519 release certificates make the server suitable
-  for air-gapped or classified engineering environments. The optional HTTP daemon is a
-  loopback (`127.0.0.1`) service, not an internet dependency.
+- **Air-gap compatibility.** stdio transport, a loopback-only (`127.0.0.1`) daemon, no
+  outbound network in the labelled mock fallback, and offline-verifiable Ed25519 release
+  certificates make the server suitable for air-gapped or classified engineering
+  environments. The daemon is never an internet dependency.
 
 ## 8. Roadmap
 
-1. **ZylForge local daemon.** A loopback service that fronts the Tauri IPC / kernel and
-   implements the endpoints in §4.1, so `HttpDaemonKernelBridge` returns live kernel
-   results while preserving the propose-only invariant (the daemon exposes plan/read
-   endpoints but keeps approval + execute in-app).
-2. **Provenance known-answer test.** A cross-language KAT asserting the TS
-   `provenance_hash` equals the Rust `geometry_params_hash` for a fixed corpus of
-   operations, locking the encodings together in CI.
-3. **Resources & prompts.** Expose the material library and available operations as MCP
+1. **Resources & prompts.** Expose the material library and available operations as MCP
    resources; add prompt templates for common engineering workflows.
-4. **Streamable HTTP transport.** For multi-tenant or remote deployments, behind auth.
+2. **Streamable HTTP transport.** For multi-tenant or remote deployments, behind auth.
+3. **Broader KAT coverage.** Extend the cross-language provenance known-answer vectors to
+   every new operation as the catalogue grows (the existing KAT pins the current set).

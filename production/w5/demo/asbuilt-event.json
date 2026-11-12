@@ -1,0 +1,16 @@
+{
+  "event_version": 1,
+  "event_id": "asbuilt-1793802661-22a491b9",
+  "passport_id": "88736d66-5e12-470e-9e02-4f521ca28af0",
+  "artifact_sha256": "",
+  "as_built_sha256": "22a491b9b602adc2dc772961f1777872f72fe6c0371beae09015c2cdba9eb7b1",
+  "machine_id": "CNC-Mill-01",
+  "operator": "Operator-A",
+  "actual_volume_mm3": 124980.0,
+  "claimed_volume_mm3": 125678.76,
+  "deviation_pct": 0.55598893560057,
+  "verdict": "within_tolerance",
+  "attested_at": "2026-01-01T00:00:1793802661Z",
+  "gateway_public_key_hex": "40a0fe9af4c02b38b38666a57f131567342c85f5b4b1c5f5d58f8c876869e4f4",
+  "signature": "5ab56ccf3aa551dae6c8030beb4debb9569719895d4c9f6cfbabd3118a77c681cf3212c3f7f138e44db4fccc8e5ffe6e9351df7fd186f47f88f6b1e54353b608"
+}

@@ -119,7 +119,7 @@ Mobile: Learner completes project
 ```
 
 This future flow requires:
-- The operation sequence JSON schema (defined in the MCP server, 31 tools)
+- The operation sequence JSON schema (defined in the MCP server, 53 tools)
 - The approval_required envelope with provenance hash
 - A network bridge between mobile and OS (local WiFi, cloud relay, or direct USB)
 

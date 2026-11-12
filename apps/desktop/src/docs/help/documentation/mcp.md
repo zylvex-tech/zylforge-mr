@@ -45,7 +45,7 @@ Build and run the Node package directly:
 cd mcp/zylforge-mcp
 npm install
 npm run build
-node dist/index.js        # stdio transport, mock bridge (default)
+node dist/index.js        # stdio transport, auto bridge (daemon if running)
 ```
 
 Client registration (see [MCP Interfaces](/help/api/mcp-interfaces) for the full
@@ -65,17 +65,28 @@ catalog):
 
 ### Exposed Tools
 
-**31 tools**, all prefixed `zylforge_`:
+**53 tools**, all prefixed `zylforge_`:
 
 - **Propose** (mutating; return `approval_required`, human approves in-app):
   `zylforge_model_create_box`, `zylforge_model_create_cylinder`,
-  `zylforge_model_translate`, `zylforge_model_extrude_profile`,
-  `zylforge_model_boolean`, `zylforge_model_fillet`, `zylforge_model_chamfer`,
-  `zylforge_model_loft`, `zylforge_model_sweep`, `zylforge_model_revolve`,
-  `zylforge_model_hole`, `zylforge_model_shell`, `zylforge_model_rect_pattern`,
-  `zylforge_model_circ_pattern`, `zylforge_model_mirror`,
-  `zylforge_model_work_plane`, `zylforge_model_work_axis`,
-  `zylforge_release_issue_certificate`.
+  `zylforge_model_create_sphere`, `zylforge_model_create_cone`,
+  `zylforge_model_create_torus`, `zylforge_model_create_wedge`,
+  `zylforge_model_translate`, `zylforge_model_rotate_active`,
+  `zylforge_model_scale_active`, `zylforge_model_offset_active`,
+  `zylforge_model_sew_active`, `zylforge_model_clean_active`,
+  `zylforge_model_draft_angle`, `zylforge_model_extrude_profile`,
+  `zylforge_model_cut_extrude`, `zylforge_model_boolean`,
+  `zylforge_model_fillet`, `zylforge_model_chamfer`, `zylforge_model_loft`,
+  `zylforge_model_sweep`, `zylforge_model_sweep_spline`,
+  `zylforge_model_offset_face`, `zylforge_model_bspline_solid`,
+  `zylforge_model_revolve`, `zylforge_model_revolve_cut`,
+  `zylforge_model_sweep_cut`, `zylforge_model_loft_cut`,
+  `zylforge_model_rib_active`, `zylforge_model_web_active`,
+  `zylforge_model_helical_thread`, `zylforge_model_hole`, `zylforge_model_shell`,
+  `zylforge_model_rect_pattern`, `zylforge_model_circ_pattern`,
+  `zylforge_model_mirror`, `zylforge_model_path_pattern`,
+  `zylforge_model_split_body`, `zylforge_model_work_plane`,
+  `zylforge_model_work_axis`, `zylforge_release_issue_certificate`.
 - **Read** (safe; return results directly): `zylforge_model_list_operations`,
   `zylforge_model_get_document`, `zylforge_fea_supported_check`,
   `zylforge_fea_mesh_generate`, `zylforge_fea_run_analysis`,
@@ -100,7 +111,7 @@ Plugins register with ZylForge through:
 - Mutating tool calls never execute directly — they propose, and a human approves
   in the desktop app (`approval_required` envelopes).
 - The server is a plain child process of the MCP client; it holds no ZylForge
-  credentials (the default mock bridge needs no network at all).
+  credentials (the labelled mock fallback needs no network at all).
 - Release signing is impossible from MCP: the server never holds the private key.
 
 ## Related Articles

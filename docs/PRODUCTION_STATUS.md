@@ -30,15 +30,16 @@ The capability-by-capability production matrix is maintained in
   composite grades). Every entry carries ASTM/ISO/SAE/MIL designations and passes
   physical sanity-range checks.
 - **Universal MCP** — a real Model Context Protocol server at
-  `mcp/zylforge-mcp/` (31 tools: 13 read-only, 18 propose-only) exposing modelling,
+  `mcp/zylforge-mcp/` (53 tools: 40 propose-only — 39 modelling plus release
+  issuance — and 13 read/executable) exposing modelling,
   FEA, CAM, materials, measurement, and release. Preserves the governance
   invariant structurally: MCP clients can only PROPOSE — mutating tools return an
   `approval_required` envelope with a provenance hash; execution and Ed25519
   signing stay in-app behind human approval. Provenance hashing is a byte-exact
   port of the kernel's `canonical_bytes`. Typechecks, builds, and passes a live
   MCP handshake + selftest. Spec: [`docs/mcp/UNIVERSAL_MCP.md`](mcp/UNIVERSAL_MCP.md).
-  Roadmap: a local ZylForge daemon bridge (today it ships a mock bridge for
-  deterministic values).
+  Live results come from the bundled local daemon (`127.0.0.1:8787`, auto-started
+  by the desktop app); the mock bridge is only a labelled fallback.
 - **Nigeria university deck** — `build-university-deck.js` generates
   `ZylForge_Nigeria_University_Deck.pptx` (18 slides, brand-correct, targeting
   FUTs / flagship federals / NUC-TETFund / private engineering schools). Built

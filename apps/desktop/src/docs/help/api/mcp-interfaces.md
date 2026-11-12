@@ -36,7 +36,7 @@ The client spawns the server as a subprocess; communication is over stdin/stdout
 This is the only transport the ZylForge MCP server implements.
 
 ```bash
-node dist/index.js            # stdio, mock bridge (default)
+node dist/index.js            # stdio, auto bridge (daemon if running)
 zylforge-mcp --help           # CLI entry (after npm install)
 zylforge-mcp --selftest       # offline smoke test
 ```
@@ -73,26 +73,48 @@ always return `approval_required` envelopes.
 
 ## ZylForge's Exposed Tools
 
-**31 tools.** **Read** = safe, returns results directly. **Propose** = mutating,
+**53 tools.** **Read** = safe, returns results directly. **Propose** = mutating,
 returns `approval_required` (human approves in-app).
 
 | Tool | Mode |
 |------|------|
 | `zylforge_model_create_box` | Propose |
 | `zylforge_model_create_cylinder` | Propose |
+| `zylforge_model_create_sphere` | Propose |
+| `zylforge_model_create_cone` | Propose |
+| `zylforge_model_create_torus` | Propose |
+| `zylforge_model_create_wedge` | Propose |
 | `zylforge_model_translate` | Propose |
+| `zylforge_model_rotate_active` | Propose |
+| `zylforge_model_scale_active` | Propose |
+| `zylforge_model_offset_active` | Propose |
+| `zylforge_model_sew_active` | Propose |
+| `zylforge_model_clean_active` | Propose |
+| `zylforge_model_draft_angle` | Propose |
 | `zylforge_model_extrude_profile` | Propose |
+| `zylforge_model_cut_extrude` | Propose |
 | `zylforge_model_boolean` | Propose |
 | `zylforge_model_fillet` | Propose |
 | `zylforge_model_chamfer` | Propose |
 | `zylforge_model_loft` | Propose |
 | `zylforge_model_sweep` | Propose |
+| `zylforge_model_sweep_spline` | Propose |
+| `zylforge_model_offset_face` | Propose |
+| `zylforge_model_bspline_solid` | Propose |
 | `zylforge_model_revolve` | Propose |
+| `zylforge_model_revolve_cut` | Propose |
+| `zylforge_model_sweep_cut` | Propose |
+| `zylforge_model_loft_cut` | Propose |
+| `zylforge_model_rib_active` | Propose |
+| `zylforge_model_web_active` | Propose |
+| `zylforge_model_helical_thread` | Propose |
 | `zylforge_model_hole` | Propose |
 | `zylforge_model_shell` | Propose |
 | `zylforge_model_rect_pattern` | Propose |
 | `zylforge_model_circ_pattern` | Propose |
 | `zylforge_model_mirror` | Propose |
+| `zylforge_model_path_pattern` | Propose |
+| `zylforge_model_split_body` | Propose |
 | `zylforge_model_work_plane` | Propose |
 | `zylforge_model_work_axis` | Propose |
 | `zylforge_model_list_operations` | Read |

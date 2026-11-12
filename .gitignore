@@ -141,3 +141,6 @@ production/ZF-MEDIA-001/03-recordings/
 production/ZF-MEDIA-001/04-film/
 production/ZF-MEDIA-001/tools/fonts/
 production/ZF-MEDIA-001/tools/__pycache__/
+
+# Gateway private keys are evidence artifacts only — never tracked (Prompt A H4)
+**/gateway-key.hex

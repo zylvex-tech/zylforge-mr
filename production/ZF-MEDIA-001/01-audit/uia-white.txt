@@ -1,0 +1,1304 @@
+﻿[ControlType.Pane] name='' id='' rect=0,29,1920,991
+[ControlType.Pane] name='ZylForge Engineering OS' id='' rect=0,29,1920,991
+[ControlType.Pane] name='' id='' rect=0,29,1920,991
+[ControlType.Pane] name='ZylForge Engineering OS - Web content' id='' rect=0,29,1920,992
+[ControlType.Pane] name='' id='' rect=0,29,1920,992
+[ControlType.Pane] name='' id='' rect=offscreen
+[ControlType.Pane] name='' id='' rect=0,29,1920,992
+[ControlType.Pane] name='' id='' rect=0,29,1920,992
+[ControlType.Document] name='ZylForge Engineering OS' id='RootWebArea' rect=0,29,1920,992
+[ControlType.Group] name='' id='root' rect=0,29,1920,992
+[ControlType.Group] name='' id='' rect=0,29,1920,79
+[ControlType.Hyperlink] name='ZylForge engineering home' id='' rect=12,29,148,42
+[ControlType.Button] name='Local demo workspace — open workspace switcher' id='' rect=171,33,150,33
+[ControlType.Group] name='Primary' id='' rect=332,29,1034,42
+[ControlType.List] name='' id='' rect=332,29,1034,42
+[ControlType.ListItem] name='Workspace' id='' rect=332,29,101,42
+[ControlType.Hyperlink] name='Workspace' id='' rect=332,29,101,42
+[ControlType.ListItem] name='Projects' id='' rect=432,29,81,42
+[ControlType.Hyperlink] name='Projects' id='' rect=432,29,81,42
+[ControlType.ListItem] name='Engineering' id='' rect=512,29,108,42
+[ControlType.Hyperlink] name='Engineering' id='' rect=512,29,108,42
+[ControlType.ListItem] name='AI Engineer' id='' rect=619,29,104,42
+[ControlType.Hyperlink] name='AI Engineer' id='' rect=619,29,104,42
+[ControlType.ListItem] name='Education' id='' rect=722,29,94,42
+[ControlType.Hyperlink] name='Education' id='' rect=722,29,94,42
+[ControlType.ListItem] name='Institution' id='' rect=815,29,95,42
+[ControlType.Hyperlink] name='Institution' id='' rect=815,29,95,42
+[ControlType.ListItem] name='Collaboration' id='' rect=909,29,118,42
+[ControlType.Hyperlink] name='Collaboration' id='' rect=909,29,118,42
+[ControlType.ListItem] name='Immersive' id='' rect=1026,29,97,42
+[ControlType.Hyperlink] name='Immersive' id='' rect=1026,29,97,42
+[ControlType.ListItem] name='Integrations' id='' rect=1122,29,108,42
+[ControlType.Hyperlink] name='Integrations' id='' rect=1122,29,108,42
+[ControlType.ListItem] name='Settings' id='' rect=1229,29,81,42
+[ControlType.Hyperlink] name='Settings' id='' rect=1229,29,81,42
+[ControlType.ListItem] name='Administration' id='' rect=1310,29,125,42
+[ControlType.Hyperlink] name='Administration' id='' rect=1310,29,125,42
+[ControlType.Button] name='Undo' id='' rect=1378,29,19,41
+[ControlType.Button] name='Redo' id='' rect=1406,29,19,41
+[ControlType.Group] name='' id='' rect=1434,29,163,41
+[ControlType.Button] name='Color scheme: Alloy' id='' rect=1434,29,163,41
+[ControlType.Text] name='Alloy' id='' rect=1501,39,36,19
+[ControlType.Button] name='Experience: Expert. Change experience mode' id='' rect=1606,29,172,40
+[ControlType.Button] name='Notifications (31 unread)' id='' rect=1787,29,39,34
+[ControlType.Hyperlink] name='Sign in' id='' rect=1835,29,73,41
+[ControlType.Group] name='Application menu' id='' rect=12,71,514,36
+[ControlType.Button] name='File' id='' rect=12,71,48,36
+[ControlType.Button] name='Edit' id='' rect=59,71,49,36
+[ControlType.Button] name='Selection' id='' rect=107,71,85,36
+[ControlType.Button] name='View' id='' rect=191,71,56,36
+[ControlType.Button] name='Go' id='' rect=246,71,44,36
+[ControlType.Button] name='Run' id='' rect=289,71,51,36
+[ControlType.Button] name='Tools' id='' rect=339,71,58,36
+[ControlType.Button] name='Window' id='' rect=396,71,77,36
+[ControlType.Button] name='Help' id='' rect=472,71,54,36
+[ControlType.Group] name='Runtime context' id='' rect=545,76,718,26
+[ControlType.Group] name='' id='' rect=545,76,475,26
+[ControlType.Text] name='Kernel: ZylForge Kernel v0.1.0 | OCCT 8.0.0 geometry engine (real, not mock)' id='' rect=558,80,450,18
+[ControlType.Group] name='' id='' rect=1024,76,85,26
+[ControlType.Text] name='Units: ' id='' rect=1036,80,38,18
+[ControlType.Text] name='mm' id='' rect=1073,80,24,18
+[ControlType.Group] name='' id='' rect=1113,76,150,26
+[ControlType.Text] name='Personal Engineering' id='' rect=1126,80,125,18
+[ControlType.Group] name='Window controls' id='' rect=1760,72,148,34
+[ControlType.Button] name='Minimize window' id='' rect=1760,72,48,34
+[ControlType.Button] name='Maximize or restore window' id='' rect=1810,72,48,34
+[ControlType.Button] name='Close window' id='' rect=1860,72,48,34
+[ControlType.Text] name='Engineering Workbench' id='' rect=56,-1745,369,48
+[ControlType.Text] name='CAD · GEOMETRY · AI INTENT' id='' rect=56,-1696,208,21
+[ControlType.Text] name='Kernel connected' id='' rect=1734,-1718,104,18
+[ControlType.Group] name='' id='' rect=56,-1621,1796,2683
+[ControlType.Group] name='GEOMETRY OCCT 8.0.0 · millimetres ? Tour' id='' rect=69,-1608,1069,2256
+[ControlType.Text] name='GEOMETRY OCCT 8.0.0 · millimetres ? Tour' id='geometry-title' rect=85,-1595,1037,31
+[ControlType.Button] name='? Tour' id='' rect=1052,-1595,70,31
+[ControlType.Group] name='' id='geometry-badges' rect=85,-1555,1037,68
+[ControlType.Text] name='Closed shell — every boundary edge has two incident faces' id='' rect=97,-1550,371,19
+[ControlType.Text] name='Orientation consistency: consistent' id='' rect=499,-1550,219,19
+[ControlType.Text] name='Bundled sample — real OCCT geometry, not a saved project' id='' rect=97,-1513,374,19
+[ControlType.Group] name='Engineering viewport' id='' rect=85,-1478,1037,579
+[ControlType.ToolBar] name='Viewport controls' id='' rect=86,-1477,1035,52
+[ControlType.Button] name='Tree' id='' rect=96,-1470,51,36
+[ControlType.Button] name='Fit' id='' rect=167,-1470,46,36
+[ControlType.Button] name='Front' id='' rect=217,-1470,59,36
+[ControlType.Button] name='Top' id='' rect=280,-1470,48,36
+[ControlType.Button] name='Right' id='' rect=332,-1470,59,36
+[ControlType.Text] name='12 triangles · 12 edges' id='' rect=924,-1460,187,17
+[ControlType.Image] name='OCCT tessellated model. Click a face or edge to inspect it.' id='' rect=86,-1426,1035,526
+[ControlType.Group] name='Model tree' id='' rect=101,-1411,310,496
+[ControlType.Text] name='MODEL TREE' id='' rect=114,-1398,78,17
+[ControlType.Text] name='box_10x20x30.step' id='' rect=114,-1379,150,19
+[ControlType.Button] name='Collapse model tree' id='' rect=362,-1398,36,36
+[ControlType.Text] name='6' id='' rect=114,-1340,8,16
+[ControlType.Text] name=' faces' id='' rect=121,-1340,45,16
+[ControlType.Text] name='12' id='' rect=178,-1340,15,16
+[ControlType.Text] name=' edges' id='' rect=192,-1340,45,16
+[ControlType.Text] name='watertight' id='' rect=249,-1340,74,16
+[ControlType.Text] name='FACES' id='' rect=114,-1489,37,17
+[ControlType.List] name='' id='' rect=102,-1468,296,171
+[ControlType.ListItem] name='Face 14 edges · id:3064331622128' id='' rect=102,-1468,296,29
+[ControlType.Button] name='Face 1 4 edges · id:3064331622128' id='' rect=102,-1468,296,29
+[ControlType.ListItem] name='Face 24 edges · id:3064331623088' id='' rect=102,-1440,296,29
+[ControlType.Button] name='Face 2 4 edges · id:3064331623088' id='' rect=102,-1440,296,29
+[ControlType.ListItem] name='Face 34 edges · id:3064331622288' id='' rect=102,-1411,296,29
+[ControlType.Button] name='Face 3 4 edges · id:3064331622288' id='' rect=102,-1411,296,29
+[ControlType.ListItem] name='Face 44 edges · id:3064331618768' id='' rect=102,-1383,296,29
+[ControlType.Button] name='Face 4 4 edges · id:3064331618768' id='' rect=102,-1383,296,29
+[ControlType.ListItem] name='Face 54 edges · id:3064331618928' id='' rect=102,-1354,296,29
+[ControlType.Button] name='Face 5 4 edges · id:3064331618928' id='' rect=102,-1354,296,29
+[ControlType.ListItem] name='Face 64 edges · id:3064331621808' id='' rect=102,-1326,296,29
+[ControlType.Button] name='Face 6 4 edges · id:3064331621808' id='' rect=102,-1326,296,29
+[ControlType.Text] name='EDGES' id='' rect=114,-1284,40,17
+[ControlType.List] name='' id='' rect=102,-1263,296,343
+[ControlType.ListItem] name='Edge 120.00 mm · open · id:3064331647536' id='' rect=102,-1263,296,29
+[ControlType.Button] name='Edge 1 20.00 mm · open · id:3064331647536' id='' rect=102,-1263,296,29
+[ControlType.ListItem] name='Edge 210.00 mm · open · id:3064331647408' id='' rect=102,-1235,296,30
+[ControlType.Button] name='Edge 2 10.00 mm · open · id:3064331647408' id='' rect=102,-1235,296,30
+[ControlType.ListItem] name='Edge 320.00 mm · open · id:3064331644848' id='' rect=102,-1206,296,29
+[ControlType.Button] name='Edge 3 20.00 mm · open · id:3064331644848' id='' rect=102,-1206,296,29
+[ControlType.ListItem] name='Edge 410.00 mm · open · id:3064331644720' id='' rect=102,-1178,296,30
+[ControlType.Button] name='Edge 4 10.00 mm · open · id:3064331644720' id='' rect=102,-1178,296,30
+[ControlType.ListItem] name='Edge 530.00 mm · open · id:3064331642416' id='' rect=102,-1149,296,29
+[ControlType.Button] name='Edge 5 30.00 mm · open · id:3064331642416' id='' rect=102,-1149,296,29
+[ControlType.ListItem] name='Edge 610.00 mm · open · id:3064331641648' id='' rect=102,-1121,296,30
+[ControlType.Button] name='Edge 6 10.00 mm · open · id:3064331641648' id='' rect=102,-1121,296,30
+[ControlType.ListItem] name='Edge 730.00 mm · open · id:3064331642544' id='' rect=102,-1092,296,29
+[ControlType.Button] name='Edge 7 30.00 mm · open · id:3064331642544' id='' rect=102,-1092,296,29
+[ControlType.ListItem] name='Edge 830.00 mm · open · id:3064331646640' id='' rect=102,-1064,296,30
+[ControlType.Button] name='Edge 8 30.00 mm · open · id:3064331646640' id='' rect=102,-1064,296,30
+[ControlType.ListItem] name='Edge 920.00 mm · open · id:3064331644976' id='' rect=102,-1035,296,29
+[ControlType.Button] name='Edge 9 20.00 mm · open · id:3064331644976' id='' rect=102,-1035,296,29
+[ControlType.ListItem] name='Edge 1030.00 mm · open · id:3064331645360' id='' rect=102,-1007,296,30
+[ControlType.Button] name='Edge 10 30.00 mm · open · id:3064331645360' id='' rect=102,-1007,296,30
+[ControlType.ListItem] name='Edge 1110.00 mm · open · id:3064331641520' id='' rect=102,-978,296,29
+[ControlType.Button] name='Edge 11 10.00 mm · open · id:3064331641520' id='' rect=102,-978,296,29
+[ControlType.ListItem] name='Edge 1220.00 mm · open · id:3064331641776' id='' rect=102,-950,296,30
+[ControlType.Button] name='Edge 12 20.00 mm · open · id:3064331641776' id='' rect=102,-950,296,30
+[ControlType.Group] name='Measured properties' id='' rect=85,-890,1037,186
+[ControlType.Text] name='VOLUME' id='' rect=97,-879,55,17
+[ControlType.Text] name='6,000.00' id='' rect=97,-858,99,26
+[ControlType.Text] name='mm³' id='' rect=97,-825,27,17
+[ControlType.Text] name='SURFACE AREA' id='' rect=619,-879,94,17
+[ControlType.Text] name='2,200.00' id='' rect=619,-858,99,26
+[ControlType.Text] name='mm²' id='' rect=619,-825,27,17
+[ControlType.Text] name='SIZE (X × Y × Z)' id='' rect=97,-780,100,17
+[ControlType.Text] name='10.0 × 20.0 × 30.0' id='' rect=97,-759,182,21
+[ControlType.Text] name='mm' id='' rect=97,-732,22,17
+[ControlType.Text] name='TOPOLOGY' id='' rect=619,-780,69,17
+[ControlType.Text] name='6 / 12' id='' rect=619,-759,61,21
+[ControlType.Text] name='faces / edges' id='' rect=619,-732,73,17
+[ControlType.Text] name='Center (5.00, 10.00, 15.00) mm · BBox [-0.00, -0.00, -0.00] → [10.00, 20.00, 30.00] mm · \\?\C:\Users\MBARIESERVICESLTD\AppData\Local\Temp\zylforge-samples\box_10x20x30.step' id='' rect=85,-694,1032,17
+[ControlType.Text] name='Edges: 12 · lengths (mm): 20.00, 10.00, 20.00, 10.00, 30.00, 10.00, 30.00, 30.00, 20.00, 30.00, 10.00, 20.00 Faces: 6 · boundary edges: 4, 4, 4, 4, 4, 4 Shell: closed · boundary anomalies: 0 · non-manifold edges: 0' id='' rect=85,-664,1032,17
+[ControlType.Group] name='' id='' rect=85,-635,1037,1083
+[ControlType.Thumb] name='' id='' rect=85,-630,1037,33
+[ControlType.Group] name='Quick Parts' id='' rect=85,-593,1037,1036
+[ControlType.Text] name='QUICK PARTS' id='' rect=102,-568,110,24
+[ControlType.Text] name='One click builds a complete parametric part — every feature recorded, real OCCT geometry on screen.' id='' rect=458,-566,646,21
+[ControlType.Text] name='Parameter Editor' id='' rect=85,-519,1037,30
+[ControlType.Text] name='Adjust dimensions and click Build to create the part with your values.' id='' rect=85,-485,455,21
+[ControlType.Button] name='Drilled Plate' id='' rect=85,-427,200,47
+[ControlType.Button] name='Bearing Block' id='' rect=294,-427,200,47
+[ControlType.Button] name='Flange' id='' rect=503,-427,200,47
+[ControlType.Button] name='Stepped Shaft' id='' rect=712,-427,201,47
+[ControlType.Button] name='Corner Bracket' id='' rect=922,-427,200,47
+[ControlType.Button] name='Spacer Tube' id='' rect=85,-371,200,47
+[ControlType.Text] name='FLANGE' id='' rect=101,-274,1005,26
+[ControlType.Text] name='Øundefined base plate, Øundefined raised hub, Øundefined centre bore' id='' rect=101,-239,437,19
+[ControlType.Text] name='Base R' id='' rect=85,-178,44,21
+[ControlType.Spinner] name='' id='' rect=225,-188,897,42
+[ControlType.Text] name='Hub R' id='' rect=85,-122,42,21
+[ControlType.Spinner] name='' id='' rect=225,-132,897,42
+[ControlType.Text] name='Hub H' id='' rect=85,-66,43,21
+[ControlType.Spinner] name='' id='' rect=225,-76,897,42
+[ControlType.Text] name='Bore R' id='' rect=85,-10,44,21
+[ControlType.Spinner] name='' id='' rect=225,-20,897,42
+[ControlType.Button] name='Build Part' id='' rect=85,46,1037,52
+[ControlType.Button] name='Drilled Plate 120×80×12 mm plate, two Ø20 through holes — the classic mounting plate. 3 features' id='' rect=85,110,252,139
+[ControlType.Button] name='Bearing Block 80×50×40 mm block with a Ø24 through bore for a standard bearing. 2 features' id='' rect=346,110,253,139
+[ControlType.Button] name='Flange Ø80 base plate, Ø30 raised hub, Ø16 centre bore — unioned into one body. 4 features' id='' rect=608,110,252,139
+[ControlType.Button] name='Stepped Shaft Ø20 × 100 mm shaft with a Ø30 collar — two revolves unioned. 3 features' id='' rect=869,110,253,139
+[ControlType.Button] name='Corner Bracket 120×50 base, 80 mm upright wall and a triangular gusset — welded-corner style. 5 features' id='' rect=85,258,252,138
+[ControlType.Button] name='Spacer Tube Ø32 outside, Ø16 bore, 30 mm long — a revolved sleeve in one feature. 1 feature' id='' rect=346,258,253,138
+[ControlType.Text] name='Building a part records its features in the parametric model and regenerates the scene from that model — it is one undo unit, and it saves and reopens like any native project.' id='' rect=85,419,1004,18
+[ControlType.Group] name='' id='' rect=85,457,1037,38
+[ControlType.Thumb] name='' id='' rect=85,462,1037,33
+[ControlType.Group] name='' id='' rect=85,504,1037,37
+[ControlType.Thumb] name='' id='' rect=85,509,1037,32
+[ControlType.Group] name='' id='' rect=85,550,1037,38
+[ControlType.Thumb] name='' id='' rect=85,555,1037,33
+[ControlType.Group] name='' id='' rect=85,597,1037,37
+[ControlType.Thumb] name='' id='' rect=85,602,1037,32
+[ControlType.Group] name='FEATURE HISTORY & EDITING' id='' rect=1149,-1608,690,2256
+[ControlType.Text] name='FEATURE HISTORY & EDITING' id='feature-history-title' rect=1165,-1595,658,25
+[ControlType.List] name='Feature history' id='' rect=1165,-1561,658,23
+[ControlType.Text] name='No features yet — build one to start the history.' id='' rect=1165,-1561,318,21
+[ControlType.Group] name='AI & GEOMETRY' id='' rect=69,659,1069,391
+[ControlType.Text] name='AI & GEOMETRY' id='ai-title' rect=85,673,1037,25
+[ControlType.Text] name='CREATE GEOMETRY' id='' rect=85,709,139,21
+[ControlType.Text] name='real · deterministic · approval-gated' id='' rect=835,711,276,15
+[ControlType.Text] name='REQUEST A PRIMITIVE BY DIMENSIONS' id='' rect=85,741,270,19
+[ControlType.Edit] name='REQUEST A PRIMITIVE BY DIMENSIONS' id='create-prompt' rect=85,771,898,40
+[ControlType.Button] name='Plan operation' id='plan-op-btn' rect=989,771,133,40
+[ControlType.Button] name='Approve & build' id='approve-op-btn' rect=98,854,146,40
+[ControlType.Button] name='Discard' id='discard-op-btn' rect=250,854,81,40
+[ControlType.Text] name='STEP EXPORT PATH' id='' rect=97,2779,133,19
+[ControlType.Edit] name='STEP EXPORT PATH' id='export-path' rect=98,906,777,40
+[ControlType.Button] name='Export STEP' id='export-op-btn' rect=881,906,112,40
+[ControlType.Button] name='Export IGES' id='export-iges-btn' rect=999,906,109,40
+[ControlType.Text] name='' id='op-status' rect=85,969,1037,21
+[ControlType.Text] name='No plan produced: Error: invalid plan response — check the AI provider status (AI Engineer page).' id='' rect=85,969,608,19
+[ControlType.Group] name='' id='' rect=85,999,1037,37
+[ControlType.Button] name='NATURAL-LANGUAGE INTENT' id='' rect=85,1004,1037,32
+[ControlType.Text] name='NATURAL-LANGUAGE INTENT' id='' rect=97,1018,190,17
+[ControlType.Group] name='OUTPUT' id='' rect=69,1081,1770,251
+[ControlType.Text] name='OUTPUT' id='output-title' rect=85,1103,68,24
+[ControlType.Group] name='' id='op-timing' rect=1571,1105,130,20
+[ControlType.Text] name='Loaded in 107 ms' id='' rect=1571,1106,130,17
+[ControlType.Button] name='Copy report' id='copy-report-btn' rect=1712,1095,111,40
+[ControlType.Tab] name='Output views' id='' rect=85,1142,1738,44
+[ControlType.TabItem] name='Geometry' id='tab-btn-geometry' rect=85,1142,100,43
+[ControlType.TabItem] name='Intent' id='tab-btn-intent' rect=187,1142,75,43
+[ControlType.TabItem] name='Manufacturing' id='tab-btn-manufacturing' rect=263,1142,133,43
+[ControlType.TabItem] name='Logs' id='tab-btn-logs' rect=397,1142,67,43
+[ControlType.Pane] name='Geometry' id='tab-geometry' rect=85,1192,1726,127
+[ControlType.Text] name='{
+  ' id='' rect=98,1206,18,40
+[ControlType.Text] name='"source_file":' id='' rect=115,1229,119,17
+[ControlType.Text] name=' ' id='' rect=233,1229,9,17
+[ControlType.Text] name='"\\\\?\\C:\\Users\\MBARIESERVICESLTD\\AppData\\Local\\Temp\\zylforge-samples\\box_10x20x30.step"' id='' rect=241,1229,809,17
+[ControlType.Text] name=',
+  ' id='' rect=98,1229,961,39
+[ControlType.Text] name='"volume_mm3":' id='' rect=115,1251,110,17
+[ControlType.Text] name=' ' id='' rect=224,1251,10,17
+[ControlType.Text] name='6000' id='' rect=233,1251,34,17
+[ControlType.Text] name=',
+  ' id='' rect=98,1251,178,39
+[ControlType.Text] name='"area_mm2":' id='' rect=115,1273,93,17
+[ControlType.Text] name=' ' id='' rect=207,1273,10,17
+[ControlType.Text] name='2200' id='' rect=216,1273,35,17
+[ControlType.Text] name=',
+  ' id='' rect=98,1273,161,39
+[ControlType.Text] name='"center_mm":' id='' rect=115,1295,102,17
+[ControlType.Text] name=' [
+    ' id='' rect=98,1295,136,40
+[ControlType.Text] name='5' id='' rect=132,1318,9,17
+[ControlType.Text] name=',
+    ' id='' rect=98,1318,52,39
+[ControlType.Text] name='10' id='' rect=132,1340,18,17
+[ControlType.Text] name=',
+    ' id='' rect=98,1340,60,39
+[ControlType.Text] name='15' id='' rect=132,1362,18,17
+[ControlType.Text] name='
+  ],
+  ' id='' rect=98,1385,35,39
+[ControlType.Text] name='"size_mm":' id='' rect=115,1407,85,17
+[ControlType.Text] name=' [
+    ' id='' rect=98,1407,119,39
+[ControlType.Text] name='10.0000002' id='' rect=132,1429,85,17
+[ControlType.Text] name=',
+    ' id='' rect=98,1429,127,39
+[ControlType.Text] name='20.000000200000002' id='' rect=132,1451,152,17
+[ControlType.Text] name=',
+    ' id='' rect=98,1451,195,40
+[ControlType.Text] name='30.000000200000002' id='' rect=132,1474,152,17
+[ControlType.Text] name='
+  ],
+  ' id='' rect=98,1496,35,39
+[ControlType.Text] name='"bounding_box_mm":' id='' rect=115,1518,152,17
+[ControlType.Text] name=' [
+    ' id='' rect=98,1518,186,39
+[ControlType.Text] name='-1.0000000177635685e-7' id='' rect=132,1540,186,17
+[ControlType.Text] name=',
+    ' id='' rect=98,1540,228,40
+[ControlType.Text] name='-1.0000000177635685e-7' id='' rect=132,1563,186,17
+[ControlType.Text] name=',
+    ' id='' rect=98,1563,228,39
+[ControlType.Text] name='-1.0000000177635685e-7' id='' rect=132,1585,186,17
+[ControlType.Text] name=',
+    ' id='' rect=98,1585,228,39
+[ControlType.Text] name='10.0000001' id='' rect=132,1607,85,17
+[ControlType.Text] name=',
+    ' id='' rect=98,1607,127,40
+[ControlType.Text] name='20.0000001' id='' rect=132,1630,85,17
+[ControlType.Text] name=',
+    ' id='' rect=98,1630,127,39
+[ControlType.Text] name='30.0000001' id='' rect=132,1652,85,17
+[ControlType.Text] name='
+  ],
+  ' id='' rect=98,1674,35,39
+[ControlType.Text] name='"is_watertight":' id='' rect=115,1696,136,17
+[ControlType.Text] name=' ' id='' rect=250,1696,9,17
+[ControlType.Text] name='true' id='' rect=258,1696,35,17
+[ControlType.Text] name=',
+  ' id='' rect=98,1696,203,40
+[ControlType.Text] name='"face_count":' id='' rect=115,1719,110,17
+[ControlType.Text] name=' ' id='' rect=224,1719,10,17
+[ControlType.Text] name='6' id='' rect=233,1719,9,17
+[ControlType.Text] name=',
+  ' id='' rect=98,1719,153,39
+[ControlType.Text] name='"edge_count":' id='' rect=115,1741,110,17
+[ControlType.Text] name=' ' id='' rect=224,1741,10,17
+[ControlType.Text] name='12' id='' rect=233,1741,18,17
+[ControlType.Text] name=',
+  ' id='' rect=98,1741,161,39
+[ControlType.Text] name='"faces":' id='' rect=115,1763,68,17
+[ControlType.Text] name=' [
+    {
+      ' id='' rect=98,1763,102,62
+[ControlType.Text] name='"edge_ids":' id='' rect=149,1808,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,1808,161,39
+[ControlType.Text] name='"3064331647536"' id='' rect=165,1830,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,1830,203,39
+[ControlType.Text] name='"3064331647408"' id='' rect=165,1852,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,1852,203,40
+[ControlType.Text] name='"3064331644848"' id='' rect=165,1875,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,1875,203,39
+[ControlType.Text] name='"3064331644720"' id='' rect=165,1897,128,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,1919,68,40
+[ControlType.Text] name='"id":' id='' rect=149,1942,43,17
+[ControlType.Text] name=' ' id='' rect=191,1942,9,17
+[ControlType.Text] name='"3064331622128"' id='' rect=199,1942,127,17
+[ControlType.Text] name='
+    },
+    {
+      ' id='' rect=98,1964,52,61
+[ControlType.Text] name='"edge_ids":' id='' rect=149,2008,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,2008,161,40
+[ControlType.Text] name='"3064331644720"' id='' rect=165,2031,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2031,203,39
+[ControlType.Text] name='"3064331642416"' id='' rect=165,2053,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2053,203,39
+[ControlType.Text] name='"3064331641648"' id='' rect=165,2075,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2075,203,39
+[ControlType.Text] name='"3064331642544"' id='' rect=165,2098,128,16
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,2120,68,39
+[ControlType.Text] name='"id":' id='' rect=149,2142,43,17
+[ControlType.Text] name=' ' id='' rect=191,2142,9,17
+[ControlType.Text] name='"3064331623088"' id='' rect=199,2142,127,17
+[ControlType.Text] name='
+    },
+    {
+      ' id='' rect=98,2164,52,62
+[ControlType.Text] name='"edge_ids":' id='' rect=149,2209,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,2209,161,39
+[ControlType.Text] name='"3064331644848"' id='' rect=165,2231,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2231,203,39
+[ControlType.Text] name='"3064331646640"' id='' rect=165,2253,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2253,203,40
+[ControlType.Text] name='"3064331644976"' id='' rect=165,2276,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2276,203,39
+[ControlType.Text] name='"3064331642416"' id='' rect=165,2298,128,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,2320,68,40
+[ControlType.Text] name='"id":' id='' rect=149,2343,43,17
+[ControlType.Text] name=' ' id='' rect=191,2343,9,17
+[ControlType.Text] name='"3064331622288"' id='' rect=199,2343,127,17
+[ControlType.Text] name='
+    },
+    {
+      ' id='' rect=98,2365,52,61
+[ControlType.Text] name='"edge_ids":' id='' rect=149,2409,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,2409,161,40
+[ControlType.Text] name='"3064331647408"' id='' rect=165,2432,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2432,203,39
+[ControlType.Text] name='"3064331645360"' id='' rect=165,2454,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2454,203,39
+[ControlType.Text] name='"3064331641520"' id='' rect=165,2476,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2476,203,40
+[ControlType.Text] name='"3064331646640"' id='' rect=165,2499,128,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,2521,68,39
+[ControlType.Text] name='"id":' id='' rect=149,2543,43,17
+[ControlType.Text] name=' ' id='' rect=191,2543,9,17
+[ControlType.Text] name='"3064331618768"' id='' rect=199,2543,127,17
+[ControlType.Text] name='
+    },
+    {
+      ' id='' rect=98,2565,52,62
+[ControlType.Text] name='"edge_ids":' id='' rect=149,2610,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,2610,161,39
+[ControlType.Text] name='"3064331647536"' id='' rect=165,2632,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2632,203,40
+[ControlType.Text] name='"3064331642544"' id='' rect=165,2655,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2655,203,39
+[ControlType.Text] name='"3064331641776"' id='' rect=165,2677,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2677,203,39
+[ControlType.Text] name='"3064331645360"' id='' rect=165,2699,128,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,2721,68,40
+[ControlType.Text] name='"id":' id='' rect=149,2744,43,17
+[ControlType.Text] name=' ' id='' rect=191,2744,9,17
+[ControlType.Text] name='"3064331618928"' id='' rect=199,2744,127,17
+[ControlType.Text] name='
+    },
+    {
+      ' id='' rect=98,2766,52,61
+[ControlType.Text] name='"edge_ids":' id='' rect=149,2811,93,16
+[ControlType.Text] name=' [
+        ' id='' rect=98,2811,161,39
+[ControlType.Text] name='"3064331641648"' id='' rect=165,2833,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2833,203,39
+[ControlType.Text] name='"3064331644976"' id='' rect=165,2855,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2855,203,39
+[ControlType.Text] name='"3064331641520"' id='' rect=165,2877,128,17
+[ControlType.Text] name=',
+        ' id='' rect=98,2877,203,40
+[ControlType.Text] name='"3064331641776"' id='' rect=165,2900,128,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,2922,68,39
+[ControlType.Text] name='"id":' id='' rect=149,2944,43,17
+[ControlType.Text] name=' ' id='' rect=191,2944,9,17
+[ControlType.Text] name='"3064331621808"' id='' rect=199,2944,127,17
+[ControlType.Text] name='
+    }
+  ],
+  ' id='' rect=98,2966,43,62
+[ControlType.Text] name='"edges":' id='' rect=115,3011,68,17
+[ControlType.Text] name=' [
+    {
+      ' id='' rect=98,3011,102,62
+[ControlType.Text] name='"end_mm":' id='' rect=149,3056,76,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,3056,144,39
+[ControlType.Text] name='0' id='' rect=165,3078,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,3078,85,39
+[ControlType.Text] name='0' id='' rect=165,3100,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,3100,85,39
+[ControlType.Text] name='0' id='' rect=165,3122,10,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,3145,68,39
+[ControlType.Text] name='"id":' id='' rect=149,3167,43,17
+[ControlType.Text] name=' ' id='' rect=191,3167,9,17
+[ControlType.Text] name='"3064331647536"' id='' rect=199,3167,127,17
+[ControlType.Text] name=',
+      ' id='' rect=98,3167,237,39
+[ControlType.Text] name='"is_closed":' id='' rect=149,3189,102,17
+[ControlType.Text] name=' ' id='' rect=250,3189,9,17
+[ControlType.Text] name='false' id='' rect=258,3189,43,17
+[ControlType.Text] name=',
+      ' id='' rect=98,3189,212,40
+[ControlType.Text] name='"length_mm":' id='' rect=149,3212,102,17
+[ControlType.Text] name=' ' id='' rect=250,3212,9,17
+[ControlType.Text] name='20' id='' rect=258,3212,18,17
+[ControlType.Text] name=',
+      ' id='' rect=98,3212,186,39
+[ControlType.Text] name='"polyline_mm":' id='' rect=149,3234,118,17
+[ControlType.Text] name=' [
+        [
+          ' id='' rect=98,3234,186,61
+[ControlType.Text] name='0' id='' rect=182,3278,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,3278,102,40
+[ControlType.Text] name='20' id='' rect=182,3301,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,3301,110,39
+[ControlType.Text] name='0' id='' rect=182,3323,10,17
+[ControlType.Text] name='
+        ],
+        [
+          ' id='' rect=98,3345,85,62
+[ControlType.Text] name='0' id='' rect=182,3390,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,3390,102,39
+[ControlType.Text] name='0' id='' rect=182,3412,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,3412,102,39
+[ControlType.Text] name='0' id='' rect=182,3434,10,17
+[ControlType.Text] name='
+        ]
+      ],
+      ' id='' rect=98,3457,77,61
+[ControlType.Text] name='"start_mm":' id='' rect=149,3501,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,3501,161,39
+[ControlType.Text] name='0' id='' rect=165,3524,10,16
+[ControlType.Text] name=',
+        ' id='' rect=98,3524,85,39
+[ControlType.Text] name='20' id='' rect=165,3546,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,3546,94,39
+[ControlType.Text] name='0' id='' rect=165,3568,10,17
+[ControlType.Text] name='
+      ]
+    },
+    {
+      ' id='' rect=98,3590,60,84
+[ControlType.Text] name='"end_mm":' id='' rect=149,3657,76,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,3657,144,39
+[ControlType.Text] name='0' id='' rect=165,3679,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,3679,85,40
+[ControlType.Text] name='20' id='' rect=165,3702,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,3702,94,39
+[ControlType.Text] name='0' id='' rect=165,3724,10,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,3746,68,40
+[ControlType.Text] name='"id":' id='' rect=149,3769,43,17
+[ControlType.Text] name=' ' id='' rect=191,3769,9,17
+[ControlType.Text] name='"3064331647408"' id='' rect=199,3769,127,17
+[ControlType.Text] name=',
+      ' id='' rect=98,3769,237,39
+[ControlType.Text] name='"is_closed":' id='' rect=149,3791,102,17
+[ControlType.Text] name=' ' id='' rect=250,3791,9,17
+[ControlType.Text] name='false' id='' rect=258,3791,43,17
+[ControlType.Text] name=',
+      ' id='' rect=98,3791,212,39
+[ControlType.Text] name='"length_mm":' id='' rect=149,3813,102,17
+[ControlType.Text] name=' ' id='' rect=250,3813,9,17
+[ControlType.Text] name='10' id='' rect=258,3813,18,17
+[ControlType.Text] name=',
+      ' id='' rect=98,3813,186,39
+[ControlType.Text] name='"polyline_mm":' id='' rect=149,3835,118,17
+[ControlType.Text] name=' [
+        [
+          ' id='' rect=98,3835,186,62
+[ControlType.Text] name='10' id='' rect=182,3880,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,3880,110,39
+[ControlType.Text] name='20' id='' rect=182,3902,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,3902,110,40
+[ControlType.Text] name='0' id='' rect=182,3925,10,17
+[ControlType.Text] name='
+        ],
+        [
+          ' id='' rect=98,3947,85,61
+[ControlType.Text] name='0' id='' rect=182,3991,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,3991,102,40
+[ControlType.Text] name='20' id='' rect=182,4014,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,4014,110,39
+[ControlType.Text] name='0' id='' rect=182,4036,10,17
+[ControlType.Text] name='
+        ]
+      ],
+      ' id='' rect=98,4058,77,62
+[ControlType.Text] name='"start_mm":' id='' rect=149,4103,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,4103,161,39
+[ControlType.Text] name='10' id='' rect=165,4125,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,4125,94,39
+[ControlType.Text] name='20' id='' rect=165,4147,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,4147,94,40
+[ControlType.Text] name='0' id='' rect=165,4170,10,17
+[ControlType.Text] name='
+      ]
+    },
+    {
+      ' id='' rect=98,4192,60,84
+[ControlType.Text] name='"end_mm":' id='' rect=149,4259,76,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,4259,144,39
+[ControlType.Text] name='10' id='' rect=165,4281,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,4281,94,39
+[ControlType.Text] name='20' id='' rect=165,4303,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,4303,94,40
+[ControlType.Text] name='0' id='' rect=165,4326,10,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,4348,68,39
+[ControlType.Text] name='"id":' id='' rect=149,4370,43,17
+[ControlType.Text] name=' ' id='' rect=191,4370,9,17
+[ControlType.Text] name='"3064331644848"' id='' rect=199,4370,127,17
+[ControlType.Text] name=',
+      ' id='' rect=98,4370,237,39
+[ControlType.Text] name='"is_closed":' id='' rect=149,4392,102,17
+[ControlType.Text] name=' ' id='' rect=250,4392,9,17
+[ControlType.Text] name='false' id='' rect=258,4392,43,17
+[ControlType.Text] name=',
+      ' id='' rect=98,4392,212,40
+[ControlType.Text] name='"length_mm":' id='' rect=149,4415,102,17
+[ControlType.Text] name=' ' id='' rect=250,4415,9,17
+[ControlType.Text] name='20' id='' rect=258,4415,18,17
+[ControlType.Text] name=',
+      ' id='' rect=98,4415,186,39
+[ControlType.Text] name='"polyline_mm":' id='' rect=149,4437,118,17
+[ControlType.Text] name=' [
+        [
+          ' id='' rect=98,4437,186,62
+[ControlType.Text] name='10' id='' rect=182,4482,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,4482,110,39
+[ControlType.Text] name='0' id='' rect=182,4504,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,4504,102,39
+[ControlType.Text] name='0' id='' rect=182,4526,10,17
+[ControlType.Text] name='
+        ],
+        [
+          ' id='' rect=98,4548,85,62
+[ControlType.Text] name='10' id='' rect=182,4593,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,4593,110,39
+[ControlType.Text] name='20' id='' rect=182,4615,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,4615,110,40
+[ControlType.Text] name='0' id='' rect=182,4638,10,17
+[ControlType.Text] name='
+        ]
+      ],
+      ' id='' rect=98,4660,77,61
+[ControlType.Text] name='"start_mm":' id='' rect=149,4704,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,4704,161,40
+[ControlType.Text] name='10' id='' rect=165,4727,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,4727,94,39
+[ControlType.Text] name='0' id='' rect=165,4749,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,4749,85,39
+[ControlType.Text] name='0' id='' rect=165,4771,10,17
+[ControlType.Text] name='
+      ]
+    },
+    {
+      ' id='' rect=98,4794,60,83
+[ControlType.Text] name='"end_mm":' id='' rect=149,4860,76,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,4860,144,40
+[ControlType.Text] name='10' id='' rect=165,4883,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,4883,94,39
+[ControlType.Text] name='0' id='' rect=165,4905,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,4905,85,39
+[ControlType.Text] name='0' id='' rect=165,4927,10,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,4950,68,39
+[ControlType.Text] name='"id":' id='' rect=149,4972,43,17
+[ControlType.Text] name=' ' id='' rect=191,4972,9,17
+[ControlType.Text] name='"3064331644720"' id='' rect=199,4972,127,17
+[ControlType.Text] name=',
+      ' id='' rect=98,4972,237,39
+[ControlType.Text] name='"is_closed":' id='' rect=149,4994,102,17
+[ControlType.Text] name=' ' id='' rect=250,4994,9,17
+[ControlType.Text] name='false' id='' rect=258,4994,43,17
+[ControlType.Text] name=',
+      ' id='' rect=98,4994,212,39
+[ControlType.Text] name='"length_mm":' id='' rect=149,5016,102,17
+[ControlType.Text] name=' ' id='' rect=250,5016,9,17
+[ControlType.Text] name='10' id='' rect=258,5016,18,17
+[ControlType.Text] name=',
+      ' id='' rect=98,5016,186,40
+[ControlType.Text] name='"polyline_mm":' id='' rect=149,5039,118,17
+[ControlType.Text] name=' [
+        [
+          ' id='' rect=98,5039,186,61
+[ControlType.Text] name='0' id='' rect=182,5083,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,5083,102,39
+[ControlType.Text] name='0' id='' rect=182,5105,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,5105,102,40
+[ControlType.Text] name='0' id='' rect=182,5128,10,17
+[ControlType.Text] name='
+        ],
+        [
+          ' id='' rect=98,5150,85,62
+[ControlType.Text] name='10' id='' rect=182,5195,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,5195,110,39
+[ControlType.Text] name='0' id='' rect=182,5217,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,5217,102,39
+[ControlType.Text] name='0' id='' rect=182,5239,10,17
+[ControlType.Text] name='
+        ]
+      ],
+      ' id='' rect=98,5261,77,62
+[ControlType.Text] name='"start_mm":' id='' rect=149,5306,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,5306,161,39
+[ControlType.Text] name='0' id='' rect=165,5328,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,5328,85,40
+[ControlType.Text] name='0' id='' rect=165,5351,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,5351,85,39
+[ControlType.Text] name='0' id='' rect=165,5373,10,17
+[ControlType.Text] name='
+      ]
+    },
+    {
+      ' id='' rect=98,5395,60,84
+[ControlType.Text] name='"end_mm":' id='' rect=149,5462,76,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,5462,144,39
+[ControlType.Text] name='10' id='' rect=165,5484,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,5484,94,40
+[ControlType.Text] name='0' id='' rect=165,5507,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,5507,85,39
+[ControlType.Text] name='30' id='' rect=165,5529,18,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,5551,68,39
+[ControlType.Text] name='"id":' id='' rect=149,5573,43,17
+[ControlType.Text] name=' ' id='' rect=191,5573,9,17
+[ControlType.Text] name='"3064331642416"' id='' rect=199,5573,127,17
+[ControlType.Text] name=',
+      ' id='' rect=98,5573,237,40
+[ControlType.Text] name='"is_closed":' id='' rect=149,5596,102,17
+[ControlType.Text] name=' ' id='' rect=250,5596,9,17
+[ControlType.Text] name='false' id='' rect=258,5596,43,17
+[ControlType.Text] name=',
+      ' id='' rect=98,5596,212,39
+[ControlType.Text] name='"length_mm":' id='' rect=149,5618,102,17
+[ControlType.Text] name=' ' id='' rect=250,5618,9,17
+[ControlType.Text] name='30' id='' rect=258,5618,18,17
+[ControlType.Text] name=',
+      ' id='' rect=98,5618,186,39
+[ControlType.Text] name='"polyline_mm":' id='' rect=149,5640,118,17
+[ControlType.Text] name=' [
+        [
+          ' id='' rect=98,5640,186,62
+[ControlType.Text] name='10' id='' rect=182,5685,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,5685,110,39
+[ControlType.Text] name='0' id='' rect=182,5707,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,5707,102,39
+[ControlType.Text] name='0' id='' rect=182,5729,10,17
+[ControlType.Text] name='
+        ],
+        [
+          ' id='' rect=98,5752,85,61
+[ControlType.Text] name='10' id='' rect=182,5796,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,5796,110,39
+[ControlType.Text] name='0' id='' rect=182,5818,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,5818,102,40
+[ControlType.Text] name='30' id='' rect=182,5841,18,17
+[ControlType.Text] name='
+        ]
+      ],
+      ' id='' rect=98,5863,77,62
+[ControlType.Text] name='"start_mm":' id='' rect=149,5908,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,5908,161,39
+[ControlType.Text] name='10' id='' rect=165,5930,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,5930,94,39
+[ControlType.Text] name='0' id='' rect=165,5952,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,5952,85,39
+[ControlType.Text] name='0' id='' rect=165,5974,10,17
+[ControlType.Text] name='
+      ]
+    },
+    {
+      ' id='' rect=98,5997,60,84
+[ControlType.Text] name='"end_mm":' id='' rect=149,6064,76,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,6064,144,39
+[ControlType.Text] name='10' id='' rect=165,6086,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,6086,94,39
+[ControlType.Text] name='0' id='' rect=165,6108,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,6108,85,39
+[ControlType.Text] name='30' id='' rect=165,6130,18,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,6153,68,39
+[ControlType.Text] name='"id":' id='' rect=149,6175,43,17
+[ControlType.Text] name=' ' id='' rect=191,6175,9,17
+[ControlType.Text] name='"3064331641648"' id='' rect=199,6175,127,17
+[ControlType.Text] name=',
+      ' id='' rect=98,6175,237,39
+[ControlType.Text] name='"is_closed":' id='' rect=149,6197,102,17
+[ControlType.Text] name=' ' id='' rect=250,6197,9,17
+[ControlType.Text] name='false' id='' rect=258,6197,43,17
+[ControlType.Text] name=',
+      ' id='' rect=98,6197,212,40
+[ControlType.Text] name='"length_mm":' id='' rect=149,6220,102,17
+[ControlType.Text] name=' ' id='' rect=250,6220,9,17
+[ControlType.Text] name='10' id='' rect=258,6220,18,17
+[ControlType.Text] name=',
+      ' id='' rect=98,6220,186,39
+[ControlType.Text] name='"polyline_mm":' id='' rect=149,6242,118,17
+[ControlType.Text] name=' [
+        [
+          ' id='' rect=98,6242,186,61
+[ControlType.Text] name='0' id='' rect=182,6286,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,6286,102,40
+[ControlType.Text] name='0' id='' rect=182,6309,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,6309,102,39
+[ControlType.Text] name='30' id='' rect=182,6331,18,17
+[ControlType.Text] name='
+        ],
+        [
+          ' id='' rect=98,6353,85,62
+[ControlType.Text] name='10' id='' rect=182,6398,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,6398,110,39
+[ControlType.Text] name='0' id='' rect=182,6420,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,6420,102,39
+[ControlType.Text] name='30' id='' rect=182,6442,18,17
+[ControlType.Text] name='
+        ]
+      ],
+      ' id='' rect=98,6465,77,61
+[ControlType.Text] name='"start_mm":' id='' rect=149,6509,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,6509,161,39
+[ControlType.Text] name='0' id='' rect=165,6531,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,6531,85,40
+[ControlType.Text] name='0' id='' rect=165,6554,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,6554,85,39
+[ControlType.Text] name='30' id='' rect=165,6576,18,17
+[ControlType.Text] name='
+      ]
+    },
+    {
+      ' id='' rect=98,6598,60,84
+[ControlType.Text] name='"end_mm":' id='' rect=149,6665,76,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,6665,144,39
+[ControlType.Text] name='0' id='' rect=165,6687,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,6687,85,40
+[ControlType.Text] name='0' id='' rect=165,6710,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,6710,85,39
+[ControlType.Text] name='30' id='' rect=165,6732,18,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,6754,68,40
+[ControlType.Text] name='"id":' id='' rect=149,6777,43,17
+[ControlType.Text] name=' ' id='' rect=191,6777,9,17
+[ControlType.Text] name='"3064331642544"' id='' rect=199,6777,127,17
+[ControlType.Text] name=',
+      ' id='' rect=98,6777,237,39
+[ControlType.Text] name='"is_closed":' id='' rect=149,6799,102,17
+[ControlType.Text] name=' ' id='' rect=250,6799,9,17
+[ControlType.Text] name='false' id='' rect=258,6799,43,17
+[ControlType.Text] name=',
+      ' id='' rect=98,6799,212,39
+[ControlType.Text] name='"length_mm":' id='' rect=149,6821,102,17
+[ControlType.Text] name=' ' id='' rect=250,6821,9,17
+[ControlType.Text] name='30' id='' rect=258,6821,18,17
+[ControlType.Text] name=',
+      ' id='' rect=98,6821,186,39
+[ControlType.Text] name='"polyline_mm":' id='' rect=149,6843,118,17
+[ControlType.Text] name=' [
+        [
+          ' id='' rect=98,6843,186,62
+[ControlType.Text] name='0' id='' rect=182,6888,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,6888,102,39
+[ControlType.Text] name='0' id='' rect=182,6910,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,6910,102,40
+[ControlType.Text] name='0' id='' rect=182,6933,10,17
+[ControlType.Text] name='
+        ],
+        [
+          ' id='' rect=98,6955,85,61
+[ControlType.Text] name='0' id='' rect=182,6999,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,6999,102,40
+[ControlType.Text] name='0' id='' rect=182,7022,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,7022,102,39
+[ControlType.Text] name='30' id='' rect=182,7044,18,17
+[ControlType.Text] name='
+        ]
+      ],
+      ' id='' rect=98,7066,77,62
+[ControlType.Text] name='"start_mm":' id='' rect=149,7111,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,7111,161,39
+[ControlType.Text] name='0' id='' rect=165,7133,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,7133,85,39
+[ControlType.Text] name='0' id='' rect=165,7155,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,7155,85,40
+[ControlType.Text] name='0' id='' rect=165,7178,10,17
+[ControlType.Text] name='
+      ]
+    },
+    {
+      ' id='' rect=98,7200,60,84
+[ControlType.Text] name='"end_mm":' id='' rect=149,7267,76,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,7267,144,39
+[ControlType.Text] name='10' id='' rect=165,7289,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,7289,94,39
+[ControlType.Text] name='20' id='' rect=165,7311,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,7311,94,40
+[ControlType.Text] name='30' id='' rect=165,7334,18,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,7356,68,39
+[ControlType.Text] name='"id":' id='' rect=149,7378,43,17
+[ControlType.Text] name=' ' id='' rect=191,7378,9,17
+[ControlType.Text] name='"3064331646640"' id='' rect=199,7378,127,17
+[ControlType.Text] name=',
+      ' id='' rect=98,7378,237,39
+[ControlType.Text] name='"is_closed":' id='' rect=149,7400,102,17
+[ControlType.Text] name=' ' id='' rect=250,7400,9,17
+[ControlType.Text] name='false' id='' rect=258,7400,43,17
+[ControlType.Text] name=',
+      ' id='' rect=98,7400,212,40
+[ControlType.Text] name='"length_mm":' id='' rect=149,7423,102,17
+[ControlType.Text] name=' ' id='' rect=250,7423,9,17
+[ControlType.Text] name='30' id='' rect=258,7423,18,17
+[ControlType.Text] name=',
+      ' id='' rect=98,7423,186,39
+[ControlType.Text] name='"polyline_mm":' id='' rect=149,7445,118,17
+[ControlType.Text] name=' [
+        [
+          ' id='' rect=98,7445,186,62
+[ControlType.Text] name='10' id='' rect=182,7490,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,7490,110,39
+[ControlType.Text] name='20' id='' rect=182,7512,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,7512,110,39
+[ControlType.Text] name='0' id='' rect=182,7534,10,17
+[ControlType.Text] name='
+        ],
+        [
+          ' id='' rect=98,7556,85,62
+[ControlType.Text] name='10' id='' rect=182,7601,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,7601,110,39
+[ControlType.Text] name='20' id='' rect=182,7623,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,7623,110,40
+[ControlType.Text] name='30' id='' rect=182,7646,18,17
+[ControlType.Text] name='
+        ]
+      ],
+      ' id='' rect=98,7668,77,61
+[ControlType.Text] name='"start_mm":' id='' rect=149,7712,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,7712,161,40
+[ControlType.Text] name='10' id='' rect=165,7735,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,7735,94,39
+[ControlType.Text] name='20' id='' rect=165,7757,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,7757,94,39
+[ControlType.Text] name='0' id='' rect=165,7779,10,17
+[ControlType.Text] name='
+      ]
+    },
+    {
+      ' id='' rect=98,7802,60,83
+[ControlType.Text] name='"end_mm":' id='' rect=149,7868,76,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,7868,144,40
+[ControlType.Text] name='10' id='' rect=165,7891,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,7891,94,39
+[ControlType.Text] name='20' id='' rect=165,7913,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,7913,94,39
+[ControlType.Text] name='30' id='' rect=165,7935,18,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,7957,68,40
+[ControlType.Text] name='"id":' id='' rect=149,7980,43,17
+[ControlType.Text] name=' ' id='' rect=191,7980,9,17
+[ControlType.Text] name='"3064331644976"' id='' rect=199,7980,127,17
+[ControlType.Text] name=',
+      ' id='' rect=98,7980,237,39
+[ControlType.Text] name='"is_closed":' id='' rect=149,8002,102,17
+[ControlType.Text] name=' ' id='' rect=250,8002,9,17
+[ControlType.Text] name='false' id='' rect=258,8002,43,17
+[ControlType.Text] name=',
+      ' id='' rect=98,8002,212,39
+[ControlType.Text] name='"length_mm":' id='' rect=149,8024,102,17
+[ControlType.Text] name=' ' id='' rect=250,8024,9,17
+[ControlType.Text] name='20' id='' rect=258,8024,18,17
+[ControlType.Text] name=',
+      ' id='' rect=98,8024,186,40
+[ControlType.Text] name='"polyline_mm":' id='' rect=149,8047,118,17
+[ControlType.Text] name=' [
+        [
+          ' id='' rect=98,8047,186,61
+[ControlType.Text] name='10' id='' rect=182,8091,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,8091,110,39
+[ControlType.Text] name='0' id='' rect=182,8113,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,8113,102,40
+[ControlType.Text] name='30' id='' rect=182,8136,18,17
+[ControlType.Text] name='
+        ],
+        [
+          ' id='' rect=98,8158,85,62
+[ControlType.Text] name='10' id='' rect=182,8203,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,8203,110,39
+[ControlType.Text] name='20' id='' rect=182,8225,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,8225,110,39
+[ControlType.Text] name='30' id='' rect=182,8247,18,17
+[ControlType.Text] name='
+        ]
+      ],
+      ' id='' rect=98,8269,77,62
+[ControlType.Text] name='"start_mm":' id='' rect=149,8314,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,8314,161,39
+[ControlType.Text] name='10' id='' rect=165,8336,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,8336,94,40
+[ControlType.Text] name='0' id='' rect=165,8359,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,8359,85,39
+[ControlType.Text] name='30' id='' rect=165,8381,18,17
+[ControlType.Text] name='
+      ]
+    },
+    {
+      ' id='' rect=98,8403,60,84
+[ControlType.Text] name='"end_mm":' id='' rect=149,8470,76,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,8470,144,39
+[ControlType.Text] name='0' id='' rect=165,8492,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,8492,85,39
+[ControlType.Text] name='20' id='' rect=165,8515,18,16
+[ControlType.Text] name=',
+        ' id='' rect=98,8515,94,39
+[ControlType.Text] name='30' id='' rect=165,8537,18,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,8559,68,39
+[ControlType.Text] name='"id":' id='' rect=149,8581,43,17
+[ControlType.Text] name=' ' id='' rect=191,8581,9,17
+[ControlType.Text] name='"3064331645360"' id='' rect=199,8581,127,17
+[ControlType.Text] name=',
+      ' id='' rect=98,8581,237,40
+[ControlType.Text] name='"is_closed":' id='' rect=149,8604,102,17
+[ControlType.Text] name=' ' id='' rect=250,8604,9,17
+[ControlType.Text] name='false' id='' rect=258,8604,43,17
+[ControlType.Text] name=',
+      ' id='' rect=98,8604,212,39
+[ControlType.Text] name='"length_mm":' id='' rect=149,8626,102,17
+[ControlType.Text] name=' ' id='' rect=250,8626,9,17
+[ControlType.Text] name='30' id='' rect=258,8626,18,17
+[ControlType.Text] name=',
+      ' id='' rect=98,8626,186,39
+[ControlType.Text] name='"polyline_mm":' id='' rect=149,8648,118,17
+[ControlType.Text] name=' [
+        [
+          ' id='' rect=98,8648,186,62
+[ControlType.Text] name='0' id='' rect=182,8693,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,8693,102,39
+[ControlType.Text] name='20' id='' rect=182,8715,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,8715,110,39
+[ControlType.Text] name='0' id='' rect=182,8737,10,17
+[ControlType.Text] name='
+        ],
+        [
+          ' id='' rect=98,8760,85,61
+[ControlType.Text] name='0' id='' rect=182,8804,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,8804,102,39
+[ControlType.Text] name='20' id='' rect=182,8826,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,8826,110,40
+[ControlType.Text] name='30' id='' rect=182,8849,18,17
+[ControlType.Text] name='
+        ]
+      ],
+      ' id='' rect=98,8871,77,62
+[ControlType.Text] name='"start_mm":' id='' rect=149,8916,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,8916,161,39
+[ControlType.Text] name='0' id='' rect=165,8938,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,8938,85,39
+[ControlType.Text] name='20' id='' rect=165,8960,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,8960,94,39
+[ControlType.Text] name='0' id='' rect=165,8982,10,17
+[ControlType.Text] name='
+      ]
+    },
+    {
+      ' id='' rect=98,9005,60,84
+[ControlType.Text] name='"end_mm":' id='' rect=149,9072,76,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,9072,144,39
+[ControlType.Text] name='0' id='' rect=165,9094,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,9094,85,39
+[ControlType.Text] name='20' id='' rect=165,9116,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,9116,94,39
+[ControlType.Text] name='30' id='' rect=165,9138,18,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,9161,68,39
+[ControlType.Text] name='"id":' id='' rect=149,9183,43,17
+[ControlType.Text] name=' ' id='' rect=191,9183,9,17
+[ControlType.Text] name='"3064331641520"' id='' rect=199,9183,127,17
+[ControlType.Text] name=',
+      ' id='' rect=98,9183,237,39
+[ControlType.Text] name='"is_closed":' id='' rect=149,9205,102,17
+[ControlType.Text] name=' ' id='' rect=250,9205,9,17
+[ControlType.Text] name='false' id='' rect=258,9205,43,17
+[ControlType.Text] name=',
+      ' id='' rect=98,9205,212,39
+[ControlType.Text] name='"length_mm":' id='' rect=149,9228,102,16
+[ControlType.Text] name=' ' id='' rect=250,9228,9,16
+[ControlType.Text] name='10' id='' rect=258,9228,18,16
+[ControlType.Text] name=',
+      ' id='' rect=98,9228,186,39
+[ControlType.Text] name='"polyline_mm":' id='' rect=149,9250,118,17
+[ControlType.Text] name=' [
+        [
+          ' id='' rect=98,9250,186,61
+[ControlType.Text] name='10' id='' rect=182,9294,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,9294,110,40
+[ControlType.Text] name='20' id='' rect=182,9317,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,9317,110,39
+[ControlType.Text] name='30' id='' rect=182,9339,18,17
+[ControlType.Text] name='
+        ],
+        [
+          ' id='' rect=98,9361,85,62
+[ControlType.Text] name='0' id='' rect=182,9406,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,9406,102,39
+[ControlType.Text] name='20' id='' rect=182,9428,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,9428,110,39
+[ControlType.Text] name='30' id='' rect=182,9450,18,17
+[ControlType.Text] name='
+        ]
+      ],
+      ' id='' rect=98,9473,77,61
+[ControlType.Text] name='"start_mm":' id='' rect=149,9517,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,9517,161,39
+[ControlType.Text] name='10' id='' rect=165,9539,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,9539,94,40
+[ControlType.Text] name='20' id='' rect=165,9562,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,9562,94,39
+[ControlType.Text] name='30' id='' rect=165,9584,18,17
+[ControlType.Text] name='
+      ]
+    },
+    {
+      ' id='' rect=98,9606,60,84
+[ControlType.Text] name='"end_mm":' id='' rect=149,9673,76,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,9673,144,39
+[ControlType.Text] name='0' id='' rect=165,9695,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,9695,85,40
+[ControlType.Text] name='0' id='' rect=165,9718,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,9718,85,39
+[ControlType.Text] name='30' id='' rect=165,9740,18,17
+[ControlType.Text] name='
+      ],
+      ' id='' rect=98,9762,68,40
+[ControlType.Text] name='"id":' id='' rect=149,9785,43,17
+[ControlType.Text] name=' ' id='' rect=191,9785,9,17
+[ControlType.Text] name='"3064331641776"' id='' rect=199,9785,127,17
+[ControlType.Text] name=',
+      ' id='' rect=98,9785,237,39
+[ControlType.Text] name='"is_closed":' id='' rect=149,9807,102,17
+[ControlType.Text] name=' ' id='' rect=250,9807,9,17
+[ControlType.Text] name='false' id='' rect=258,9807,43,17
+[ControlType.Text] name=',
+      ' id='' rect=98,9807,212,39
+[ControlType.Text] name='"length_mm":' id='' rect=149,9829,102,17
+[ControlType.Text] name=' ' id='' rect=250,9829,9,17
+[ControlType.Text] name='20' id='' rect=258,9829,18,17
+[ControlType.Text] name=',
+      ' id='' rect=98,9829,186,39
+[ControlType.Text] name='"polyline_mm":' id='' rect=149,9851,118,17
+[ControlType.Text] name=' [
+        [
+          ' id='' rect=98,9851,186,62
+[ControlType.Text] name='0' id='' rect=182,9896,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,9896,102,39
+[ControlType.Text] name='20' id='' rect=182,9918,18,17
+[ControlType.Text] name=',
+          ' id='' rect=98,9918,110,39
+[ControlType.Text] name='30' id='' rect=182,9941,18,16
+[ControlType.Text] name='
+        ],
+        [
+          ' id='' rect=98,9963,85,61
+[ControlType.Text] name='0' id='' rect=182,10007,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,10007,102,40
+[ControlType.Text] name='0' id='' rect=182,10030,10,17
+[ControlType.Text] name=',
+          ' id='' rect=98,10030,102,39
+[ControlType.Text] name='30' id='' rect=182,10052,18,17
+[ControlType.Text] name='
+        ]
+      ],
+      ' id='' rect=98,10074,77,62
+[ControlType.Text] name='"start_mm":' id='' rect=149,10119,93,17
+[ControlType.Text] name=' [
+        ' id='' rect=98,10119,161,39
+[ControlType.Text] name='0' id='' rect=165,10141,10,17
+[ControlType.Text] name=',
+        ' id='' rect=98,10141,85,39
+[ControlType.Text] name='20' id='' rect=165,10163,18,17
+[ControlType.Text] name=',
+        ' id='' rect=98,10163,94,40
+[ControlType.Text] name='30' id='' rect=165,10186,18,17
+[ControlType.Text] name='
+      ]
+    }
+  ],
+  ' id='' rect=98,10208,60,84
+[ControlType.Text] name='"parser":' id='' rect=115,10275,77,17
+[ControlType.Text] name=' ' id='' rect=191,10275,9,17
+[ControlType.Text] name='"zylforge-step-parser (isolated process)"' id='' rect=199,10275,346,17
+[ControlType.Text] name=',
+  ' id='' rect=98,10275,456,39
+[ControlType.Text] name='"time_ms":' id='' rect=115,10297,85,17
+[ControlType.Text] name=' ' id='' rect=199,10297,9,17
+[ControlType.Text] name='107' id='' rect=207,10297,27,17
+[ControlType.Text] name='
+}' id='' rect=98,10319,9,17
+[ControlType.Group] name='' id='' rect=56,1364,1796,26
+[ControlType.Text] name='Kernel: ZylForge Kernel v0.1.0 | OCCT 8.0.0 geometry engine (real, not mock)' id='' rect=56,1370,613,17
+[ControlType.Text] name='Last operation: sample load · 12:44:57' id='' rect=691,1370,307,17
+[] name='' id='' rect=offscreen
+[ControlType.Button] name='Open AI context sidebar' id='' rect=1865,107,43,49
+[ControlType.Text] name='Ready' id='' rect=12,997,36,18
+[ControlType.Text] name='Guest' id='' rect=65,997,34,18
+[ControlType.Text] name='Workspace: ' id='' rect=115,997,71,18
+[ControlType.Text] name='Personal Engineering' id='' rect=185,997,123,18
+[ControlType.Text] name='Experience: ' id='' rect=780,997,69,18
+[ControlType.Text] name='expert' id='' rect=848,997,38,18
+[ControlType.Text] name='Local-first · no cloud dependency' id='' rect=902,997,193,18
+[ControlType.Text] name='build d50d0be · 2026-10-31T10:40:22Z' id='' rect=1567,997,225,18
+[ControlType.Text] name='v' id='' rect=1808,997,8,18
+[ControlType.Text] name='0.1.0' id='' rect=1815,997,28,18
+[ControlType.Text] name='Tauri 2.0' id='' rect=1859,997,49,18
+[ControlType.Pane] name='' id='' rect=offscreen

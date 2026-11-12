@@ -1,0 +1,14 @@
+{
+  "license_version": 1,
+  "license_id": "lic-0df86f0fdb75",
+  "licensee": "Demo Engineering Ltd",
+  "edition": "professional",
+  "features": [
+    "fabrication.passport",
+    "surf.bspline_tube"
+  ],
+  "seats": 3,
+  "issued_at": "2026-01-01T00:00:00Z",
+  "issuer_public_key_hex": "0df86f0fdb753a10af14f12fe2bdf6aad2d7bed507960488be93ff65272fbfca",
+  "signature": "8949e93b860465f3917406523a4a5bd7b9cdfb8815ee6dd7a68e1748e483fb71e5a8798bd34be869867c990c08e28030006f8d2850678fdbe2b3a8bb110a610c"
+}

@@ -118,14 +118,16 @@ The verified engineering vertical is available in the Tauri desktop app:
   fail-closed edit (undo captured server-side), then the model replays
   through real OCCT. The number changes live during the drag; the geometry is
   never faked mid-gesture.
-- **MCP server, 46 tools** — 33 propose-only modelling tools covering EVERY
-  kernel-executable operation (primitives, transforms, extrude/revolve/sweep/
-  loft and their cuts, rib/web/thread, patterns, reference geometry) plus 13
-  read/executable tools (FEA mesh/analysis, CAM toolpaths and feeds, materials,
-  measurement, certificate verification). Proposals carry a provenance hash
-  byte-identical to the kernel's canonical encoding — cross-language pinned by
-  `plan::tests::mcp_canonical_hash_vectors_match`. Execution stays in-app:
-  the MCP never receives an approval token.
+- **MCP server, 53 tools** — 39 propose-only modelling tools covering EVERY
+  kernel-executable planned operation (primitives, transforms, extrude/
+  cut-extrude/revolve/sweep/loft and their cuts, rib/web/thread, patterns,
+  reference geometry, spline sweep, offset-face push/pull, B-spline solids)
+  plus 14 further tools: 13 read/executable (modelling document/list, FEA
+  mesh/analysis, CAM toolpaths and feeds, materials, measurement, certificate
+  verification) and one approval-gated release issuance. Proposals carry a
+  provenance hash byte-identical to the kernel's canonical encoding —
+  cross-language pinned by `plan::tests::mcp_canonical_hash_vectors_match`.
+  Execution stays in-app: the MCP never receives an approval token.
 
 The native AI registry supports an honest offline template plus configured
 OpenAI-compatible, Anthropic, and local Ollama adapters.
@@ -167,7 +169,8 @@ model. Recent verified releases:
 2026-10   Wave D2 close-out: SplitBody (two keyed bodies, volume-conservation
           verified) + path pattern + daemon sidecar auto-start + ellipse/spline
           sketch entities + shared helix API; Truth OS Wave T1 (Proof-of-Geometry
-          records); Full Build Master Plan; MCP 48 tools; help search + F1 +
+          records); Full Build Master Plan; MCP tool-surface expansion + daemon
+          bridge; help search + F1 +
           guided tour; assessments on every lesson; ZylMind Tutor; theme-wide
           token unification
 2026-10   Full Build Master Plan (348-capability inventory, engine map, MCP 46-tool
@@ -233,8 +236,9 @@ zylforge-mr/
 ├── apps/
 │   ├── desktop/              # Tauri desktop app (the shipped client)
 │   └── web/                  # Marketing site
-├── mcp/zylforge-mcp/         # Universal MCP server (33 propose-only modelling
-│                             #   tools + 13 read/executable tools; approval stays in-app)
+├── mcp/zylforge-mcp/         # Universal MCP server (39 propose-only modelling
+│                             #   tools + 14 further read/executable/release tools;
+│                             #   approval stays in-app)
 ├── assets/models/            # Sample STEP fixtures
 ├── docs/                     # Architecture, capability matrix, governance registry
 ├── vendor/occt-8.0.0/        # Vendored OCCT headers/libs
@@ -250,8 +254,8 @@ zylforge-mr/
 # sweep_helix), ALSO rebuild the worker: cargo build -p zylforge-step-parser
 cargo build --workspace
 
-# Kernel tests. Measured 2026-10-24: 944 lib tests pass (includes the
-# MCP/kernel canonical hash cross-language vectors). The historical IGES
+# Kernel tests. Measured 2026-11-11 (post-fix): 1027 lib tests pass (includes
+# the MCP/kernel canonical hash cross-language vectors). The historical IGES
 # round-trip caveat was resolved 2026-09-17; see
 # docs/audit/T2_1B_R2_DURABLE_CXX_BRIDGE_CLOSURE.md for the record.
 cargo test -p zylforge-kernel --lib
@@ -270,11 +274,11 @@ cargo test -p zylforge-desktop -- --test-threads=1
 # Release verifier
 cargo test -p zylforge-verify
 
-# Frontend (measured 2026-10-24: 1165 tests pass across 128 files, via
-# `pnpm test` in apps/desktop). tsc is part of the build.
+# Frontend (measured 2026-11-11: 1261 tests pass, 1 skipped, across 143 files,
+# via `npm test` in apps/desktop). tsc is part of the build.
 cd apps/desktop && pnpm test
 
-# MCP server (typecheck, build, offline selftest exercising all 46 tools)
+# MCP server (typecheck, build, offline selftest exercising all 53 tools)
 cd mcp/zylforge-mcp && pnpm typecheck && pnpm build && node dist/index.js --selftest
 ```
 

@@ -33,7 +33,7 @@ Change a parameter across multiple features:
 
 ## MCP Interfaces
 
-ZylForge exposes an MCP server (stdio subprocess, 31 tools) for programmatic access:
+ZylForge exposes an MCP server (stdio subprocess, 53 tools) for programmatic access:
 
 ```typescript
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
