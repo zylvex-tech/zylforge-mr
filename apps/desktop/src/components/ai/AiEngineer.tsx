@@ -41,6 +41,8 @@ import {
 import { useChatStore, type ChatMessage } from "../../domain/ai/chatStore";
 import { useSessionStore } from "../../domain/ai/sessionStore";
 import ChatSessionSidebar from "./ChatSessionSidebar";
+import AiOrb from "./AiOrb";
+import VoiceWaveform from "./VoiceWaveform";
 import {
   extractIntentProposal,
   fallbackProposal,
@@ -195,6 +197,9 @@ export default function AiEngineer() {
   const [fileError, setFileError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [voicePhase, setVoicePhase] = useState<VoicePhase>("idle");
+  // Live mic level (0..1) from the recognizer's analyser; null when no capture
+  // is running. Only ever fed by the real analyser — never synthesised.
+  const [voiceLevel, setVoiceLevel] = useState<number | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   // Per-provider verdict learned from a real failure: this endpoint has no
   // /audio/transcriptions path (AI_TRANSCRIPTION_UNAVAILABLE), so the mic is
@@ -456,6 +461,7 @@ export default function AiEngineer() {
     // recognizer fires onEnd once transcription resolves.
     if (current?.isRunning()) {
       setVoicePhase("processing");
+      setVoiceLevel(null);
       current.stop();
       return;
     }
@@ -465,9 +471,12 @@ export default function AiEngineer() {
       onStart: () => setVoicePhase("listening"),
       onInterim: (text) => setComposer(text),
       onFinal: (text) => setComposer(text),
+      // Real analyser RMS from the provider-STT capture path.
+      onLevel: (level) => setVoiceLevel(level),
       onError: (message) => {
         setVoiceError(message);
         setVoicePhase("error");
+        setVoiceLevel(null);
         // A missing transcription endpoint is a durable fact about this
         // provider — remember it so the mic stops claiming availability.
         if (sttConfig && isTranscriptionUnavailable(message)) {
@@ -476,7 +485,10 @@ export default function AiEngineer() {
       },
       // Keep an ERROR end state as error (D-04: forcing `idle` here stranded a
       // red note under the composer while the mic itself showed idle).
-      onEnd: () => setVoicePhase((p) => (p === "error" ? "error" : "idle")),
+      onEnd: () => {
+        setVoicePhase((p) => (p === "error" ? "error" : "idle"));
+        setVoiceLevel(null);
+      },
     }, {
       providerStt: sttConfig ?? undefined,
     });
@@ -596,6 +608,7 @@ export default function AiEngineer() {
               </option>
             ))}
           </select>
+          <AiOrb voicePhase={voicePhase} streaming={chat.streaming} />
           <span className={`aie-status-chip${statusChip.warn ? " aie-status-warn" : ""}`} title={statusChip.title}>
             {statusChip.label}
           </span>
@@ -997,6 +1010,7 @@ export default function AiEngineer() {
             >
               {voiceIcon(voicePhase)}
             </button>
+            <VoiceWaveform level={voiceLevel} active={voicePhase === "listening"} />
             <button
               type="button"
               className="aie-icon-btn"

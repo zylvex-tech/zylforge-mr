@@ -1,0 +1,23 @@
+/* VoiceWaveform — mic level bars. */
+
+.zf-voice-wave {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: 22px;
+  height: 22px;
+  padding: 4px 2px;
+  vertical-align: middle;
+}
+
+.zf-voice-wave-bar {
+  flex: 1;
+  min-height: 3px;
+  border-radius: 1px;
+  background: var(--zf-text-disabled, #5c5850);
+  transition: height 90ms linear, background var(--zf-dur-fast, 120ms) ease;
+}
+
+.zf-voice-wave-bar.is-live {
+  background: var(--zf-status-success, #22c55e);
+}

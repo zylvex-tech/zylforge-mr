@@ -2699,6 +2699,9 @@ a.domain-card:hover {
   margin-bottom: 8px;
 }
 .modelling-op-row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 6px 14px;
   font-size: 12px;
   font-weight: 600;

@@ -4,6 +4,8 @@ import { useSketch } from "../../contexts/SketchContext";
 import { deriveFaceFrame } from "../../domain/facePlane";
 import { useViewportStore } from "../../store/useViewportStore";
 import type { ShapeResult } from "./geometry-contract";
+import ForgeLoader from "./ForgeLoader";
+import OpIcon from "./OpIcon";
 import {
   notifyEngineeringStateChanged,
   useProjectStatusStore,
@@ -1048,7 +1050,8 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
                 setState({ phase: "authoring" });
               }}
             >
-              {op.label}
+              <OpIcon id={op.id} />
+              <span>{op.label}</span>
             </button>
           ))}
         </div>
@@ -2149,6 +2152,7 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
         <button type="button" data-testid="plan" disabled={!canPlan} onClick={() => void plan()}>
           {state.phase === "planning" ? "Planning…" : "Plan this feature"}
         </button>
+        {state.phase === "planning" && <ForgeLoader phase="planning" />}
       </div>
 
       {state.phase === "planned" && (
@@ -2163,7 +2167,11 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
         </div>
       )}
 
-      {state.phase === "building" && <p data-testid="building">Building in the kernel…</p>}
+      {state.phase === "building" && (
+        <div data-testid="building">
+          <ForgeLoader phase="building" />
+        </div>
+      )}
 
       {state.phase === "built" && (
         <p className="verification-result right" data-testid="built">

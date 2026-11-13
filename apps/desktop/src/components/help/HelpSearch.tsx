@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { searchHelp, type HelpSearchResult } from "../../domain/helpSearch";
+import EmptyState from "../engineering/EmptyState";
 
 export default function HelpSearch() {
   const [query, setQuery] = useState("");
@@ -66,7 +67,11 @@ export default function HelpSearch() {
         <div className="help-search-results" role="listbox" aria-label="Help search results">
           {searching && <div className="help-search-status">Searching…</div>}
           {!searching && results.length === 0 && (
-            <div className="help-search-status">No help article matches “{query.trim()}”.</div>
+            <EmptyState
+              variant="no-results"
+              title={`No help article matches “${query.trim()}”.`}
+              hint="Try a shorter term — e.g. “extrude”, “approval”, “STEP”."
+            />
           )}
           {!searching &&
             results.map((result) => (

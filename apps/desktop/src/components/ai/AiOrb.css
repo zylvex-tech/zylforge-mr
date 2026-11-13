@@ -1,0 +1,36 @@
+/* AiOrb — state indicator. Colours come from the existing status tokens. */
+
+.zf-ai-orb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.zf-ai-orb-core {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--zf-status-neutral, #64748b);
+  transition: background var(--zf-dur, 200ms) var(--zf-ease, ease);
+}
+
+/* Pulse only while genuinely active. */
+.zf-ai-orb-thinking .zf-ai-orb-core,
+.zf-ai-orb-listening .zf-ai-orb-core,
+.zf-ai-orb-processing .zf-ai-orb-core {
+  animation: zf-ai-orb-pulse 1.6s var(--zf-ease, ease) infinite;
+}
+
+.zf-ai-orb-thinking .zf-ai-orb-core { background: var(--zf-status-info, #3b82f6); }
+.zf-ai-orb-listening .zf-ai-orb-core { background: var(--zf-status-success, #22c55e); }
+.zf-ai-orb-processing .zf-ai-orb-core { background: var(--zf-status-warning, #f59e0b); }
+.zf-ai-orb-error .zf-ai-orb-core { background: var(--zf-status-error, #ef4444); }
+
+@keyframes zf-ai-orb-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.35); opacity: 0.7; }
+}

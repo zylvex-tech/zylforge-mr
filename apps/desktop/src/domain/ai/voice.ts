@@ -91,6 +91,12 @@ export type RecognizerCallbacks = {
   onStart?: () => void;
   /** Fired exactly once when recognition ends (user stop, max duration, error). */
   onEnd?: () => void;
+  /**
+   * Live mic input level, 0..1 RMS (provider STT path only — the Web Speech
+   * API exposes no analyser). Fires only while capture is genuinely live;
+   * purely cosmetic metering, so failures to build the meter are silent.
+   */
+  onLevel?: (level: number) => void;
 };
 
 export type RecognizerOptions = {
@@ -172,11 +178,60 @@ function createProviderSttRecognizer(
     }
   };
 
+  // ── Level metering (provider STT path) ──────────────────────────────────
+  // Cosmetic: feeds `callbacks.onLevel` with the live mic RMS so the UI's
+  // waveform follows the real input. Any failure here is swallowed — capture
+  // and transcription work fine without metering.
+  let audioCtx: AudioContext | null = null;
+  let levelRaf: number | null = null;
+
+  const stopLevelMeter = (): void => {
+    if (levelRaf !== null) {
+      cancelAnimationFrame(levelRaf);
+      levelRaf = null;
+    }
+    if (audioCtx) {
+      void audioCtx.close().catch(() => undefined);
+      audioCtx = null;
+    }
+  };
+
+  const startLevelMeter = (stream: MediaStream): void => {
+    if (!callbacks.onLevel) return;
+    try {
+      const Ctor =
+        window.AudioContext ??
+        (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return;
+      audioCtx = new Ctor();
+      const source = audioCtx.createMediaStreamSource(stream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+      const buf = new Float32Array(analyser.fftSize);
+      const tick = (): void => {
+        if (!audioCtx || !running) return;
+        analyser.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i += 1) sum += buf[i] * buf[i];
+        const rms = Math.sqrt(sum / buf.length);
+        // Perceptual scaling so a quiet room still shows visible motion.
+        const level = Math.min(1, Math.max(0, rms * 4));
+        callbacks.onLevel?.(level);
+        levelRaf = requestAnimationFrame(tick);
+      };
+      levelRaf = requestAnimationFrame(tick);
+    } catch {
+      /* metering unavailable — ignore */
+    }
+  };
+
   const stopTracks = (): void => {
     if (mediaStream) {
       mediaStream.getTracks().forEach((track) => track.stop());
       mediaStream = null;
     }
+    stopLevelMeter();
   };
 
   const fail = (message: string): void => {
@@ -229,6 +284,7 @@ function createProviderSttRecognizer(
             return;
           }
           mediaStream = stream;
+          startLevelMeter(stream);
           let mimeType = "audio/webm";
           if (typeof MediaRecorder !== "function") {
             fail("This runtime provides no MediaRecorder for audio capture.");

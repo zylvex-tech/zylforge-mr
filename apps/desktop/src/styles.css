@@ -1209,11 +1209,28 @@ textarea::placeholder { color: var(--zf-text-muted); }
 }
 
 /* ---------- motion ---------- */
+:root {
+    /* Motion tokens (Master Prompt C Step 3) — consumed by the code-authored
+       indicators (AiOrb, ForgeLoader, VoiceWaveform) with token fallbacks.
+       Durations are tuned for perceived latency, never blocking interaction. */
+    --zf-motion-fast: 120ms;
+    --zf-motion-base: 200ms;
+    --zf-motion-slow: 320ms;
+    --zf-motion-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
         transition: none !important;
         animation: none !important;
     }
+}
+
+/* In-app reduced motion: the same kill, driven by the app's own flag
+   (data-reduced-motion on <html>, toggled live by useReducedMotion). */
+html[data-reduced-motion="true"] *, html[data-reduced-motion="true"] *::before, html[data-reduced-motion="true"] *::after {
+    transition: none !important;
+    animation: none !important;
 }
 
 /* ---------- help search ---------- */
