@@ -53,8 +53,7 @@ type PlanState =
   | { phase: "reference"; opName: string }
   | { phase: "failed"; message: string };
 
-export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = [
-  { id: "create_box", label: "Box", hint: "Axis-aligned box from the origin (dx, dy, dz mm)." },
+export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = [  { id: "create_box", label: "Box", hint: "Axis-aligned box from the origin (dx, dy, dz mm)." },
   { id: "create_cylinder", label: "Cylinder", hint: "Cylinder on the Z axis (radius x height mm)." },
   { id: "extrude_profile", label: "Extrude", hint: "Push a closed profile along a direction." },
   { id: "boolean_active", label: "Boolean", hint: "Cut, join, or intersect with another body." },
@@ -97,6 +96,60 @@ export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = 
   // Wave D2 / Vertical E
   { id: "split_body", label: "Split Body", hint: "Split one named body into two pieces with a plane (D2-E)." },
   { id: "path_pattern_active", label: "Path Pattern", hint: "Pattern one named body along a 3D path (D2-F, translated copies unioned)." },
+];
+
+/**
+ * Labelled rail groups (Master Prompt C, Step 6): the 38 operations presented
+ * in SolidWorks-class groups instead of one flat strip. `operationGroups` has
+ * a drift test in Step3Indicators.test.tsx asserting every OPERATIONS id
+ * appears in exactly one group and no group names an unknown op.
+ */
+export const OPERATION_GROUPS: Array<{ group: string; ops: OperationKind[] }> = [
+  {
+    group: "Create",
+    ops: ["create_box", "create_cylinder", "create_sphere", "create_cone", "create_torus", "create_wedge"],
+  },
+  {
+    group: "Sketch-driven",
+    ops: [
+      "extrude_profile",
+      "cut_extrude",
+      "revolve_active",
+      "revolve_cut",
+      "sweep_active",
+      "sweep_spline",
+      "sweep_cut",
+      "loft_active",
+      "loft_cut",
+      "bspline_solid",
+    ],
+  },
+  {
+    group: "Modify",
+    ops: [
+      "boolean_active",
+      "fillet_active",
+      "chamfer_active",
+      "offset_face",
+      "offset_active",
+      "scale_active",
+      "rotate_active",
+      "shell_active",
+      "draft_angle",
+    ],
+  },
+  {
+    group: "Feature",
+    ops: ["hole_active", "helical_thread", "rib_active", "web_active", "split_body", "sew_active", "clean_active"],
+  },
+  {
+    group: "Pattern",
+    ops: ["rect_pattern_active", "circ_pattern_active", "path_pattern_active", "mirror_active"],
+  },
+  {
+    group: "Reference",
+    ops: ["create_work_plane", "create_work_axis"],
+  },
 ];
 
 /** Read the kernel's plan JSON defensively; a malformed plan is never approved.
@@ -1037,23 +1090,47 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
 
       <div className="governance-block">
         <h3 className="governance-block-title">Operation</h3>
-        <div className="modelling-op-row">
-          {OPERATIONS.filter((op) => availableOps === null || availableOps.has(op.id) || (op.id === "sweep_spline" && availableOps.has("sweep_active")) || op.id === "bspline_solid").map((op) => (
-            <button
-              key={op.id}
-              type="button"
-              data-testid={`op-${op.id}`}
-              className={op.id === kind ? "op-choice selected" : "op-choice"}
-              aria-pressed={op.id === kind}
-              onClick={() => {
-                setKind(op.id);
-                setState({ phase: "authoring" });
-              }}
-            >
-              <OpIcon id={op.id} />
-              <span>{op.label}</span>
-            </button>
-          ))}
+        <div className="modelling-op-groups">
+          {OPERATION_GROUPS.map(({ group, ops }) => {
+            const visible = ops.filter((id) => {
+              const op = OPERATIONS.find((o) => o.id === id);
+              if (!op) return false;
+              return (
+                availableOps === null ||
+                availableOps.has(op.id) ||
+                (op.id === "sweep_spline" && availableOps.has("sweep_active")) ||
+                op.id === "bspline_solid"
+              );
+            });
+            if (visible.length === 0) return null;
+            return (
+              <div className="modelling-op-group" key={group}>
+                <span className="modelling-op-group-label">{group}</span>
+                <div className="modelling-op-row">
+                  {visible.map((id) => {
+                    const op = OPERATIONS.find((o) => o.id === id) as (typeof OPERATIONS)[number];
+                    return (
+                      <button
+                        key={op.id}
+                        type="button"
+                        data-testid={`op-${op.id}`}
+                        className={op.id === kind ? "op-choice selected" : "op-choice"}
+                        aria-pressed={op.id === kind}
+                        title={op.hint}
+                        onClick={() => {
+                          setKind(op.id);
+                          setState({ phase: "authoring" });
+                        }}
+                      >
+                        <OpIcon id={op.id} />
+                        <span>{op.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </div>
         <p className="governance-note">{OPERATIONS.find((o) => o.id === kind)?.hint}</p>
       </div>

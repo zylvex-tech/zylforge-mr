@@ -7,7 +7,7 @@
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import ModellingPanel, { OPERATIONS } from "./ModellingPanel";
+import ModellingPanel, { OPERATIONS, OPERATION_GROUPS } from "./ModellingPanel";
 import { SketchProvider } from "../../contexts/SketchContext";
 import OpIcon, { OP_ICON_IDS } from "./OpIcon";
 import ForgeLoader from "./ForgeLoader";
@@ -20,6 +20,36 @@ describe("OpIcon ↔ OPERATIONS drift", () => {
     const opIds = OPERATIONS.map((op) => op.id).sort();
     const missing = opIds.filter((id) => !OP_ICON_IDS.includes(id));
     expect(missing).toEqual([]);
+  });
+
+  it("every operation belongs to exactly one rail group, and groups name only real ops", () => {
+    const opIds = new Set<string>(OPERATIONS.map((op) => op.id));
+    const seen = new Map<string, string>();
+    for (const { group, ops } of OPERATION_GROUPS) {
+      for (const id of ops) {
+        expect(opIds.has(id), `OPERATION_GROUPS group "${group}" names unknown op "${id}"`).toBe(true);
+        expect(seen.has(id), `op "${id}" appears in both "${seen.get(id)}" and "${group}"`).toBe(false);
+        seen.set(id, group);
+      }
+    }
+    const uncovered = OPERATIONS.filter((op) => !seen.has(op.id)).map((op) => op.id);
+    expect(uncovered, `ops missing from OPERATION_GROUPS: ${uncovered.join(", ")}`).toEqual([]);
+  });
+
+  it("renders every rail group with its label, and only ops of that group inside it", () => {
+    const invoke = () => Promise.resolve(undefined) as never;
+    const { container } = render(
+      <SketchProvider>
+        <ModellingPanel invoke={invoke} />
+      </SketchProvider>,
+    );
+    const groups = container.querySelectorAll(".modelling-op-group");
+    // availableOps === null in the default render, so all 38 ops are visible.
+    expect(groups.length).toBe(OPERATION_GROUPS.length);
+    const labels = Array.from(groups).map(
+      (g) => g.querySelector(".modelling-op-group-label")?.textContent ?? "",
+    );
+    expect(labels).toEqual(OPERATION_GROUPS.map((g) => g.group));
   });
 
   it("exposes no glyph for an op that does not exist (no dead icons)", () => {

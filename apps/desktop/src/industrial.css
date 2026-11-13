@@ -2691,7 +2691,56 @@ a.domain-card:hover {
 .governance-block button {
   margin-top: 6px;
 }
-/* Modelling operation row — the 4 operation choice buttons */
+/* Approval-gate attention (Step 6): when a plan is waiting for the human
+   decision, the gate block pulses its border once (three gentle pulses) so the
+   eye lands on the irreversible action. Pure CSS; the global reduced-motion
+   kill (styles.css) stops it for both OS-level and in-app reduced motion,
+   leaving the static emphasised border. */
+.governance-block[data-testid="approval"] {
+  border-color: var(--ind-accent);
+  animation: zf-approval-attention 2.1s ease-in-out 1;
+}
+@keyframes zf-approval-attention {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(0, 0, 0, 0); }
+  35%      { box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.22); }
+  55%      { box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.10); }
+  70%      { box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.22); }
+}
+/* Verified-build check (Step 6): the kernel-witnessed result draws the eye
+   with a single settle-in (fade + tiny rise). Static state is identical
+   without animation. */
+.verification-result.right[data-testid="built"] {
+  animation: zf-built-settle 0.45s ease-out 1;
+}
+@keyframes zf-built-settle {
+  from { opacity: 0; transform: translateY(3px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+/* Modelling operation rail — grouped by purpose (Step 6). Each group is a
+   labelled row; the label anchors scanning the way CAD ribbons group tools. */
+.modelling-op-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.modelling-op-group {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  align-items: start;
+  gap: 8px;
+}
+.modelling-op-group-label {
+  padding-top: 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ind-text-3, var(--ind-text-2));
+}
+.modelling-op-group .modelling-op-row {
+  margin-bottom: 0;
+}
 .modelling-op-row {
   display: flex;
   gap: 6px;
