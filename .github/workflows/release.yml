@@ -82,6 +82,16 @@ jobs:
           Copy-Item target/release/zylforge-step-parser.exe apps/desktop/src-tauri/binaries/zylforge-step-parser-x86_64-pc-windows-msvc.exe
           Get-Item apps/desktop/src-tauri/binaries/zylforge-step-parser-x86_64-pc-windows-msvc.exe | Select-Object Name, Length
 
+      - name: Build daemon sidecar
+        run: |
+          # tauri.conf.json ships BOTH sidecars as externalBin; the Tauri build
+          # script fails if the daemon resource is absent, and only the
+          # step-parser was built here (the release run for v0.1.0 failed on
+          # exactly that). The daemon exe is gitignored, so CI must build it.
+          cargo build --release -p zylforge-daemon
+          Copy-Item target/release/zylforge-daemon.exe apps/desktop/src-tauri/binaries/zylforge-daemon-x86_64-pc-windows-msvc.exe
+          Get-Item apps/desktop/src-tauri/binaries/zylforge-daemon-x86_64-pc-windows-msvc.exe | Select-Object Name, Length
+
       - name: Rust cache
         uses: actions/cache@v4
         with:
