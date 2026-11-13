@@ -118,7 +118,7 @@ jobs:
         with:
           tag_name: ${{ needs.create-release.outputs.tag }}
           files: |
-            apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
           draft: true
 
       - name: Upload MSI installer to release
@@ -126,20 +126,25 @@ jobs:
         with:
           tag_name: ${{ needs.create-release.outputs.tag }}
           files: |
-            apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
+            target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
           draft: true
 
       # Stash the installers so the CDN-publish job can mirror them to
       # Cloudflare R2 (the user's stated AWS + Cloudflare distribution).
+      # NOTE: tauri build writes bundles to the WORKSPACE-ROOT target/ (the
+      # desktop crate is a workspace member), not apps/desktop/src-tauri/target/.
+      # The v0.1.0 run produced its bundles at target/x86_64-pc-windows-msvc/
+      # release/bundle/... and uploaded zero files because the globs pointed
+      # at the src-tauri path.
       - name: Upload installers as artifact
         uses: actions/upload-artifact@v4
         with:
           name: zylforge-installers
           path: |
-            apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
-            apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
+            target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
 
   # ---------------------------------------------------------------------------
   # Distribute the installers to Cloudflare R2 (S3-compatible), fronted by the
