@@ -9,9 +9,8 @@ and maintenance.
 
 ZylForge Desktop is installed on individual machines:
 
-- Windows: MSI installer.
-- macOS: DMG installer.
-- Linux: AppImage or .deb package.
+- Windows: NSIS installer (the release pipeline builds and publishes it).
+- macOS and Linux: planned — no installer is produced yet.
 
 ### Network Deployment
 

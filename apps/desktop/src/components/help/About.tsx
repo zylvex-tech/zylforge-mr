@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAppVersion } from "../../hooks/useAppVersion";
+import SectionBanner from "../media/SectionBanner";
 
 function About() {
   const version = useAppVersion();
@@ -26,6 +27,7 @@ function About() {
   return (
     <div className="help-page">
       <div className="help-header">
+        <SectionBanner id="brand-about-banner" />
         <h1>About ZylForge</h1>
         <p className="help-subtitle">AI-Native Engineering Operating System</p>
       </div>

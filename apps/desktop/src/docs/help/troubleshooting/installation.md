@@ -6,7 +6,7 @@ This guide covers common installation issues and their solutions.
 
 ### Installer Fails
 
-**Symptom**: The MSI installer fails with an error.
+**Symptom**: The NSIS installer fails with an error.
 
 **Solutions**:
 
