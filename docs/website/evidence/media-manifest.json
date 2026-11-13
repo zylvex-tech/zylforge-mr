@@ -224,6 +224,23 @@
     "alt": "Build software. Engineer the physical world. Engineering OS by Zylvex Technologies."
   },
   {
+    "version": "Frame extracted (t=1s) from owner-supplied hero-loop.webm, 1600x900",
+    "captureDate": "2026-11-13 (derived; source owner-supplied)",
+    "platform": "Homepage / browser",
+    "approvalOwner": "Haroon Ahmed Amin",
+    "visibility": "PRIVATE_LOCAL_REVIEW",
+    "id": "web-hero-static",
+    "title": "Website hero static frame",
+    "product": "Website",
+    "type": "EDITORIAL_MEDIA",
+    "evidenceStatus": "EDITORIAL",
+    "source": "apps/web/public/media/web/web-hero.jpg",
+    "claimSupported": "Brand and positioning only. A real frame of the owner's own brand animation — not a product capture.",
+    "knownLimitation": "Static 16:9 fallback for a future hero video section. The homepage hero currently uses the HoloStage SVG; this frame is registered but not displayed.",
+    "alt": "Glowing wireframe mechanical part materialising above a blueprint-etched forge bed.",
+    "mediaSrc": "/media/web/web-hero.jpg"
+  },
+  {
     "version": "Derived from zylvex-brand-film-clean.mp4 (owner-supplied master)",
     "captureDate": "2026-09-18",
     "platform": "Homepage / browser",
