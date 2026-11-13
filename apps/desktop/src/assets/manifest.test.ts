@@ -69,9 +69,11 @@ describe("media manifest", () => {
     }
   });
 
-  it("every tutorial cover slug has a cover entry", () => {
-    const covers = placeholderMedia().filter((entry) => entry.placement === "cover");
+  it("every tutorial cover slug has a cover entry; 17 of 29 covers shipped in Step 4", () => {
+    const covers = MEDIA.filter((entry) => entry.placement === "cover");
     expect(covers.length).toBe(29);
+    const placeholderCovers = placeholderMedia().filter((entry) => entry.placement === "cover");
+    expect(placeholderCovers.length).toBe(12);
   });
 
   it("lists exact final filenames for everything still missing", () => {

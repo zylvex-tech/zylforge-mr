@@ -61,15 +61,26 @@ const sectionLabels: Record<string, string> = {
 };
 
 const sectionEntries: MediaEntry[] = Object.entries(sectionLabels).map(
-  ([slug, label]) => ({
-    id: `section-${slug}`,
-    path: `/media/sections/${slug}-banner.webp`,
-    alt: `${label} section banner — placeholder gradient, final artwork pending`,
-    ratio: "1600/480",
-    placement: "section-banner",
-    status: "placeholder",
-    lazy: true,
-  }),
+  ([slug, label]) => {
+    // Sections whose banner artwork is shipped (Step 4) carry real alt text;
+    // the rest stay honest placeholders awaiting the generated art pack.
+    const shipped: Record<string, string> = {
+      documentation:
+        "Technical drawings arranged like a library — Documentation section banner",
+    };
+    const isShipped = slug in shipped;
+    return {
+      id: `section-${slug}`,
+      path: `/media/sections/${slug}-banner.webp`,
+      alt: isShipped
+        ? shipped[slug]
+        : `${label} section banner — placeholder gradient, final artwork pending`,
+      ratio: "1600/480",
+      placement: "section-banner",
+      status: isShipped ? "shipped" : "placeholder",
+      lazy: true,
+    };
+  },
 );
 
 const coverSlugs = [
@@ -104,15 +115,41 @@ const coverSlugs = [
   "workspace",
 ];
 
-const coverEntries: MediaEntry[] = coverSlugs.map((slug) => ({
-  id: `cover-${slug}`,
-  path: `/media/covers/${slug}-cover.webp`,
-  alt: `Cover artwork for the ${slug.replace(/-/g, " ")} tutorial — placeholder gradient, final artwork pending`,
-  ratio: "800/450",
-  placement: "cover",
-  status: "placeholder",
-  lazy: true,
-}));
+const coverEntries: MediaEntry[] = coverSlugs.map((slug) => {
+  // Covers shipped in Step 4, converted from the owner's 2K source artwork.
+  // The remaining 12 slugs stay placeholders awaiting the generated pack.
+  const shipped: Record<string, string> = {
+    "admin-start": "Heavy vault door mechanism with gears — admin start tutorial cover",
+    "advanced-engineering": "Blueprint and precision tools on a workbench — advanced engineering tutorial cover",
+    "ai-assistant": "Neural lattice merging into machined metal — AI assistant tutorial cover",
+    "ai-workflows": "Forge shaping a mechanical part — AI workflows tutorial cover",
+    automation: "Glowing cube outline unfolding into a solid — automation tutorial cover",
+    "drawing-dxf-export": "Technical drawings arranged in sets — drawing and DXF export tutorial cover",
+    "first-project": "Sketch with glowing abstract symbols — first project tutorial cover",
+    "format-conversion": "Geometric shapes flowing into a solid — format conversion tutorial cover",
+    "importing-cad": "Engineering models linked in space — CAD import tutorial cover",
+    "inspecting-geometry": "Machined dials and calibration gauges — geometry inspection tutorial cover",
+    "instructor-start": "Engineering lab hall at dusk — instructor start tutorial cover",
+    parametric: "Parametric assembly of gears — parametric engineering tutorial cover",
+    "sketch-solver-diagnostics": "Machined metal surface with machined lines — sketch solver diagnostics tutorial cover",
+    "student-start": "Blueprint paper with compass and a model — student start tutorial cover",
+    "threads-and-helical-sweeps": "Cutaway solid with internal threads — threads and helical sweeps tutorial cover",
+    workflow: "Parametric mechanical part being machined — engineering workflow tutorial cover",
+    workspace: "Engineering bench with floating holographic models — workspace tutorial cover",
+  };
+  const isShipped = slug in shipped;
+  return {
+    id: `cover-${slug}`,
+    path: `/media/covers/${slug}-cover.webp`,
+    alt: isShipped
+      ? shipped[slug]
+      : `Cover artwork for the ${slug.replace(/-/g, " ")} tutorial — placeholder gradient, final artwork pending`,
+    ratio: "800/450",
+    placement: "cover",
+    status: isShipped ? "shipped" : "placeholder",
+    lazy: true,
+  };
+});
 
 /**
  * Real-screenshot slots. `status: "missing"` is deliberate: only a genuine
@@ -178,19 +215,19 @@ export const MEDIA: readonly MediaEntry[] = [
   {
     id: "brand-about-banner",
     path: "/media/brand/about-banner.webp",
-    alt: "About ZylForge banner — placeholder gradient, final artwork pending",
+    alt: "Solid object enclosed by a lattice structure — About ZylForge banner",
     ratio: "1600/480",
     placement: "about-banner",
-    status: "placeholder",
+    status: "shipped",
     lazy: true,
   },
   {
     id: "brand-auth-bg",
     path: "/media/brand/auth-bg.webp",
-    alt: "Sign-in background — placeholder gradient, final artwork pending",
+    alt: "Dark architectural geometry — sign-in background",
     ratio: "16/9",
     placement: "auth-bg",
-    status: "placeholder",
+    status: "shipped",
     lazy: false,
     note: "Visible on first paint of Sign In; keep the file small.",
   },
@@ -212,17 +249,17 @@ export const MEDIA: readonly MediaEntry[] = [
     alt: "",
     ratio: "16/9",
     placement: "video",
-    status: "placeholder",
+    status: "shipped",
     lazy: false,
     note: "Decorative loop; alt='' because the poster carries the meaning. Pauses with reduced motion.",
   },
   {
     id: "poster-hero-loop",
     path: "/media/video/hero-loop-poster.webp",
-    alt: "Workspace hero video poster — placeholder gradient, final artwork pending",
+    alt: "Workspace hero video poster — wireframe part rotating on the forge bed",
     ratio: "16/9",
     placement: "poster",
-    status: "placeholder",
+    status: "shipped",
     lazy: false,
   },
   {
@@ -231,17 +268,17 @@ export const MEDIA: readonly MediaEntry[] = [
     alt: "",
     ratio: "16/9",
     placement: "video",
-    status: "placeholder",
+    status: "shipped",
     lazy: false,
-    note: "Launch splash, preload!=none, skippable, <4 s, once per session.",
+    note: "Launch splash, preload=metadata, pausable, ≤6 s, once per session (the splash overlay itself leaves on boot).",
   },
   {
     id: "poster-splash-intro",
     path: "/media/video/splash-intro-poster.webp",
-    alt: "Splash intro video poster — placeholder gradient, final artwork pending",
+    alt: "Splash intro video poster — spark igniting into the forged Z mark",
     ratio: "16/9",
     placement: "poster",
-    status: "placeholder",
+    status: "shipped",
     lazy: false,
   },
 ] as const satisfies readonly MediaEntry[];

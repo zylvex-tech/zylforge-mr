@@ -1,10 +1,12 @@
 import { Link } from "react-router-dom";
 import HelpSearch from "./HelpSearch";
+import SectionBanner from "../media/SectionBanner";
 
 function Tutorials() {
   return (
     <div className="help-page">
       <div className="help-header">
+          <SectionBanner id="section-tutorials" />
         <h1>Tutorials</h1>
         <p className="help-subtitle">Learn ZylForge step by step</p>
       </div>
@@ -56,7 +58,7 @@ function Tutorials() {
           <h2>Interoperability</h2>
           <ul className="help-list">
             <li><Link to="/help/tutorials/format-conversion">Format Conversion (STEP, IGES, STL, OBJ, glTF, DXF, SVG, 3MF)</Link></li>
-            <li><Link to="/help/tutorials/drawing-dxf-export">Drawing → DXF (2D)</Link></li>
+            <li><Link to="/help/tutorials/drawing-dxf-export">Drawing â†’ DXF (2D)</Link></li>
           </ul>
         </section>
         <section className="help-section">
@@ -70,7 +72,7 @@ function Tutorials() {
         <section className="help-section">
           <h2>Sketch Constraints Reference</h2>
           <ul className="help-list">
-            <li><Link to="/help/constraints/overview">Overview — reading the solver</Link></li>
+            <li><Link to="/help/constraints/overview">Overview â€” reading the solver</Link></li>
             <li><Link to="/help/constraints/coincident">Coincident</Link></li>
             <li><Link to="/help/constraints/tangent">Tangent</Link></li>
             <li><Link to="/help/constraints/parallel-perpendicular">Parallel and Perpendicular</Link></li>

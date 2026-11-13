@@ -16,6 +16,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { prefersReducedMotion } from "../domain/learn/useNarration";
 import watermarkUrl from "../assets/zylforge-watermark.svg";
 import logoUrl from "../assets/zylforge-logo-full.svg";
+import HeroMedia from "./media/HeroMedia";
 import "./SplashGate.css";
 
 const MIN_DISPLAY_MS = 1400;
@@ -79,6 +80,13 @@ export function SplashGate({ children }: { children: React.ReactNode }) {
         role="status"
         aria-label="ZylForge is starting"
       >
+        <HeroMedia
+          id="video-splash-intro"
+          autoPlay
+          loop={false}
+          preload="metadata"
+          className="zf-splash-video"
+        />
         <img src={watermarkUrl} alt="" className="zf-splash-watermark" aria-hidden="true" />
         <img src={logoUrl} alt="ZylForge" className="zf-splash-logo" />
         <p className="zf-splash-tagline">AI-Native Engineering Operating System</p>

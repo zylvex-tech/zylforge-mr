@@ -1,147 +1,148 @@
 {
-  "date": "2026-09-17",
-  "files": [
-    {
-      "file": "zylforge-logo-full-dark.svg",
-      "path": "apps/web/public/media/brand/zylforge-logo-full-dark.svg",
-      "sha256": "331a31e9c4ef6bd69cde67633379bfb2cb1235ee14c5c45b11412e14a8db435f",
-      "viewBox": "0 0 380 64",
-      "accessibleName": "ZylForge — Engineering OS by Zylvex Technologies",
-      "hasLiveText": true,
-      "hasNativeGradients": true
-    },
-    {
-      "file": "zylforge-logo-full-light.svg",
-      "path": "apps/web/public/media/brand/zylforge-logo-full-light.svg",
-      "sha256": "590fb33c52a28f1799c994944996b33e0a616d63a5ec94f54788b10937082a57",
-      "viewBox": "0 0 380 64",
-      "accessibleName": "ZylForge — Engineering OS by Zylvex Technologies",
-      "hasLiveText": true,
-      "hasNativeGradients": true
-    },
-    {
-      "file": "zylforge-logo-monochrome.svg",
-      "path": "apps/web/public/media/brand/zylforge-logo-monochrome.svg",
-      "sha256": "038343508050dbdd496bcb75506dba690888d7f120d6bc6e4ebf6e5c756ab023",
-      "viewBox": "0 0 380 64",
-      "accessibleName": "ZylForge — Engineering OS by Zylvex Technologies (Monochrome)",
-      "hasLiveText": true,
-      "hasNativeGradients": false
-    },
-    {
-      "file": "zylforge-mark-compact.svg",
-      "path": "apps/web/public/media/brand/zylforge-mark-compact.svg",
-      "sha256": "e6e839e6164926aa9cedd094c4d857d9e970e1527f30259cf6ddfb448b2fc533",
-      "viewBox": "0 0 64 64",
-      "accessibleName": "ZylForge compact mark",
-      "hasLiveText": false,
-      "hasNativeGradients": true
-    }
-  ],
-  "render": [
-    {
-      "viewBox": "0 0 380 64",
-      "width": 380,
-      "height": 64,
-      "textFits": true
-    },
-    {
-      "viewBox": "0 0 380 64",
-      "width": 380,
-      "height": 64,
-      "textFits": true
-    },
-    {
-      "viewBox": "0 0 380 64",
-      "width": 380,
-      "height": 64,
-      "textFits": true
-    },
-    {
-      "viewBox": "0 0 64 64",
-      "width": 380,
-      "height": 64,
-      "textFits": true
-    }
-  ],
-  "jpegBaseline": [
-    {
-      "path": "public/media/engineering/Aerospace_turbine_in_CAD_2K_202607201455.jpeg",
-      "sha256": "eeff42ce19465d063f9122ee5f18e3402e8e56b8a914a970060d96582d742a35"
-    },
-    {
-      "path": "public/media/engineering/Animated_infographic_showing_Zyl…_2K_202607201454.jpeg",
-      "sha256": "8d321ca24a5f1cd9d46d59ead75d3894b0a2162e3e7b148cb205abcbb67ec855"
-    },
-    {
-      "path": "public/media/engineering/Exploded_view_rocket_engine_diagram_202607201453 (1).jpeg",
-      "sha256": "917591ba87207d29ec78b62e6ef58d9b2599b792e439fe6f20e096d15af4fe3f"
-    },
-    {
-      "path": "public/media/engineering/Mathematics_transitions_into_eng…_2K_202607201446.jpeg",
-      "sha256": "6f5775e7551f4d364f2e5c340f864f3246274a824d68509ccc0dbfae6433416d"
-    },
-    {
-      "path": "public/media/engineering/Robotic_arms_welding_steel_chassis_202607201454.jpeg",
-      "sha256": "29a1475d9808416d28d71f0dbc40a0949587fc5365712455545cd239f09b671f"
-    },
-    {
-      "path": "public/media/engineering/Steel_part_lifecycle_stages_2K_202607201453.jpeg",
-      "sha256": "ac1db588aad85e34f295351d519cc115beca6d7d3cddfdb7cc6752f9c013862e"
-    },
-    {
-      "path": "public/media/engineering/Titanium_turbine_blade_FEA_simul…_202607201447.jpeg",
-      "sha256": "5cb4cbd946a63d4c1e76b88489e4b907ef6835ce6098aa2c4c27128d41f90957"
-    },
-    {
-      "path": "public/media/hero/African_engineering_institute_su…_2K_202607201443.jpeg",
-      "sha256": "b113b782808411b5dab30d5790b4217e08ee73bae33ec8a0a135017187013254"
-    },
-    {
-      "path": "public/media/hero/Malik_and_Amara_collaborating_wo…_202607201454.jpeg",
-      "sha256": "b0ffbb4cc8e28662be809c7abb8030b3043790cd85283c4a0a29f7d044f2df26"
-    },
-    {
-      "path": "public/media/hero/Man_standing_before_laboratory_w…_202607201453.jpeg",
-      "sha256": "75eae99fff6a8ba03b256c353c35d052be05b6548f45a7468cecb5a5bb14e8e8"
-    },
-    {
-      "path": "public/media/hero/Rocket_static_fire_test_twilight_202607201447.jpeg",
-      "sha256": "8692d8869e3d413f0f79ee82c2176813fd837d884df9fe45a9f2e368279af6bf"
-    },
-    {
-      "path": "public/media/learn/AI_engineer_with_AR_XR_specialist_202607201447.jpeg",
-      "sha256": "836e80c25bb1d6e0bfc3e2fc6253977a660dfc470bc6cb6c79a714bd43997dfa"
-    },
-    {
-      "path": "public/media/learn/Engineer_learns_TIG_welding_AR_202607201455.jpeg",
-      "sha256": "11b7ed1b72b00039517601b1e90390005ee58cd3155876ae9042e19ab3148f67"
-    },
-    {
-      "path": "public/media/learn/Students_using_AR_visors_2K_202607201454.jpeg",
-      "sha256": "18964fffe779de33af0ddad711d248c4b19e10dbf2f2a212300393ba10c6f4d6"
-    },
-    {
-      "path": "public/media/services/Aerospace_component_finished_by_…_202607201454.jpeg",
-      "sha256": "b819ae8ae81e227f4c2eeadbba369fdee399c32a04127bf7ec4ff72a596a317e"
-    },
-    {
-      "path": "public/media/services/Engineering_institute_with_proto…_2K_202607201455.jpeg",
-      "sha256": "a063c2cd349158ac1eb87b7a29257b836eb1ca65984650f166f60a0182c69cde"
-    },
-    {
-      "path": "public/media/services/Mechanical_engineer_in_workshop_2K_202607201447.jpeg",
-      "sha256": "208fa99d5d478a8e1009dbed73ef3b3e88291af4bc17ecbeea8e53e8bd6e7610"
-    },
-    {
-      "path": "public/media/services/Satellite_assembly_cleanroom_tec…_2K_202607201454.jpeg",
-      "sha256": "bc769473b733060a94facb6e4318b905a75f7af272b11652c4057241c1c46502"
-    }
-  ],
-  "notes": [
-    "Sources unchanged; native gradients preserved, none added.",
-    "Full wordmarks require original Inter 900 and JetBrains Mono 600.",
-    "Monochrome source resolves currentColor; black-on-light makes black Z indistinguishable. Dark-ground white-context render reviewed only; no source recoloring.",
-    "No raster payload, external resource reference, active element, event handler, DTD/entity or metadata element found."
-  ]
+    "date":  "2026-09-17",
+    "files":  [
+                  {
+                      "file":  "zylforge-logo-full-dark.svg",
+                      "path":  "apps/web/public/media/brand/zylforge-logo-full-dark.svg",
+                      "sha256":  "03b6ba9c7746f9641a63589bc0afea2ec7f3c2c686f83a80f5f8b7830956ec6e",
+                      "viewBox":  "0 0 380 64",
+                      "accessibleName":  "ZylForge â€” Engineering OS by Zylvex Technologies",
+                      "hasLiveText":  true,
+                      "hasNativeGradients":  true
+                  },
+                  {
+                      "file":  "zylforge-logo-full-light.svg",
+                      "path":  "apps/web/public/media/brand/zylforge-logo-full-light.svg",
+                      "sha256":  "b03bb4682e268e77b8abcb0dadb97062f3e523741c7b1a40dc697aba90b5ad19",
+                      "viewBox":  "0 0 380 64",
+                      "accessibleName":  "ZylForge â€” Engineering OS by Zylvex Technologies",
+                      "hasLiveText":  true,
+                      "hasNativeGradients":  true
+                  },
+                  {
+                      "file":  "zylforge-logo-monochrome.svg",
+                      "path":  "apps/web/public/media/brand/zylforge-logo-monochrome.svg",
+                      "sha256":  "1e80fbe0d8650204a991d13c2555e5337d03e5499dcc0a97aa42340007be4744",
+                      "viewBox":  "0 0 380 64",
+                      "accessibleName":  "ZylForge â€” Engineering OS by Zylvex Technologies (Monochrome)",
+                      "hasLiveText":  true,
+                      "hasNativeGradients":  false
+                  },
+                  {
+                      "file":  "zylforge-mark-compact.svg",
+                      "path":  "apps/web/public/media/brand/zylforge-mark-compact.svg",
+                      "sha256":  "e897b5d288befbd20ab95580cc704985b39529bbd7cf2d24f9a14952eef5c2a2",
+                      "viewBox":  "0 0 64 64",
+                      "accessibleName":  "ZylForge compact mark",
+                      "hasLiveText":  false,
+                      "hasNativeGradients":  true
+                  }
+              ],
+    "render":  [
+                   {
+                       "viewBox":  "0 0 380 64",
+                       "width":  380,
+                       "height":  64,
+                       "textFits":  true
+                   },
+                   {
+                       "viewBox":  "0 0 380 64",
+                       "width":  380,
+                       "height":  64,
+                       "textFits":  true
+                   },
+                   {
+                       "viewBox":  "0 0 380 64",
+                       "width":  380,
+                       "height":  64,
+                       "textFits":  true
+                   },
+                   {
+                       "viewBox":  "0 0 64 64",
+                       "width":  380,
+                       "height":  64,
+                       "textFits":  true
+                   }
+               ],
+    "jpegBaseline":  [
+                         {
+                             "path":  "public/media/engineering/Aerospace_turbine_in_CAD_2K_202607201455.jpeg",
+                             "sha256":  "eeff42ce19465d063f9122ee5f18e3402e8e56b8a914a970060d96582d742a35"
+                         },
+                         {
+                             "path":  "public/media/engineering/Animated_infographic_showing_Zylâ€¦_2K_202607201454.jpeg",
+                             "sha256":  "8d321ca24a5f1cd9d46d59ead75d3894b0a2162e3e7b148cb205abcbb67ec855"
+                         },
+                         {
+                             "path":  "public/media/engineering/Exploded_view_rocket_engine_diagram_202607201453 (1).jpeg",
+                             "sha256":  "917591ba87207d29ec78b62e6ef58d9b2599b792e439fe6f20e096d15af4fe3f"
+                         },
+                         {
+                             "path":  "public/media/engineering/Mathematics_transitions_into_engâ€¦_2K_202607201446.jpeg",
+                             "sha256":  "6f5775e7551f4d364f2e5c340f864f3246274a824d68509ccc0dbfae6433416d"
+                         },
+                         {
+                             "path":  "public/media/engineering/Robotic_arms_welding_steel_chassis_202607201454.jpeg",
+                             "sha256":  "29a1475d9808416d28d71f0dbc40a0949587fc5365712455545cd239f09b671f"
+                         },
+                         {
+                             "path":  "public/media/engineering/Steel_part_lifecycle_stages_2K_202607201453.jpeg",
+                             "sha256":  "ac1db588aad85e34f295351d519cc115beca6d7d3cddfdb7cc6752f9c013862e"
+                         },
+                         {
+                             "path":  "public/media/engineering/Titanium_turbine_blade_FEA_simulâ€¦_202607201447.jpeg",
+                             "sha256":  "5cb4cbd946a63d4c1e76b88489e4b907ef6835ce6098aa2c4c27128d41f90957"
+                         },
+                         {
+                             "path":  "public/media/hero/African_engineering_institute_suâ€¦_2K_202607201443.jpeg",
+                             "sha256":  "b113b782808411b5dab30d5790b4217e08ee73bae33ec8a0a135017187013254"
+                         },
+                         {
+                             "path":  "public/media/hero/Malik_and_Amara_collaborating_woâ€¦_202607201454.jpeg",
+                             "sha256":  "b0ffbb4cc8e28662be809c7abb8030b3043790cd85283c4a0a29f7d044f2df26"
+                         },
+                         {
+                             "path":  "public/media/hero/Man_standing_before_laboratory_wâ€¦_202607201453.jpeg",
+                             "sha256":  "75eae99fff6a8ba03b256c353c35d052be05b6548f45a7468cecb5a5bb14e8e8"
+                         },
+                         {
+                             "path":  "public/media/hero/Rocket_static_fire_test_twilight_202607201447.jpeg",
+                             "sha256":  "8692d8869e3d413f0f79ee82c2176813fd837d884df9fe45a9f2e368279af6bf"
+                         },
+                         {
+                             "path":  "public/media/learn/AI_engineer_with_AR_XR_specialist_202607201447.jpeg",
+                             "sha256":  "836e80c25bb1d6e0bfc3e2fc6253977a660dfc470bc6cb6c79a714bd43997dfa"
+                         },
+                         {
+                             "path":  "public/media/learn/Engineer_learns_TIG_welding_AR_202607201455.jpeg",
+                             "sha256":  "11b7ed1b72b00039517601b1e90390005ee58cd3155876ae9042e19ab3148f67"
+                         },
+                         {
+                             "path":  "public/media/learn/Students_using_AR_visors_2K_202607201454.jpeg",
+                             "sha256":  "18964fffe779de33af0ddad711d248c4b19e10dbf2f2a212300393ba10c6f4d6"
+                         },
+                         {
+                             "path":  "public/media/services/Aerospace_component_finished_by_â€¦_202607201454.jpeg",
+                             "sha256":  "b819ae8ae81e227f4c2eeadbba369fdee399c32a04127bf7ec4ff72a596a317e"
+                         },
+                         {
+                             "path":  "public/media/services/Engineering_institute_with_protoâ€¦_2K_202607201455.jpeg",
+                             "sha256":  "a063c2cd349158ac1eb87b7a29257b836eb1ca65984650f166f60a0182c69cde"
+                         },
+                         {
+                             "path":  "public/media/services/Mechanical_engineer_in_workshop_2K_202607201447.jpeg",
+                             "sha256":  "208fa99d5d478a8e1009dbed73ef3b3e88291af4bc17ecbeea8e53e8bd6e7610"
+                         },
+                         {
+                             "path":  "public/media/services/Satellite_assembly_cleanroom_tecâ€¦_2K_202607201454.jpeg",
+                             "sha256":  "bc769473b733060a94facb6e4318b905a75f7af272b11652c4057241c1c46502"
+                         }
+                     ],
+    "notes":  [
+                  "Sources unchanged; native gradients preserved, none added.",
+                  "Full wordmarks require original Inter 900 and JetBrains Mono 600.",
+                  "Monochrome source resolves currentColor; black-on-light makes black Z indistinguishable. Dark-ground white-context render reviewed only; no source recoloring.",
+                  "No raster payload, external resource reference, active element, event handler, DTD/entity or metadata element found."
+              ],
+    "refreshed":  "2026-11-13: sha256 values re-pinned after commit b112b24 changed the SVG sources; each file re-verified passive (no script/foreignObject/handlers/data:/metadata) and aria-labelled before re-pinning."
 }

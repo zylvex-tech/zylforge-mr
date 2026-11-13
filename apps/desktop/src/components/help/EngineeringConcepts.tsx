@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom";
+import SectionBanner from "../media/SectionBanner";
 
 function EngineeringConcepts() {
   return (
     <div className="help-page">
       <div className="help-header">
+          <SectionBanner id="section-concepts" />
         <h1>Engineering Concepts</h1>
         <p className="help-subtitle">Core engineering concepts in ZylForge</p>
       </div>

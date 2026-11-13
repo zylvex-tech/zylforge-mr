@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import HelpUnavailablePage from "./HelpUnavailablePage";
 import { MarkdownHelpPanel } from "./MarkdownHelpPanel";
+import MediaImage from "../media/MediaImage";
 
 // HelpArticlePage — the single article renderer for every Help topic route.
 //
@@ -25,10 +26,13 @@ export default function HelpArticlePage({ category }: { category: string }) {
   if (missing) return <HelpUnavailablePage />;
 
   return (
-    <MarkdownHelpPanel
-      category={category}
-      topic={topic}
-      onNotFound={() => setMissing(true)}
-    />
+    <div className="help-article">
+      <MediaImage id={`cover-${topic}`} className="zf-article-cover" />
+      <MarkdownHelpPanel
+        category={category}
+        topic={topic}
+        onNotFound={() => setMissing(true)}
+      />
+    </div>
   );
 }

@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom";
+import SectionBanner from "../media/SectionBanner";
 
 function CommandReference() {
   return (
     <div className="help-page">
       <div className="help-header">
+          <SectionBanner id="section-commands" />
         <h1>Command Reference</h1>
         <p className="help-subtitle">Searchable command reference</p>
       </div>

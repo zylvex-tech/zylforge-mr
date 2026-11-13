@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom";
+import SectionBanner from "../media/SectionBanner";
 
 function Documentation() {
   return (
     <div className="help-page">
       <div className="help-header">
+          <SectionBanner id="section-documentation" />
         <h1>Documentation</h1>
         <p className="help-subtitle">Comprehensive documentation hub</p>
       </div>

@@ -597,6 +597,23 @@ body {
     padding-bottom: 16px;
 }
 
+/* Section banner (Step 4): sits above the header title, full column width. */
+.help-header .zf-section-banner {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 10px;
+    margin-bottom: 16px;
+}
+
+.help-article .zf-article-cover {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 10px;
+    margin: 0 0 20px;
+}
+
 .help-header h1 {
     font-size: 28px;
     font-weight: 700;

@@ -1,11 +1,14 @@
-# Media pack — missing files (Prompt C, Step 2)
+# Media pack — missing files (Prompt C, Step 2; updated after Step 4)
 
 Every slot is declared in `apps/desktop/src/assets/manifest.ts`; a test
 (`manifest.test.ts`) fails if status and disk state disagree, so this list can
-never drift from the code. Generated below from the manifest plus the visual
-inventory of the owner's source folder
-(`C:\Users\MBARIESERVICESLTD\OneDrive\Documents\Downloads\files`, 36 files,
-inventoried 2026-11-12).
+never drift from the code.
+
+**Step 4 placed the owner's real media** (see `BRANDING_REPORT.md` for the
+conversion log): 17 of 29 tutorial covers, the documentation section banner,
+the About banner, the sign-in background, and the real hero-loop and
+splash-intro videos with their owner-supplied posters. Total shipped media is
+~6.1 MB, inside the < 25 MB budget.
 
 ## 1. Real screenshots — slots exist, no file, NO placeholder by rule
 
@@ -26,64 +29,34 @@ the running app is committed. Generated art must never stand in for them.
 More shot slots will be declared as help pages are rebuilt (Step 5); each new
 slot follows the same `shots/<slug>.png` rule.
 
-## 2. Website slot — apps/web
+## 2. Still-placeholder generated-art slots (wired, awaiting artwork)
 
-| Exact filename | Status |
-|---|---|
-| `apps/web/public/media/web/web-hero.jpg` (16:9) | **missing** — apps/web currently has brand SVGs, `og-image.png` (existing, 1200×630) and a brand film, but no static web-hero |
-
-## 3. Placeholders shipped with the exact final filename (wiring-testable now)
-
-51 neutral graphite-gradient files, 126 KB total, all under
-`apps/desktop/public/media/`:
-
-- `sections/<slug>-banner.webp` ×15 (tutorials, learning, user-guide, manuals,
-  documentation, concepts, commands, api, ai-guide, troubleshooting, whats-new,
-  release-notes, report, shortcuts, diagnostics)
-- `brand/about-banner.webp`, `brand/auth-bg.webp`, `brand/hero-welcome.webp`
-- `covers/<slug>-cover.webp` ×29 (all tutorial slugs)
-- `video/hero-loop.webm` + `video/hero-loop-poster.webp`
-- `video/splash-intro.webm` + `video/splash-intro-poster.webp`
-- (`icons/.gitkeep`, `shots/.gitkeep`)
-
-## 4. Which of those placeholders the owner's media can actually fill
-
-From the visual inventory (36 source files: 25 jpg, 7 mp4, 2 webm, 2 webp):
-
-**Fills well (Step 4 will place, compressed to webp where budgeted):**
-`brand/auth-bg` ← Abstract_dark_architectural_geometry; `brand/about-banner` ←
-Solid_object_enclosed_by_lattice; 17 tutorial covers (first-project,
-importing-cad, instructor-start, student-start, workspace, admin-start,
-automation, parametric, advanced-engineering, ai-assistant, ai-workflows,
-inspecting-geometry, threads-and-helical-sweeps, drawing-dxf-export,
-format-conversion, sketch-solver-diagnostics, workflow); `video/splash-intro` +
-poster (already final-named); `video/hero-loop` + poster (already final-named,
-desktop welcome AND website hero); `sections/documentation-banner` ← crop of
-Technical_drawings_library; `web/og-image` ← crop of Premium_dark-mode
-(apps/web already ships its own og-image.png — compare before replacing).
-
-**No candidate exists — needs generated art (banners/covers only; videos for
-these sections are not required by any wired slot):**
+All wired and rendering today as neutral graphite gradients with honest alt
+text; each needs one generated image (generation prompts live in
+`BRANDING_REPORT.md`):
 
 - 14 of 15 section banners: tutorials, learning, user-guide, manuals,
   concepts, commands, api, ai-guide, troubleshooting, whats-new,
   release-notes, report, shortcuts, diagnostics
+  (`sections/<slug>-banner.webp`, 1600×480)
 - 12 of 29 covers: ai-model-explanation, evaluating-constraints, exporting,
   geometry-validation, loft, plugins, proof-of-geometry, quick-parts,
   recording-a-decision, sketch-editing-undo, split-body-and-path-pattern,
-  validation
-- static `web-hero` (the hero-loop video can serve the website hero; a static
-  fallback still needs a 16:9 image)
+  validation (`covers/<slug>-cover.webp`, 800×450)
+- `brand/hero-welcome.webp` (16:9 workspace welcome banner, eager-loaded)
 
-Backup/skipped source files (kept out of the pack): the second
-Engineering_bench jpg (near-duplicate with baked "ZYLFORGE" title), the
-second Wireframe-forge mp4 (bitrate twin), Ember_spark_forms mp4 (third
-logo-form animation), Ember_spark_on_blueprint_grid jpg, ZylForge_machine_hub
-jpg (auth-bg alternate), Redraw_logo_as_vector_emblem jpg (off-palette
-blue/orange on white).
+## 3. Website slot — apps/web
 
-## 5. Budget guardrail
+| Exact filename | Status |
+|---|---|
+| `apps/web/public/media/web/web-hero.jpg` (1600×900) | **shipped in Step 4** — a real frame (t=1 s) of the owner's hero-loop.webm; registered in the web media-manifest as an editorial brand frame, not displayed yet |
+| `apps/web/public/media/social/og-image.png` | kept as-is (existing, 1200×630); replacing it with the Premium_dark-mode crop is an owner decision — OG/Twitter meta now reference it |
 
-Shipped media must stay **< 25 MB**. Placeholders today: 126 KB. Real media
-placement (Step 4) converts 2K jpgs to webp and strips audio/muxes mp4s down;
-`manifest.test.ts` plus the Step 7 size audit enforce the cap.
+## 4. Videos not required by any wired slot
+
+The remaining owner mp4s (Mechanical parts, Sketch lines extrude, Solid
+scanned by cyan line, Spark ignites and forms logo, Wireframe aed4c8ad,
+Ember spark forms) have no manifest slot; they stay in the owner's source
+folder and are NOT shipped. Near-duplicates and off-palette files
+(second Engineering_bench, second Wireframe, Ember spark forms/on-blueprint,
+Redraw logo, ZylForge_machine_hub) were excluded on quality/palette grounds.

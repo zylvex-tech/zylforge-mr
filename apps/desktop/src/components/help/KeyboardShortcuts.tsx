@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { PRODUCT_COMMANDS } from "../../domain/productRegistry";
+import SectionBanner from "../media/SectionBanner";
 
-// P1-3 fix: this page is DERIVED from the command registry — the same source
+// P1-3 fix: this page is DERIVED from the command registry â€” the same source
 // the application menu, primary navigation, command palette, and the shell's
 // key handler use. A binding cannot appear here unless the product actually
 // binds it, so the page can never advertise a shortcut that does not exist
@@ -71,6 +72,7 @@ function KeyboardShortcuts() {
   return (
     <div className="help-page">
       <div className="help-header">
+          <SectionBanner id="section-shortcuts" />
         <h1>Keyboard Shortcuts</h1>
         <p className="help-subtitle">Searchable keyboard shortcut reference</p>
       </div>
@@ -83,7 +85,7 @@ function KeyboardShortcuts() {
             id="shortcut-filter"
             type="search"
             className="help-filter-input"
-            placeholder="Search shortcuts or actions…"
+            placeholder="Search shortcuts or actionsâ€¦"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -115,7 +117,7 @@ function KeyboardShortcuts() {
         ))}
         <section className="help-section">
           <p className="help-note">
-            PLANNED shortcuts have no ZylForge handler yet — the keystroke is left to the
+            PLANNED shortcuts have no ZylForge handler yet â€” the keystroke is left to the
             operating system (for example the platform clipboard for Cut/Copy/Paste), so the
             application never claims a key it cannot honour. Application rows are generated
             from the command registry; they cannot drift from the product.

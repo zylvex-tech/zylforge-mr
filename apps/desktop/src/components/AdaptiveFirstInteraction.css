@@ -47,6 +47,23 @@
   border-radius: 2px;
 }
 
+/* Welcome media (Step 4). The static welcome banner rides the header on the
+   first paint; the hero loop plays on the result step, pausable, reduced
+   motion shows the poster. */
+.afi-welcome-hero {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+
+.afi-welcome-loop {
+  width: 100%;
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+
 .afi-progress {
   margin-left: auto;
   font-size: 12px;

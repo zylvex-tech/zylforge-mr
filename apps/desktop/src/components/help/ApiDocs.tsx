@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom";
+import SectionBanner from "../media/SectionBanner";
 
 function ApiDocs() {
   return (
     <div className="help-page">
       <div className="help-header">
+          <SectionBanner id="section-api" />
         <h1>API Documentation</h1>
         <p className="help-subtitle">ZylForge API references</p>
       </div>

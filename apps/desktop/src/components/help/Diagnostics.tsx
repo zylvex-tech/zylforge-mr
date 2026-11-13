@@ -1,10 +1,12 @@
 import { useAppVersion } from "../../hooks/useAppVersion";
+import SectionBanner from "../media/SectionBanner";
 
 function Diagnostics() {
   const version = useAppVersion();
   return (
     <div className="help-page">
       <div className="help-header">
+          <SectionBanner id="section-diagnostics" />
         <h1>Diagnostics</h1>
         <p className="help-subtitle">System information and status</p>
       </div>

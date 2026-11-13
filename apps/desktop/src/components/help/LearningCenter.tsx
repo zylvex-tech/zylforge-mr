@@ -1,10 +1,12 @@
 import { Link } from "react-router-dom";
 import { LEARNING_PATHS } from "./LearningPathPage";
+import SectionBanner from "../media/SectionBanner";
 
 function LearningCenter() {
   return (
     <div className="help-page">
       <div className="help-header">
+          <SectionBanner id="section-learning" />
         <h1>Learning Center</h1>
         <p className="help-subtitle">Central hub for learning resources</p>
       </div>

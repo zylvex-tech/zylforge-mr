@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import MediaImage from "./media/MediaImage";
+import HeroMedia from "./media/HeroMedia";
 import { useAuthentication } from "../contexts/AuthenticationContext";
 import { useExperience } from "../contexts/ExperienceContext";
 import { useInstitutionalContext } from "../contexts/InstitutionalContext";
@@ -228,6 +230,7 @@ function AdaptiveFirstInteraction() {
     <main className="afi" data-testid="adaptive-first-interaction">
       <div className="afi-panel">
         <header className="afi-header">
+          <MediaImage id="brand-hero-welcome" className="afi-welcome-hero" />
           <div className="afi-brand" aria-label="ZylForge">
             <span className="afi-brand-mark" aria-hidden="true" />
             ZylForge
@@ -272,6 +275,7 @@ function AdaptiveFirstInteraction() {
 
           {step === "result" && (
             <div className="afi-result">
+              <HeroMedia id="video-hero-loop" className="afi-welcome-loop" />
               <div className="afi-result-icon" aria-hidden="true">
                 {resultIcon(destination.resultKind)}
               </div>

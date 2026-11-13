@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom";
+import SectionBanner from "../media/SectionBanner";
 
 function AiGuide() {
   return (
     <div className="help-page">
       <div className="help-header">
+          <SectionBanner id="section-ai-guide" />
         <h1>AI Assistant Guide</h1>
         <p className="help-subtitle">Using AI for engineering workflows</p>
       </div>

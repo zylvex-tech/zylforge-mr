@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthentication } from '../contexts/AuthenticationContext';
+import { getMedia } from '../assets/manifest';
 import './SignIn.css';
 
 interface SignInProps {
@@ -63,8 +64,21 @@ const SignIn: React.FC<SignInProps> = ({ onSignIn, onSocialSignIn }) => {
     navigate('/auth/sso');
   };
 
+  // Brand background from the media manifest (Step 4): the dark architectural
+  // artwork under a readability overlay replaces the off-brand purple gradient.
+  // The CSS gradient stays as the fallback for a missing slot.
+  const authBg = getMedia('brand-auth-bg');
+  const bgStyle =
+    authBg && authBg.status !== 'missing'
+      ? {
+          backgroundImage: `linear-gradient(rgba(15, 17, 26, 0.72), rgba(15, 17, 26, 0.72)), url(${authBg.path})`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+        }
+      : undefined;
+
   return (
-    <div className="sign-in-container">
+    <div className="sign-in-container" style={bgStyle}>
       <div className="sign-in-card">
         <button type="button" className="auth-back-link" onClick={() => navigate(-1)}>
           ← Back to ZylForge
