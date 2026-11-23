@@ -47,6 +47,20 @@ pub enum PlannedOperation {
     /// dy along Y) extruded dz along Z. cadrum has no native wedge, so the
     /// geometry composes from the validated extrude path.
     CreateWedge { dx_mm: f64, dy_mm: f64, dz_mm: f64 },
+    /// NACA four-digit airfoil section (AERO-004): a closed cambered section
+    /// generated from the deterministic four-digit formula and extruded
+    /// `span_mm` along +Z. Composed from the validated extrude path — the
+    /// polygon comes from [`crate::aero::NacaAirfoil`] and is handed to the
+    /// kernel unchanged, so the approved intent and the built geometry share
+    /// one coordinate source.
+    CreateNacaAirfoil {
+        thickness_pct: f64,
+        camber_pct: f64,
+        camber_position_pct: f64,
+        chord_mm: f64,
+        span_mm: f64,
+        points_per_surface: u32,
+    },
     /// Translate the active body by (dx, dy, dz) millimetres.
     TranslateActive { dx_mm: f64, dy_mm: f64, dz_mm: f64 },
     /// Extrude a closed planar profile along a vector.
@@ -479,6 +493,26 @@ impl PlannedOperation {
                 bytes.extend_from_slice(&dx_mm.to_bits().to_be_bytes());
                 bytes.extend_from_slice(&dy_mm.to_bits().to_be_bytes());
                 bytes.extend_from_slice(&dz_mm.to_bits().to_be_bytes());
+            }
+            PlannedOperation::CreateNacaAirfoil {
+                thickness_pct,
+                camber_pct,
+                camber_position_pct,
+                chord_mm,
+                span_mm,
+                points_per_surface,
+            } => {
+                bytes.push(43);
+                for v in [
+                    *thickness_pct,
+                    *camber_pct,
+                    *camber_position_pct,
+                    *chord_mm,
+                    *span_mm,
+                ] {
+                    append_f64(&mut bytes, v);
+                }
+                bytes.extend_from_slice(&points_per_surface.to_be_bytes());
             }
             PlannedOperation::TranslateActive {
                 dx_mm,
@@ -949,6 +983,37 @@ impl PlannedOperation {
                 trim(*dz_mm),
                 trim(dx_mm * dy_mm * dz_mm / 2.0),
             ),
+            PlannedOperation::CreateNacaAirfoil {
+                thickness_pct,
+                camber_pct,
+                camber_position_pct,
+                chord_mm,
+                span_mm,
+                points_per_surface,
+            } => {
+                let foil = crate::aero::NacaAirfoil {
+                    thickness_pct: *thickness_pct,
+                    camber_pct: *camber_pct,
+                    camber_position_pct: *camber_position_pct,
+                    chord_mm: *chord_mm,
+                    span_mm: *span_mm,
+                    points_per_surface: *points_per_surface,
+                };
+                format!(
+                    "Create a {} airfoil section: {} mm chord, {}% thickness, {}% camber at \
+                     {}% chord, {} chordwise points per surface, extruded {} mm along Z. \
+                     Expected volume {} mm³ — the kernel will measure the real value on \
+                     execution.",
+                    foil.designation(),
+                    trim(*chord_mm),
+                    trim(*thickness_pct),
+                    trim(*camber_pct),
+                    trim(*camber_position_pct),
+                    points_per_surface,
+                    trim(*span_mm),
+                    trim(foil.volume_mm3()),
+                )
+            }
             PlannedOperation::TranslateActive { dx_mm, dy_mm, dz_mm } => format!(
                 "Translate the active body by ({}, {}, {}) mm — a rigid move of the \
                  current shape; the kernel will measure the real result on execution.",
@@ -1883,6 +1948,41 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
                 "plan:wedge.volume",
             ));
         }
+        PlannedOperation::CreateNacaAirfoil {
+            thickness_pct,
+            camber_pct,
+            camber_position_pct,
+            chord_mm,
+            span_mm,
+            points_per_surface,
+        } => {
+            let foil = crate::aero::NacaAirfoil {
+                thickness_pct: *thickness_pct,
+                camber_pct: *camber_pct,
+                camber_position_pct: *camber_position_pct,
+                chord_mm: *chord_mm,
+                span_mm: *span_mm,
+                points_per_surface: *points_per_surface,
+            };
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Length,
+                *chord_mm,
+                "mm",
+                "plan:airfoil.chord",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Height,
+                *span_mm,
+                "mm",
+                "plan:airfoil.span",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Volume,
+                foil.section_area_mm2() * span_mm,
+                "mm3",
+                "plan:airfoil.volume",
+            ));
+        }
         PlannedOperation::TranslateActive { .. } => {
             // A rigid move does not change volume; no volume/dimension fact is
             // derived for it (the caller can measure the moved body directly).
@@ -2020,6 +2120,7 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
     match operation {
         PlannedOperation::ExtrudeProfile { .. } => "ExtrudeProfile",
         PlannedOperation::CreateWedge { .. } => "CreateWedge",
+        PlannedOperation::CreateNacaAirfoil { .. } => "CreateNacaAirfoil",
         PlannedOperation::SweepCut { .. } => "SweepCut",
         PlannedOperation::LoftCut { .. } => "LoftCut",
         PlannedOperation::BooleanActive { .. } => "BooleanActive",
@@ -2148,6 +2249,31 @@ fn replay_modelling_operation(
                     ],
                 };
                 session.extrude(&to_session_profile(&triangle), [0.0, 0.0, *dz_mm])
+            }
+            PlannedOperation::CreateNacaAirfoil {
+                thickness_pct,
+                camber_pct,
+                camber_position_pct,
+                chord_mm,
+                span_mm,
+                points_per_surface,
+            } => {
+                // AERO-004: the section polygon comes from the deterministic
+                // four-digit formula and is extruded through the same
+                // validated path as every other profile. The kernel refuses
+                // out-of-range parameters rather than clamping them.
+                let foil = crate::aero::NacaAirfoil {
+                    thickness_pct: *thickness_pct,
+                    camber_pct: *camber_pct,
+                    camber_position_pct: *camber_position_pct,
+                    chord_mm: *chord_mm,
+                    span_mm: *span_mm,
+                    points_per_surface: *points_per_surface,
+                };
+                let section = crate::model::ProfileValue::Polygon {
+                    points_mm: foil.closed_profile_mm()?,
+                };
+                session.extrude(&to_session_profile(&section), [0.0, 0.0, *span_mm])
             }
             PlannedOperation::PathPatternActive {
                 target_feature,
@@ -3298,6 +3424,7 @@ pub fn execute_isolated(
         // the extrude path, so it inherits ExtrudeProfile's session requirement.
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::CreateWedge { .. }
+        | PlannedOperation::CreateNacaAirfoil { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
@@ -3542,6 +3669,7 @@ pub fn execute_with_document(
         // body is immediately usable as the input to the next operation.
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::CreateWedge { .. }
+        | PlannedOperation::CreateNacaAirfoil { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
@@ -3664,6 +3792,7 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         // the extrude path, so it inherits ExtrudeProfile's session requirement.
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::CreateWedge { .. }
+        | PlannedOperation::CreateNacaAirfoil { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
@@ -3798,6 +3927,7 @@ pub fn export_step_bytes_to_path(
         // the extrude path, so it inherits ExtrudeProfile's session requirement.
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::CreateWedge { .. }
+        | PlannedOperation::CreateNacaAirfoil { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
@@ -3881,6 +4011,7 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         // the extrude path, so it inherits ExtrudeProfile's session requirement.
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::CreateWedge { .. }
+        | PlannedOperation::CreateNacaAirfoil { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
@@ -6699,5 +6830,110 @@ mod tests {
             shape.volume_mm3
         );
         assert!(shape.face_count > 0, "the tube must expose faces");
+    }
+
+    // ---- AERO-004: NACA four-digit airfoil section ----
+
+    fn naca_0012_section() -> PlannedOperation {
+        PlannedOperation::CreateNacaAirfoil {
+            thickness_pct: 12.0,
+            camber_pct: 0.0,
+            camber_position_pct: 0.0,
+            chord_mm: 100.0,
+            span_mm: 40.0,
+            points_per_surface: 24,
+        }
+    }
+
+    #[test]
+    fn naca_airfoil_plan_names_the_designation_and_persists_the_section() {
+        let op = naca_0012_section();
+        let summary = op.summary();
+        assert!(summary.contains("NACA 0012"), "summary was: {summary}");
+        assert!(summary.contains("100 mm chord"));
+        assert!(summary.contains("40 mm along Z"));
+
+        // The durable record is exactly the section polygon extruded by the
+        // span — the same coordinates the kernel builds.
+        let parameters =
+            crate::model::parameters_of_operation(&op).expect("an airfoil is authorable");
+        match parameters {
+            crate::model::AuthoredParameters::Extrude {
+                profile, vector_mm, ..
+            } => {
+                match profile {
+                    crate::model::ProfileValue::Polygon { points_mm } => {
+                        assert_eq!(points_mm.len(), 2 * 24 - 2);
+                        assert!((points_mm[0][0] - 100.0).abs() < 1e-9);
+                    }
+                    other => panic!("expected a polygon section, got {other:?}"),
+                }
+                assert_eq!(vector_mm, [0.0, 0.0, 40.0]);
+            }
+            other => panic!("expected an extrude record, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn naca_airfoil_parameters_are_bound_into_the_approval_bytes() {
+        let twelve = naca_0012_section();
+        let mut fifteen = naca_0012_section();
+        if let PlannedOperation::CreateNacaAirfoil { thickness_pct, .. } = &mut fifteen {
+            *thickness_pct = 15.0;
+        }
+        assert_ne!(twelve.canonical_bytes(), fifteen.canonical_bytes());
+        assert_ne!(twelve.geometry_params_hash(), fifteen.geometry_params_hash());
+    }
+
+    #[test]
+    fn naca_0012_section_builds_a_watertight_solid_of_the_expected_size() {
+        let authority = ApprovalAuthority::generate();
+        let mut doc = GeometryDocument::default();
+        let mut plan = OperationPlan::for_operation(naca_0012_section(), "naca 0012 wing section");
+        authorize_plan(&mut plan, &authority).unwrap();
+        let shape = execute_with_document(&ApprovedOperation::from(&plan), &authority, &mut doc)
+            .expect("the airfoil section must build");
+
+        // Analytic section area for a 100 mm chord, 12% thickness is
+        // 0.681*0.12*100² ≈ 817 mm², giving ≈ 32,700 mm³ over a 40 mm span. The
+        // polygon approximates the leading edge, so assert a physical band.
+        assert!(shape.is_watertight, "airfoil section must be watertight");
+        assert!(
+            shape.volume_mm3 > 31_000.0 && shape.volume_mm3 < 34_000.0,
+            "expected ≈32,700 mm³, got {}",
+            shape.volume_mm3
+        );
+        assert!(shape.face_count > 0);
+        assert!(doc.active_body().is_some());
+    }
+
+    #[test]
+    fn naca_airfoil_refuses_out_of_range_parameters_at_execution() {
+        let authority = ApprovalAuthority::generate();
+        let mut doc = GeometryDocument::default();
+        let mut bad = naca_0012_section();
+        if let PlannedOperation::CreateNacaAirfoil { points_per_surface, .. } = &mut bad {
+            *points_per_surface = 3;
+        }
+        // Planning records the intent; the kernel refuses to BUILD a section it
+        // cannot express, rather than clamping it into a different wing.
+        let mut plan = OperationPlan::for_operation(bad, "too few points");
+        authorize_plan(&mut plan, &authority).unwrap();
+        let error = execute_with_document(&ApprovedOperation::from(&plan), &authority, &mut doc)
+            .expect_err("an under-sampled section must be refused");
+        assert!(
+            error.to_string().contains("NACA_AIRFOIL_POINT_COUNT"),
+            "error was: {error}"
+        );
+
+        let mut inverted = naca_0012_section();
+        if let PlannedOperation::CreateNacaAirfoil { chord_mm, .. } = &mut inverted {
+            *chord_mm = 0.0;
+        }
+        let mut plan = OperationPlan::for_operation(inverted, "zero chord");
+        authorize_plan(&mut plan, &authority).unwrap();
+        let error = execute_with_document(&ApprovedOperation::from(&plan), &authority, &mut doc)
+            .expect_err("a zero chord must be refused");
+        assert!(error.to_string().contains("NACA_AIRFOIL_CHORD_RANGE"));
     }
 }

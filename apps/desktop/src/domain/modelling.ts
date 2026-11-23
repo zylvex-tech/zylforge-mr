@@ -130,6 +130,18 @@ export type ModellingOperation =
       dy_mm: number;
       dz_mm: number;
     }
+  /** AERO-004: a NACA four-digit airfoil section, generated from the
+   *  deterministic four-digit formula and extruded `span_mm` along +Z. The
+   *  kernel refuses out-of-range parameters instead of clamping them. */
+  | {
+      op: "create_naca_airfoil";
+      thickness_pct: number;
+      camber_pct: number;
+      camber_position_pct: number;
+      chord_mm: number;
+      span_mm: number;
+      points_per_surface: number;
+    }
   // Tier 1 modelling operations
   | {
       op: "hole_active";
@@ -487,6 +499,29 @@ export function validateModellingOperation(operation: ModellingOperation): strin
         if (!isFiniteNumber(value) || value <= 0) {
           problems.push(`The wedge ${name} must be a positive finite number.`);
         }
+      }
+      break;
+    }
+    case "create_naca_airfoil": {
+      // Mirrors the kernel's four-digit policy; the kernel validates again at
+      // the native boundary and its answer is authoritative.
+      if (!isFiniteNumber(operation.thickness_pct) || operation.thickness_pct <= 0 || operation.thickness_pct > 40) {
+        problems.push("The airfoil thickness must be in (0, 40] percent of chord.");
+      }
+      if (!isFiniteNumber(operation.camber_pct) || operation.camber_pct < 0 || operation.camber_pct > 9) {
+        problems.push("The airfoil camber must be in [0, 9] percent of chord.");
+      }
+      if (operation.camber_pct > 0 && (!isFiniteNumber(operation.camber_position_pct) || operation.camber_position_pct <= 0 || operation.camber_position_pct >= 100)) {
+        problems.push("A cambered airfoil needs its maximum camber strictly between 0 and 100% of chord.");
+      }
+      if (!isFiniteNumber(operation.chord_mm) || operation.chord_mm <= 0) {
+        problems.push("The airfoil chord must be a positive finite number.");
+      }
+      if (!isFiniteNumber(operation.span_mm) || operation.span_mm <= 0) {
+        problems.push("The airfoil span must be a positive finite number.");
+      }
+      if (!Number.isInteger(operation.points_per_surface) || operation.points_per_surface < 8 || operation.points_per_surface > 400) {
+        problems.push("The airfoil needs 8 to 400 chordwise points per surface.");
       }
       break;
     }
@@ -1147,6 +1182,7 @@ export const NAME_TO_OP: Record<string, ModellingOperation["op"]> = {
   "Revolve Cut": "revolve_cut",
   // Tier 1 modelling operations
   Wedge: "create_wedge",
+  Airfoil: "create_naca_airfoil",
   "Sweep Cut": "sweep_cut",
   "Loft Cut": "loft_cut",
   Rib: "rib_active",

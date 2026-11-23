@@ -69,6 +69,7 @@ export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = 
   { id: "revolve_cut", label: "Revolve Cut", hint: "Revolve a profile and subtract it from one named body." },
   // Wave D2 / Vertical B
   { id: "create_wedge", label: "Wedge", hint: "Create a right-triangle wedge primitive (legs dx/dy, extruded dz)." },
+  { id: "create_naca_airfoil", label: "Airfoil", hint: "NACA 4-digit airfoil section extruded into a wing segment (thickness, camber, chord, span)." },
   { id: "sweep_cut", label: "Sweep Cut", hint: "Sweep a profile along a spine and subtract it from one named body." },
   { id: "loft_cut", label: "Loft Cut", hint: "Loft between cross-sections and subtract it from one named body." },
   // Wave D2 / Vertical C
@@ -149,6 +150,10 @@ export const OPERATION_GROUPS: Array<{ group: string; ops: OperationKind[] }> = 
   {
     group: "Reference",
     ops: ["create_work_plane", "create_work_axis"],
+  },
+  {
+    group: "Aerospace",
+    ops: ["create_naca_airfoil"],
   },
 ];
 
@@ -326,6 +331,13 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
   const [wedgeDx, setWedgeDx] = useState("80");
   const [wedgeDy, setWedgeDy] = useState("40");
   const [wedgeDz, setWedgeDz] = useState("30");
+  // Aerospace (AERO-004): NACA four-digit wing section.
+  const [airfoilThickness, setAirfoilThickness] = useState("12");
+  const [airfoilCamber, setAirfoilCamber] = useState("0");
+  const [airfoilCamberPos, setAirfoilCamberPos] = useState("40");
+  const [airfoilChord, setAirfoilChord] = useState("150");
+  const [airfoilSpan, setAirfoilSpan] = useState("600");
+  const [airfoilPoints, setAirfoilPoints] = useState("60");
   const [sweepCutTarget, setSweepCutTarget] = useState("");
   const [sweepCutSpine, setSweepCutSpine] = useState("20,5,10;20,5,30;60,5,30");
   const [sweepCutRadius, setSweepCutRadius] = useState("4");
@@ -755,6 +767,16 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
           dy_mm: num(wedgeDy),
           dz_mm: num(wedgeDz),
         };
+      case "create_naca_airfoil":
+        return {
+          op: "create_naca_airfoil",
+          thickness_pct: num(airfoilThickness),
+          camber_pct: num(airfoilCamber),
+          camber_position_pct: num(airfoilCamberPos),
+          chord_mm: num(airfoilChord),
+          span_mm: num(airfoilSpan),
+          points_per_surface: Math.round(num(airfoilPoints)),
+        };
       case "sweep_cut": {
         const spinePoints = sweepCutSpine
           .split(";")
@@ -1099,7 +1121,13 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
                 availableOps === null ||
                 availableOps.has(op.id) ||
                 (op.id === "sweep_spline" && availableOps.has("sweep_active")) ||
-                op.id === "bspline_solid"
+                op.id === "bspline_solid" ||
+                // AERO-004: the airfoil is a direct-modelling primitive — it
+                // needs no existing body — and it persists as the extrude it
+                // actually builds, so the capability graph never names an
+                // "Airfoil" feature. Like Spline Tube it stays visible on its
+                // own merits rather than pretending the graph asked for it.
+                op.id === "create_naca_airfoil"
               );
             });
             if (visible.length === 0) return null;
@@ -1592,6 +1620,65 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
           <p className="governance-note">
             Creates a right-triangle wedge anchored at the origin: legs along +X and +Y, extruded
             along +Z. The expected volume is half the bounding box.
+          </p>
+        </div>
+      )}
+
+      {kind === "create_naca_airfoil" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">NACA Airfoil Section</h3>
+          <label>
+            Thickness (% of chord)
+            <input
+              data-testid="airfoil-thickness"
+              value={airfoilThickness}
+              onChange={(e) => setAirfoilThickness(e.target.value)}
+            />
+          </label>
+          <label>
+            Camber (% of chord)
+            <input
+              data-testid="airfoil-camber"
+              value={airfoilCamber}
+              onChange={(e) => setAirfoilCamber(e.target.value)}
+            />
+          </label>
+          <label>
+            Camber position (% of chord)
+            <input
+              data-testid="airfoil-camber-position"
+              value={airfoilCamberPos}
+              onChange={(e) => setAirfoilCamberPos(e.target.value)}
+            />
+          </label>
+          <label>
+            Chord (mm)
+            <input
+              data-testid="airfoil-chord"
+              value={airfoilChord}
+              onChange={(e) => setAirfoilChord(e.target.value)}
+            />
+          </label>
+          <label>
+            Span — Z extrude (mm)
+            <input
+              data-testid="airfoil-span"
+              value={airfoilSpan}
+              onChange={(e) => setAirfoilSpan(e.target.value)}
+            />
+          </label>
+          <label>
+            Points per surface
+            <input
+              data-testid="airfoil-points"
+              value={airfoilPoints}
+              onChange={(e) => setAirfoilPoints(e.target.value)}
+            />
+          </label>
+          <p className="governance-note">
+            Generates a NACA four-digit section from the deterministic formula (chord along +X,
+            thickness along +Y) and extrudes it along +Z. Parameters outside the four-digit range
+            are refused, never clamped.
           </p>
         </div>
       )}

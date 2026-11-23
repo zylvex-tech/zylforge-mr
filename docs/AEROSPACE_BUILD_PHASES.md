@@ -99,8 +99,8 @@ ZylForge's existing principles already align with aerospace needs:
 | Phase | Goal | Will achieve | Achieved (current status) | Evidence / Notes |
 |---|---|---|---|---|
 | **Phase 0 — Audit & Reality Check** | Know the true state before building | Repo/git/build/test/capability audit; identify blockers; establish source-of-truth docs | **Done (baseline).** Reports created: `STATE_REPORT.md`, `MASTER_EXECUTION_PLAN.md`, `PROJECT_SUMMARY.md`. Repo sync inspected; build/test status captured from prior verified runs. | Local docs exist; git status shows them untracked before this sync pass. `cargo check --workspace` previously passing; Vitest/Vite build previously green per summary. |
-| **Phase 1 — Repo/Git/Build Stabilization** | Clean, synced, reproducible workspace | Clean working tree hygiene, ignore junk, commit real work, push local==remote, confirm Rust/frontend checks, document environment blockers | **In progress.** Branch is `fix/branding-media` tracking origin; modified real files identified; many untracked temp/junk files present. Need deliberate staging/ignore/commit/push. | Current blockers observed: temp/log/ui dump clutter; Tauri NSIS linker env issue (link.exe 143) is environment-specific; dialog plugin configured in code. |
-| **Phase 2 — Aerospace Foundations** | Make ZylForge credible for aerospace component design | Units/tolerance discipline, material/aerospace metadata, NACA airfoil generator, hole/fastener features, drawing/GD&T basics, provenance fields | **Not started (planned).** Existing kernel has parametric primitives, features, STEP, 68 materials, drawing/BOM groundwork. | Build on existing modelling ops and material DB; add aerospace-specific ops and metadata. |
+| **Phase 1 — Repo/Git/Build Stabilization** | Clean, synced, reproducible workspace | Clean working tree hygiene, ignore junk, commit real work, push local==remote, confirm Rust/frontend checks, document environment blockers | **Mostly done.** Reports committed and pushed (`6bb0990`) to `origin/fix/branding-media`; `.gitignore` extended for build/test debris; feature work now committed in scoped commits instead of bulk adds. | Remaining: the Tauri NSIS bundle step still fails in this Windows shell (link.exe 143) — an environment/toolchain issue, not code. Untracked scratch assets stay deliberately uncommitted. |
+| **Phase 2 — Aerospace Foundations** | Make ZylForge credible for aerospace component design | Units/tolerance discipline, material/aerospace metadata, NACA airfoil generator, hole/fastener features, drawing/GD&T basics, provenance fields | **Started — Slice A (NACA airfoil) implemented.** A NACA 4-digit section generator (closed trailing edge, cosine-spaced sampling) is a first-class planned operation that builds a real watertight solid through the approved/executed path, and is recorded in the feature model as the section-extrude it actually is. Still open: editable airfoil feature-tree parameters, wing/tip features, fastener libraries, drawing/GD&T. | `crates/kernel/src/aero.rs` (generator + tests), `PlannedOperation::CreateNacaAirfoil` (canonical discriminant 43), native validation, daemon tag `create_naca_airfoil`, Modelling panel "Aerospace" group. |
 | **Phase 3 — Verification & Analysis** | Prove designs, don't just model them | FEA expansion beyond boxes (cylinders/prisms first), load-case presets, mesh quality view, safety factor reporting, deterministic analysis reports | **Partially achieved (baseline only).** Box linear-elastic tetrahedral FEA exists per matrix; no cylinder/prism/general solid coverage yet. | Need kernel/FEA mesh + solver expansion and UI/reporting. |
 | **Phase 4 — Manufacturing & Release** | Make outputs shop/audit ready | 2.5D CAM maturity, toolpath verification, post processors, release package (STEP+drawing+BOM+certificate), signed manifest/provenance | **Partially achieved (baseline only).** STEP export, N1 Ed25519 certificates, engineering package groundwork exist; CAM limited. | Extend CAM kernel/UI; connect release package workflow. |
 | **Phase 5 — Assemblies & Systems** | Design aerospace systems, not just parts | Assembly mates/constraints, interference detection, exploded views, configuration management, subsystem composition | **Not started.** | Major kernel + UI + persistence work; plan after core part workflow is solid. |
@@ -120,10 +120,10 @@ ZylForge's existing principles already align with aerospace needs:
 - [ ] Report exactly what was synced and what remains local/blocked.
 
 ### B. Start Building (first aerospace increment)
-- [ ] **Pick one vertical slice:** NACA airfoil generator (kernel op + IPC + UI entry + test) OR Save As/native dialog completion OR FEA cylinder support.  
-- [ ] Implement smallest verifiable increment.
-- [ ] Add/adjust tests.
-- [ ] Document achieved result and next blocker.
+- [x] **Pick one vertical slice:** NACA airfoil generator (kernel op + IPC + UI entry + test).
+- [x] Implement smallest verifiable increment — kernel generator, planned operation, native validation, daemon tag, panel UI.
+- [x] Add/adjust tests — 6 kernel tests (geometry, symmetry, area integral, plan/summary/parameters, execution refusal, watertight build) + 1 native validation test.
+- [x] Document achieved result and next blocker (see Slice A below).
 
 **Recommended first build slice:** *Save As / native dialog + project save flow verification* (unblocks user workflow), then *NACA 4-digit airfoil generator* (high-value aerospace signal, bounded scope).
 
@@ -146,5 +146,39 @@ ZylForge's existing principles already align with aerospace needs:
 - **Reports visible locally:** yes, in `docs/`.
 - **Reports visible on GitHub:** pending commit/push.
 - **Aerospace roadmap defined:** yes (this document).
-- **Aerospace features implemented in this pass:** not yet — planning + git/build resolution started.
-- **Main blockers:** working-tree clutter/junk hygiene, environment-specific Tauri linker issue, aerospace features not yet implemented.
+- **Aerospace features implemented:** Slice A — NACA 4-digit airfoil section generator (kernel → plan → native validation → panel → real solid).
+- **Main blockers:** the Tauri NSIS bundle step in this shell (link.exe 143); airfoil parameters are not yet an editable feature-tree kind (the feature is recorded as its section extrude).
+
+---
+
+## 6. Slice A — NACA Airfoil (achieved)
+
+**What it does.** Choose *Airfoil* in the Modelling panel, set thickness, camber, camber
+position, chord, span and chordwise sampling, and ZylForge generates the NACA four-digit
+section (NACA 0012, 2412, 4412 …) and extrudes it `span` mm along +Z through the same
+approved-plan → execution path every other operation uses. The result is a real watertight
+solid with a kernel-measured volume, not a mesh preview.
+
+**What is exact.** The section comes from the published four-digit formulae: the half
+thickness polynomial with the closed-trailing-edge coefficient, and the two-arc mean camber
+line. The polygon is cosine-spaced (dense at the leading and trailing edges) and returned as
+a single closed loop with no repeated point.
+
+**What was verified.**
+- NACA 0012 peaks at 12.0013 % thickness (the closed-TE polynomial's true maximum) and is
+  symmetric about the chord line.
+- NACA 2412 peaks at 2 % camber, 40 % chord, and matches its 12 % thickness.
+- Section area matches the analytic integral (0.681 · t · c²) within 1 %.
+- A 100 mm chord × 40 mm span NACA 0012 builds watertight at ≈ 32.7 cm³.
+- Out-of-range parameters (thickness > 40 %, camber > 9 %, zero chord, < 8 points) are
+  refused at the native boundary and at execution, never clamped.
+
+**What it is not (honest limits).**
+- Only the four-digit family (0–9 % camber, 0–40 % thickness). Five-digit, 6-series and
+  custom sections are not implemented.
+- The airfoil is recorded in the feature tree as the section-extrude it builds, so its
+  parameters are not yet editable after the fact; a dedicated airfoil feature kind is the
+  next increment.
+- No aerodynamic analysis (lift/drag) is claimed — this is geometry only.
+- Chord runs along +X and thickness along +Y; there is no built-in angle of attack, twist,
+  taper or dihedral yet.

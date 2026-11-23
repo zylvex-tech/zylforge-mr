@@ -492,6 +492,28 @@ pub fn validate_modelling_operation(
             Ok(())
         }
         Op::CreateBox { .. } | Op::CreateCylinder { .. } | Op::TranslateActive { .. } => Ok(()),
+        Op::CreateNacaAirfoil {
+            thickness_pct,
+            camber_pct,
+            camber_position_pct,
+            chord_mm,
+            span_mm,
+            points_per_surface,
+        } => {
+            // The kernel's airfoil generator owns the parameter policy, so the
+            // native boundary asks it rather than duplicating the ranges here.
+            // Out-of-range values are refused, never clamped — a clamped
+            // airfoil is a different wing.
+            let foil = zylforge_kernel::aero::NacaAirfoil {
+                thickness_pct: *thickness_pct,
+                camber_pct: *camber_pct,
+                camber_position_pct: *camber_position_pct,
+                chord_mm: *chord_mm,
+                span_mm: *span_mm,
+                points_per_surface: *points_per_surface,
+            };
+            foil.validate().map_err(|error| error.to_string())
+        }
         Op::HoleActive {
             position,
             direction,
@@ -856,7 +878,9 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
-        _ => return Err("UNHANDLED_PLANNED_OPERATION: this operation variant is not yet validated".into()),
+        // No catch-all: every planned operation is validated above, so a new
+        // variant must add its own arm here. The compiler enforces that, which
+        // is stronger than a runtime "not yet validated" refusal.
     }
 }
 

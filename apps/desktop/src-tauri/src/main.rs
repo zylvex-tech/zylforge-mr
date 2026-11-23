@@ -4805,12 +4805,48 @@ mod tests {
 
     #[test]
     fn validate_modelling_operation_refuses_a_nameless_boolean_tool() {
+        // AERO-004: the four-digit section is validated by the kernel's own
+        // generator, and the boundary must surface its refusal rather than
+        // letting a shifted airfoil reach the planning ledger.
         let op: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
             serde_json::json!({ "op": "boolean_active", "kind": "subtract", "tool_feature": "  " }),
         )
         .unwrap();
         let error = validate_modelling_operation(&op).expect_err("an unnamed tool must be refused");
         assert!(error.contains("BOOLEAN_TOOL_MISSING"), "got: {error}");
+    }
+
+    #[test]
+    fn validate_modelling_operation_checks_the_naca_section_in_the_kernel() {
+        let valid: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
+            serde_json::json!({
+                "op": "create_naca_airfoil",
+                "thickness_pct": 12.0,
+                "camber_pct": 2.0,
+                "camber_position_pct": 40.0,
+                "chord_mm": 150.0,
+                "span_mm": 600.0,
+                "points_per_surface": 60
+            }),
+        )
+        .expect("the wire shape must deserialize");
+        validate_modelling_operation(&valid).expect("NACA 2412 must be accepted");
+
+        let too_thick: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
+            serde_json::json!({
+                "op": "create_naca_airfoil",
+                "thickness_pct": 55.0,
+                "camber_pct": 0.0,
+                "camber_position_pct": 40.0,
+                "chord_mm": 150.0,
+                "span_mm": 600.0,
+                "points_per_surface": 60
+            }),
+        )
+        .unwrap();
+        let error = validate_modelling_operation(&too_thick)
+            .expect_err("a 55% section is not a four-digit airfoil");
+        assert!(error.contains("NACA_AIRFOIL_THICKNESS"), "got: {error}");
     }
 
     #[test]

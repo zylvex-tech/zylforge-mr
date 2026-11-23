@@ -47,7 +47,7 @@ const RATE_WINDOW_SECS: u64 = 1;
 /// for BOTH the operations listing and the plan-endpoint gate — the two lists
 /// previously drifted apart (revolve_cut and the six Wave-D2 ops were missing
 /// from the gate), which would reject a legitimate proposal with a 400.
-const KNOWN_OPERATION_TAGS: [&str; 39] = [
+const KNOWN_OPERATION_TAGS: [&str; 40] = [
     "create_box",
     "create_cylinder",
     "create_sphere",
@@ -87,6 +87,7 @@ const KNOWN_OPERATION_TAGS: [&str; 39] = [
     "path_pattern_active",
     "offset_face",
     "bspline_solid",
+    "create_naca_airfoil",
 ];
 
 /// Middleware-equivalent gate: returns an error response if auth is required and

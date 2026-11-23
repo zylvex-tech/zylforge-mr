@@ -1445,6 +1445,36 @@ pub fn author_feature(
 /// authored feature.
 pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredParameters> {
     match operation {
+        // AERO-004: a four-digit section IS a closed polygon extruded by the
+        // span, so the durable record is exactly that extrude — built from the
+        // same generated coordinates the kernel executes. Regeneration then
+        // reproduces the solid bit-for-bit. A dedicated airfoil feature kind
+        // (editable designation in the tree) is the next increment; recording
+        // the real extrude is honest, where a placeholder would not be.
+        PlannedOperation::CreateNacaAirfoil {
+            thickness_pct,
+            camber_pct,
+            camber_position_pct,
+            chord_mm,
+            span_mm,
+            points_per_surface,
+        } => {
+            let foil = crate::aero::NacaAirfoil {
+                thickness_pct: *thickness_pct,
+                camber_pct: *camber_pct,
+                camber_position_pct: *camber_position_pct,
+                chord_mm: *chord_mm,
+                span_mm: *span_mm,
+                points_per_surface: *points_per_surface,
+            };
+            foil.closed_profile_mm()
+                .ok()
+                .map(|points_mm| AuthoredParameters::Extrude {
+                    profile: ProfileValue::Polygon { points_mm },
+                    vector_mm: [0.0, 0.0, *span_mm],
+                    plane_feature: None,
+                })
+        }
         PlannedOperation::HelicalThread {
             target_feature,
             radius_mm,

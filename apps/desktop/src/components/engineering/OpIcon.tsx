@@ -51,6 +51,14 @@ const GLYPHS: Record<string, ReactNode> = {
       <path d="M4 6v12" />
     </g>
   ),
+  create_naca_airfoil: (
+    <g {...S}>
+      {/* A cambered wing section: upper and lower surfaces meeting at a sharp
+          trailing edge, with the mean camber line dashed. */}
+      <path d="M3 13.5c4.5-4 10-5.4 18-4.2-6-1.4-6.6 2.4-18 4.2z" />
+      <path d="M3 13.5c7-2.6 12-2.4 18 .9" strokeDasharray="2 2" />
+    </g>
+  ),
   // ── Sketch-driven ─────────────────────────────────────────────────────
   extrude_profile: (
     <g {...S}>

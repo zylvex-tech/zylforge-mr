@@ -414,3 +414,53 @@ fn repeated_edit_regen_cycles_return_exactly_to_the_fresh_volume() {
         "returning to dz=10 must reproduce the original volume exactly: {first_at_10} vs {last_at_10}"
     );
 }
+
+/// AERO-004: an airfoil is authored as the section-extrude it really builds, and
+/// that record must regenerate the same solid through a saved-document round
+/// trip. The reference is the direct build of the same planned operation.
+#[test]
+fn an_authored_airfoil_regenerates_the_solid_it_built() {
+    let operation = crate::plan::PlannedOperation::CreateNacaAirfoil {
+        thickness_pct: 12.0,
+        camber_pct: 0.0,
+        camber_position_pct: 0.0,
+        chord_mm: 100.0,
+        span_mm: 40.0,
+        points_per_surface: 24,
+    };
+    let parameters =
+        parameters_of_operation(&operation).expect("an airfoil must be authorable");
+
+    let mut model = Model::new(ModelId::from_string("m-airfoil"));
+    author_feature(
+        &mut model,
+        "f-airfoil",
+        parameters,
+        OriginWitness::HumanAuthored,
+    )
+    .expect("the airfoil feature must be recorded");
+
+    let regenerated = total_volume(&regenerate(&model));
+
+    // Reference: build the same planned operation directly, approved.
+    use crate::plan::{authorize_plan, execute_with_document, ApprovedOperation, OperationPlan};
+    let authority = ApprovalAuthority::generate();
+    let mut plan = OperationPlan::for_operation(operation, "airfoil reference");
+    authorize_plan(&mut plan, &authority).unwrap();
+    let direct = execute_with_document(
+        &ApprovedOperation::from(&plan),
+        &authority,
+        &mut crate::plan::GeometryDocument::default(),
+    )
+    .expect("the reference airfoil must build")
+    .volume_mm3;
+
+    assert!(
+        (regenerated - direct).abs() < 1e-6,
+        "the saved feature must regenerate the same solid: recorded {regenerated}, built {direct}"
+    );
+    assert!(
+        regenerated > 31_000.0 && regenerated < 34_000.0,
+        "expected a ≈32,700 mm³ section, got {regenerated}"
+    );
+}
