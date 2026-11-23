@@ -6,6 +6,7 @@ import { useViewportStore } from "../../store/useViewportStore";
 import type { ShapeResult } from "./geometry-contract";
 import ForgeLoader from "./ForgeLoader";
 import OpIcon from "./OpIcon";
+import AirfoilWorkbench from "./AirfoilWorkbench";
 import {
   notifyEngineeringStateChanged,
   useProjectStatusStore,
@@ -70,6 +71,9 @@ export const OPERATIONS: { id: OperationKind; label: string; hint: string }[] = 
   // Wave D2 / Vertical B
   { id: "create_wedge", label: "Wedge", hint: "Create a right-triangle wedge primitive (legs dx/dy, extruded dz)." },
   { id: "create_naca_airfoil", label: "Airfoil", hint: "NACA 4-digit airfoil section extruded into a wing segment (thickness, camber, chord, span)." },
+  { id: "create_naca5_digit_airfoil", label: "Airfoil 5", hint: "NACA five-digit standard-camber section with a published camber station." },
+  { id: "create_wing", label: "Wing", hint: "Two-station wing: root and tip sections lofted along the span." },
+  { id: "extrude_imported_airfoil", label: "Import .dat", hint: "Parse a Selig/Lednicer airfoil file and extrude its section." },
   { id: "sweep_cut", label: "Sweep Cut", hint: "Sweep a profile along a spine and subtract it from one named body." },
   { id: "loft_cut", label: "Loft Cut", hint: "Loft between cross-sections and subtract it from one named body." },
   // Wave D2 / Vertical C
@@ -153,7 +157,7 @@ export const OPERATION_GROUPS: Array<{ group: string; ops: OperationKind[] }> = 
   },
   {
     group: "Aerospace",
-    ops: ["create_naca_airfoil"],
+    ops: ["create_naca_airfoil", "create_naca5_digit_airfoil", "create_wing", "extrude_imported_airfoil"],
   },
 ];
 
@@ -338,6 +342,29 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
   const [airfoilChord, setAirfoilChord] = useState("150");
   const [airfoilSpan, setAirfoilSpan] = useState("600");
   const [airfoilPoints, setAirfoilPoints] = useState("60");
+  const [aero5Lift, setAero5Lift] = useState("0.3");
+  const [aero5CamberPos, setAero5CamberPos] = useState("15");
+  const [aero5Thickness, setAero5Thickness] = useState("12");
+  const [aero5Chord, setAero5Chord] = useState("150");
+  const [aero5Span, setAero5Span] = useState("600");
+  const [aero5Points, setAero5Points] = useState("60");
+  const [wingRootThickness, setWingRootThickness] = useState("12");
+  const [wingRootCamber, setWingRootCamber] = useState("2");
+  const [wingRootCamberPos, setWingRootCamberPos] = useState("40");
+  const [wingRootChord, setWingRootChord] = useState("300");
+  const [wingTipThickness, setWingTipThickness] = useState("9");
+  const [wingTipCamber, setWingTipCamber] = useState("0");
+  const [wingTipCamberPos, setWingTipCamberPos] = useState("40");
+  const [wingTipChord, setWingTipChord] = useState("180");
+  const [wingSpan, setWingSpan] = useState("900");
+  const [wingPoints, setWingPoints] = useState("60");
+  const [wingRuled, setWingRuled] = useState(true);
+  const [importedAirfoilPoints, setImportedAirfoilPoints] = useState<Point3[]>([]);
+  const [importedAirfoilSpan, setImportedAirfoilSpan] = useState("600");
+  const [datText, setDatText] = useState("");
+  const [datChord, setDatChord] = useState("150");
+  const [datStatus, setDatStatus] = useState<string | null>(null);
+  const [datError, setDatError] = useState<string | null>(null);
   const [sweepCutTarget, setSweepCutTarget] = useState("");
   const [sweepCutSpine, setSweepCutSpine] = useState("20,5,10;20,5,30;60,5,30");
   const [sweepCutRadius, setSweepCutRadius] = useState("4");
@@ -604,6 +631,32 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
     return Number.isFinite(parsed) ? parsed : Number.NaN;
   };
 
+  // AERO-004: the parsed polygon comes from the kernel's `.dat` parser; the
+  // panel only stores it. Planning maps it to a normal polygon extrusion.
+  async function parseImportedDat(): Promise<void> {
+    setDatError(null);
+    setDatStatus(null);
+    try {
+      const raw = await invoke<string>("airfoil_import_dat", {
+        content: datText,
+        chordMm: num(datChord),
+      });
+      const parsed = JSON.parse(raw) as {
+        points_mm: Point3[];
+        section_area_mm2: number;
+        checks: { warnings: string[] };
+      };
+      setImportedAirfoilPoints(parsed.points_mm);
+      setDatStatus(
+        `Parsed ${parsed.points_mm.length} points · area ${parsed.section_area_mm2.toFixed(1)} mm²` +
+          (parsed.checks.warnings.length > 0 ? ` · ${parsed.checks.warnings.join("; ")}` : ""),
+      );
+    } catch (reason) {
+      setImportedAirfoilPoints([]);
+      setDatError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
   const edges = (): EdgeSetValue =>
     selection === "all" ? { edges: "all" } : edgesAtZ(num(planeZ));
 
@@ -776,6 +829,37 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
           chord_mm: num(airfoilChord),
           span_mm: num(airfoilSpan),
           points_per_surface: Math.round(num(airfoilPoints)),
+        };
+      case "create_naca5_digit_airfoil":
+        return {
+          op: "create_naca5_digit_airfoil",
+          design_lift_coefficient: num(aero5Lift),
+          camber_position_pct: num(aero5CamberPos),
+          thickness_pct: num(aero5Thickness),
+          chord_mm: num(aero5Chord),
+          span_mm: num(aero5Span),
+          points_per_surface: Math.round(num(aero5Points)),
+        };
+      case "create_wing":
+        return {
+          op: "create_wing",
+          root_thickness_pct: num(wingRootThickness),
+          root_camber_pct: num(wingRootCamber),
+          root_camber_position_pct: num(wingRootCamberPos),
+          root_chord_mm: num(wingRootChord),
+          tip_thickness_pct: num(wingTipThickness),
+          tip_camber_pct: num(wingTipCamber),
+          tip_camber_position_pct: num(wingTipCamberPos),
+          tip_chord_mm: num(wingTipChord),
+          span_mm: num(wingSpan),
+          points_per_surface: Math.round(num(wingPoints)),
+          ruled: wingRuled,
+        };
+      case "extrude_imported_airfoil":
+        return {
+          op: "extrude_profile",
+          profile: { profile: "polygon", points_mm: importedAirfoilPoints },
+          vector_mm: [0, 0, num(importedAirfoilSpan)],
         };
       case "sweep_cut": {
         const spinePoints = sweepCutSpine
@@ -1127,7 +1211,10 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
                 // actually builds, so the capability graph never names an
                 // "Airfoil" feature. Like Spline Tube it stays visible on its
                 // own merits rather than pretending the graph asked for it.
-                op.id === "create_naca_airfoil"
+                op.id === "create_naca_airfoil" ||
+                op.id === "create_naca5_digit_airfoil" ||
+                op.id === "create_wing" ||
+                op.id === "extrude_imported_airfoil"
               );
             });
             if (visible.length === 0) return null;
@@ -1627,6 +1714,29 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
       {kind === "create_naca_airfoil" && (
         <div className="governance-block">
           <h3 className="governance-block-title">NACA Airfoil Section</h3>
+          <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              style={{ minHeight: 44 }}
+              onClick={() => { setAirfoilThickness("12"); setAirfoilCamber("0"); setAirfoilCamberPos("40"); }}
+            >
+              NACA 0012
+            </button>
+            <button
+              type="button"
+              style={{ minHeight: 44 }}
+              onClick={() => { setAirfoilThickness("12"); setAirfoilCamber("2"); setAirfoilCamberPos("40"); }}
+            >
+              NACA 2412
+            </button>
+            <button
+              type="button"
+              style={{ minHeight: 44 }}
+              onClick={() => { setAirfoilThickness("12"); setAirfoilCamber("4"); setAirfoilCamberPos("40"); }}
+            >
+              NACA 4412
+            </button>
+          </div>
           <label>
             Thickness (% of chord)
             <input
@@ -1680,6 +1790,151 @@ export default function ModellingPanel({ invoke, viewportShape, onThreadPreview 
             thickness along +Y) and extrudes it along +Z. Parameters outside the four-digit range
             are refused, never clamped.
           </p>
+          <AirfoilWorkbench
+            invoke={invoke}
+            params={{
+              family: "4",
+              thickness_pct: num(airfoilThickness),
+              camber_pct: num(airfoilCamber),
+              camber_position_pct: num(airfoilCamberPos),
+              design_lift_coefficient: 0.3,
+              chord_mm: num(airfoilChord),
+              span_mm: num(airfoilSpan),
+              points_per_surface: Math.round(num(airfoilPoints)),
+            }}
+          />
+        </div>
+      )}
+
+      {kind === "create_naca5_digit_airfoil" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">NACA Five-Digit Section</h3>
+          <button
+            type="button"
+            style={{ minHeight: 44 }}
+            onClick={() => { setAero5Lift("0.3"); setAero5CamberPos("15"); setAero5Thickness("12"); }}
+          >
+            NACA 23012
+          </button>
+          <label>
+            Design lift coefficient
+            <input data-testid="airfoil5-lift" value={aero5Lift} onChange={(e) => setAero5Lift(e.target.value)} />
+          </label>
+          <label>
+            Camber station (% chord)
+            <select
+              data-testid="airfoil5-camber-position"
+              value={aero5CamberPos}
+              onChange={(e) => setAero5CamberPos(e.target.value)}
+            >
+              {[5, 10, 15, 20, 25].map((p) => (
+                <option key={p} value={String(p)}>{p}%</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Thickness (% of chord)
+            <input data-testid="airfoil5-thickness" value={aero5Thickness} onChange={(e) => setAero5Thickness(e.target.value)} />
+          </label>
+          <label>
+            Chord (mm)
+            <input data-testid="airfoil5-chord" value={aero5Chord} onChange={(e) => setAero5Chord(e.target.value)} />
+          </label>
+          <label>
+            Span — Z extrude (mm)
+            <input data-testid="airfoil5-span" value={aero5Span} onChange={(e) => setAero5Span(e.target.value)} />
+          </label>
+          <label>
+            Points per surface
+            <input data-testid="airfoil5-points" value={aero5Points} onChange={(e) => setAero5Points(e.target.value)} />
+          </label>
+          <p className="governance-note">
+            Standard five-digit camber lines only (Q = 0). Positions are the published 5, 10, 15,
+            20 and 25% stations; the reflexed variant is refused rather than approximated.
+          </p>
+          <AirfoilWorkbench
+            invoke={invoke}
+            title="Five-digit inspection"
+            params={{
+              family: "5",
+              thickness_pct: num(aero5Thickness),
+              camber_pct: 0,
+              camber_position_pct: num(aero5CamberPos),
+              design_lift_coefficient: num(aero5Lift),
+              chord_mm: num(aero5Chord),
+              span_mm: num(aero5Span),
+              points_per_surface: Math.round(num(aero5Points)),
+            }}
+          />
+        </div>
+      )}
+
+      {kind === "create_wing" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Wing — Root &amp; Tip</h3>
+          <p className="governance-note">
+            Two NACA sections lofted along +Z. The tip section is chord-scaled independently, so a
+            tapered wing is a real lofted solid, not a scaled solid.
+          </p>
+          <h4>Root</h4>
+          <label>Thickness (% chord)<input data-testid="wing-root-thickness" value={wingRootThickness} onChange={(e) => setWingRootThickness(e.target.value)} /></label>
+          <label>Camber (% chord)<input data-testid="wing-root-camber" value={wingRootCamber} onChange={(e) => setWingRootCamber(e.target.value)} /></label>
+          <label>Camber position (% chord)<input data-testid="wing-root-camber-position" value={wingRootCamberPos} onChange={(e) => setWingRootCamberPos(e.target.value)} /></label>
+          <label>Chord (mm)<input data-testid="wing-root-chord" value={wingRootChord} onChange={(e) => setWingRootChord(e.target.value)} /></label>
+          <h4>Tip</h4>
+          <label>Thickness (% chord)<input data-testid="wing-tip-thickness" value={wingTipThickness} onChange={(e) => setWingTipThickness(e.target.value)} /></label>
+          <label>Camber (% chord)<input data-testid="wing-tip-camber" value={wingTipCamber} onChange={(e) => setWingTipCamber(e.target.value)} /></label>
+          <label>Camber position (% chord)<input data-testid="wing-tip-camber-position" value={wingTipCamberPos} onChange={(e) => setWingTipCamberPos(e.target.value)} /></label>
+          <label>Chord (mm)<input data-testid="wing-tip-chord" value={wingTipChord} onChange={(e) => setWingTipChord(e.target.value)} /></label>
+          <h4>Span</h4>
+          <label>Span — Z (mm)<input data-testid="wing-span" value={wingSpan} onChange={(e) => setWingSpan(e.target.value)} /></label>
+          <label>Points per surface<input data-testid="wing-points" value={wingPoints} onChange={(e) => setWingPoints(e.target.value)} /></label>
+          <label>
+            <input type="checkbox" data-testid="wing-ruled" checked={wingRuled} onChange={(e) => setWingRuled(e.target.checked)} />
+            Ruled loft
+          </label>
+        </div>
+      )}
+
+      {kind === "extrude_imported_airfoil" && (
+        <div className="governance-block">
+          <h3 className="governance-block-title">Import Airfoil .dat</h3>
+          <p className="governance-note">
+            Paste Selig or Lednicer coordinates. A unit-chord file is scaled to the chord below.
+            The parsed section is extruded through the normal profile path, so the kernel stores
+            the real extrude it builds.
+          </p>
+          <label>
+            .dat contents
+            <textarea
+              data-testid="airfoil-dat-text"
+              value={datText}
+              rows={6}
+              placeholder={"NACA 2412\n1.0000 0.0013\n0.9500 0.0080\n..."}
+              onChange={(e) => setDatText(e.target.value)}
+            />
+          </label>
+          <label>
+            Chord (mm)
+            <input data-testid="airfoil-dat-chord" value={datChord} onChange={(e) => setDatChord(e.target.value)} />
+          </label>
+          <button type="button" onClick={() => void parseImportedDat()}>
+            Parse .dat
+          </button>
+          {datError && (
+            <p className="governance-note" role="alert" data-testid="airfoil-dat-error">
+              {datError}
+            </p>
+          )}
+          {datStatus && <p className="governance-note" data-testid="airfoil-dat-status">{datStatus}</p>}
+          <label>
+            Span — Z extrude (mm)
+            <input
+              data-testid="airfoil-dat-span"
+              value={importedAirfoilSpan}
+              onChange={(e) => setImportedAirfoilSpan(e.target.value)}
+            />
+          </label>
         </div>
       )}
 

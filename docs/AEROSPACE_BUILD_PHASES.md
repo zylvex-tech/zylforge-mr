@@ -146,8 +146,8 @@ ZylForge's existing principles already align with aerospace needs:
 - **Reports visible locally:** yes, in `docs/`.
 - **Reports visible on GitHub:** pending commit/push.
 - **Aerospace roadmap defined:** yes (this document).
-- **Aerospace features implemented:** Slice A — NACA 4-digit airfoil section generator (kernel → plan → native validation → panel → real solid).
-- **Main blockers:** the Tauri NSIS bundle step in this shell (link.exe 143); airfoil parameters are not yet an editable feature-tree kind (the feature is recorded as its section extrude).
+- **Aerospace features implemented:** Slice A (NACA 4-digit airfoil) plus the AERO-004 workbench: editable airfoil feature kind, kernel inspection/checks, Selig/Lednicer `.dat` import/export, NACA five-digit standard-camber sections, and a two-station lofted wing. Offline tutorials are in `docs/aerospace/TUTORIALS.md`.
+- **Main blockers:** the Tauri NSIS bundle step in this shell (link.exe 143); the new workbench has not been clicked through in the packaged app (kernel, native command and type checks are the evidence).
 
 ---
 
@@ -174,11 +174,57 @@ a single closed loop with no repeated point.
   refused at the native boundary and at execution, never clamped.
 
 **What it is not (honest limits).**
-- Only the four-digit family (0–9 % camber, 0–40 % thickness). Five-digit, 6-series and
-  custom sections are not implemented.
-- The airfoil is recorded in the feature tree as the section-extrude it builds, so its
-  parameters are not yet editable after the fact; a dedicated airfoil feature kind is the
-  next increment.
+- Four-digit and standard five-digit (Q = 0) families only. Six-series, reflexed
+  five-digit and arbitrary coordinate sections are not implemented.
 - No aerodynamic analysis (lift/drag) is claimed — this is geometry only.
-- Chord runs along +X and thickness along +Y; there is no built-in angle of attack, twist,
-  taper or dihedral yet.
+- Chord runs along +X and thickness along +Y; the two-station wing lofts along Z but
+  there is no built-in angle of attack, twist, sweep or dihedral yet.
+
+## 7. AERO-004 workbench (achieved)
+
+**Editable feature.** An airfoil is now recorded as `FeatureKind::NacaAirfoil` with its
+thickness, camber, camber position, chord, span and sampling roles, so the existing
+`edit_feature_parameters` path regenerates the solid after an edit. Five-digit sections
+use `FeatureKind::Naca5DigitAirfoil`; a wing is recorded as the loft it really builds.
+
+**Inspection and checks.** `NacaAirfoil::inspect()` returns designation, peak thickness and
+its station, peak camber and station, the classic `1.1019·t²·c` leading-edge radius, the
+trailing-edge gap, section area, centroid and extruded volume. Advisory manufacturing
+checks flag a thin/closed trailing edge and a maximum thickness below a caller-supplied
+minimum. These are geometric facts, not aerodynamic or certification claims.
+
+**File interchange.** Selig and Lednicer `.dat` files parse into a closed polygon
+(`parse_dat_points`); the four-digit generator exports Selig `.dat`. Malformed,
+duplicate and non-finite coordinates are refused by name. Native commands
+`airfoil_preview`, `airfoil_export_dat` and `airfoil_import_dat` expose the kernel
+results to the UI. The panel's **Import .dat** tool plans the parsed polygon through the
+normal `extrude_profile` path, so the stored feature is the real extrusion it builds.
+Sections can also be downloaded as `.dat` or `.svg`; the airfoil forms carry NACA
+0012/2412/4412 and 23012 presets with 44 px touch targets.
+
+**Five-digit sections.** `CreateNaca5DigitAirfoil` (canonical discriminant 44) supports
+the published 5/10/15/20/25% standard camber stations with linear scaling of the mean
+line by design lift coefficient. Unpublished stations and reflexed camber are refused.
+
+**Two-station wing.** `CreateWing` (canonical discriminant 45) generates root and tip
+NACA sections and lofts them along Z with a ruled or smooth loft. It is a real lofted
+solid; the plan reports a prismatoid volume estimate and the kernel measures the result.
+
+**Tutorials.** `docs/aerospace/TUTORIALS.md` is an offline six-tutorial pack covering
+generation, inspection, five-digit sections, a tapered wing, `.dat` round trips and the
+manufacturing checks.
+
+**Verification (this increment).** `cargo check --workspace` clean (one pre-existing
+`KeyPair` unused-import warning); kernel `aero` tests pass (11, including inspection,
+`.dat` round trip, malformed input and manufacturing checks); kernel history tests pass
+(9, including an airfoil thickness edit changing the regenerated solid); plan airfoil,
+five-digit and twin-station wing tests pass; desktop airfoil command tests pass;
+`tsc --noEmit` clean for the desktop app and the MCP package; the modelling, panel and
+icon-drift Vitest suites pass (121). The full `cargo test --lib` run was not completed in
+this session, the app was not launched, and the new forms and section preview were not
+viewed.
+
+**Still open (honest).** Six-series and reflexed five-digit sections; more than two wing
+stations plus twist/sweep/dihedral; DXF export; drag-and-drop file import; a dedicated
+in-app tutorial player (the written pack is in `docs/aerospace/TUTORIALS.md` and the
+learning-path entry points to it).

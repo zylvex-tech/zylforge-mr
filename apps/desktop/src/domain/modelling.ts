@@ -142,6 +142,37 @@ export type ModellingOperation =
       span_mm: number;
       points_per_surface: number;
     }
+  /** AERO-004: a NACA five-digit standard-camber section. The camber station
+   *  must be one of the published 5/10/15/20/25 percent stations. */
+  | {
+      op: "create_naca5_digit_airfoil";
+      design_lift_coefficient: number;
+      camber_position_pct: number;
+      thickness_pct: number;
+      chord_mm: number;
+      span_mm: number;
+      points_per_surface: number;
+    }
+  /** AERO-004: a two-station wing — root and tip NACA four-digit sections
+   *  lofted along Z. Each station carries its own chord and section. */
+  | {
+      op: "create_wing";
+      root_thickness_pct: number;
+      root_camber_pct: number;
+      root_camber_position_pct: number;
+      root_chord_mm: number;
+      tip_thickness_pct: number;
+      tip_camber_pct: number;
+      tip_camber_position_pct: number;
+      tip_chord_mm: number;
+      span_mm: number;
+      points_per_surface: number;
+      ruled: boolean;
+    }
+  /** AERO-004: a section imported from a `.dat` file, built as a normal
+   *  polygon extrusion. The panel plans this as `extrude_profile`, so the
+   *  kernel stores the real extrude it builds. */
+  | { op: "extrude_imported_airfoil"; points_mm: Point3[]; span_mm: number }
   // Tier 1 modelling operations
   | {
       op: "hole_active";
@@ -522,6 +553,68 @@ export function validateModellingOperation(operation: ModellingOperation): strin
       }
       if (!Number.isInteger(operation.points_per_surface) || operation.points_per_surface < 8 || operation.points_per_surface > 400) {
         problems.push("The airfoil needs 8 to 400 chordwise points per surface.");
+      }
+      break;
+    }
+    case "create_naca5_digit_airfoil": {
+      if (!isFiniteNumber(operation.design_lift_coefficient) || operation.design_lift_coefficient <= 0 || operation.design_lift_coefficient > 0.9) {
+        problems.push("The design lift coefficient must be in (0, 0.9].");
+      }
+      if (![5, 10, 15, 20, 25].includes(operation.camber_position_pct)) {
+        problems.push("Standard five-digit camber positions are 5, 10, 15, 20 or 25% of chord.");
+      }
+      if (!isFiniteNumber(operation.thickness_pct) || operation.thickness_pct <= 0 || operation.thickness_pct > 40) {
+        problems.push("The airfoil thickness must be in (0, 40] percent of chord.");
+      }
+      if (!isFiniteNumber(operation.chord_mm) || operation.chord_mm <= 0) {
+        problems.push("The airfoil chord must be a positive finite number.");
+      }
+      if (!isFiniteNumber(operation.span_mm) || operation.span_mm <= 0) {
+        problems.push("The airfoil span must be a positive finite number.");
+      }
+      if (!Number.isInteger(operation.points_per_surface) || operation.points_per_surface < 8 || operation.points_per_surface > 400) {
+        problems.push("The airfoil needs 8 to 400 chordwise points per surface.");
+      }
+      break;
+    }
+    case "create_wing": {
+      const stations = [
+        ["root", operation.root_thickness_pct, operation.root_camber_pct, operation.root_camber_position_pct, operation.root_chord_mm],
+        ["tip", operation.tip_thickness_pct, operation.tip_camber_pct, operation.tip_camber_position_pct, operation.tip_chord_mm],
+      ] as const;
+      for (const [name, thickness, camber, camberPosition, chord] of stations) {
+        if (!isFiniteNumber(thickness) || thickness <= 0 || thickness > 40) {
+          problems.push(`The ${name} thickness must be in (0, 40] percent of chord.`);
+        }
+        if (!isFiniteNumber(camber) || camber < 0 || camber > 9) {
+          problems.push(`The ${name} camber must be in [0, 9] percent of chord.`);
+        }
+        if (camber > 0 && (!isFiniteNumber(camberPosition) || camberPosition <= 0 || camberPosition >= 100)) {
+          problems.push(`The ${name} camber position must be strictly between 0 and 100% of chord.`);
+        }
+        if (!isFiniteNumber(chord) || chord <= 0) {
+          problems.push(`The ${name} chord must be a positive finite number.`);
+        }
+      }
+      if (!isFiniteNumber(operation.span_mm) || operation.span_mm <= 0) {
+        problems.push("The wing span must be a positive finite number.");
+      }
+      if (!Number.isInteger(operation.points_per_surface) || operation.points_per_surface < 8 || operation.points_per_surface > 400) {
+        problems.push("The wing needs 8 to 400 chordwise points per surface.");
+      }
+      if (typeof operation.ruled !== "boolean") {
+        problems.push("The wing ruled flag must be a boolean.");
+      }
+      break;
+    }
+    case "extrude_imported_airfoil": {
+      if (!Array.isArray(operation.points_mm)) {
+        problems.push("Import a .dat section before planning this extrusion.");
+      } else {
+        problems.push(...validateProfile({ profile: "polygon", points_mm: operation.points_mm }));
+      }
+      if (!isFiniteNumber(operation.span_mm) || operation.span_mm <= 0) {
+        problems.push("The imported section span must be a positive finite number.");
       }
       break;
     }
@@ -1183,6 +1276,8 @@ export const NAME_TO_OP: Record<string, ModellingOperation["op"]> = {
   // Tier 1 modelling operations
   Wedge: "create_wedge",
   Airfoil: "create_naca_airfoil",
+  "Airfoil 5-digit": "create_naca5_digit_airfoil",
+  Wing: "create_wing",
   "Sweep Cut": "sweep_cut",
   "Loft Cut": "loft_cut",
   Rib: "rib_active",

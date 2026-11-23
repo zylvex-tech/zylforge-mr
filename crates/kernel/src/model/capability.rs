@@ -98,6 +98,8 @@ pub fn operation_name(kind: &FeatureKind) -> &'static str {
         FeatureKind::CutExtrude => "Cut Extrude",
         FeatureKind::RevolveCutPath => "Revolve Cut",
         FeatureKind::WedgeBody => "Wedge",
+        FeatureKind::NacaAirfoil => "Airfoil",
+        FeatureKind::Naca5DigitAirfoil => "Airfoil 5-digit",
         FeatureKind::SweepCutPath => "Sweep Cut",
         FeatureKind::LoftCutSections => "Loft Cut",
         FeatureKind::RibBody => "Rib",

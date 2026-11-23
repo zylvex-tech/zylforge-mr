@@ -159,6 +159,27 @@ pub enum AuthoredParameters {
         axis_direction: [f64; 3],
         angle_rad: f64,
     },
+    /// AERO-004: a NACA four-digit section, stored as the designation inputs
+    /// rather than a frozen polygon, so thickness, camber, chord and span stay
+    /// editable in the feature tree.
+    NacaAirfoil {
+        thickness_pct: f64,
+        camber_pct: f64,
+        camber_position_pct: f64,
+        chord_mm: f64,
+        span_mm: f64,
+        points_per_surface: u32,
+    },
+    /// AERO-004: a NACA five-digit standard-camber section, stored as its
+    /// designation inputs so the tree stays parametric.
+    Naca5DigitAirfoil {
+        design_lift_coefficient: f64,
+        camber_position_pct: f64,
+        thickness_pct: f64,
+        chord_mm: f64,
+        span_mm: f64,
+        points_per_surface: u32,
+    },
     /// PART-006: the wedge primitive — right-triangle profile (legs dx, dy)
     /// extruded dz along Z. Geometry composes from the validated extrude path.
     Wedge {
@@ -322,6 +343,8 @@ impl AuthoredParameters {
             AuthoredParameters::BsplineTube { .. } => FeatureKind::BsplineTube,
             AuthoredParameters::Revolve { .. } => FeatureKind::RevolvePath,
             AuthoredParameters::RevolveCut { .. } => FeatureKind::RevolveCutPath,
+            AuthoredParameters::NacaAirfoil { .. } => FeatureKind::NacaAirfoil,
+            AuthoredParameters::Naca5DigitAirfoil { .. } => FeatureKind::Naca5DigitAirfoil,
             AuthoredParameters::Wedge { .. } => FeatureKind::WedgeBody,
             AuthoredParameters::SweepCut { .. } => FeatureKind::SweepCutPath,
             AuthoredParameters::LoftCut { .. } => FeatureKind::LoftCutSections,
@@ -615,6 +638,36 @@ impl AuthoredParameters {
                 ];
                 params
             }
+            AuthoredParameters::NacaAirfoil {
+                thickness_pct,
+                camber_pct,
+                camber_position_pct,
+                chord_mm,
+                span_mm,
+                points_per_surface,
+            } => vec![
+                ("thickness_pct".into(), lit(thickness_pct)),
+                ("camber_pct".into(), lit(camber_pct)),
+                ("camber_position_pct".into(), lit(camber_position_pct)),
+                ("chord_mm".into(), lit(chord_mm)),
+                ("span_mm".into(), lit(span_mm)),
+                ("points_per_surface".into(), lit(points_per_surface as f64)),
+            ],
+            AuthoredParameters::Naca5DigitAirfoil {
+                design_lift_coefficient,
+                camber_position_pct,
+                thickness_pct,
+                chord_mm,
+                span_mm,
+                points_per_surface,
+            } => vec![
+                ("design_lift_coefficient".into(), lit(design_lift_coefficient)),
+                ("camber_position_pct".into(), lit(camber_position_pct)),
+                ("thickness_pct".into(), lit(thickness_pct)),
+                ("chord_mm".into(), lit(chord_mm)),
+                ("span_mm".into(), lit(span_mm)),
+                ("points_per_surface".into(), lit(points_per_surface as f64)),
+            ],
             AuthoredParameters::Wedge {
                 dx_mm,
                 dy_mm,
@@ -1031,6 +1084,44 @@ impl AuthoredParameters {
                 let degrees = angle_rad * 180.0 / std::f64::consts::PI;
                 format!("Revolve-cut {target_feature} {degrees:.0}°")
             }
+            AuthoredParameters::NacaAirfoil {
+                thickness_pct,
+                camber_pct,
+                camber_position_pct,
+                chord_mm,
+                span_mm,
+                ..
+            } => {
+                let designation = crate::aero::NacaAirfoil {
+                    thickness_pct: *thickness_pct,
+                    camber_pct: *camber_pct,
+                    camber_position_pct: *camber_position_pct,
+                    chord_mm: *chord_mm,
+                    span_mm: *span_mm,
+                    points_per_surface: 8,
+                }
+                .designation();
+                format!("{designation} section, {chord_mm} mm chord × {span_mm} mm span")
+            }
+            AuthoredParameters::Naca5DigitAirfoil {
+                design_lift_coefficient,
+                camber_position_pct,
+                thickness_pct,
+                chord_mm,
+                span_mm,
+                ..
+            } => {
+                let designation = crate::aero::Naca5DigitAirfoil {
+                    design_lift_coefficient: *design_lift_coefficient,
+                    camber_position_pct: *camber_position_pct,
+                    thickness_pct: *thickness_pct,
+                    chord_mm: *chord_mm,
+                    span_mm: *span_mm,
+                    points_per_surface: 8,
+                }
+                .designation();
+                format!("{designation} section, {chord_mm} mm chord × {span_mm} mm span")
+            }
             AuthoredParameters::Wedge {
                 dx_mm,
                 dy_mm,
@@ -1282,6 +1373,40 @@ pub fn author_feature(
     // an offset that does not derive from its support, or a profile that does not
     // sit on the plane it names.
     match &parameters {
+        AuthoredParameters::Naca5DigitAirfoil {
+            design_lift_coefficient,
+            camber_position_pct,
+            thickness_pct,
+            chord_mm,
+            span_mm,
+            points_per_surface,
+        } => crate::aero::Naca5DigitAirfoil {
+            design_lift_coefficient: *design_lift_coefficient,
+            camber_position_pct: *camber_position_pct,
+            thickness_pct: *thickness_pct,
+            chord_mm: *chord_mm,
+            span_mm: *span_mm,
+            points_per_surface: *points_per_surface,
+        }
+        .validate()
+        .map_err(|error| ModelError::Invalid(error.to_string()))?,
+        AuthoredParameters::NacaAirfoil {
+            thickness_pct,
+            camber_pct,
+            camber_position_pct,
+            chord_mm,
+            span_mm,
+            points_per_surface,
+        } => crate::aero::NacaAirfoil {
+            thickness_pct: *thickness_pct,
+            camber_pct: *camber_pct,
+            camber_position_pct: *camber_position_pct,
+            chord_mm: *chord_mm,
+            span_mm: *span_mm,
+            points_per_surface: *points_per_surface,
+        }
+        .validate()
+        .map_err(|error| ModelError::Invalid(error.to_string()))?,
         AuthoredParameters::WorkPlane {
             origin,
             normal,
@@ -1445,12 +1570,73 @@ pub fn author_feature(
 /// authored feature.
 pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredParameters> {
     match operation {
-        // AERO-004: a four-digit section IS a closed polygon extruded by the
-        // span, so the durable record is exactly that extrude — built from the
-        // same generated coordinates the kernel executes. Regeneration then
-        // reproduces the solid bit-for-bit. A dedicated airfoil feature kind
-        // (editable designation in the tree) is the next increment; recording
-        // the real extrude is honest, where a placeholder would not be.
+        PlannedOperation::CreateNaca5DigitAirfoil {
+            design_lift_coefficient,
+            camber_position_pct,
+            thickness_pct,
+            chord_mm,
+            span_mm,
+            points_per_surface,
+        } => Some(AuthoredParameters::Naca5DigitAirfoil {
+            design_lift_coefficient: *design_lift_coefficient,
+            camber_position_pct: *camber_position_pct,
+            thickness_pct: *thickness_pct,
+            chord_mm: *chord_mm,
+            span_mm: *span_mm,
+            points_per_surface: *points_per_surface,
+        }),
+        // AERO-004: a wing is a real loft between its two generated sections,
+        // so the durable record is that loft — the same geometry the kernel
+        // built, regenerable through the existing loft path.
+        PlannedOperation::CreateWing {
+            root_thickness_pct,
+            root_camber_pct,
+            root_camber_position_pct,
+            root_chord_mm,
+            tip_thickness_pct,
+            tip_camber_pct,
+            tip_camber_position_pct,
+            tip_chord_mm,
+            span_mm,
+            points_per_surface,
+            ruled,
+        } => {
+            let root = crate::aero::NacaAirfoil {
+                thickness_pct: *root_thickness_pct,
+                camber_pct: *root_camber_pct,
+                camber_position_pct: *root_camber_position_pct,
+                chord_mm: *root_chord_mm,
+                span_mm: *span_mm,
+                points_per_surface: *points_per_surface,
+            };
+            let tip = crate::aero::NacaAirfoil {
+                thickness_pct: *tip_thickness_pct,
+                camber_pct: *tip_camber_pct,
+                camber_position_pct: *tip_camber_position_pct,
+                chord_mm: *tip_chord_mm,
+                span_mm: *span_mm,
+                points_per_surface: *points_per_surface,
+            };
+            let root_points = root.closed_profile_mm().ok()?;
+            let mut tip_points = tip.closed_profile_mm().ok()?;
+            for point in &mut tip_points {
+                point[2] = *span_mm;
+            }
+            Some(AuthoredParameters::Loft {
+                sections: vec![
+                    ProfileValue::Polygon {
+                        points_mm: root_points,
+                    },
+                    ProfileValue::Polygon {
+                        points_mm: tip_points,
+                    },
+                ],
+                ruled: *ruled,
+            })
+        }
+        // AERO-004: the durable record is the designation itself, so the
+        // section stays parametric in the tree. Regeneration derives the same
+        // section polygon through the same kernel generator.
         PlannedOperation::CreateNacaAirfoil {
             thickness_pct,
             camber_pct,
@@ -1458,23 +1644,14 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
             chord_mm,
             span_mm,
             points_per_surface,
-        } => {
-            let foil = crate::aero::NacaAirfoil {
-                thickness_pct: *thickness_pct,
-                camber_pct: *camber_pct,
-                camber_position_pct: *camber_position_pct,
-                chord_mm: *chord_mm,
-                span_mm: *span_mm,
-                points_per_surface: *points_per_surface,
-            };
-            foil.closed_profile_mm()
-                .ok()
-                .map(|points_mm| AuthoredParameters::Extrude {
-                    profile: ProfileValue::Polygon { points_mm },
-                    vector_mm: [0.0, 0.0, *span_mm],
-                    plane_feature: None,
-                })
-        }
+        } => Some(AuthoredParameters::NacaAirfoil {
+            thickness_pct: *thickness_pct,
+            camber_pct: *camber_pct,
+            camber_position_pct: *camber_position_pct,
+            chord_mm: *chord_mm,
+            span_mm: *span_mm,
+            points_per_surface: *points_per_surface,
+        }),
         PlannedOperation::HelicalThread {
             target_feature,
             radius_mm,

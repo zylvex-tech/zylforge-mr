@@ -258,6 +258,12 @@ pub enum FeatureKind {
     /// Wedge primitive (PART-006): a right-triangle prism. cadrum has no
     /// native wedge; the geometry composes from the validated extrude path.
     WedgeBody,
+    /// NACA four-digit airfoil section extruded along +Z (AERO-004). The
+    /// parameters are the designation inputs, so the section is editable in the
+    /// feature tree instead of being frozen as a one-off polygon extrude.
+    NacaAirfoil,
+    /// NACA five-digit standard-camber section extruded along +Z.
+    Naca5DigitAirfoil,
     /// Sweep a profile along a spine and subtract the tool from an explicitly
     /// referenced target body (PART-013). The sweep counterpart of CutExtrude.
     SweepCutPath,
@@ -352,6 +358,10 @@ impl FeatureKind {
             // The wedge composes extrude; sweep/loft cuts are compound
             // (sweep/loft + boolean).
             FeatureKind::WedgeBody => Some("extrude"),
+            // The airfoil generates its section polygon from designation
+            // parameters and extrudes it through the same extrude path.
+            FeatureKind::NacaAirfoil => Some("extrude"),
+            FeatureKind::Naca5DigitAirfoil => Some("extrude"),
             FeatureKind::SweepCutPath => None,
             FeatureKind::LoftCutSections => None,
             // The thread ridge is compound: helical sweep + union.
@@ -393,6 +403,8 @@ impl FeatureKind {
             FeatureKind::PrimitiveCylinder,
             FeatureKind::TranslateBody,
             FeatureKind::ExtrudeProfile,
+            FeatureKind::NacaAirfoil,
+            FeatureKind::Naca5DigitAirfoil,
             FeatureKind::BooleanBody,
             FeatureKind::CutExtrude,
             FeatureKind::FilletEdges,

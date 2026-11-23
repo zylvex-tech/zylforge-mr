@@ -449,6 +449,72 @@ export function registerModellingTools(server: McpServer, bridge: KernelBridge):
   });
 
   registerModellingTool(server, bridge, {
+    name: "zylforge_model_create_naca_airfoil",
+    title: "Propose: create NACA airfoil",
+    description: `Propose a NACA four-digit airfoil section extruded along Z. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      thickness_pct: z.number().finite().positive().max(40).describe("Maximum thickness, percent of chord."),
+      camber_pct: z.number().finite().min(0).max(9).describe("Maximum camber, percent of chord (0 = symmetric)."),
+      camber_position_pct: z.number().finite().min(0).max(100).describe("Position of maximum camber, percent of chord (ignored when camber is 0)."),
+      chord_mm: positiveMm("Chord"),
+      span_mm: positiveMm("Span (Z extrusion)"),
+      points_per_surface: z.number().int().min(8).max(400).describe("Chordwise sample points per surface."),
+    },
+    build: (a) => ({
+      op: "create_naca_airfoil",
+      thickness_pct: a.thickness_pct,
+      camber_pct: a.camber_pct,
+      camber_position_pct: a.camber_position_pct,
+      chord_mm: a.chord_mm,
+      span_mm: a.span_mm,
+      points_per_surface: a.points_per_surface,
+    }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_create_naca5_digit_airfoil",
+    title: "Propose: create NACA five-digit airfoil",
+    description: `Propose a NACA five-digit standard-camber section extruded along Z. Only the published 5/10/15/20/25% camber stations are accepted; reflexed camber is refused. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      design_lift_coefficient: z.number().finite().positive().max(0.9).describe("Design lift coefficient (e.g. 0.3)."),
+      camber_position_pct: z.enum(["5", "10", "15", "20", "25"]).transform(Number).describe("Published standard camber station, percent chord."),
+      thickness_pct: z.number().finite().positive().max(40).describe("Maximum thickness, percent of chord."),
+      chord_mm: positiveMm("Chord"),
+      span_mm: positiveMm("Span (Z extrusion)"),
+      points_per_surface: z.number().int().min(8).max(400).describe("Chordwise sample points per surface."),
+    },
+    build: (a) => ({
+      op: "create_naca5_digit_airfoil",
+      design_lift_coefficient: a.design_lift_coefficient,
+      camber_position_pct: a.camber_position_pct,
+      thickness_pct: a.thickness_pct,
+      chord_mm: a.chord_mm,
+      span_mm: a.span_mm,
+      points_per_surface: a.points_per_surface,
+    }),
+  });
+
+  registerModellingTool(server, bridge, {
+    name: "zylforge_model_create_wing",
+    title: "Propose: create two-station wing",
+    description: `Propose a two-station wing: root and tip NACA four-digit sections lofted along Z. ${PROPOSE_ONLY_NOTE}`,
+    inputSchema: {
+      root_thickness_pct: z.number().finite().positive().max(40),
+      root_camber_pct: z.number().finite().min(0).max(9),
+      root_camber_position_pct: z.number().finite().min(0).max(100),
+      root_chord_mm: positiveMm("Root chord"),
+      tip_thickness_pct: z.number().finite().positive().max(40),
+      tip_camber_pct: z.number().finite().min(0).max(9),
+      tip_camber_position_pct: z.number().finite().min(0).max(100),
+      tip_chord_mm: positiveMm("Tip chord"),
+      span_mm: positiveMm("Span"),
+      points_per_surface: z.number().int().min(8).max(400),
+      ruled: z.boolean().describe("Ruled loft (true) or smooth loft (false)."),
+    },
+    build: (a) => ({ op: "create_wing", ...a }),
+  });
+
+  registerModellingTool(server, bridge, {
     name: "zylforge_model_sweep_cut",
     title: "Propose: sweep cut",
     description: `Propose sweeping a profile along a 2+ point spine and subtracting the tool from one NAMED target body. ${PROPOSE_ONLY_NOTE}`,

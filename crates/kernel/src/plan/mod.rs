@@ -61,6 +61,33 @@ pub enum PlannedOperation {
         span_mm: f64,
         points_per_surface: u32,
     },
+    /// NACA five-digit standard-camber section (AERO-004), extruded along +Z.
+    /// Supports the five published camber stations (5, 10, 15, 20, 25% chord);
+    /// the reflexed variant is refused rather than approximated.
+    CreateNaca5DigitAirfoil {
+        design_lift_coefficient: f64,
+        camber_position_pct: f64,
+        thickness_pct: f64,
+        chord_mm: f64,
+        span_mm: f64,
+        points_per_surface: u32,
+    },
+    /// A two-station wing: a root and tip NACA four-digit section lofted along
+    /// Z. Each station has its own chord and section; the tip is placed at
+    /// z = span_mm. `ruled` selects a ruled loft instead of a smooth one.
+    CreateWing {
+        root_thickness_pct: f64,
+        root_camber_pct: f64,
+        root_camber_position_pct: f64,
+        root_chord_mm: f64,
+        tip_thickness_pct: f64,
+        tip_camber_pct: f64,
+        tip_camber_position_pct: f64,
+        tip_chord_mm: f64,
+        span_mm: f64,
+        points_per_surface: u32,
+        ruled: bool,
+    },
     /// Translate the active body by (dx, dy, dz) millimetres.
     TranslateActive { dx_mm: f64, dy_mm: f64, dz_mm: f64 },
     /// Extrude a closed planar profile along a vector.
@@ -513,6 +540,56 @@ impl PlannedOperation {
                     append_f64(&mut bytes, v);
                 }
                 bytes.extend_from_slice(&points_per_surface.to_be_bytes());
+            }
+            PlannedOperation::CreateNaca5DigitAirfoil {
+                design_lift_coefficient,
+                camber_position_pct,
+                thickness_pct,
+                chord_mm,
+                span_mm,
+                points_per_surface,
+            } => {
+                bytes.push(44);
+                for v in [
+                    *design_lift_coefficient,
+                    *camber_position_pct,
+                    *thickness_pct,
+                    *chord_mm,
+                    *span_mm,
+                ] {
+                    append_f64(&mut bytes, v);
+                }
+                bytes.extend_from_slice(&points_per_surface.to_be_bytes());
+            }
+            PlannedOperation::CreateWing {
+                root_thickness_pct,
+                root_camber_pct,
+                root_camber_position_pct,
+                root_chord_mm,
+                tip_thickness_pct,
+                tip_camber_pct,
+                tip_camber_position_pct,
+                tip_chord_mm,
+                span_mm,
+                points_per_surface,
+                ruled,
+            } => {
+                bytes.push(45);
+                for v in [
+                    *root_thickness_pct,
+                    *root_camber_pct,
+                    *root_camber_position_pct,
+                    *root_chord_mm,
+                    *tip_thickness_pct,
+                    *tip_camber_pct,
+                    *tip_camber_position_pct,
+                    *tip_chord_mm,
+                    *span_mm,
+                ] {
+                    append_f64(&mut bytes, v);
+                }
+                bytes.extend_from_slice(&points_per_surface.to_be_bytes());
+                bytes.push(if *ruled { 1 } else { 0 });
             }
             PlannedOperation::TranslateActive {
                 dx_mm,
@@ -1014,6 +1091,57 @@ impl PlannedOperation {
                     trim(foil.volume_mm3()),
                 )
             }
+            PlannedOperation::CreateNaca5DigitAirfoil {
+                design_lift_coefficient,
+                camber_position_pct,
+                thickness_pct,
+                chord_mm,
+                span_mm,
+                points_per_surface,
+            } => {
+                let foil = crate::aero::Naca5DigitAirfoil {
+                    design_lift_coefficient: *design_lift_coefficient,
+                    camber_position_pct: *camber_position_pct,
+                    thickness_pct: *thickness_pct,
+                    chord_mm: *chord_mm,
+                    span_mm: *span_mm,
+                    points_per_surface: *points_per_surface,
+                };
+                format!(
+                    "Create a {} airfoil section: {} mm chord, {}% thickness, design Cl {}, \
+                     camber at {}% chord, {} chordwise points per surface, extruded {} mm along Z. \
+                     Expected volume {} mm³ — the kernel will measure the real value on execution.",
+                    foil.designation(),
+                    trim(*chord_mm),
+                    trim(*thickness_pct),
+                    trim(*design_lift_coefficient),
+                    trim(*camber_position_pct),
+                    points_per_surface,
+                    trim(*span_mm),
+                    trim(foil.volume_mm3()),
+                )
+            }
+            PlannedOperation::CreateWing {
+                root_thickness_pct,
+                root_chord_mm,
+                tip_thickness_pct,
+                tip_chord_mm,
+                span_mm,
+                points_per_surface,
+                ruled,
+                ..
+            } => format!(
+                "Create a two-station wing: root {}% × {} mm chord, tip {}% × {} mm chord, \
+                 {} mm span, {} chordwise points per surface ({}) — the kernel will \
+                 measure the real lofted solid on execution.",
+                trim(*root_thickness_pct),
+                trim(*root_chord_mm),
+                trim(*tip_thickness_pct),
+                trim(*tip_chord_mm),
+                trim(*span_mm),
+                points_per_surface,
+                if *ruled { "ruled" } else { "smooth" },
+            ),
             PlannedOperation::TranslateActive { dx_mm, dy_mm, dz_mm } => format!(
                 "Translate the active body by ({}, {}, {}) mm — a rigid move of the \
                  current shape; the kernel will measure the real result on execution.",
@@ -1983,6 +2111,100 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
                 "plan:airfoil.volume",
             ));
         }
+        PlannedOperation::CreateNaca5DigitAirfoil {
+            design_lift_coefficient,
+            camber_position_pct,
+            thickness_pct,
+            chord_mm,
+            span_mm,
+            points_per_surface,
+        } => {
+            let foil = crate::aero::Naca5DigitAirfoil {
+                design_lift_coefficient: *design_lift_coefficient,
+                camber_position_pct: *camber_position_pct,
+                thickness_pct: *thickness_pct,
+                chord_mm: *chord_mm,
+                span_mm: *span_mm,
+                points_per_surface: *points_per_surface,
+            };
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Length,
+                *chord_mm,
+                "mm",
+                "plan:airfoil5.chord",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Height,
+                *span_mm,
+                "mm",
+                "plan:airfoil5.span",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Volume,
+                foil.section_area_mm2() * span_mm,
+                "mm3",
+                "plan:airfoil5.volume",
+            ));
+        }
+        PlannedOperation::CreateWing {
+            root_thickness_pct,
+            root_camber_pct,
+            root_camber_position_pct,
+            root_chord_mm,
+            tip_thickness_pct,
+            tip_camber_pct,
+            tip_camber_position_pct,
+            tip_chord_mm,
+            span_mm,
+            points_per_surface,
+            ..
+        } => {
+            let root = crate::aero::NacaAirfoil {
+                thickness_pct: *root_thickness_pct,
+                camber_pct: *root_camber_pct,
+                camber_position_pct: *root_camber_position_pct,
+                chord_mm: *root_chord_mm,
+                span_mm: *span_mm,
+                points_per_surface: *points_per_surface,
+            };
+            let tip = crate::aero::NacaAirfoil {
+                thickness_pct: *tip_thickness_pct,
+                camber_pct: *tip_camber_pct,
+                camber_position_pct: *tip_camber_position_pct,
+                chord_mm: *tip_chord_mm,
+                span_mm: *span_mm,
+                points_per_surface: *points_per_surface,
+            };
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Length,
+                *root_chord_mm,
+                "mm",
+                "plan:wing.root_chord",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Length,
+                *tip_chord_mm,
+                "mm",
+                "plan:wing.tip_chord",
+            ));
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Height,
+                *span_mm,
+                "mm",
+                "plan:wing.span",
+            ));
+            // A ruled loft between the two sections is a prismatoid; its volume
+            // is exact: h/6 × (A_root + 4·A_mid + A_tip), and A_mid is the
+            // average-area section for a linear chord taper.
+            let area_root = root.section_area_mm2();
+            let area_tip = tip.section_area_mm2();
+            facts.push(EngineeringFact::new(
+                ConstraintQuantity::Volume,
+                span_mm / 6.0 * (area_root + 4.0 * (area_root + area_tip) / 2.0 + area_tip),
+                "mm3",
+                "plan:wing.volume_estimate",
+            ));
+        }
         PlannedOperation::TranslateActive { .. } => {
             // A rigid move does not change volume; no volume/dimension fact is
             // derived for it (the caller can measure the moved body directly).
@@ -2121,6 +2343,8 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
         PlannedOperation::ExtrudeProfile { .. } => "ExtrudeProfile",
         PlannedOperation::CreateWedge { .. } => "CreateWedge",
         PlannedOperation::CreateNacaAirfoil { .. } => "CreateNacaAirfoil",
+        PlannedOperation::CreateNaca5DigitAirfoil { .. } => "CreateNaca5DigitAirfoil",
+        PlannedOperation::CreateWing { .. } => "CreateWing",
         PlannedOperation::SweepCut { .. } => "SweepCut",
         PlannedOperation::LoftCut { .. } => "LoftCut",
         PlannedOperation::BooleanActive { .. } => "BooleanActive",
@@ -2274,6 +2498,74 @@ fn replay_modelling_operation(
                     points_mm: foil.closed_profile_mm()?,
                 };
                 session.extrude(&to_session_profile(&section), [0.0, 0.0, *span_mm])
+            }
+            PlannedOperation::CreateNaca5DigitAirfoil {
+                design_lift_coefficient,
+                camber_position_pct,
+                thickness_pct,
+                chord_mm,
+                span_mm,
+                points_per_surface,
+            } => {
+                let foil = crate::aero::Naca5DigitAirfoil {
+                    design_lift_coefficient: *design_lift_coefficient,
+                    camber_position_pct: *camber_position_pct,
+                    thickness_pct: *thickness_pct,
+                    chord_mm: *chord_mm,
+                    span_mm: *span_mm,
+                    points_per_surface: *points_per_surface,
+                };
+                let section = crate::model::ProfileValue::Polygon {
+                    points_mm: foil.closed_profile_mm()?,
+                };
+                session.extrude(&to_session_profile(&section), [0.0, 0.0, *span_mm])
+            }
+            PlannedOperation::CreateWing {
+                root_thickness_pct,
+                root_camber_pct,
+                root_camber_position_pct,
+                root_chord_mm,
+                tip_thickness_pct,
+                tip_camber_pct,
+                tip_camber_position_pct,
+                tip_chord_mm,
+                span_mm,
+                points_per_surface,
+                ruled,
+            } => {
+                // The wing is a genuine loft between two generated sections;
+                // the tip profile is translated to z = span_mm so the loft has
+                // real spanwise extent. No new geometry primitive is invented.
+                let root = crate::aero::NacaAirfoil {
+                    thickness_pct: *root_thickness_pct,
+                    camber_pct: *root_camber_pct,
+                    camber_position_pct: *root_camber_position_pct,
+                    chord_mm: *root_chord_mm,
+                    span_mm: *span_mm,
+                    points_per_surface: *points_per_surface,
+                };
+                let tip = crate::aero::NacaAirfoil {
+                    thickness_pct: *tip_thickness_pct,
+                    camber_pct: *tip_camber_pct,
+                    camber_position_pct: *tip_camber_position_pct,
+                    chord_mm: *tip_chord_mm,
+                    span_mm: *span_mm,
+                    points_per_surface: *points_per_surface,
+                };
+                let root_points = root.closed_profile_mm()?;
+                let mut tip_points = tip.closed_profile_mm()?;
+                for point in &mut tip_points {
+                    point[2] = *span_mm;
+                }
+                let session_sections = vec![
+                    to_session_profile(&crate::model::ProfileValue::Polygon {
+                        points_mm: root_points,
+                    }),
+                    to_session_profile(&crate::model::ProfileValue::Polygon {
+                        points_mm: tip_points,
+                    }),
+                ];
+                session.loft(&session_sections, *ruled)
             }
             PlannedOperation::PathPatternActive {
                 target_feature,
@@ -3425,6 +3717,8 @@ pub fn execute_isolated(
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::CreateWedge { .. }
         | PlannedOperation::CreateNacaAirfoil { .. }
+        | PlannedOperation::CreateNaca5DigitAirfoil { .. }
+        | PlannedOperation::CreateWing { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
@@ -3670,6 +3964,8 @@ pub fn execute_with_document(
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::CreateWedge { .. }
         | PlannedOperation::CreateNacaAirfoil { .. }
+        | PlannedOperation::CreateNaca5DigitAirfoil { .. }
+        | PlannedOperation::CreateWing { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
@@ -3793,6 +4089,8 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::CreateWedge { .. }
         | PlannedOperation::CreateNacaAirfoil { .. }
+        | PlannedOperation::CreateNaca5DigitAirfoil { .. }
+        | PlannedOperation::CreateWing { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
@@ -3928,6 +4226,8 @@ pub fn export_step_bytes_to_path(
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::CreateWedge { .. }
         | PlannedOperation::CreateNacaAirfoil { .. }
+        | PlannedOperation::CreateNaca5DigitAirfoil { .. }
+        | PlannedOperation::CreateWing { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
@@ -4012,6 +4312,8 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         other @ (PlannedOperation::ExtrudeProfile { .. }
         | PlannedOperation::CreateWedge { .. }
         | PlannedOperation::CreateNacaAirfoil { .. }
+        | PlannedOperation::CreateNaca5DigitAirfoil { .. }
+        | PlannedOperation::CreateWing { .. }
         | PlannedOperation::SweepCut { .. }
         | PlannedOperation::LoftCut { .. }
         | PlannedOperation::RibActive { .. }
@@ -6853,25 +7155,39 @@ mod tests {
         assert!(summary.contains("100 mm chord"));
         assert!(summary.contains("40 mm along Z"));
 
-        // The durable record is exactly the section polygon extruded by the
-        // span — the same coordinates the kernel builds.
+        // The durable record is the DESIGNATION, so the section stays editable
+        // in the feature tree. Regeneration derives the polygon through the
+        // same kernel generator.
         let parameters =
             crate::model::parameters_of_operation(&op).expect("an airfoil is authorable");
         match parameters {
-            crate::model::AuthoredParameters::Extrude {
-                profile, vector_mm, ..
+            crate::model::AuthoredParameters::NacaAirfoil {
+                thickness_pct,
+                camber_pct,
+                chord_mm,
+                span_mm,
+                points_per_surface,
+                ..
             } => {
-                match profile {
-                    crate::model::ProfileValue::Polygon { points_mm } => {
-                        assert_eq!(points_mm.len(), 2 * 24 - 2);
-                        assert!((points_mm[0][0] - 100.0).abs() < 1e-9);
-                    }
-                    other => panic!("expected a polygon section, got {other:?}"),
-                }
-                assert_eq!(vector_mm, [0.0, 0.0, 40.0]);
+                assert_eq!(thickness_pct, 12.0);
+                assert_eq!(camber_pct, 0.0);
+                assert_eq!(chord_mm, 100.0);
+                assert_eq!(span_mm, 40.0);
+                assert_eq!(points_per_surface, 24);
             }
-            other => panic!("expected an extrude record, got {other:?}"),
+            other => panic!("expected an airfoil record, got {other:?}"),
         }
+        let foil = crate::aero::NacaAirfoil {
+            thickness_pct: 12.0,
+            camber_pct: 0.0,
+            camber_position_pct: 0.0,
+            chord_mm: 100.0,
+            span_mm: 40.0,
+            points_per_surface: 24,
+        };
+        let points = foil.closed_profile_mm().unwrap();
+        assert_eq!(points.len(), 2 * 24 - 2);
+        assert!((points[0][0] - 100.0).abs() < 1e-9);
     }
 
     #[test]
@@ -6935,5 +7251,86 @@ mod tests {
         let error = execute_with_document(&ApprovedOperation::from(&plan), &authority, &mut doc)
             .expect_err("a zero chord must be refused");
         assert!(error.to_string().contains("NACA_AIRFOIL_CHORD_RANGE"));
+    }
+
+    fn naca5_23012_section() -> PlannedOperation {
+        PlannedOperation::CreateNaca5DigitAirfoil {
+            design_lift_coefficient: 0.3,
+            camber_position_pct: 15.0,
+            thickness_pct: 12.0,
+            chord_mm: 100.0,
+            span_mm: 40.0,
+            points_per_surface: 40,
+        }
+    }
+
+    #[test]
+    fn naca5_23012_builds_a_watertight_section() {
+        let authority = ApprovalAuthority::generate();
+        let mut doc = GeometryDocument::default();
+        let mut plan = OperationPlan::for_operation(naca5_23012_section(), "NACA 23012");
+        assert!(plan.summary.contains("NACA 23012"), "summary: {}", plan.summary);
+        authorize_plan(&mut plan, &authority).unwrap();
+        let shape = execute_with_document(&ApprovedOperation::from(&plan), &authority, &mut doc)
+            .expect("the five-digit section must build");
+        assert!(
+            shape.volume_mm3 > 30_000.0 && shape.volume_mm3 < 35_000.0,
+            "expected a ≈32,700 mm³ section, got {}",
+            shape.volume_mm3
+        );
+        assert!(shape.is_watertight);
+    }
+
+    #[test]
+    fn naca5_refuses_an_unpublished_camber_station() {
+        let authority = ApprovalAuthority::generate();
+        let mut doc = GeometryDocument::default();
+        let mut bad = naca5_23012_section();
+        if let PlannedOperation::CreateNaca5DigitAirfoil {
+            camber_position_pct,
+            ..
+        } = &mut bad
+        {
+            *camber_position_pct = 12.5;
+        }
+        let mut plan = OperationPlan::for_operation(bad, "bad station");
+        authorize_plan(&mut plan, &authority).unwrap();
+        let error = execute_with_document(&ApprovedOperation::from(&plan), &authority, &mut doc)
+            .expect_err("an unpublished camber station must be refused");
+        assert!(
+            error.to_string().contains("NACA5_AIRFOIL_CAMBER_POSITION"),
+            "error was: {error}"
+        );
+    }
+
+    #[test]
+    fn a_twin_station_wing_builds_a_real_loft() {
+        let authority = ApprovalAuthority::generate();
+        let mut doc = GeometryDocument::default();
+        let wing = PlannedOperation::CreateWing {
+            root_thickness_pct: 12.0,
+            root_camber_pct: 2.0,
+            root_camber_position_pct: 40.0,
+            root_chord_mm: 100.0,
+            tip_thickness_pct: 9.0,
+            tip_camber_pct: 0.0,
+            tip_camber_position_pct: 0.0,
+            tip_chord_mm: 60.0,
+            span_mm: 100.0,
+            points_per_surface: 40,
+            ruled: true,
+        };
+        let mut plan = OperationPlan::for_operation(wing, "tapered wing");
+        assert!(plan.summary.contains("two-station wing"));
+        authorize_plan(&mut plan, &authority).unwrap();
+        let shape = execute_with_document(&ApprovedOperation::from(&plan), &authority, &mut doc)
+            .expect("the wing loft must build");
+        // Prismatoid estimate: 100/6 × (817 + 4×519 + 221) ≈ 51,900 mm³.
+        assert!(
+            shape.volume_mm3 > 30_000.0 && shape.volume_mm3 < 75_000.0,
+            "lofted wing volume {} outside a credible tapered-wing band",
+            shape.volume_mm3
+        );
+        assert!(shape.face_count > 0);
     }
 }

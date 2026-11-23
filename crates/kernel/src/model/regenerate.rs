@@ -364,6 +364,67 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
                 angle_rad: angle,
             }))
         }
+        FeatureKind::NacaAirfoil => {
+            let thickness_pct =
+                resolve_role(model, &feature.id, &feature.parameters, "thickness_pct")?;
+            let camber_pct = resolve_role(model, &feature.id, &feature.parameters, "camber_pct")?;
+            let camber_position_pct = resolve_role(
+                model,
+                &feature.id,
+                &feature.parameters,
+                "camber_position_pct",
+            )?;
+            let chord_mm = resolve_role(model, &feature.id, &feature.parameters, "chord_mm")?;
+            let span_mm = resolve_role(model, &feature.id, &feature.parameters, "span_mm")?;
+            let points_per_surface = resolve_role(
+                model,
+                &feature.id,
+                &feature.parameters,
+                "points_per_surface",
+            )?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::CreateNacaAirfoil {
+                thickness_pct,
+                camber_pct,
+                camber_position_pct,
+                chord_mm,
+                span_mm,
+                points_per_surface: points_per_surface.round().max(0.0) as u32,
+            }))
+        }
+        FeatureKind::Naca5DigitAirfoil => {
+            let design_lift_coefficient = resolve_role(
+                model,
+                &feature.id,
+                &feature.parameters,
+                "design_lift_coefficient",
+            )?;
+            let camber_position_pct = resolve_role(
+                model,
+                &feature.id,
+                &feature.parameters,
+                "camber_position_pct",
+            )?;
+            let thickness_pct =
+                resolve_role(model, &feature.id, &feature.parameters, "thickness_pct")?;
+            let chord_mm = resolve_role(model, &feature.id, &feature.parameters, "chord_mm")?;
+            let span_mm = resolve_role(model, &feature.id, &feature.parameters, "span_mm")?;
+            let points_per_surface = resolve_role(
+                model,
+                &feature.id,
+                &feature.parameters,
+                "points_per_surface",
+            )?;
+            Ok(ExecutionIntent::Operation(
+                PlannedOperation::CreateNaca5DigitAirfoil {
+                    design_lift_coefficient,
+                    camber_position_pct,
+                    thickness_pct,
+                    chord_mm,
+                    span_mm,
+                    points_per_surface: points_per_surface.round().max(0.0) as u32,
+                },
+            ))
+        }
         FeatureKind::WedgeBody => {
             let dx = resolve_role(model, &feature.id, &feature.parameters, "dx_mm")?;
             let dy = resolve_role(model, &feature.id, &feature.parameters, "dy_mm")?;

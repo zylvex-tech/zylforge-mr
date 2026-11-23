@@ -59,6 +59,27 @@ const GLYPHS: Record<string, ReactNode> = {
       <path d="M3 13.5c7-2.6 12-2.4 18 .9" strokeDasharray="2 2" />
     </g>
   ),
+  create_naca5_digit_airfoil: (
+    <g {...S}>
+      <path d="M3 14c5-4 11-5 18-4-6-1-7 3-18 4z" />
+      <path d="M3 14c6-3 11-2 18 1" strokeDasharray="2 2" />
+      <path d="M6 5h2M6 7h4" />
+    </g>
+  ),
+  extrude_imported_airfoil: (
+    <g {...S}>
+      <path d="M4 19h16" />
+      <path d="M12 3.5v11M12 14.5l-3-3M12 14.5l3-3" />
+      <path d="M4 8h6M14 8h6" />
+    </g>
+  ),
+  create_wing: (
+    <g {...S}>
+      <path d="M4 9c5-2 8-2 12 0l4 2c-5 2-12 2-16 0z" />
+      <path d="M4 13c4 2 7 2 12 0" />
+      <path d="M20 11v7M16 11v7" />
+    </g>
+  ),
   // ── Sketch-driven ─────────────────────────────────────────────────────
   extrude_profile: (
     <g {...S}>

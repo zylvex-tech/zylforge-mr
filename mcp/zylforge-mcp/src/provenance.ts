@@ -273,6 +273,50 @@ export function canonicalBytes(op: PlannedOperation): Buffer {
     case "create_wedge":
       parts.push(u8(32), f64be(op.dx_mm), f64be(op.dy_mm), f64be(op.dz_mm));
       break;
+    case "create_naca_airfoil":
+      parts.push(u8(43));
+      for (const v of [
+        op.thickness_pct,
+        op.camber_pct,
+        op.camber_position_pct,
+        op.chord_mm,
+        op.span_mm,
+      ]) {
+        parts.push(f64be(v));
+      }
+      parts.push(u32be(op.points_per_surface));
+      break;
+    case "create_naca5_digit_airfoil":
+      parts.push(u8(44));
+      for (const v of [
+        op.design_lift_coefficient,
+        op.camber_position_pct,
+        op.thickness_pct,
+        op.chord_mm,
+        op.span_mm,
+      ]) {
+        parts.push(f64be(v));
+      }
+      parts.push(u32be(op.points_per_surface));
+      break;
+    case "create_wing":
+      parts.push(u8(45));
+      for (const v of [
+        op.root_thickness_pct,
+        op.root_camber_pct,
+        op.root_camber_position_pct,
+        op.root_chord_mm,
+        op.tip_thickness_pct,
+        op.tip_camber_pct,
+        op.tip_camber_position_pct,
+        op.tip_chord_mm,
+        op.span_mm,
+      ]) {
+        parts.push(f64be(v));
+      }
+      parts.push(u32be(op.points_per_surface));
+      parts.push(u8(op.ruled ? 1 : 0));
+      break;
     case "sweep_cut":
       parts.push(u8(33), lenPrefixed(Buffer.from(op.target_feature, "utf8")));
       appendProfile(parts, op.profile);

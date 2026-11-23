@@ -440,6 +440,13 @@ fn an_authored_airfoil_regenerates_the_solid_it_built() {
     )
     .expect("the airfoil feature must be recorded");
 
+    // The durable record is the airfoil itself, not a frozen polygon: the
+    // designation inputs are editable in the tree after reopening.
+    let recorded = model.features.iter().find(|f| f.id.0 == "f-airfoil").unwrap();
+    assert_eq!(recorded.kind, FeatureKind::NacaAirfoil);
+    assert!(recorded.parameters.contains_key("thickness_pct"));
+    assert!(recorded.parameters.contains_key("chord_mm"));
+
     let regenerated = total_volume(&regenerate(&model));
 
     // Reference: build the same planned operation directly, approved.
@@ -462,5 +469,42 @@ fn an_authored_airfoil_regenerates_the_solid_it_built() {
     assert!(
         regenerated > 31_000.0 && regenerated < 34_000.0,
         "expected a ≈32,700 mm³ section, got {regenerated}"
+    );
+}
+
+/// AERO-004: editing the designation parameters of an authored airfoil changes
+/// the regenerated solid. This is the proof that the feature is parametric in
+/// the tree rather than a frozen polygon extrude.
+#[test]
+fn editing_an_authored_airfoil_thickness_changes_the_regenerated_solid() {
+    let operation = crate::plan::PlannedOperation::CreateNacaAirfoil {
+        thickness_pct: 12.0,
+        camber_pct: 0.0,
+        camber_position_pct: 0.0,
+        chord_mm: 100.0,
+        span_mm: 40.0,
+        points_per_surface: 24,
+    };
+    let parameters = parameters_of_operation(&operation).unwrap();
+    let mut model = Model::new(ModelId::from_string("m-airfoil-edit"));
+    author_feature(
+        &mut model,
+        "f-airfoil",
+        parameters,
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+
+    let before = total_volume(&regenerate(&model));
+    let feature = model.features.iter_mut().find(|f| f.id.0 == "f-airfoil").unwrap();
+    feature
+        .parameters
+        .insert("thickness_pct".into(), lit(20.0));
+    let after = total_volume(&regenerate(&model));
+
+    // A thicker section contains a larger area (roughly proportional to t).
+    assert!(
+        after > before * 1.4,
+        "20% section must be materially larger than 12%: {before} -> {after}"
     );
 }

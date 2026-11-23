@@ -133,6 +133,38 @@ export type PlannedOperation =
   | { op: "clean_active" }
   | { op: "draft_angle"; face_ids: number[]; angle_rad: number; pull_direction: Vec3 }
   | { op: "create_wedge"; dx_mm: number; dy_mm: number; dz_mm: number }
+  | {
+      op: "create_naca_airfoil";
+      thickness_pct: number;
+      camber_pct: number;
+      camber_position_pct: number;
+      chord_mm: number;
+      span_mm: number;
+      points_per_surface: number;
+    }
+  | {
+      op: "create_naca5_digit_airfoil";
+      design_lift_coefficient: number;
+      camber_position_pct: number;
+      thickness_pct: number;
+      chord_mm: number;
+      span_mm: number;
+      points_per_surface: number;
+    }
+  | {
+      op: "create_wing";
+      root_thickness_pct: number;
+      root_camber_pct: number;
+      root_camber_position_pct: number;
+      root_chord_mm: number;
+      tip_thickness_pct: number;
+      tip_camber_pct: number;
+      tip_camber_position_pct: number;
+      tip_chord_mm: number;
+      span_mm: number;
+      points_per_surface: number;
+      ruled: boolean;
+    }
   | { op: "sweep_cut"; target_feature: string; profile: ProfileValue; spine_points_mm: Vec3[] }
   | { op: "loft_cut"; target_feature: string; sections: ProfileValue[]; ruled: boolean }
   | { op: "rib_active"; target_feature: string; profile: ProfileValue; vector_mm: Vec3 }
@@ -213,6 +245,9 @@ export const PLANNED_OPERATION_TAGS: readonly PlannedOperation["op"][] = [
   "sweep_spline",
   "offset_face",
   "bspline_solid",
+  "create_naca_airfoil",
+  "create_naca5_digit_airfoil",
+  "create_wing",
 ] as const;
 
 /** A summary of one persisted body in the stateful geometry document. */
@@ -580,6 +615,12 @@ export function summarizeOperation(op: PlannedOperation): string {
       return `Draft ${op.face_ids.length} face(s) by ${(op.angle_rad * 180) / Math.PI} deg, pull direction (${op.pull_direction.join(", ")}).`;
     case "create_wedge":
       return `Create a right-triangle wedge with legs ${n(op.dx_mm)}×${n(op.dy_mm)} mm extruded ${n(op.dz_mm)} mm.`;
+    case "create_naca_airfoil":
+      return `Create a NACA ${op.camber_pct}${op.camber_position_pct / 10}${String(op.thickness_pct).padStart(2, "0")} section: ${n(op.chord_mm)} mm chord, extruded ${n(op.span_mm)} mm along Z.`;
+    case "create_naca5_digit_airfoil":
+      return `Create a NACA five-digit section: design Cl ${n(op.design_lift_coefficient)}, camber at ${n(op.camber_position_pct)}% chord, ${n(op.thickness_pct)}% thickness, ${n(op.chord_mm)} mm chord, extruded ${n(op.span_mm)} mm.`;
+    case "create_wing":
+      return `Create a two-station wing: root ${n(op.root_thickness_pct)}% × ${n(op.root_chord_mm)} mm chord, tip ${n(op.tip_thickness_pct)}% × ${n(op.tip_chord_mm)} mm chord, ${n(op.span_mm)} mm span, ${op.ruled ? "ruled" : "smooth"} loft.`;
     case "sweep_cut":
       return `Sweep-cut a ${op.profile.profile} profile along a ${op.spine_points_mm.length}-point spine, subtracting from "${op.target_feature}".`;
     case "loft_cut":

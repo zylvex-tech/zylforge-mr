@@ -1342,6 +1342,202 @@ fn ensure_directory(path: String) -> Result<(), String> {
     std::fs::create_dir_all(&path).map_err(|e| format!("DIRECTORY_CREATE_FAILED: {e}"))
 }
 
+/// AERO-004: parse an airfoil request from the UI into the kernel generator
+/// parameters. Family `4` is the four-digit series, `5` the standard
+/// five-digit series. Both return the section polygon from the kernel, never a
+/// client-side approximation.
+struct AirfoilRequest {
+    family: String,
+    thickness_pct: f64,
+    camber_pct: f64,
+    camber_position_pct: f64,
+    design_lift_coefficient: f64,
+    chord_mm: f64,
+    span_mm: f64,
+    points_per_surface: u32,
+}
+
+fn parse_airfoil_request(params: &serde_json::Value) -> Result<AirfoilRequest, String> {
+    let number = |key: &str, default: f64| -> Result<f64, String> {
+        match params.get(key) {
+            None | Some(serde_json::Value::Null) => Ok(default),
+            Some(value) => value
+                .as_f64()
+                .ok_or_else(|| format!("AIRFOIL_PARAMETER: '{key}' must be a number")),
+        }
+    };
+    let family = params
+        .get("family")
+        .and_then(|v| v.as_str())
+        .unwrap_or("4")
+        .to_string();
+    if family != "4" && family != "5" {
+        return Err(format!(
+            "AIRFOIL_FAMILY: '{family}' is not supported; use 4 or 5"
+        ));
+    }
+    let points = number("points_per_surface", 60.0)?;
+    Ok(AirfoilRequest {
+        family,
+        thickness_pct: number("thickness_pct", 12.0)?,
+        camber_pct: number("camber_pct", 0.0)?,
+        camber_position_pct: number("camber_position_pct", 40.0)?,
+        design_lift_coefficient: number("design_lift_coefficient", 0.3)?,
+        chord_mm: number("chord_mm", 150.0)?,
+        span_mm: number("span_mm", 600.0)?,
+        points_per_surface: points.round().max(0.0) as u32,
+    })
+}
+
+fn airfoil_preview_json(params: &serde_json::Value) -> Result<String, String> {
+    let request = parse_airfoil_request(params)?;
+    let (designation, points, inspection) = if request.family == "5" {
+        let foil = zylforge_kernel::aero::Naca5DigitAirfoil {
+            design_lift_coefficient: request.design_lift_coefficient,
+            camber_position_pct: request.camber_position_pct,
+            thickness_pct: request.thickness_pct,
+            chord_mm: request.chord_mm,
+            span_mm: request.span_mm,
+            points_per_surface: request.points_per_surface,
+        };
+        let inspection = foil.inspect().map_err(|e| e.to_string())?;
+        (
+            foil.designation(),
+            foil.closed_profile_mm().map_err(|e| e.to_string())?,
+            inspection,
+        )
+    } else {
+        let foil = zylforge_kernel::aero::NacaAirfoil {
+            thickness_pct: request.thickness_pct,
+            camber_pct: request.camber_pct,
+            camber_position_pct: request.camber_position_pct,
+            chord_mm: request.chord_mm,
+            span_mm: request.span_mm,
+            points_per_surface: request.points_per_surface,
+        };
+        let inspection = foil.inspect().map_err(|e| e.to_string())?;
+        (
+            foil.designation(),
+            foil.closed_profile_mm().map_err(|e| e.to_string())?,
+            inspection,
+        )
+    };
+    let checks = zylforge_kernel::aero::section_checks(
+        &points,
+        request.chord_mm,
+        0.2,
+        1.0,
+    )
+    .map_err(|e| e.to_string())?;
+    serde_json::to_string(&serde_json::json!({
+        "designation": designation,
+        "family": request.family,
+        "points_mm": points,
+        "inspection": {
+            "designation": inspection.designation,
+            "chord_mm": inspection.chord_mm,
+            "span_mm": inspection.span_mm,
+            "points": inspection.points,
+            "max_thickness_ratio": inspection.max_thickness_ratio,
+            "max_thickness_x_ratio": inspection.max_thickness_x_ratio,
+            "max_camber_ratio": inspection.max_camber_ratio,
+            "max_camber_x_ratio": inspection.max_camber_x_ratio,
+            "le_radius_mm": inspection.le_radius_mm,
+            "te_gap_mm": inspection.te_gap_mm,
+            "section_area_mm2": inspection.section_area_mm2,
+            "centroid_mm": inspection.centroid_mm,
+            "volume_mm3": inspection.volume_mm3,
+        },
+        "checks": {
+            "chord_mm": checks.chord_mm,
+            "max_thickness_mm": checks.max_thickness_mm,
+            "trailing_edge_gap_mm": checks.trailing_edge_gap_mm,
+            "warnings": checks.warnings,
+        },
+    }))
+    .map_err(|e| e.to_string())
+}
+
+fn airfoil_export_dat_text(params: &serde_json::Value) -> Result<String, String> {
+    let request = parse_airfoil_request(params)?;
+    if request.family == "5" {
+        let foil = zylforge_kernel::aero::Naca5DigitAirfoil {
+            design_lift_coefficient: request.design_lift_coefficient,
+            camber_position_pct: request.camber_position_pct,
+            thickness_pct: request.thickness_pct,
+            chord_mm: request.chord_mm,
+            span_mm: request.span_mm,
+            points_per_surface: request.points_per_surface,
+        };
+        // The five-digit generator has no export helper yet; build the same
+        // Selig file from its kernel points so the format stays single-sourced.
+        let points = foil.closed_profile_mm().map_err(|e| e.to_string())?;
+        let n = request.points_per_surface.max(8) as usize;
+        let mut out = format!(
+            "{} generated by ZylForge (chord {} mm, span {} mm, millimetres)\n",
+            foil.designation(),
+            request.chord_mm,
+            request.span_mm
+        );
+        for p in points.iter().take(n) {
+            out.push_str(&format!("{:.6} {:.6}\n", p[0], p[1]));
+        }
+        for p in points.iter().skip(n) {
+            out.push_str(&format!("{:.6} {:.6}\n", p[0], p[1]));
+        }
+        if let Some(first) = points.first() {
+            out.push_str(&format!("{:.6} {:.6}\n", first[0], first[1]));
+        }
+        return Ok(out);
+    }
+    let foil = zylforge_kernel::aero::NacaAirfoil {
+        thickness_pct: request.thickness_pct,
+        camber_pct: request.camber_pct,
+        camber_position_pct: request.camber_position_pct,
+        chord_mm: request.chord_mm,
+        span_mm: request.span_mm,
+        points_per_surface: request.points_per_surface,
+    };
+    foil.export_dat().map_err(|e| e.to_string())
+}
+
+fn airfoil_import_dat_json(content: &str, chord_mm: f64) -> Result<String, String> {
+    let points = zylforge_kernel::aero::parse_dat_points(content, chord_mm)
+        .map_err(|e| e.to_string())?;
+    let checks = zylforge_kernel::aero::section_checks(&points, chord_mm, 0.2, 1.0)
+        .map_err(|e| e.to_string())?;
+    let area = zylforge_kernel::aero::polygonal_area_mm2(&points);
+    serde_json::to_string(&serde_json::json!({
+        "points_mm": points,
+        "section_area_mm2": area,
+        "checks": {
+            "chord_mm": checks.chord_mm,
+            "max_thickness_mm": checks.max_thickness_mm,
+            "trailing_edge_gap_mm": checks.trailing_edge_gap_mm,
+            "warnings": checks.warnings,
+        },
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// AERO-004: kernel-generated section points + inspection + advisory checks.
+#[tauri::command]
+fn airfoil_preview(params: serde_json::Value) -> Result<String, String> {
+    airfoil_preview_json(&params)
+}
+
+/// AERO-004: Selig `.dat` text for the requested section.
+#[tauri::command]
+fn airfoil_export_dat(params: serde_json::Value) -> Result<String, String> {
+    airfoil_export_dat_text(&params)
+}
+
+/// AERO-004: parse a Selig/Lednicer `.dat` file into a closed polygon.
+#[tauri::command]
+fn airfoil_import_dat(content: String, chord_mm: f64) -> Result<String, String> {
+    airfoil_import_dat_json(&content, chord_mm)
+}
+
 /// D0 — edit the numeric parameters of an existing feature in the session
 /// model, regenerate real geometry, and report the measured result.
 ///
@@ -2971,6 +3167,9 @@ fn main() {
             model_available_operations,
             get_session_model_fingerprint,
             ensure_directory,
+            airfoil_preview,
+            airfoil_export_dat,
+            airfoil_import_dat,
             edit_feature_parameters,
             get_feature_history,
             get_session_project_status,
@@ -3207,7 +3406,8 @@ mod tests {
     };
     use super::commands::window::validate_window_action;
     use super::{
-        ai_capability_report, decision_context_from_session, edit_feature_parameters_state,
+        ai_capability_report, airfoil_export_dat_text, airfoil_import_dat_json,
+        airfoil_preview_json, decision_context_from_session, edit_feature_parameters_state,
         execute_geometry_operation_gated, execute_geometry_operation_inner,
         export_geometry_operation_inner,
         author_model_feature_state, submission_model_document_state,
@@ -6167,5 +6367,49 @@ mod tests {
             .expect("query ok")
             .expect("a built+authored session has a fingerprint");
         assert!(!fingerprint.is_empty());
+    }
+
+    #[test]
+    fn airfoil_preview_and_dat_round_trip_use_the_kernel() {
+        let params = serde_json::json!({
+            "family": "4",
+            "thickness_pct": 12.0,
+            "camber_pct": 2.0,
+            "camber_position_pct": 40.0,
+            "chord_mm": 100.0,
+            "span_mm": 40.0,
+            "points_per_surface": 24
+        });
+        let preview: serde_json::Value =
+            serde_json::from_str(&airfoil_preview_json(&params).unwrap()).unwrap();
+        assert_eq!(preview["designation"], "NACA 2412");
+        assert_eq!(preview["points_mm"].as_array().unwrap().len(), 2 * 24 - 2);
+        assert!(preview["checks"]["warnings"].is_array());
+
+        let dat = airfoil_export_dat_text(&params).unwrap();
+        assert!(dat.starts_with("NACA 2412"));
+        let imported: serde_json::Value =
+            serde_json::from_str(&airfoil_import_dat_json(&dat, 100.0).unwrap()).unwrap();
+        let area = imported["section_area_mm2"].as_f64().unwrap();
+        let expected = preview["inspection"]["section_area_mm2"].as_f64().unwrap();
+        assert!((area - expected).abs() / expected < 0.01);
+    }
+
+    #[test]
+    fn five_digit_preview_refuses_unsupported_camber_stations() {
+        let params = serde_json::json!({
+            "family": "5",
+            "design_lift_coefficient": 0.3,
+            "camber_position_pct": 15.0,
+            "thickness_pct": 12.0,
+            "chord_mm": 100.0,
+            "span_mm": 40.0,
+            "points_per_surface": 24
+        });
+        let preview: serde_json::Value =
+            serde_json::from_str(&airfoil_preview_json(&params).unwrap()).unwrap();
+        assert_eq!(preview["designation"], "NACA 23012");
+        let bad = serde_json::json!({"family": "5", "camber_position_pct": 12.5});
+        assert!(airfoil_preview_json(&bad).is_err());
     }
 }

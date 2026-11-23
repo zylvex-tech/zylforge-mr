@@ -514,6 +514,57 @@ pub fn validate_modelling_operation(
             };
             foil.validate().map_err(|error| error.to_string())
         }
+        Op::CreateNaca5DigitAirfoil {
+            design_lift_coefficient,
+            camber_position_pct,
+            thickness_pct,
+            chord_mm,
+            span_mm,
+            points_per_surface,
+        } => {
+            let foil = zylforge_kernel::aero::Naca5DigitAirfoil {
+                design_lift_coefficient: *design_lift_coefficient,
+                camber_position_pct: *camber_position_pct,
+                thickness_pct: *thickness_pct,
+                chord_mm: *chord_mm,
+                span_mm: *span_mm,
+                points_per_surface: *points_per_surface,
+            };
+            foil.validate().map_err(|error| error.to_string())
+        }
+        Op::CreateWing {
+            root_thickness_pct,
+            root_camber_pct,
+            root_camber_position_pct,
+            root_chord_mm,
+            tip_thickness_pct,
+            tip_camber_pct,
+            tip_camber_position_pct,
+            tip_chord_mm,
+            span_mm,
+            points_per_surface,
+            ..
+        } => {
+            let root = zylforge_kernel::aero::NacaAirfoil {
+                thickness_pct: *root_thickness_pct,
+                camber_pct: *root_camber_pct,
+                camber_position_pct: *root_camber_position_pct,
+                chord_mm: *root_chord_mm,
+                span_mm: *span_mm,
+                points_per_surface: *points_per_surface,
+            };
+            let tip = zylforge_kernel::aero::NacaAirfoil {
+                thickness_pct: *tip_thickness_pct,
+                camber_pct: *tip_camber_pct,
+                camber_position_pct: *tip_camber_position_pct,
+                chord_mm: *tip_chord_mm,
+                span_mm: *span_mm,
+                points_per_surface: *points_per_surface,
+            };
+            root.validate().map_err(|error| error.to_string())?;
+            tip.validate().map_err(|error| error.to_string())?;
+            Ok(())
+        }
         Op::HoleActive {
             position,
             direction,

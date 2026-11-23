@@ -38,6 +38,18 @@ export const LEARNING_PATHS: Record<string, { title: string; summary: string; st
     steps: ["Load a STEP source", "Save a versioned project reference", "Reopen and verify the source fingerprint", "Review recent and recoverable projects"],
     status: "Native save/open/recovery services and tests exist. Save As and native dialogs remain environment-blocked.",
   },
+  aerospace: {
+    title: "Aerospace: Airfoils & Wings",
+    summary: "Generate, inspect and export NACA sections, then loft a two-station wing — entirely offline.",
+    steps: [
+      "Choose Airfoil (four-digit) or Airfoil 5 in the Modelling panel",
+      "Preview & inspect the section (thickness, camber, LE radius, area)",
+      "Export the section as .dat, or parse a .dat file and extrude it",
+      "Build a two-station wing with different root and tip chords",
+      "Edit the airfoil parameters in Feature history and regenerate",
+    ],
+    status: "The kernel generators, inspection, .dat parsing and wing loft are covered by native tests. The full tutorial text is in docs/aerospace/TUTORIALS.md; the installed GUI journey was not clicked through in this build.",
+  },
   "step-import": {
     title: "STEP Import",
     summary: "Follow the real import path from a STEP source to isolated parsing and OCCT topology.",
