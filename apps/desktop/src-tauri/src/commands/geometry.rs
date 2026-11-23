@@ -856,6 +856,7 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
+        _ => return Err("UNHANDLED_PLANNED_OPERATION: this operation variant is not yet validated".into()),
     }
 }
 

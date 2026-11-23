@@ -1,0 +1,150 @@
+# ZylForge Aerospace Build Plan & Phase Report
+
+**Date:** 2026-11-23  
+**Branch:** `fix/branding-media` (tracking `origin/fix/branding-media`)  
+**Repo:** https://github.com/zylvex-tech/zylforge-mr.git
+
+> **Where the reports are (local workspace):**
+> - `docs/STATE_REPORT.md` — Phase 0 repo audit/sync/capability snapshot
+> - `docs/MASTER_EXECUTION_PLAN.md` — Master product vision, roadmap, backlog, risks
+> - `docs/PROJECT_SUMMARY.md` — Current project summary and next actions
+> - `docs/AEROSPACE_BUILD_PHASES.md` — **This document**: aerospace brainstorm + phased build with achieved status
+>
+> These files exist in the workspace. If you don't see them in GitHub yet, it's because they were untracked/uncommitted; the git/local resolution in this session is addressing that.
+
+---
+
+## 1. Aerospace Brainstorm — Why ZylForge Should Be Aerospace-Grade
+
+### Strategic fit
+ZylForge's existing principles already align with aerospace needs:
+- **Deterministic kernel (OCCT 8.0.0) + AI-proposes/kernel-verifies/human-approves** — aerospace cannot tolerate geometry fiction or unverified AI output.
+- **Offline-first / on-premise capable** — defense, air-gapped labs, field depots, and unreliable-infrastructure regions need it.
+- **Mid-range hardware target** — makes aerospace tooling accessible to universities, MRO shops, and emerging-market teams, not just big OEM workstations.
+- **Ed25519 release certificates + traceability direction** — maps to aerospace configuration control and manufacturing release discipline.
+- **No legacy architecture** — opportunity to bake in standards, provenance, and verification from the start.
+
+### Aerospace users & missions to target
+
+| Segment | Primary jobs | Critical needs |
+|---|---|---|
+| Aerospace students/universities | Learn design, structures, manufacturing, capstone projects | Curriculum-aligned tutorials, affordable/free tier, offline use, NACA/airfoil tools, clear feedback |
+| Startup/UAV/drone teams | Rapid airframe/component design, iterate fast, manufacture locally | Fast parametric CAD, lightweight FEA, STEP/DXF export, 2.5D CAM, material data |
+| MRO / manufacturing shops | Brackets, fittings, housings, tooling, repair parts | Drawings, BOM, GD&T, process planning, traceable release packages |
+| Military/defense programs | Air-gapped design, controlled data, qualified outputs | On-prem deployment, export-control licensing, audit trail, RBAC, standards compliance, no cloud dependency |
+| Space/satellite component teams | Precision structures, thermal/structural awareness | Units/tolerances discipline, material properties, thermal/structural analysis hooks, configuration management |
+
+### Aerospace capability gaps (brainstorm)
+
+**CAD / Geometry**
+- NACA 4/5/6-series airfoil & wing-section generator
+- Loft/sweep/surface workflows for ribs, spars, fairings, ducts
+- Assemblies: mates, constraints, interference checks, exploded views
+- Sheet metal for brackets/enclosures/avionics trays
+- Standard aerospace fasteners/hole features (countersink, counterbore, fit classes)
+- Patterns/lattices/lightweighting features for structural efficiency
+
+**CAE / Verification**
+- FEA beyond boxes: cylinders, prisms, imported/complex solids, better meshing
+- Static linear, modal, buckling (roadmap), thermal
+- Load cases & boundary-condition presets (pressure, bolt preload, fixed support, symmetry)
+- Safety factor / margin-of-safety reporting
+- Mesh quality visualization and convergence checks
+
+**CAM / Manufacturing**
+- 2.5D milling maturity (contour/pocket/drill/face) with verified G-code
+- Tool libraries, feeds/speeds metadata, post-processors
+- DFM warnings: thin walls, tool access, fillet radius vs tool radius
+- Future: 3+2 / 5-axis for aerospace surfaces
+
+**Standards / Compliance / Governance**
+- ASME Y14.5 GD&T (true position, profile, datum reference frames)
+- AS9100-style traceability: revision, approval, release package, evidence
+- MIL-STD/material/process metadata where applicable
+- Export-control aware deployment/licensing (ITAR/EAR-sensitive workflows handled as policy + deployment controls; no legal claim without review)
+- Immutable audit log for approvals/releases
+- Secure on-prem deployment, encrypted local storage options, RBAC
+
+**Data / Interop**
+- STEP AP242 (PMI/GD&T roadmap) alongside AP214
+- IGES/DXF/STL where needed; clear fidelity warnings
+- BOM/cut list/drawing package with revision metadata
+- Units/tolerance discipline end-to-end (mm/in, fits, surface finish)
+
+**Learning / Adoption**
+- In-app interactive tutorials: "Design an aircraft mounting bracket", "NACA wing rib", "UAV fuselage bulkhead"
+- Curriculum mapping for aerospace/mechanical engineering courses
+- Offline tutorial media packs optimized for low bandwidth
+
+### Differentiators ZylForge can own
+
+1. **Aerospace-grade verification culture in a lightweight tool** — kernel-verified geometry, deterministic exports, signed release artifacts.
+2. **Offline/air-gapped by design** — not a cloud CAD with offline mode bolted on.
+3. **Emerging-market + institution access** — runs on mid-range hardware; education/institution licensing; local standards/material realities.
+4. **AI with guardrails** — AI accelerates proposals, but kernel + human approval gate manufacturing-impacting actions.
+5. **End-to-end learning-to-manufacturing path** — student learns, engineer designs, shop gets drawing/CAM/package.
+
+### Risks to manage (aerospace)
+
+- **Certification claims risk:** Do not claim "AS9100 certified" or "ITAR compliant" as product marketing without formal certification/legal review. Build *supporting workflows* and be precise.
+- **FEA credibility risk:** Solver scope must be explicit (linear static, small deformation, supported element/geometry types). No black-box claims.
+- **Performance risk:** OCCT + FEA + large assemblies on mid-range hardware need profiling, LOD, and background jobs.
+- **Data security risk:** Air-gapped installs need secure defaults, audit logs, and clear data-handling boundaries.
+- **Scope creep risk:** Aerospace is vast; sequence by verifiable workflows, not feature checklists.
+
+---
+
+## 2. Phased Build Plan (What it will achieve / What it achieved)
+
+| Phase | Goal | Will achieve | Achieved (current status) | Evidence / Notes |
+|---|---|---|---|---|
+| **Phase 0 — Audit & Reality Check** | Know the true state before building | Repo/git/build/test/capability audit; identify blockers; establish source-of-truth docs | **Done (baseline).** Reports created: `STATE_REPORT.md`, `MASTER_EXECUTION_PLAN.md`, `PROJECT_SUMMARY.md`. Repo sync inspected; build/test status captured from prior verified runs. | Local docs exist; git status shows them untracked before this sync pass. `cargo check --workspace` previously passing; Vitest/Vite build previously green per summary. |
+| **Phase 1 — Repo/Git/Build Stabilization** | Clean, synced, reproducible workspace | Clean working tree hygiene, ignore junk, commit real work, push local==remote, confirm Rust/frontend checks, document environment blockers | **In progress.** Branch is `fix/branding-media` tracking origin; modified real files identified; many untracked temp/junk files present. Need deliberate staging/ignore/commit/push. | Current blockers observed: temp/log/ui dump clutter; Tauri NSIS linker env issue (link.exe 143) is environment-specific; dialog plugin configured in code. |
+| **Phase 2 — Aerospace Foundations** | Make ZylForge credible for aerospace component design | Units/tolerance discipline, material/aerospace metadata, NACA airfoil generator, hole/fastener features, drawing/GD&T basics, provenance fields | **Not started (planned).** Existing kernel has parametric primitives, features, STEP, 68 materials, drawing/BOM groundwork. | Build on existing modelling ops and material DB; add aerospace-specific ops and metadata. |
+| **Phase 3 — Verification & Analysis** | Prove designs, don't just model them | FEA expansion beyond boxes (cylinders/prisms first), load-case presets, mesh quality view, safety factor reporting, deterministic analysis reports | **Partially achieved (baseline only).** Box linear-elastic tetrahedral FEA exists per matrix; no cylinder/prism/general solid coverage yet. | Need kernel/FEA mesh + solver expansion and UI/reporting. |
+| **Phase 4 — Manufacturing & Release** | Make outputs shop/audit ready | 2.5D CAM maturity, toolpath verification, post processors, release package (STEP+drawing+BOM+certificate), signed manifest/provenance | **Partially achieved (baseline only).** STEP export, N1 Ed25519 certificates, engineering package groundwork exist; CAM limited. | Extend CAM kernel/UI; connect release package workflow. |
+| **Phase 5 — Assemblies & Systems** | Design aerospace systems, not just parts | Assembly mates/constraints, interference detection, exploded views, configuration management, subsystem composition | **Not started.** | Major kernel + UI + persistence work; plan after core part workflow is solid. |
+| **Phase 6 — Aerospace Compliance & On-Prem** | Deployable in controlled environments | On-prem installer/profile, RBAC, audit logs, export-control licensing hooks, encrypted local project storage options, compliance documentation templates | **Not started (foundation exists).** Offline-first and cert signing foundations exist; formal compliance/on-prem productization missing. | Be careful with legal/compliance claims; implement controls and evidence. |
+| **Phase 7 — Learning, Tutorials & Adoption** | Make it usable by students and teams fast | Interactive in-app tutorials, aerospace sample projects, curriculum packs, video-quality demos, docs | **Not started (content gap).** | Prioritize "Design a mounting bracket" and "NACA wing rib" tutorials. |
+
+---
+
+## 3. Immediate Execution (this session)
+
+### A. Resolve Git/Local (safe hygiene first)
+- [ ] Inventory untracked files into: **keep/commit**, **gitignore**, **delete/local-only**.
+- [ ] Add ignore rules for generated junk (`*.tsbuildinfo`, `__pycache__/`, `test-results/`, `ui_*.xml`, `ui-tree*.txt`, `*.log`, `.tmp*`, local capture scripts/artifacts as appropriate).
+- [ ] Stage real docs/code/assets intentionally (no blind `git add -A`).
+- [ ] Run quick verification: `cargo check --workspace` (if feasible) and/or targeted frontend checks.
+- [ ] Commit with clear message and push to `origin/fix/branding-media`.
+- [ ] Report exactly what was synced and what remains local/blocked.
+
+### B. Start Building (first aerospace increment)
+- [ ] **Pick one vertical slice:** NACA airfoil generator (kernel op + IPC + UI entry + test) OR Save As/native dialog completion OR FEA cylinder support.  
+- [ ] Implement smallest verifiable increment.
+- [ ] Add/adjust tests.
+- [ ] Document achieved result and next blocker.
+
+**Recommended first build slice:** *Save As / native dialog + project save flow verification* (unblocks user workflow), then *NACA 4-digit airfoil generator* (high-value aerospace signal, bounded scope).
+
+---
+
+## 4. Phase Exit Criteria (Definition of Done)
+
+- **Phase 1 done when:** working tree is clean or intentionally scoped; local and origin synced; build checks documented; junk ignored.
+- **Phase 2 done when:** a user can generate an aerospace profile/part with correct units/material metadata and export it.
+- **Phase 3 done when:** FEA results are reproducible, scoped, and reported with assumptions/limits.
+- **Phase 4 done when:** a part can go from model -> drawing/BOM/CAM/release package with traceable artifacts.
+- **Phase 5 done when:** multi-part aerospace assemblies can be constrained, checked, and revised.
+- **Phase 6 done when:** on-prem/controlled deployment has RBAC, audit trail, and documented compliance-support workflows (no over-claims).
+- **Phase 7 done when:** a new aerospace student can complete an in-app tutorial and produce a verified artifact offline.
+
+---
+
+## 5. Status Snapshot (honest)
+
+- **Reports visible locally:** yes, in `docs/`.
+- **Reports visible on GitHub:** pending commit/push.
+- **Aerospace roadmap defined:** yes (this document).
+- **Aerospace features implemented in this pass:** not yet — planning + git/build resolution started.
+- **Main blockers:** working-tree clutter/junk hygiene, environment-specific Tauri linker issue, aerospace features not yet implemented.

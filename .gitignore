@@ -144,3 +144,11 @@ production/ZF-MEDIA-001/tools/__pycache__/
 
 # Gateway private keys are evidence artifacts only — never tracked (Prompt A H4)
 **/gateway-key.hex
+
+# Local scratch / generated (session artifacts)
+*.tsbuildinfo
+**/__pycache__/
+/test-results/
+/ui_*.xml
+/ui-tree*.txt
+/_*.log

@@ -41,11 +41,11 @@ export function Home() {
             <a className="button" href="/evidence/">
               SEE ZYLFORGE IN ACTION ↗
             </a>
-            <a className="button secondary" href="/early-access/">
+            <a className="button secondary" href="/contact/">
               GET EARLY ACCESS
             </a>
-            <a className="text-link" href="/institution/">
-              EXPLORE ZYLFORGE INSTITUTION →
+            <a className="text-link" href="/learn/android/">
+              EXPLORE ZYLFORGE LEARN →
             </a>
           </div>
           <p className="caption">
@@ -130,7 +130,7 @@ export function Home() {
               ↗
             </span>
           </a>
-          <a className="card" href="/institution/">
+          <a className="card" href="/contact/">
             <span className="index">03 /</span>
             <StatusTag status="ROADMAP" />
             <h3>Institution</h3>
@@ -241,7 +241,7 @@ export function Home() {
           Shape what comes next.
         </h2>
         <div className="actions">
-          <a className="button" href="/early-access/">
+          <a className="button" href="/contact/">
             GET EARLY ACCESS ↗
           </a>
           <a className="text-link" href="/contact/">
