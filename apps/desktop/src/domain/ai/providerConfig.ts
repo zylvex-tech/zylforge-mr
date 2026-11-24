@@ -12,6 +12,7 @@
 
 import { create } from "zustand";
 import { parseAiCapabilities, type AiCapabilities } from "../aiCapabilities";
+import { useChatStore } from "./chatStore";
 import { errorMessage, invokeCommand, isTauriRuntime, type InvokeFn } from "./runtime";
 
 export type ProviderKind = "template-offline" | "openai-compatible" | "anthropic" | "local-ollama";
@@ -515,6 +516,21 @@ export const initialProviderConfigState = {
   modelListError: null,
 };
 
+/**
+ * Push a freshly saved model into the shared chat store. Selecting a provider
+ * snapshots the registry's model once; saving the editor used to leave that
+ * snapshot stale (or empty), so the very next send failed with
+ * `AI_BAD_REQUEST: chat model override is empty` until the provider row was
+ * clicked again. Only the chat-selected provider owns the chat model.
+ */
+function syncChatModel(config: ProviderConfig): void {
+  const chat = useChatStore.getState();
+  if (chat.provider !== config.id) return;
+  const saved = config.model.trim();
+  const next = saved ? saved : null;
+  if (chat.model !== next) chat.setModel(next);
+}
+
 export const useProviderConfigStore = create<ProviderConfigStoreState>((set, get) => ({
   ...initialProviderConfigState,
   load: () => set({ configs: loadProviderConfigs() }),
@@ -570,6 +586,7 @@ export const useProviderConfigStore = create<ProviderConfigStoreState>((set, get
     const configs = get().configs.map((entry) => (entry.id === config.id ? config : entry));
     saveProviderConfigs(configs);
     set({ configs });
+    syncChatModel(config);
     void get().refresh();
   },
   saveAndTest: async (config, secret) => {
@@ -585,6 +602,7 @@ export const useProviderConfigStore = create<ProviderConfigStoreState>((set, get
     const configs = get().configs.map((entry) => (entry.id === config.id ? config : entry));
     saveProviderConfigs(configs);
     set({ configs, lastError: null });
+    syncChatModel(config);
     void get().refresh();
     return get().test(config, secret);
   },

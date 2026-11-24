@@ -10,6 +10,10 @@ vi.mock("./runtime", () => ({
   invokeCommand: <T>(cmd: string, args?: Record<string, unknown>) =>
     state.invokeMock(cmd, args) as Promise<T>,
   errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  // The provider store syncs the shared chat store's model on save, so the
+  // chat store (and its runtime imports) is loaded by this module graph.
+  listenFor: async () => () => undefined,
+  newId: () => "test-id",
 }));
 
 import {
@@ -37,6 +41,7 @@ import {
   validateModelId,
   type ProviderConfig,
 } from "./providerConfig";
+import { useChatStore } from "./chatStore";
 
 // Mirrors the JSON shape emitted by `ai_capabilities` in the kernel.
 const REPORT = JSON.stringify({
@@ -355,6 +360,35 @@ describe("providerConfig store", () => {
     const configs = useProviderConfigStore.getState().configs;
     expect(configs.find((c) => c.id === "openai-compatible")?.endpoint).toBe("https://custom.example/v1");
     expect(localStorage.getItem(PROVIDER_CONFIG_STORAGE_KEY)).toContain("custom.example");
+  });
+
+  it("saveConfig updates the chat model so a send right after saving uses it", () => {
+    // Regression: selecting a provider snapshots the registry's model; saving
+    // a new model used to leave chat.model stale/empty, so the next send failed
+    // with "chat model override is empty" until the provider row was re-clicked.
+    useChatStore.setState({ provider: "local-ollama", model: null });
+    useProviderConfigStore.getState().saveConfig({
+      id: "local-ollama",
+      name: "Local Ollama",
+      kind: "local-ollama",
+      endpoint: "http://127.0.0.1:11434",
+      model: "qwen3:8b",
+      profile: "default",
+    });
+    expect(useChatStore.getState().model).toBe("qwen3:8b");
+  });
+
+  it("saveConfig leaves the chat model alone for a provider chat is not using", () => {
+    useChatStore.setState({ provider: "openai-compatible", model: "gpt-4o" });
+    useProviderConfigStore.getState().saveConfig({
+      id: "local-ollama",
+      name: "Local Ollama",
+      kind: "local-ollama",
+      endpoint: "http://127.0.0.1:11434",
+      model: "qwen3:8b",
+      profile: "default",
+    });
+    expect(useChatStore.getState().model).toBe("gpt-4o");
   });
 
   it("refresh in preview reports preview without invoking", async () => {
