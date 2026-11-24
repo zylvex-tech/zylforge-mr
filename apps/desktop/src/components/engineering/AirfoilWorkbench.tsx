@@ -16,6 +16,7 @@ import {
   publishSection,
   registerVisionSurface,
   serializeSection,
+  type SectionFacts,
 } from "../../domain/ai/vision";
 
 export interface AirfoilWorkbenchParams {
@@ -79,6 +80,28 @@ function sectionPath(points: Point3[], width: number, height: number): string {
   );
 }
 
+/**
+ * The kernel's inspection, in the shape the copilot's attachment carries. These
+ * are the numbers the model may quote; the picture only shows the outline.
+ */
+function sectionFacts(preview: AirfoilPreviewPayload): SectionFacts {
+  const i = preview.inspection;
+  return {
+    designation: i.designation,
+    chordMm: i.chord_mm,
+    spanMm: i.span_mm,
+    points: i.points,
+    maxThicknessRatio: i.max_thickness_ratio,
+    maxThicknessX: i.max_thickness_x_ratio,
+    maxCamberRatio: i.max_camber_ratio,
+    maxCamberX: i.max_camber_x_ratio,
+    leRadiusMm: i.le_radius_mm,
+    teGapMm: i.te_gap_mm,
+    sectionAreaMm2: i.section_area_mm2,
+    volumeMm3: i.volume_mm3,
+  };
+}
+
 function downloadText(
   text: string,
   filename: string,
@@ -124,12 +147,13 @@ export default function AirfoilWorkbench({
     if (!preview || !svg) return;
     const designation = preview.designation;
     const label = `${designation} section`;
-    publishSection(serializeSection(svg, { designation, label }));
+    const facts = sectionFacts(preview);
+    publishSection(serializeSection(svg, { designation, label, facts }));
     return registerVisionSurface({
       id: `section:${designation}`,
       kind: "section",
       label,
-      capture: () => captureSection(svg, { label }),
+      capture: () => captureSection(svg, { label, facts }),
     });
   }, [preview]);
 

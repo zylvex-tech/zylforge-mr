@@ -7,6 +7,7 @@ import {
   captureSectionSnapshot,
   captureSurface,
   captureViewport,
+  describeSectionFacts,
   listVisionSurfaces,
   publishSection,
   registerVisionSurface,
@@ -31,6 +32,21 @@ const ALLOWED: CloudPresencePolicy = {
 };
 
 const REFUSED: CloudPresencePolicy = { ...ALLOWED, cloudPresence: false };
+
+const NACA_2412 = {
+  designation: "NACA 2412",
+  chordMm: 100,
+  spanMm: 600,
+  points: 201,
+  maxThicknessRatio: 0.12,
+  maxThicknessX: 0.3,
+  maxCamberRatio: 0.02,
+  maxCamberX: 0.4,
+  leRadiusMm: 1.58,
+  teGapMm: 0.0001,
+  sectionAreaMm2: 824.6,
+  volumeMm3: 494760.2,
+};
 
 function fakeHost(): { host: HTMLElement; canvas: HTMLCanvasElement } {
   const host = document.createElement("div");
@@ -141,6 +157,18 @@ describe("captureSection", () => {
     });
   });
 
+  it("carries the kernel's facts through the rasterized capture", async () => {
+    const capture = await captureSection(sectionSvg(), {
+      label: "NACA 2412 section",
+      facts: NACA_2412,
+      deps: {
+        rasterizeSvg: async () => ({ dataUrl: PNG, width: 680, height: 300 }),
+        now: () => 0,
+      },
+    });
+    expect(capture.facts).toEqual(NACA_2412);
+  });
+
   it("surfaces a rasterizer failure with its real reason", async () => {
     await expect(
       captureSection(sectionSvg(), {
@@ -239,6 +267,31 @@ describe("visionCaptureToAttachment", () => {
     expect(attachment.context).toMatch(/not a kernel measurement/);
     expect(attachment.context).toMatch(/confirmed with a kernel tool/);
   });
+
+  it("labels section facts as kernel measurements beside the picture", () => {
+    const attachment = visionCaptureToAttachment(
+      { ...capture, kind: "section", label: "NACA 2412 section", facts: NACA_2412 },
+      { providerKind: "openai-compatible" },
+    );
+    expect(attachment.context).toMatch(/kernel's own inspection/);
+    expect(attachment.context).toMatch(/designation NACA 2412/);
+    expect(attachment.context).toMatch(/max thickness 12\.00% at 30\.0% chord/);
+    expect(attachment.context).toMatch(/max camber 2\.00% at 40\.0% chord/);
+    expect(attachment.context).toMatch(/leading-edge radius 1\.58 mm/);
+    expect(attachment.context).toMatch(/trailing-edge gap 0\.0001 mm/);
+    expect(attachment.context).toMatch(/section area 824\.6 mm²/);
+    expect(attachment.context).toMatch(/volume 494760\.2 mm³/);
+    expect(attachment.context).toMatch(/points 201/);
+    expect(attachment.context).toMatch(/do not read sizes off it/);
+    expect(attachment.summary).toMatch(/kernel facts/);
+  });
+
+  it("formats facts as one labelled line per measurement", () => {
+    const lines = describeSectionFacts(NACA_2412).split("\n");
+    expect(lines).toHaveLength(9);
+    expect(lines.every((line) => line.startsWith("  - "))).toBe(true);
+    expect(lines[1]).toBe("  - chord 100.00 mm, span 600.00 mm");
+  });
 });
 
 describe("surface registry", () => {
@@ -318,6 +371,28 @@ describe("published section — capturable from any screen", () => {
       width: 680,
       height: 300,
     });
+  });
+
+  it("keeps the kernel facts with the published outline", async () => {
+    const svg = sectionSvg();
+    publishSection(
+      serializeSection(svg, {
+        designation: "NACA 2412",
+        label: "NACA 2412 section",
+        facts: NACA_2412,
+        now: () => 0,
+      }),
+    );
+    svg.remove();
+    expect(sectionSnapshot()?.facts).toEqual(NACA_2412);
+
+    const capture = await captureSectionSnapshot(sectionSnapshot(), {
+      deps: {
+        rasterizeSvg: async () => ({ dataUrl: PNG, width: 680, height: 300 }),
+        now: () => 0,
+      },
+    });
+    expect(capture.facts).toEqual(NACA_2412);
   });
 
   it("refuses a capture before any section has been previewed", async () => {

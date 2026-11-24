@@ -55,7 +55,51 @@ export type VisionCapture = {
   height: number;
   /** ISO-8601, from the capture itself — never a stale session timestamp. */
   capturedAt: string;
+  /** Kernel measurements of the thing pictured, when the surface has them. */
+  facts?: SectionFacts;
 };
+
+/**
+ * A section's kernel-reported geometry, carried alongside the picture so the
+ * copilot can quote verified numbers instead of reading pixels. These values
+ * come from the kernel's own inspection (`airfoil_preview`); nothing here is
+ * re-derived from the rendered SVG, and no aerodynamic claim is implied.
+ */
+export type SectionFacts = {
+  designation: string;
+  chordMm: number;
+  spanMm: number;
+  points: number;
+  /** Fractions of chord (0.12 = 12%), as the kernel reports them. */
+  maxThicknessRatio: number;
+  maxThicknessX: number;
+  maxCamberRatio: number;
+  maxCamberX: number;
+  leRadiusMm: number;
+  teGapMm: number;
+  sectionAreaMm2: number;
+  volumeMm3: number;
+};
+
+/** One line per kernel measurement, for the attachment context. */
+export function describeSectionFacts(facts: SectionFacts): string {
+  const lines = [
+    `designation ${facts.designation}`,
+    `chord ${facts.chordMm.toFixed(2)} mm, span ${facts.spanMm.toFixed(2)} mm`,
+    `max thickness ${(facts.maxThicknessRatio * 100).toFixed(2)}% at ${(
+      facts.maxThicknessX * 100
+    ).toFixed(1)}% chord`,
+    `max camber ${(facts.maxCamberRatio * 100).toFixed(2)}% at ${(
+      facts.maxCamberX * 100
+    ).toFixed(1)}% chord`,
+    `leading-edge radius ${facts.leRadiusMm.toFixed(2)} mm`,
+    `trailing-edge gap ${facts.teGapMm.toFixed(4)} mm`,
+    `section area ${facts.sectionAreaMm2.toFixed(1)} mm²`,
+    `volume ${facts.volumeMm3.toFixed(1)} mm³`,
+    `points ${facts.points}`,
+  ];
+  return lines.map((line) => `  - ${line}`).join("\n");
+}
 
 /** A mounted thing the copilot can be shown. */
 export type VisionSurface = {
@@ -216,6 +260,7 @@ function finalizeCapture(args: {
   width: number;
   height: number;
   now: () => number;
+  facts?: SectionFacts;
 }): VisionCapture {
   const comma = args.dataUrl.indexOf(",");
   if (comma < 0) {
@@ -246,6 +291,7 @@ function finalizeCapture(args: {
     width: args.width,
     height: args.height,
     capturedAt: new Date(args.now()).toISOString(),
+    ...(args.facts ? { facts: args.facts } : {}),
   };
 }
 
@@ -307,6 +353,8 @@ export async function captureViewport(
 export type SectionCaptureOptions = {
   label?: string;
   scale?: number;
+  /** Kernel measurements to travel with the picture. */
+  facts?: SectionFacts;
   deps?: VisionCaptureDeps;
 };
 
@@ -342,11 +390,18 @@ export type SectionSnapshot = {
   width: number;
   height: number;
   publishedAt: string;
+  /** Kernel measurements that belong to this outline, kept with it. */
+  facts?: SectionFacts;
 };
 
 export function serializeSection(
   svg: SVGSVGElement,
-  options: { label?: string; designation?: string; now?: () => number } = {},
+  options: {
+    label?: string;
+    designation?: string;
+    facts?: SectionFacts;
+    now?: () => number;
+  } = {},
 ): SectionSnapshot {
   const { width, height } = sectionSize(svg);
   const clone = svg.cloneNode(true) as SVGSVGElement;
@@ -360,11 +415,12 @@ export function serializeSection(
     width,
     height,
     publishedAt: new Date((options.now ?? Date.now)()).toISOString(),
+    ...(options.facts ? { facts: options.facts } : {}),
   };
 }
 
 async function rasterizeSectionSnapshot(
-  snapshot: Pick<SectionSnapshot, "markup" | "width" | "height" | "label">,
+  snapshot: Pick<SectionSnapshot, "markup" | "width" | "height" | "label" | "facts">,
   options: SectionCaptureOptions,
 ): Promise<VisionCapture> {
   const scale = options.scale ?? SECTION_CAPTURE_SCALE;
@@ -390,6 +446,7 @@ async function rasterizeSectionSnapshot(
     width: raster.width,
     height: raster.height,
     now: options.deps?.now ?? Date.now,
+    facts: options.facts ?? snapshot.facts,
   });
 }
 
@@ -403,7 +460,10 @@ export async function captureSection(
   options: SectionCaptureOptions = {},
 ): Promise<VisionCapture> {
   if (!svg) throw new Error("VISION_NO_SECTION: no section drawing is mounted to capture");
-  return rasterizeSectionSnapshot(serializeSection(svg, { label: options.label }), options);
+  return rasterizeSectionSnapshot(
+    serializeSection(svg, { label: options.label, facts: options.facts }),
+    options,
+  );
 }
 
 /**
@@ -514,19 +574,28 @@ export function visionCaptureToAttachment(
   options: { providerKind: ProviderKind | null },
 ): AttachmentDescriptor {
   const verdict = imageSendVerdict(capture.mimeType, options.providerKind);
+  const header =
+    `Attached capture of the ${capture.label} (${capture.kind} screenshot, ` +
+    `${capture.width}×${capture.height} px, taken ${capture.capturedAt}).`;
+  // The picture stays a picture; the numbers beside it are the kernel's. Both
+  // halves are labelled, so the model can never present a pixel read as a fact.
+  const context = capture.facts
+    ? `${header} The image is a rendered picture, not a measurement — do not read sizes ` +
+      `off it. The kernel's own inspection of this section reported these measurements:\n` +
+      `${describeSectionFacts(capture.facts)}\n` +
+      "Quote these kernel measurements (and say they came from the kernel) whenever you " +
+      "state a dimension, thickness, station, area or volume for this section."
+    : `${header} It is a rendered image from the application, not a kernel measurement: any ` +
+      "dimension, thickness, area or volume read from the picture must be confirmed with a " +
+      "kernel tool before it is quoted as a fact.";
   return {
     id: `capture-${capture.kind}-${capture.capturedAt}`,
     name: `copilot-${capture.kind}.png`,
     kind: "image",
     summary: `Copilot capture — ${capture.label} (${capture.width}×${capture.height}, ${formatBytes(
       capture.byteSize,
-    )})`,
-    context:
-      `Attached capture of the ${capture.label} (${capture.kind} screenshot, ` +
-      `${capture.width}×${capture.height} px, taken ${capture.capturedAt}). ` +
-      "It is a rendered image from the application, not a kernel measurement: any dimension, " +
-      "thickness, area or volume read from the picture must be confirmed with a kernel tool " +
-      "before it is quoted as a fact.",
+    )})${capture.facts ? " · kernel facts" : ""}`,
+    context,
     mimeType: capture.mimeType,
     byteSize: capture.byteSize,
     width: capture.width,
