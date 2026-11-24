@@ -11,7 +11,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { InvokeFn } from "./ModellingPanel";
 import type { Point3 } from "../../domain/modelling";
-import { captureSection, registerVisionSurface } from "../../domain/ai/vision";
+import {
+  captureSection,
+  publishSection,
+  registerVisionSurface,
+  serializeSection,
+} from "../../domain/ai/vision";
 
 export interface AirfoilWorkbenchParams {
   family: "4" | "5";
@@ -111,12 +116,15 @@ export default function AirfoilWorkbench({
 
   // Expose the rendered outline to the engineering copilot as a capturable
   // section. The id carries the designation, so a different section replaces
-  // the old target instead of leaving a stale one registered.
+  // the old target instead of leaving a stale one registered. The snapshot is
+  // published too: the workbench unmounts when the user goes to chat, and the
+  // serialized outline stays capturable from the AI screen.
   useEffect(() => {
     const svg = svgRef.current;
     if (!preview || !svg) return;
     const designation = preview.designation;
     const label = `${designation} section`;
+    publishSection(serializeSection(svg, { designation, label }));
     return registerVisionSurface({
       id: `section:${designation}`,
       kind: "section",

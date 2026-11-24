@@ -17,6 +17,12 @@
 // Surfaces register themselves (the 3D viewport, the airfoil section preview)
 // and the composer offers whatever is mounted right now. Registration is a
 // plain module registry so a surface does not need to know the copilot exists.
+//
+// A section preview is the exception: it lives in the engineering workbench
+// while the composer lives on the AI screen, so the workbench PUBLISHES a
+// serialized copy of the last outline. That snapshot is a capturable surface on
+// every screen, and it is replaced (never stacked) when a new section is
+// previewed.
 
 import { useMemo, useSyncExternalStore } from "react";
 import {
@@ -324,27 +330,48 @@ function sectionSize(svg: SVGSVGElement): { width: number; height: number } {
 }
 
 /**
- * Rasterise a section drawing (the airfoil preview's SVG) so the copilot sees
- * the actual outline with its real proportions, not a re-typed description.
+ * A section drawing kept as self-contained SVG markup, so it stays capturable
+ * after the workbench that rendered it unmounts. Serializing at publish time is
+ * what makes the outline reachable from another route: no live element is
+ * needed, only the markup the browser already drew.
  */
-export async function captureSection(
-  svg: SVGSVGElement | null | undefined,
-  options: SectionCaptureOptions = {},
-): Promise<VisionCapture> {
-  if (!svg) throw new Error("VISION_NO_SECTION: no section drawing is mounted to capture");
-  const { width, height } = sectionSize(svg);
-  const scale = options.scale ?? SECTION_CAPTURE_SCALE;
+export type SectionSnapshot = {
+  designation: string;
+  label: string;
+  markup: string;
+  width: number;
+  height: number;
+  publishedAt: string;
+};
 
+export function serializeSection(
+  svg: SVGSVGElement,
+  options: { label?: string; designation?: string; now?: () => number } = {},
+): SectionSnapshot {
+  const { width, height } = sectionSize(svg);
   const clone = svg.cloneNode(true) as SVGSVGElement;
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   clone.setAttribute("width", String(width));
   clone.setAttribute("height", String(height));
-  const markup = new XMLSerializer().serializeToString(clone);
+  return {
+    designation: options.designation?.trim() || "section",
+    label: options.label?.trim() || "Section drawing",
+    markup: new XMLSerializer().serializeToString(clone),
+    width,
+    height,
+    publishedAt: new Date((options.now ?? Date.now)()).toISOString(),
+  };
+}
 
+async function rasterizeSectionSnapshot(
+  snapshot: Pick<SectionSnapshot, "markup" | "width" | "height" | "label">,
+  options: SectionCaptureOptions,
+): Promise<VisionCapture> {
+  const scale = options.scale ?? SECTION_CAPTURE_SCALE;
   const rasterize = options.deps?.rasterizeSvg ?? defaultRasterizeSvg;
   let raster: { dataUrl: string; width: number; height: number };
   try {
-    raster = await rasterize(markup, width, height, scale);
+    raster = await rasterize(snapshot.markup, snapshot.width, snapshot.height, scale);
   } catch (error) {
     throw new Error(
       `VISION_RASTERIZE_FAILED: the section drawing could not be rasterized (${
@@ -358,12 +385,92 @@ export async function captureSection(
 
   return finalizeCapture({
     kind: "section",
-    label: options.label?.trim() || "Section drawing",
+    label: options.label?.trim() || snapshot.label,
     dataUrl: raster.dataUrl,
     width: raster.width,
     height: raster.height,
     now: options.deps?.now ?? Date.now,
   });
+}
+
+/**
+ * Rasterise a live section drawing (the airfoil preview's SVG) so the copilot
+ * sees the actual outline with its real proportions, not a re-typed
+ * description.
+ */
+export async function captureSection(
+  svg: SVGSVGElement | null | undefined,
+  options: SectionCaptureOptions = {},
+): Promise<VisionCapture> {
+  if (!svg) throw new Error("VISION_NO_SECTION: no section drawing is mounted to capture");
+  return rasterizeSectionSnapshot(serializeSection(svg, { label: options.label }), options);
+}
+
+/**
+ * Rasterise a published snapshot. This is the path used from the AI screen,
+ * where the workbench that drew the section is no longer mounted.
+ */
+export async function captureSectionSnapshot(
+  snapshot: SectionSnapshot | null | undefined,
+  options: SectionCaptureOptions = {},
+): Promise<VisionCapture> {
+  if (!snapshot || !snapshot.markup.trim()) {
+    throw new Error(
+      "VISION_NO_SECTION: no section has been previewed yet — inspect a section in the airfoil workbench, then capture it here.",
+    );
+  }
+  return rasterizeSectionSnapshot(snapshot, options);
+}
+
+// ---------------------------------------------------------------------------
+// Published section — the last outline, available on every screen
+// ---------------------------------------------------------------------------
+
+let publishedSection: SectionSnapshot | null = null;
+const sectionListeners = new Set<() => void>();
+
+/** Publish (or with `null`, clear) the section the copilot may capture. */
+export function publishSection(snapshot: SectionSnapshot | null): void {
+  publishedSection = snapshot;
+  for (const listener of sectionListeners) listener();
+}
+
+export function sectionSnapshot(): SectionSnapshot | null {
+  return publishedSection;
+}
+
+export function subscribeSectionSnapshot(listener: () => void): () => void {
+  sectionListeners.add(listener);
+  return () => {
+    sectionListeners.delete(listener);
+  };
+}
+
+export function useSectionSnapshot(): SectionSnapshot | null {
+  return useSyncExternalStore(
+    subscribeSectionSnapshot,
+    sectionSnapshot,
+    sectionSnapshot,
+  );
+}
+
+/**
+ * The composer's section target: the live preview when its workbench is on the
+ * same screen, otherwise the last section previewed anywhere in the workspace.
+ */
+export function useSectionSurface(): VisionSurface | null {
+  const live = useVisionSurfaces("section");
+  const snapshot = useSectionSnapshot();
+  return useMemo(() => {
+    if (live.length > 0) return live[0];
+    if (!snapshot) return null;
+    return {
+      id: "section:last",
+      kind: "section" as const,
+      label: snapshot.label,
+      capture: () => captureSectionSnapshot(snapshot, { label: snapshot.label }),
+    };
+  }, [live, snapshot]);
 }
 
 // ---------------------------------------------------------------------------

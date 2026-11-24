@@ -1,13 +1,19 @@
-import { describe, expect, it, vi } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_CAPTURE_BYTES,
   SECTION_CAPTURE_SCALE,
   captureSection,
+  captureSectionSnapshot,
   captureSurface,
   captureViewport,
   listVisionSurfaces,
+  publishSection,
   registerVisionSurface,
+  sectionSnapshot,
+  serializeSection,
   subscribeVisionSurfaces,
+  useSectionSurface,
   visionCaptureToAttachment,
   visionSurfacesSnapshot,
   type VisionCapture,
@@ -258,5 +264,84 @@ describe("surface registry", () => {
       "test:registry",
     );
     unsubscribe();
+  });
+});
+
+describe("published section — capturable from any screen", () => {
+  function sectionSvg(): SVGSVGElement {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 340 150");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "M0 0 L10 10 Z");
+    svg.appendChild(path);
+    return svg as SVGSVGElement;
+  }
+
+  afterEach(() => {
+    publishSection(null);
+  });
+
+  it("keeps the outline capturable after the element that drew it is gone", async () => {
+    const svg = sectionSvg();
+    publishSection(
+      serializeSection(svg, {
+        designation: "NACA 2412",
+        label: "NACA 2412 section",
+        now: () => 0,
+      }),
+    );
+    // The workbench unmounted: nothing is left in the DOM, only the markup.
+    svg.remove();
+
+    const rasterizeSvg = vi.fn(
+      async (_markup: string, _width: number, _height: number, _scale: number) => ({
+        dataUrl: PNG,
+        width: 680,
+        height: 300,
+      }),
+    );
+    const capture = await captureSectionSnapshot(sectionSnapshot(), {
+      deps: { rasterizeSvg, now: () => 0 },
+    });
+
+    expect(rasterizeSvg).toHaveBeenCalledTimes(1);
+    const [markup, width, height, scale] = rasterizeSvg.mock.calls[0];
+    expect({ width, height, scale }).toEqual({
+      width: 340,
+      height: 150,
+      scale: SECTION_CAPTURE_SCALE,
+    });
+    expect(markup).toContain('viewBox="0 0 340 150"');
+    expect(capture).toMatchObject({
+      kind: "section",
+      label: "NACA 2412 section",
+      width: 680,
+      height: 300,
+    });
+  });
+
+  it("refuses a capture before any section has been previewed", async () => {
+    await expect(captureSectionSnapshot(null)).rejects.toThrow(/VISION_NO_SECTION/);
+  });
+
+  it("offers the last previewed section to a composer on another screen", () => {
+    const { result } = renderHook(() => useSectionSurface());
+    expect(result.current).toBeNull();
+
+    act(() => {
+      publishSection(
+        serializeSection(sectionSvg(), {
+          designation: "NACA 0012",
+          label: "NACA 0012 section",
+        }),
+      );
+    });
+    expect(result.current?.kind).toBe("section");
+    expect(result.current?.label).toBe("NACA 0012 section");
+
+    act(() => {
+      publishSection(null);
+    });
+    expect(result.current).toBeNull();
   });
 });

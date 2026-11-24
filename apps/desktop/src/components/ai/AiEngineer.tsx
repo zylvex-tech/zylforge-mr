@@ -48,6 +48,7 @@ import {
 } from "../../domain/ai/presencePolicy";
 import {
   captureSurface,
+  useSectionSurface,
   useVisionSurfaces,
   visionCaptureToAttachment,
 } from "../../domain/ai/vision";
@@ -207,12 +208,13 @@ export default function AiEngineer() {
   const [composer, setComposer] = useState("");
   const [attachments, setAttachments] = useState<AttachmentDescriptor[]>([]);
   // Cloud-presence policy: the only gate between a workspace pixel and a
-  // provider request. Mounted surfaces register themselves (viewport, section).
+  // provider request. Live surfaces register themselves; the section preview is
+  // published by the workbench so it is capturable from this screen too.
   const policy = usePresencePolicyStore((state) => state.policy);
   const setPresencePolicy = usePresencePolicyStore((state) => state.setPolicy);
   const setPresenceProfile = usePresencePolicyStore((state) => state.setProfile);
   const viewportSurfaces = useVisionSurfaces("viewport");
-  const sectionSurfaces = useVisionSurfaces("section");
+  const sectionSurface = useSectionSurface();
   const [captureBusy, setCaptureBusy] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -425,12 +427,12 @@ export default function AiEngineer() {
    */
   async function captureInto(kind: VisionKind): Promise<void> {
     setFileError(null);
-    const surface = (kind === "viewport" ? viewportSurfaces : sectionSurfaces)[0];
+    const surface = kind === "viewport" ? viewportSurfaces[0] : sectionSurface;
     if (!surface) {
       setFileError(
         kind === "viewport"
           ? "No 3D viewport is open to capture."
-          : "No section drawing is open to capture — preview an airfoil section first.",
+          : "No section has been previewed yet — inspect one in the airfoil workbench; it then stays capturable here.",
       );
       return;
     }
@@ -466,11 +468,11 @@ export default function AiEngineer() {
   }
 
   function captureTitle(kind: VisionKind): string {
-    const surface = (kind === "viewport" ? viewportSurfaces : sectionSurfaces)[0];
+    const surface = kind === "viewport" ? viewportSurfaces[0] : sectionSurface;
     if (!surface) {
       return kind === "viewport"
         ? "No 3D viewport is open to capture."
-        : "No section drawing is open — preview an airfoil section first.";
+        : "No section has been previewed yet — inspect one in the airfoil workbench, then it stays capturable here.";
     }
     const verdict = presenceVerdict(policy, kind);
     return verdict.allowed
@@ -1172,7 +1174,7 @@ export default function AiEngineer() {
                 type="button"
                 className="aie-icon-btn aie-capture-btn"
                 onClick={() => void captureInto("section")}
-                disabled={captureBusy || sectionSurfaces.length === 0}
+                disabled={captureBusy || sectionSurface === null}
                 title={captureTitle("section")}
                 aria-label="Capture the section drawing for the copilot"
               >
