@@ -22,7 +22,7 @@ import type { ProviderKind } from "./providerConfig";
 export type AttachmentKind = "text" | "step" | "image";
 
 /** Where the bytes came from — recorded for honest provenance on the chip. */
-export type AttachmentSource = "picker" | "drop" | "clipboard";
+export type AttachmentSource = "picker" | "drop" | "clipboard" | "capture";
 
 /** Rendered as a chip; `context` is injected into the chat request. */
 export type AttachmentDescriptor = {
@@ -45,6 +45,9 @@ export type AttachmentDescriptor = {
   /** Raw image bytes, base64. Session-scoped: intentionally NOT persisted
    *  (localStorage quota) — after a restart the chip survives without bytes. */
   dataBase64?: string;
+  /** Set when this image is a workspace capture rather than a picked file, so
+   *  the composer can replace the previous capture of the same surface. */
+  captureKind?: "viewport" | "section";
 };
 
 export const TEXT_EXTENSIONS = ["txt", "csv", "json", "md"] as const;

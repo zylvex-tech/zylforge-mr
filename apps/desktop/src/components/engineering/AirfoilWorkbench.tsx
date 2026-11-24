@@ -8,9 +8,10 @@
 //    named error.
 //  * The facts are geometric only. No lift, drag or certification claim is made.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { InvokeFn } from "./ModellingPanel";
 import type { Point3 } from "../../domain/modelling";
+import { captureSection, registerVisionSurface } from "../../domain/ai/vision";
 
 export interface AirfoilWorkbenchParams {
   family: "4" | "5";
@@ -101,11 +102,28 @@ export default function AirfoilWorkbench({
   const [preview, setPreview] = useState<AirfoilPreviewPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const svgRef = useRef<SVGSVGElement | null>(null);
 
   const path = useMemo(
     () => sectionPath(preview?.points_mm ?? [], 340, 150),
     [preview],
   );
+
+  // Expose the rendered outline to the engineering copilot as a capturable
+  // section. The id carries the designation, so a different section replaces
+  // the old target instead of leaving a stale one registered.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!preview || !svg) return;
+    const designation = preview.designation;
+    const label = `${designation} section`;
+    return registerVisionSurface({
+      id: `section:${designation}`,
+      kind: "section",
+      label,
+      capture: () => captureSection(svg, { label }),
+    });
+  }, [preview]);
 
   async function inspect(): Promise<void> {
     setBusy(true);
@@ -185,6 +203,7 @@ export default function AirfoilWorkbench({
       {preview && (
         <div data-testid="airfoil-inspection">
           <svg
+            ref={svgRef}
             role="img"
             aria-label={`${preview.designation} section outline`}
             viewBox="0 0 340 150"

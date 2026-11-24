@@ -8,10 +8,11 @@
 // geometry: plan id, canonical hashes, approval-token signature, execution
 // time. Those values come from the kernel; the renderer cannot mint them.
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useThreeViewport, type ViewportPick } from "../../hooks/useThreeViewport";
 import { shortHash, useViewportStore } from "../../store/useViewportStore";
 import { entityId } from "../engineering/geometry-contract";
+import { captureViewport, registerVisionSurface } from "../../domain/ai/vision";
 import "./ThreeViewport.css";
 
 function formatMm(value: number): string {
@@ -44,6 +45,31 @@ export default function ThreeViewport({ className }: { className?: string }) {
     section: sectionActive ? { normal: sectionNormal, distance: sectionDistance } : null,
   });
 
+  // The hook hands back a callback ref, so keep our own pointer to the host
+  // for the capture path while still forwarding the node to the renderer.
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const attachHost = useCallback(
+    (node: HTMLDivElement | null) => {
+      hostRef.current = node;
+      viewport.containerRef(node);
+    },
+    [viewport.containerRef],
+  );
+
+  // Register this canvas as a capturable surface for the engineering copilot.
+  // A stable id means re-registration replaces the entry, never stacks it,
+  // and unmounting removes the target.
+  useEffect(
+    () =>
+      registerVisionSurface({
+        id: "viewport:main",
+        kind: "viewport",
+        label: "3D viewport",
+        capture: () => captureViewport(hostRef.current),
+      }),
+    [],
+  );
+
   const selectedFace = selection?.kind === "face"
     ? confirmed?.faces.find((face) => entityId(face.id) === selection.id) ?? null
     : null;
@@ -53,7 +79,7 @@ export default function ThreeViewport({ className }: { className?: string }) {
 
   return (
     <div className={`tv-root ${className ?? ""}`}>
-      <div className="tv-canvas-host" ref={viewport.containerRef} />
+      <div className="tv-canvas-host" ref={attachHost} />
 
       <div className="tv-toolbar" role="toolbar" aria-label="Viewport controls">
         <button type="button" className="tv-btn" onClick={viewport.zoomToFit}>Zoom to fit</button>

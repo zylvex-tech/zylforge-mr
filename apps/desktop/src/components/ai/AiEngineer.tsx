@@ -39,6 +39,18 @@ import {
   type AttachmentSource,
 } from "../../domain/ai/attachments";
 import { useChatStore, type ChatMessage } from "../../domain/ai/chatStore";
+import {
+  describeProfile,
+  presenceVerdict,
+  usePresencePolicyStore,
+  type PresenceProfile,
+  type VisionKind,
+} from "../../domain/ai/presencePolicy";
+import {
+  captureSurface,
+  useVisionSurfaces,
+  visionCaptureToAttachment,
+} from "../../domain/ai/vision";
 import { useSessionStore } from "../../domain/ai/sessionStore";
 import ChatSessionSidebar from "./ChatSessionSidebar";
 import AiOrb from "./AiOrb";
@@ -194,6 +206,14 @@ export default function AiEngineer() {
 
   const [composer, setComposer] = useState("");
   const [attachments, setAttachments] = useState<AttachmentDescriptor[]>([]);
+  // Cloud-presence policy: the only gate between a workspace pixel and a
+  // provider request. Mounted surfaces register themselves (viewport, section).
+  const policy = usePresencePolicyStore((state) => state.policy);
+  const setPresencePolicy = usePresencePolicyStore((state) => state.setPolicy);
+  const setPresenceProfile = usePresencePolicyStore((state) => state.setProfile);
+  const viewportSurfaces = useVisionSurfaces("viewport");
+  const sectionSurfaces = useVisionSurfaces("section");
+  const [captureBusy, setCaptureBusy] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [voicePhase, setVoicePhase] = useState<VoicePhase>("idle");
@@ -397,6 +417,65 @@ export default function AiEngineer() {
         setFileError(`Could not attach "${file.name}": ${errorMessage(error)}`);
       }
     }
+  }
+
+  /**
+   * Attach a workspace capture so the copilot can discuss the actual part or
+   * section. The presence policy is asked first: a refusal captures nothing.
+   */
+  async function captureInto(kind: VisionKind): Promise<void> {
+    setFileError(null);
+    const surface = (kind === "viewport" ? viewportSurfaces : sectionSurfaces)[0];
+    if (!surface) {
+      setFileError(
+        kind === "viewport"
+          ? "No 3D viewport is open to capture."
+          : "No section drawing is open to capture — preview an airfoil section first.",
+      );
+      return;
+    }
+    const imageCount = attachments.filter((attachment) => attachment.kind === "image").length;
+    const replacesExisting = attachments.some(
+      (attachment) => attachment.source === "capture" && attachment.captureKind === kind,
+    );
+    if (imageCount >= MAX_IMAGE_ATTACHMENTS && !replacesExisting) {
+      setFileError(`You can attach up to ${MAX_IMAGE_ATTACHMENTS} images per message.`);
+      return;
+    }
+    setCaptureBusy(true);
+    try {
+      const outcome = await captureSurface(surface, usePresencePolicyStore.getState().policy);
+      if (!outcome.ok) {
+        setFileError(outcome.reason);
+        return;
+      }
+      const descriptor = visionCaptureToAttachment(outcome.capture, {
+        providerKind: selectedConfig?.kind ?? null,
+      });
+      // One capture per surface kind: a second click replaces the first rather
+      // than stacking near-identical pictures into the message.
+      setAttachments((previous) => [
+        ...previous.filter(
+          (attachment) => !(attachment.source === "capture" && attachment.captureKind === kind),
+        ),
+        descriptor,
+      ]);
+    } finally {
+      setCaptureBusy(false);
+    }
+  }
+
+  function captureTitle(kind: VisionKind): string {
+    const surface = (kind === "viewport" ? viewportSurfaces : sectionSurfaces)[0];
+    if (!surface) {
+      return kind === "viewport"
+        ? "No 3D viewport is open to capture."
+        : "No section drawing is open — preview an airfoil section first.";
+    }
+    const verdict = presenceVerdict(policy, kind);
+    return verdict.allowed
+      ? `Attach a PNG of the ${surface.label} so the copilot can discuss it. It is a picture, not a measurement.`
+      : verdict.reason;
   }
 
   function onFiles(event: ChangeEvent<HTMLInputElement>): void {
@@ -901,6 +980,56 @@ export default function AiEngineer() {
             </section>
           )}
 
+          <section className="aie-panel-section">
+            <h3>Cloud presence</h3>
+            <label className="aie-policy-row">
+              <span>Let the copilot see workspace captures</span>
+              <input
+                type="checkbox"
+                checked={policy.cloudPresence}
+                disabled={policy.profile === "air_gapped"}
+                onChange={(event) =>
+                  setPresencePolicy({ ...policy, cloudPresence: event.target.checked })
+                }
+              />
+            </label>
+            <label className="aie-policy-row">
+              <span>Profile</span>
+              <select
+                value={policy.profile}
+                aria-label="Workspace presence profile"
+                onChange={(event) => setPresenceProfile(event.target.value as PresenceProfile)}
+              >
+                <option value="standard">Standard</option>
+                <option value="institution">Institution</option>
+                <option value="air_gapped">Air-gapped</option>
+              </select>
+            </label>
+            <label className="aie-policy-row">
+              <span>3D viewport</span>
+              <input
+                type="checkbox"
+                checked={policy.allowViewportCapture}
+                disabled={!policy.cloudPresence || policy.profile === "air_gapped"}
+                onChange={(event) =>
+                  setPresencePolicy({ ...policy, allowViewportCapture: event.target.checked })
+                }
+              />
+            </label>
+            <label className="aie-policy-row">
+              <span>Section drawings</span>
+              <input
+                type="checkbox"
+                checked={policy.allowSectionCapture}
+                disabled={!policy.cloudPresence || policy.profile === "air_gapped"}
+                onChange={(event) =>
+                  setPresencePolicy({ ...policy, allowSectionCapture: event.target.checked })
+                }
+              />
+            </label>
+            <p className="aie-modality-reason">{describeProfile(policy.profile)}</p>
+          </section>
+
           {caps && (
             <section className="aie-panel-section">
               <h3>Modalities</h3>
@@ -1028,6 +1157,28 @@ export default function AiEngineer() {
               accept=".txt,.csv,.json,.md,.step,.stp,.png,.jpg,.jpeg,.webp,.gif,image/png,image/jpeg,image/webp,image/gif"
               onChange={(event) => onFiles(event)}
             />
+            <span className="aie-capture-group" role="group" aria-label="Show the copilot a workspace capture">
+              <button
+                type="button"
+                className="aie-icon-btn aie-capture-btn"
+                onClick={() => void captureInto("viewport")}
+                disabled={captureBusy || viewportSurfaces.length === 0}
+                title={captureTitle("viewport")}
+                aria-label="Capture the 3D viewport for the copilot"
+              >
+                View
+              </button>
+              <button
+                type="button"
+                className="aie-icon-btn aie-capture-btn"
+                onClick={() => void captureInto("section")}
+                disabled={captureBusy || sectionSurfaces.length === 0}
+                title={captureTitle("section")}
+                aria-label="Capture the section drawing for the copilot"
+              >
+                Section
+              </button>
+            </span>
             <textarea
               value={composer}
               onChange={(event) => setComposer(event.target.value)}

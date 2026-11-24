@@ -157,7 +157,14 @@ export function useThreeViewport(options: ThreeViewportOptions): ThreeViewportHa
     camera.up.set(0, 0, 1); // Z-up: CAD convention, matches kernel millimetre space.
     camera.position.set(200, 200, 200);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    // `preserveDrawingBuffer` keeps the last drawn frame readable after the
+    // browser has composited it, so the copilot's viewport capture gets real
+    // pixels instead of an empty buffer. The cost is one retained buffer.
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      preserveDrawingBuffer: true,
+    });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor(0x000000, 0); // Transparent — the CSS vignette shows through.
     const width = container.clientWidth || 1;

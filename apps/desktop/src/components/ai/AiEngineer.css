@@ -515,6 +515,20 @@
 }
 .aie-icon-btn:hover:not(:disabled) { border-color: var(--zf-accent); }
 .aie-icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+/* Copilot capture controls: compact labelled buttons beside the attach button. */
+.aie-capture-group { display: inline-flex; gap: 4px; }
+.aie-capture-btn { min-width: 56px; font-size: 11px; letter-spacing: 0.02em; }
+/* Cloud-presence policy rows: switch on the right, label on the left. */
+.aie-policy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  margin: 4px 0;
+}
+.aie-policy-row select { max-width: 120px; }
+.aie-policy-row input[type="checkbox"] { width: 16px; height: 16px; }
 .aie-recording {
   border-color: var(--zf-status-error);
   color: var(--zf-status-error);
