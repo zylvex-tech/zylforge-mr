@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use thiserror::Error;
 use uuid::Uuid;
+use crate::assembly::{self, ComponentId, FaceRef};
 
 pub mod authoring;
 pub mod canonical;
@@ -327,6 +328,18 @@ pub enum FeatureKind {
     SewBody,
     /// Clean degenerate topology from the active body.
     CleanBody,
+    /// Insert a component into an assembly.
+    InsertComponent { feature_id: String },
+    /// Mate coincident: two faces become coincident.
+    MateCoincident { face_a: crate::assembly::FaceRef, face_b: crate::assembly::FaceRef },
+    /// Mate parallel: two faces remain parallel.
+    MateParallel { face_a: crate::assembly::FaceRef, face_b: crate::assembly::FaceRef },
+    /// Mate perpendicular: two faces are perpendicular.
+    MatePerpendicular { face_a: crate::assembly::FaceRef, face_b: crate::assembly::FaceRef },
+    /// Mate distance: two faces at a fixed distance.
+    MateDistance { face_a: crate::assembly::FaceRef, face_b: crate::assembly::FaceRef, distance_mm: f64 },
+    /// Mate angle: two faces at a given angle.
+    MateAngle { face_a: crate::assembly::FaceRef, face_b: crate::assembly::FaceRef, angle_rad: f64 },
 }
 
 impl FeatureKind {
@@ -390,6 +403,12 @@ impl FeatureKind {
             FeatureKind::OffsetBody => Some("offset"),
             FeatureKind::SewBody => Some("sew"),
             FeatureKind::CleanBody => Some("clean"),
+            FeatureKind::InsertComponent { feature_id: _ } => Some("insert_component"),
+            FeatureKind::MateCoincident { face_a: _, face_b: _ } => Some("mate_coincident"),
+            FeatureKind::MateParallel { face_a: _, face_b: _ } => Some("mate_parallel"),
+            FeatureKind::MatePerpendicular { face_a: _, face_b: _ } => Some("mate_perpendicular"),
+            FeatureKind::MateDistance { face_a: _, face_b: _, distance_mm: _ } => Some("mate_distance"),
+            FeatureKind::MateAngle { face_a: _, face_b: _, angle_rad: _ } => Some("mate_angle"),
         }
     }
 
@@ -431,6 +450,12 @@ impl FeatureKind {
             FeatureKind::OffsetBody,
             FeatureKind::SewBody,
             FeatureKind::CleanBody,
+            FeatureKind::InsertComponent { feature_id: String::new() },
+            FeatureKind::MateCoincident { face_a: FaceRef::transient(ComponentId::new(String::new()), 1), face_b: FaceRef::transient(ComponentId::new(String::new()), 2) },
+            FeatureKind::MateParallel { face_a: FaceRef::transient(ComponentId::new(String::new()), 1), face_b: FaceRef::transient(ComponentId::new(String::new()), 2) },
+            FeatureKind::MatePerpendicular { face_a: FaceRef::transient(ComponentId::new(String::new()), 1), face_b: FaceRef::transient(ComponentId::new(String::new()), 2) },
+            FeatureKind::MateDistance { face_a: FaceRef::transient(ComponentId::new(String::new()), 1), face_b: FaceRef::transient(ComponentId::new(String::new()), 2), distance_mm: 0.0 },
+            FeatureKind::MateAngle { face_a: FaceRef::transient(ComponentId::new(String::new()), 1), face_b: FaceRef::transient(ComponentId::new(String::new()), 2), angle_rad: 0.0 },
         ]
     }
 }

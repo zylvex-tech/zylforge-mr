@@ -21,6 +21,7 @@
 use crate::model::geometry_value::{BooleanKind, EdgeSetValue, ProfileValue};
 use crate::model::provenance::FeatureOrigin;
 use crate::model::workplane::{ROLE_OFFSET_MM, ROLE_PLANE_FEATURE, ROLE_SUPPORT_PLANE};
+use crate::assembly::{self, FaceRef};
 use crate::model::{
     Feature, FeatureId, FeatureInput, FeatureKind, Model, ModelError, ModelResult, ParameterValue,
 };
@@ -318,6 +319,31 @@ pub enum AuthoredParameters {
         tolerance_mm: f64,
     },
     Clean,
+    InsertComponent {
+        feature_id: String,
+    },
+    MateCoincident {
+        face_a: FaceRef,
+        face_b: FaceRef,
+    },
+    MateParallel {
+        face_a: FaceRef,
+        face_b: FaceRef,
+    },
+    MatePerpendicular {
+        face_a: FaceRef,
+        face_b: FaceRef,
+    },
+    MateDistance {
+        face_a: FaceRef,
+        face_b: FaceRef,
+        distance_mm: f64,
+    },
+    MateAngle {
+        face_a: FaceRef,
+        face_b: FaceRef,
+        angle_rad: f64,
+    },
     DraftAngle {
         face_ids: Vec<u64>,
         angle_rad: f64,
@@ -368,6 +394,12 @@ impl AuthoredParameters {
             AuthoredParameters::Offset { .. } => FeatureKind::OffsetBody,
             AuthoredParameters::Sew { .. } => FeatureKind::SewBody,
             AuthoredParameters::Clean => FeatureKind::CleanBody,
+            AuthoredParameters::InsertComponent { feature_id } => FeatureKind::InsertComponent { feature_id: feature_id.clone() },
+            AuthoredParameters::MateCoincident { face_a, face_b } => FeatureKind::MateCoincident { face_a: face_a.clone(), face_b: face_b.clone() },
+            AuthoredParameters::MateParallel { face_a, face_b } => FeatureKind::MateParallel { face_a: face_a.clone(), face_b: face_b.clone() },
+            AuthoredParameters::MatePerpendicular { face_a, face_b } => FeatureKind::MatePerpendicular { face_a: face_a.clone(), face_b: face_b.clone() },
+            AuthoredParameters::MateDistance { face_a, face_b, distance_mm } => FeatureKind::MateDistance { face_a: face_a.clone(), face_b: face_b.clone(), distance_mm: *distance_mm },
+            AuthoredParameters::MateAngle { face_a, face_b, angle_rad } => FeatureKind::MateAngle { face_a: face_a.clone(), face_b: face_b.clone(), angle_rad: *angle_rad },
             AuthoredParameters::DraftAngle { .. } => FeatureKind::DraftAngle,
         }
     }
@@ -869,6 +901,32 @@ impl AuthoredParameters {
                 vec![("tolerance_mm".into(), lit(tolerance_mm))]
             }
             AuthoredParameters::Clean => vec![],
+            AuthoredParameters::InsertComponent { feature_id } => vec![(
+                "feature_id".into(),
+                ParameterValue::feature_ref(FeatureId::from_string(feature_id)),
+            )],
+            AuthoredParameters::MateCoincident { face_a, face_b } => vec![
+                ("face_a".into(), ParameterValue::literal(face_a.face_id as f64)),
+                ("face_b".into(), ParameterValue::literal(face_b.face_id as f64)),
+            ],
+            AuthoredParameters::MateParallel { face_a, face_b } => vec![
+                ("face_a".into(), ParameterValue::literal(face_a.face_id as f64)),
+                ("face_b".into(), ParameterValue::literal(face_b.face_id as f64)),
+            ],
+            AuthoredParameters::MatePerpendicular { face_a, face_b } => vec![
+                ("face_a".into(), ParameterValue::literal(face_a.face_id as f64)),
+                ("face_b".into(), ParameterValue::literal(face_b.face_id as f64)),
+            ],
+            AuthoredParameters::MateDistance { face_a, face_b, distance_mm } => vec![
+                ("face_a".into(), ParameterValue::literal(face_a.face_id as f64)),
+                ("face_b".into(), ParameterValue::literal(face_b.face_id as f64)),
+                ("distance_mm".into(), ParameterValue::literal(distance_mm)),
+            ],
+            AuthoredParameters::MateAngle { face_a, face_b, angle_rad } => vec![
+                ("face_a".into(), ParameterValue::literal(face_a.face_id as f64)),
+                ("face_b".into(), ParameterValue::literal(face_b.face_id as f64)),
+                ("angle_rad".into(), ParameterValue::literal(angle_rad)),
+            ],
             AuthoredParameters::DraftAngle {
                 face_ids,
                 angle_rad,
@@ -1196,6 +1254,12 @@ impl AuthoredParameters {
             AuthoredParameters::Offset { offset_mm } => format!("Offset {offset_mm} mm"),
             AuthoredParameters::Sew { tolerance_mm } => format!("Sew tol={tolerance_mm} mm"),
             AuthoredParameters::Clean => "Clean topology".to_string(),
+            AuthoredParameters::InsertComponent { .. } => "Insert Component".to_string(),
+            AuthoredParameters::MateCoincident { .. } => "Mate Coincident".to_string(),
+            AuthoredParameters::MateParallel { .. } => "Mate Parallel".to_string(),
+            AuthoredParameters::MatePerpendicular { .. } => "Mate Perpendicular".to_string(),
+            AuthoredParameters::MateDistance { .. } => "Mate Distance".to_string(),
+            AuthoredParameters::MateAngle { .. } => "Mate Angle".to_string(),
             AuthoredParameters::DraftAngle {
                 face_ids,
                 angle_rad,
@@ -1962,6 +2026,31 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
             face_ids: face_ids.clone(),
             angle_rad: *angle_rad,
             pull_direction: *pull_direction,
+        }),
+        PlannedOperation::InsertComponent { feature_id } => Some(AuthoredParameters::InsertComponent {
+            feature_id: feature_id.clone(),
+        }),
+        PlannedOperation::MateCoincident { face_a, face_b } => Some(AuthoredParameters::MateCoincident {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+        }),
+        PlannedOperation::MateParallel { face_a, face_b } => Some(AuthoredParameters::MateParallel {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+        }),
+        PlannedOperation::MatePerpendicular { face_a, face_b } => Some(AuthoredParameters::MatePerpendicular {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+        }),
+        PlannedOperation::MateDistance { face_a, face_b, distance_mm } => Some(AuthoredParameters::MateDistance {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+            distance_mm: *distance_mm,
+        }),
+        PlannedOperation::MateAngle { face_a, face_b, angle_rad } => Some(AuthoredParameters::MateAngle {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+            angle_rad: *angle_rad,
         }),
     }
 }

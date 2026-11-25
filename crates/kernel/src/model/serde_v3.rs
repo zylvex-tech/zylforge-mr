@@ -155,6 +155,12 @@ fn feature_kind_to_value(k: &FeatureKind) -> Value {
         FeatureKind::OffsetBody => json!({ "kind": "offset_body" }),
         FeatureKind::SewBody => json!({ "kind": "sew_body" }),
         FeatureKind::CleanBody => json!({ "kind": "clean_body" }),
+        FeatureKind::InsertComponent { feature_id } => json!({ "kind": "insert_component", "feature_id": feature_id }),
+        FeatureKind::MateCoincident { face_a, face_b } => json!({ "kind": "mate_coincident" }),
+        FeatureKind::MateParallel { face_a, face_b } => json!({ "kind": "mate_parallel" }),
+        FeatureKind::MatePerpendicular { face_a, face_b } => json!({ "kind": "mate_perpendicular" }),
+        FeatureKind::MateDistance { face_a, face_b, distance_mm } => json!({ "kind": "mate_distance" }),
+        FeatureKind::MateAngle { face_a, face_b, angle_rad } => json!({ "kind": "mate_angle" }),
     }
 }
 

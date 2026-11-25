@@ -130,6 +130,12 @@ pub fn operation_name(kind: &FeatureKind) -> &'static str {
         FeatureKind::OffsetBody => "Offset",
         FeatureKind::SewBody => "Sew",
         FeatureKind::CleanBody => "Clean",
+        FeatureKind::InsertComponent { feature_id: _ } => "Insert Component",
+        FeatureKind::MateCoincident { face_a: _, face_b: _ } => "Mate Coincident",
+        FeatureKind::MateParallel { face_a: _, face_b: _ } => "Mate Parallel",
+        FeatureKind::MatePerpendicular { face_a: _, face_b: _ } => "Mate Perpendicular",
+        FeatureKind::MateDistance { face_a: _, face_b: _, distance_mm: _ } => "Mate Distance",
+        FeatureKind::MateAngle { face_a: _, face_b: _, angle_rad: _ } => "Mate Angle",
     }
 }
 
