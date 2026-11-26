@@ -2583,18 +2583,11 @@ fn fea_run_modal(
 /// same STEP bytes the modelling pipeline persists, so the check reflects the
 /// actual solids, not their envelopes.
 #[tauri::command]
-fn assembly_detect_interference(
-    state: State<'_, AppState>,
-    components_json: String,
-    default_extent_mm: f64,
-) -> Result<String, String> {
-    let components: Vec<zylforge_kernel::assembly::ComponentInstance> =
-        serde_json::from_str(&components_json).map_err(|e| format!("Invalid components: {e}"))?;
-
-    let mut assembly = zylforge_kernel::assembly::AssemblyModel::new();
-    for comp in components {
-        assembly.add_component(comp);
-    }
+fn assembly_detect_interference(state: State<'_, AppState>) -> Result<String, String> {
+    // The session assembly is the source of truth. Taking a component list from
+    // the renderer would let this check describe parts the kernel does not hold
+    // — and the BRep result is only as trustworthy as the list it runs on.
+    let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
 
     // Wire the real BRep overlap check against the session document's bodies.
     let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
@@ -2612,18 +2605,10 @@ fn assembly_detect_interference(
 #[tauri::command]
 fn assembly_generate_exploded_view(
     state: State<'_, AppState>,
-    components_json: String,
     scale_factor: f64,
 ) -> Result<String, String> {
-    let components: Vec<zylforge_kernel::assembly::ComponentInstance> =
-        serde_json::from_str(&components_json).map_err(|e| format!("Invalid components: {e}"))?;
-
-    let mut assembly = zylforge_kernel::assembly::AssemblyModel::new();
-    for comp in components {
-        assembly.add_component(comp);
-    }
-
-        let positions = assembly.generate_exploded_view(scale_factor);
+    let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    let positions = assembly.generate_exploded_view(scale_factor);
     serde_json::to_string(&positions).map_err(|e| e.to_string())
 }
 
@@ -2647,16 +2632,14 @@ fn assembly_insert_component(
     zylforge_kernel::plan::verify_approved(&approved, &state.approval_authority)
         .map_err(|e| e.to_string())?;
 
-    let mut doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
-    let mut assembly =
-        zylforge_kernel::assembly::AssemblyModel::new(); // TODO: persist assembly in doc
+    let mut assembly = state.assembly.lock().map_err(|e| e.to_string())?;
     let plan = zylforge_kernel::plan::OperationPlan::for_operation(
         approved.operation.clone(),
         approved.request.clone(),
     );
     zylforge_kernel::plan::assembly::insert::insert_component(&plan, &mut assembly)
         .map_err(|e| e.to_string())?;
-    serde_json::to_string(&assembly).map_err(|e| e.to_string())
+    serde_json::to_string(&*assembly).map_err(|e| e.to_string())
 }
 
 /// Record a mate constraint between two components from an approved plan.
@@ -2675,15 +2658,40 @@ fn assembly_add_mate(
     zylforge_kernel::plan::verify_approved(&approved, &state.approval_authority)
         .map_err(|e| e.to_string())?;
 
-    let mut assembly =
-        zylforge_kernel::assembly::AssemblyModel::new(); // TODO: persist assembly in doc
+    let mut assembly = state.assembly.lock().map_err(|e| e.to_string())?;
     let plan = zylforge_kernel::plan::OperationPlan::for_operation(
         approved.operation.clone(),
         approved.request.clone(),
     );
     zylforge_kernel::plan::assembly::mate::add_mate(&plan, &mut assembly)
         .map_err(|e| e.to_string())?;
-    serde_json::to_string(&assembly).map_err(|e| e.to_string())
+    serde_json::to_string(&*assembly).map_err(|e| e.to_string())
+}
+
+/// Solve the session assembly's mate constraints and report what was enforced.
+///
+/// The result carries the residual, the remaining translational DOF, and the
+/// constraint kinds this solver does not enforce. "Converged" alone would let a
+/// caller believe orientation mates were satisfied when they were skipped.
+#[tauri::command]
+fn assembly_solve(
+    state: State<'_, AppState>,
+    max_iterations: Option<usize>,
+    tolerance_mm: Option<f64>,
+) -> Result<String, String> {
+    let mut assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    let result = assembly.solve(max_iterations.unwrap_or(200), tolerance_mm.unwrap_or(0.01));
+    serde_json::to_string(&result).map_err(|e| e.to_string())
+}
+
+/// Return the session assembly exactly as the kernel holds it.
+///
+/// The panel reads this instead of rendering a component list it assembled
+/// itself, so what the user sees is what interference and solving operate on.
+#[tauri::command]
+fn assembly_state(state: State<'_, AppState>) -> Result<String, String> {
+    let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    serde_json::to_string(&*assembly).map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -3310,10 +3318,12 @@ fn main() {
             materials_all,
             manufacturing_estimate_cost,
             manufacturing_fabrication_plan,
-                        assembly_detect_interference,
+            assembly_detect_interference,
             assembly_generate_exploded_view,
             assembly_insert_component,
             assembly_add_mate,
+            assembly_solve,
+            assembly_state,
             cam_feeds_speeds_lookup,
             cam_extract_face_boundary,
             cam_generate_toolpath,
@@ -3516,6 +3526,7 @@ mod tests {
             ai: Arc::new(Mutex::new(AiRuntime::new())),
             loaded_shape: Mutex::new(None),
             geometry_document: Mutex::new(zylforge_kernel::plan::GeometryDocument::default()),
+            assembly: Mutex::new(zylforge_kernel::assembly::AssemblyModel::new()),
             approval_authority: ApprovalAuthority::generate(),
             approval_ledger: Mutex::new(zylforge_kernel::plan::PlanApprovalLedger::new()),
             decision_authority: Mutex::new(DecisionAuthority::default()),

@@ -19,6 +19,7 @@
 //!   * No geometry is built and no state is mutated here. Planning is a pure,
 //!     side-effect-free proposal; execution happens only after approval.
 
+pub mod assembly;
 pub mod ledger;
 pub mod undo;
 
@@ -30,7 +31,6 @@ use uuid::Uuid;
 use crate::approval::{self, ApprovalAuthority, ApprovalToken};
 use crate::constraint::{ConstraintEvaluator, ConstraintQuantity, EngineeringFact, EvaluationSet};
 use crate::geometry::{self, isolated_parser, ShapeHandle};
-use crate::assembly::{self, ComponentId, FaceRef};
 use crate::{KernelError, KernelResult};
 
 /// A concrete, executable kernel operation with fully resolved parameters.
@@ -393,6 +393,26 @@ fn append_f64(bytes: &mut Vec<u8>, value: f64) {
     bytes.extend_from_slice(&value.to_bits().to_be_bytes());
 }
 
+/// Append a face reference for approval binding.
+///
+/// The component id and the stable geometric key are both part of a face's
+/// identity (`FaceRef` documents `face_key` as the authoritative persistent
+/// identity, with `face_id` a transient same-session alias). An encoding that
+/// carried only `face_id` would let two different operations — "face 1 on the
+/// base" and "face 1 on the slider" — produce the same approval digest, which
+/// is exactly what the approval ledger must forbid.
+fn append_face_ref(bytes: &mut Vec<u8>, face: &crate::assembly::FaceRef) {
+    append_len_prefixed(bytes, face.component.0.as_bytes());
+    bytes.extend_from_slice(&face.face_id.to_be_bytes());
+    match &face.face_key {
+        Some(key) => {
+            bytes.push(1);
+            append_len_prefixed(bytes, key.as_bytes());
+        }
+        None => bytes.push(0),
+    }
+}
+
 /// Append an optional f64 with an explicit presence tag. `None` and `Some(0.0)`
 /// must not encode the same way — an approval that cannot tell them apart is an
 /// approval for the wrong geometry.
@@ -593,29 +613,44 @@ impl PlannedOperation {
                 }
                 bytes.extend_from_slice(&points_per_surface.to_be_bytes());
             }
+            // Tags 51..=56 are deliberately above every tag issued before this
+            // group existed: `CreateWing` already owns 45, and an assembly
+            // operation sharing a tag with it would make the versioned encoding
+            // ambiguous. See `assembly_canonical_tags_are_unique`.
             PlannedOperation::InsertComponent { feature_id } => {
-                bytes.push(45);
+                bytes.push(51);
                 append_len_prefixed(&mut bytes, feature_id.as_bytes());
             },
             PlannedOperation::MateCoincident { face_a, face_b } => {
-                bytes.push(46);
-                append_len_prefixed(&mut bytes, format!("{}_{}", face_a.face_id, face_b.face_id).as_bytes());
+                bytes.push(52);
+                append_face_ref(&mut bytes, face_a);
+                append_face_ref(&mut bytes, face_b);
             },
             PlannedOperation::MateParallel { face_a, face_b } => {
-                bytes.push(47);
-                append_len_prefixed(&mut bytes, format!("{}_{}", face_a.face_id, face_b.face_id).as_bytes());
+                bytes.push(53);
+                append_face_ref(&mut bytes, face_a);
+                append_face_ref(&mut bytes, face_b);
             },
             PlannedOperation::MatePerpendicular { face_a, face_b } => {
-                bytes.push(48);
-                append_len_prefixed(&mut bytes, format!("{}_{}", face_a.face_id, face_b.face_id).as_bytes());
+                bytes.push(54);
+                append_face_ref(&mut bytes, face_a);
+                append_face_ref(&mut bytes, face_b);
             },
             PlannedOperation::MateDistance { face_a, face_b, distance_mm } => {
-                bytes.push(49);
-                append_len_prefixed(&mut bytes, format!("{}_{}_{}", face_a.face_id, face_b.face_id, distance_mm).as_bytes());
+                bytes.push(55);
+                append_face_ref(&mut bytes, face_a);
+                append_face_ref(&mut bytes, face_b);
+                // Full f64 bits, not a decimal rendering: an approval whose
+                // digest rounds the distance approves a range, not a value.
+                append_f64(&mut bytes, *distance_mm);
             },
             PlannedOperation::MateAngle { face_a, face_b, angle_rad } => {
-                bytes.push(50);
-                append_len_prefixed(&mut bytes, format!("{}_{:.1}", face_a.face_id, angle_rad).as_bytes());
+                bytes.push(56);
+                append_face_ref(&mut bytes, face_a);
+                append_face_ref(&mut bytes, face_b);
+                // Radians, full precision. `{:.1}` on radians discarded ~2.9°
+                // of authorising power on a value the user approved exactly.
+                append_f64(&mut bytes, *angle_rad);
             },
             PlannedOperation::CreateWing {
                 root_thickness_pct,
@@ -1667,20 +1702,35 @@ impl PlannedOperation {
                 feature_id
             ),
             PlannedOperation::MateCoincident { face_a, face_b } => format!(
-                "Mate coincident between two faces",
+                "Mate coincident: face {} on '{}' flush with face {} on '{}'",
+                face_a.face_id, face_a.component.0, face_b.face_id, face_b.component.0
             ),
             PlannedOperation::MateParallel { face_a, face_b } => format!(
-                "Mate parallel: two faces remain parallel",
+                "Mate parallel: face {} on '{}' parallel to face {} on '{}'",
+                face_a.face_id, face_a.component.0, face_b.face_id, face_b.component.0
             ),
             PlannedOperation::MatePerpendicular { face_a, face_b } => format!(
-                "Mate perpendicular: two faces are perpendicular",
+                "Mate perpendicular: face {} on '{}' perpendicular to face {} on '{}'",
+                face_a.face_id, face_a.component.0, face_b.face_id, face_b.component.0
             ),
             PlannedOperation::MateDistance { face_a, face_b, distance_mm } => format!(
-                "Mate distance: two faces at fixed distance of {} mm",
-                distance_mm
+                "Mate distance: face {} on '{}' at {} mm from face {} on '{}'",
+                face_a.face_id,
+                face_a.component.0,
+                distance_mm,
+                face_b.face_id,
+                face_b.component.0
             ),
             PlannedOperation::MateAngle { face_a, face_b, angle_rad } => format!(
-                "Mate angle: two faces at angle {:.1}°", angle_rad
+                // Stored in radians; rendered in degrees because that is the unit
+                // the user authored and signed. Labelling radians as degrees
+                // misreports 1.571 rad as "1.6°" instead of "90.0°".
+                "Mate angle: face {} on '{}' at {:.1}° to face {} on '{}'",
+                face_a.face_id,
+                face_a.component.0,
+                angle_rad.to_degrees(),
+                face_b.face_id,
+                face_b.component.0
             ),
         }
     }
@@ -3840,14 +3890,13 @@ pub fn execute_isolated(
         | PlannedOperation::CleanActive
         | PlannedOperation::DraftAngle { .. }
         | PlannedOperation::SplitBody { .. }
-        | PlannedOperation::PathPatternActive { .. }) => {        | PlannedOperation::PathPatternActive { .. })
+        | PlannedOperation::PathPatternActive { .. }
         | PlannedOperation::InsertComponent { .. }
         | PlannedOperation::MateCoincident { .. }
         | PlannedOperation::MateParallel { .. }
         | PlannedOperation::MatePerpendicular { .. }
         | PlannedOperation::MateDistance { .. }
-        | PlannedOperation::MateAngle { .. })
-            Err
+        | PlannedOperation::MateAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         // Work planes and axes are metadata — no geometry produced.
@@ -4109,6 +4158,17 @@ pub fn execute_with_document(
             });
             Ok(shape)
         }
+        // Assembly operations mutate the assembly document (components and mates),
+        // not the geometry document: they produce no body for the replay pipeline.
+        PlannedOperation::InsertComponent { .. }
+        | PlannedOperation::MateCoincident { .. }
+        | PlannedOperation::MateParallel { .. }
+        | PlannedOperation::MatePerpendicular { .. }
+        | PlannedOperation::MateDistance { .. }
+        | PlannedOperation::MateAngle { .. } => Err(KernelError::Planning(
+            "assembly operations are recorded on the assembly document and produce              no geometry body; use the assembly insert/mate commands rather than              the geometry replay pipeline"
+                .into(),
+        )),
         // Metadata-only: no geometry produced, but not an error.
         PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
             Err(KernelError::Planning(
@@ -4219,7 +4279,13 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         | PlannedOperation::CleanActive
         | PlannedOperation::DraftAngle { .. }
         | PlannedOperation::SplitBody { .. }
-        | PlannedOperation::PathPatternActive { .. }) => {
+        | PlannedOperation::PathPatternActive { .. }
+        | PlannedOperation::InsertComponent { .. }
+        | PlannedOperation::MateCoincident { .. }
+        | PlannedOperation::MateParallel { .. }
+        | PlannedOperation::MatePerpendicular { .. }
+        | PlannedOperation::MateDistance { .. }
+        | PlannedOperation::MateAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
@@ -4356,7 +4422,13 @@ pub fn export_step_bytes_to_path(
         | PlannedOperation::CleanActive
         | PlannedOperation::DraftAngle { .. }
         | PlannedOperation::SplitBody { .. }
-        | PlannedOperation::PathPatternActive { .. }) => {
+        | PlannedOperation::PathPatternActive { .. }
+        | PlannedOperation::InsertComponent { .. }
+        | PlannedOperation::MateCoincident { .. }
+        | PlannedOperation::MateParallel { .. }
+        | PlannedOperation::MatePerpendicular { .. }
+        | PlannedOperation::MateDistance { .. }
+        | PlannedOperation::MateAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
@@ -4442,7 +4514,13 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         | PlannedOperation::CleanActive
         | PlannedOperation::DraftAngle { .. }
         | PlannedOperation::SplitBody { .. }
-        | PlannedOperation::PathPatternActive { .. }) => {
+        | PlannedOperation::PathPatternActive { .. }
+        | PlannedOperation::InsertComponent { .. }
+        | PlannedOperation::MateCoincident { .. }
+        | PlannedOperation::MateParallel { .. }
+        | PlannedOperation::MatePerpendicular { .. }
+        | PlannedOperation::MateDistance { .. }
+        | PlannedOperation::MateAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         // Metadata-only: no geometry to export.
@@ -5789,6 +5867,129 @@ mod tests {
             result.is_err(),
             "sweep with one spine point must fail, not produce garbage"
         );
+    }
+
+    /// Approval binding for the assembly operations. Each assertion pins a
+    /// property the digest previously lacked: component identity, the stable
+    /// face key, full f64 precision, and binding of *both* faces.
+    #[test]
+    fn assembly_canonical_bytes_bind_identity_and_parameters() {
+        use crate::assembly::{ComponentId, FaceRef};
+        let face = |comp: &str, id: u64| FaceRef::transient(ComponentId::new(comp), id);
+        let coincident = |a: FaceRef, b: FaceRef| PlannedOperation::MateCoincident {
+            face_a: a,
+            face_b: b,
+        };
+
+        // Same face ids on a different component used to produce the same
+        // digest, so an approval for A.face1 authorised C.face1.
+        let on_a = coincident(face("a", 1), face("b", 2));
+        let on_c = coincident(face("c", 1), face("b", 2));
+        assert_ne!(
+            on_a.canonical_bytes(),
+            on_c.canonical_bytes(),
+            "the digest must bind which component owns the face"
+        );
+
+        // `face_key` is the persistent face identity documented on `FaceRef`.
+        let keyed = coincident(
+            FaceRef::new(ComponentId::new("a"), 1, Some("k1".into())),
+            face("b", 2),
+        );
+        assert_ne!(
+            on_a.canonical_bytes(),
+            keyed.canonical_bytes(),
+            "face_key is part of face identity"
+        );
+
+        // Distance keeps every f64 bit rather than a decimal rendering.
+        let distance = |d: f64| PlannedOperation::MateDistance {
+            face_a: face("a", 1),
+            face_b: face("b", 2),
+            distance_mm: d,
+        };
+        assert_ne!(
+            distance(12.5).canonical_bytes(),
+            distance(12.500_000_000_000_002).canonical_bytes()
+        );
+
+        // Angle is stored in radians; `{:.1}` truncated it to ~5.7° of slack,
+        // and the arm dropped `face_b` entirely.
+        let angle = |a: FaceRef, b: FaceRef, r: f64| PlannedOperation::MateAngle {
+            face_a: a,
+            face_b: b,
+            angle_rad: r,
+        };
+        assert_ne!(
+            angle(face("a", 1), face("b", 2), 1.54).canonical_bytes(),
+            angle(face("a", 1), face("b", 2), 1.55).canonical_bytes()
+        );
+        assert_ne!(
+            angle(face("a", 1), face("b", 2), 1.54).canonical_bytes(),
+            angle(face("a", 1), face("c", 2), 1.54).canonical_bytes(),
+            "MateAngle must bind face_b, not only face_a"
+        );
+    }
+
+    /// Every assembly operation must carry a tag distinct from its siblings and
+    /// from all tags issued before the group existed (1..=50). `InsertComponent`
+    /// and `CreateWing` both used 45, which made two different operations share
+    /// one versioned tag.
+    #[test]
+    fn assembly_canonical_tags_are_unique() {
+        use crate::assembly::{ComponentId, FaceRef};
+        const PREFIX_LEN: usize = 21; // b"zylforge.geometry.v1\0"
+        let a = FaceRef::transient(ComponentId::new("a"), 1);
+        let b = FaceRef::transient(ComponentId::new("b"), 2);
+        let ops = [
+            PlannedOperation::InsertComponent {
+                feature_id: "f".into(),
+            },
+            PlannedOperation::MateCoincident {
+                face_a: a.clone(),
+                face_b: b.clone(),
+            },
+            PlannedOperation::MateParallel {
+                face_a: a.clone(),
+                face_b: b.clone(),
+            },
+            PlannedOperation::MatePerpendicular {
+                face_a: a.clone(),
+                face_b: b.clone(),
+            },
+            PlannedOperation::MateDistance {
+                face_a: a.clone(),
+                face_b: b.clone(),
+                distance_mm: 1.0,
+            },
+            PlannedOperation::MateAngle {
+                face_a: a.clone(),
+                face_b: b.clone(),
+                angle_rad: 0.5,
+            },
+        ];
+        let mut tags: Vec<u8> = ops
+            .iter()
+            .map(|op| {
+                let bytes = op.canonical_bytes();
+                assert_eq!(&bytes[..20], b"zylforge.geometry.v1", "prefix drifted");
+                bytes[PREFIX_LEN]
+            })
+            .collect();
+        let original = tags.clone();
+        tags.sort_unstable();
+        tags.dedup();
+        assert_eq!(
+            tags.len(),
+            original.len(),
+            "assembly tags must be pairwise distinct: {original:?}"
+        );
+        for tag in original {
+            assert!(
+                tag > 50,
+                "assembly tag {tag} collides with a pre-existing operation tag (1..=50)"
+            );
+        }
     }
 
     #[test]

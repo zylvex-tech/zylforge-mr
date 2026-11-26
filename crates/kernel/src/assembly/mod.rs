@@ -1,9 +1,8 @@
 //! Assembly model — multi-body placement with mate constraints.
-//!
-//! An assembly is a collection of rigid body instances (each referencing a
-//! feature from the model tree) positioned in 3D space and constrained by
-//! mate relationships. The solver iterates to satisfy all constraints,
-//! producing a solved placement for each component.
+
+pub mod brep_overlap;
+
+pub use brep_overlap::{detect_interference, detect_interference_brep};
 
 use cadrum::glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -369,47 +368,84 @@ impl AssemblyModel {
             }
         }
 
+        // Constraints this positional solver cannot enforce are reported, never
+        // silently counted as satisfied: orientation mates need rotation, which
+        // the solver does not model. The acceptance criterion for ASM-004 ("DOF
+        // reported") is only meaningful if both are stated.
+        let mut unsupported: Vec<String> = Vec::new();
+        for constraint in &self.constraints {
+            let kind = match constraint {
+                MateConstraint::Parallel { .. } => "parallel",
+                MateConstraint::Perpendicular { .. } => "perpendicular",
+                MateConstraint::Angle { .. } => "angle",
+                MateConstraint::Coincident { .. } | MateConstraint::Distance { .. } => continue,
+            };
+            if !unsupported.iter().any(|u| u == kind) {
+                unsupported.push(kind.to_string());
+            }
+        }
+
         SolveResult {
             converged: max_residual < tolerance_mm,
             iterations,
             max_residual_mm: max_residual,
+            dof: self.positional_dof(),
+            unsupported,
         }
     }
 
-    /// Detect interference between components using bounding-box overlap.
+    /// Translational degrees of freedom the positional solver can still move.
     ///
-    /// Each component's bounding box is centered on its position with the given
-    /// default extent. Two components interfere if their bounding boxes overlap.
-    /// This is a conservative check — it reports false positives for non-overlapping
-    /// geometry within the bounding box, but never misses a real overlap.
-    pub fn detect_interference(&self, default_extent_mm: f64) -> InterferenceReport {
-        let mut pairs = Vec::new();
-        let half = default_extent_mm / 2.0;
-        for i in 0..self.components.len() {
-            for j in (i + 1)..self.components.len() {
-                let a = &self.components[i];
-                let b = &self.components[j];
-                let pa = a.position();
-                let pb = b.position();
-                let dx = (pa.x - pb.x).abs();
-                let dy = (pa.y - pb.y).abs();
-                let dz = (pa.z - pb.z).abs();
-                if dx < default_extent_mm && dy < default_extent_mm && dz < default_extent_mm {
-                    pairs.push(InterferencePair {
-                        component_a: a.id.clone(),
-                        component_b: b.id.clone(),
-                        overlap_volume_hint_mm3: (half - dx / 2.0).max(0.0)
-                            * (half - dy / 2.0).max(0.0)
-                            * (half - dz / 2.0).max(0.0),
-                    });
+    /// Three per free (non-`fixed`) component, minus the rank of the scalar
+    /// constraint rows the solver actually enforces. Only `Coincident` and
+    /// `Distance` contribute rows here; orientation mates appear in
+    /// [`SolveResult::unsupported`] instead of being counted as pinned.
+    pub fn positional_dof(&self) -> usize {
+        let free: Vec<usize> = self
+            .components
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| !c.fixed)
+            .map(|(i, _)| i)
+            .collect();
+        if free.is_empty() {
+            return 0;
+        }
+        let dim = free.len() * 3;
+        let column = |idx: usize| free.iter().position(|&f| f == idx);
+
+        let mut rows: Vec<Vec<f64>> = Vec::new();
+        for constraint in &self.constraints {
+            let (face_a, face_b) = match constraint {
+                MateConstraint::Coincident { face_a, face_b }
+                | MateConstraint::Distance { face_a, face_b, .. } => (face_a, face_b),
+                _ => continue,
+            };
+            let idx_a = self.components.iter().position(|c| c.id == face_a.component);
+            let idx_b = self.components.iter().position(|c| c.id == face_b.component);
+            let (Some(idx_a), Some(idx_b)) = (idx_a, idx_b) else {
+                continue;
+            };
+            let mut row = vec![0.0_f64; dim];
+            let mut touched = false;
+            if let Some(col) = column(idx_a) {
+                for k in 0..3 {
+                    row[col * 3 + k] += 1.0;
                 }
+                touched = true;
+            }
+            if let Some(col) = column(idx_b) {
+                for k in 0..3 {
+                    row[col * 3 + k] -= 1.0;
+                }
+                touched = true;
+            }
+            if touched {
+                rows.push(row);
             }
         }
-        let has = !pairs.is_empty();
-        InterferenceReport {
-            has_interference: has,
-            pairs,
-        }
+
+        dim.saturating_sub(matrix_rank(rows, dim))
     }
 
     /// Generate an exploded view by moving each non-fixed component away from
@@ -445,11 +481,53 @@ impl AssemblyModel {
 }
 
 /// Result of solving an assembly.
-#[derive(Debug, Clone)]
+///
+/// `dof` and `unsupported` exist so a caller can distinguish "the mates are
+/// satisfied" from "the mates this solver cannot enforce were skipped".
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SolveResult {
     pub converged: bool,
     pub iterations: usize,
     pub max_residual_mm: f64,
+    /// Remaining translational degrees of freedom (3 per free component minus
+    /// the rank of the enforced positional rows).
+    pub dof: usize,
+    /// Constraint kinds present on the assembly that this solver does not
+    /// enforce — e.g. `"angle"`. Empty means every constraint was applied.
+    pub unsupported: Vec<String>,
+}
+
+/// Rank of a stack of constraint rows, by Gaussian elimination with partial
+/// pivoting. Used only by [`AssemblyModel::positional_dof`].
+fn matrix_rank(mut rows: Vec<Vec<f64>>, cols: usize) -> usize {
+    const EPS: f64 = 1e-9;
+    let mut rank = 0;
+    for col in 0..cols {
+        let Some(offset) = rows[rank..]
+            .iter()
+            .position(|row| row[col].abs() > EPS)
+        else {
+            continue;
+        };
+        rows.swap(rank, rank + offset);
+        let pivot = rows[rank][col];
+        for row in 0..rows.len() {
+            if row == rank {
+                continue;
+            }
+            let factor = rows[row][col] / pivot;
+            if factor.abs() > EPS {
+                for k in col..cols {
+                    rows[row][k] -= factor * rows[rank][k];
+                }
+            }
+        }
+        rank += 1;
+        if rank == rows.len() {
+            break;
+        }
+    }
+    rank
 }
 
 /// A pair of interfering components.
@@ -497,6 +575,76 @@ mod tests {
         asm.add_component(comp_a);
         asm.add_component(comp_b);
         assert_eq!(asm.components.len(), 2);
+    }
+
+    /// ASM-004's acceptance criterion is "assembly solves; DOF reported". This
+    /// pins both halves: the positional mate is enforced, the orientation mate
+    /// is named as unsupported rather than silently treated as satisfied, and
+    /// the DOF reflects the rows the solver actually applied.
+    #[test]
+    fn solve_reports_dof_and_names_unsupported_mates() {
+        let mut asm = AssemblyModel::new();
+
+        let mut base = ComponentInstance::new("base", "Base", "f0");
+        base.fixed = true;
+        asm.add_component(base);
+
+        let mut slider = ComponentInstance::new("slider", "Slider", "f1");
+        slider.set_position(DVec3::new(50.0, 0.0, 0.0));
+        asm.add_component(slider);
+
+        asm.add_constraint(MateConstraint::Distance {
+            face_a: FaceRef::transient(ComponentId::new("base"), 1),
+            face_b: FaceRef::transient(ComponentId::new("slider"), 2),
+            distance_mm: 10.0,
+        });
+        asm.add_constraint(MateConstraint::Angle {
+            face_a: FaceRef::transient(ComponentId::new("base"), 1),
+            face_b: FaceRef::transient(ComponentId::new("slider"), 2),
+            angle_rad: std::f64::consts::FRAC_PI_2,
+        });
+
+        let result = asm.solve(200, 0.01);
+        assert!(
+            result.converged,
+            "the positional mate must converge: {result:?}"
+        );
+        assert_eq!(
+            result.unsupported,
+            vec!["angle".to_string()],
+            "orientation mates must be reported, not silently satisfied"
+        );
+        // One free component = 3 translational DOF, minus the single scalar
+        // separation row the distance mate pins.
+        assert_eq!(
+            result.dof, 2,
+            "dof must reflect the enforced positional rows, got {result:?}"
+        );
+
+        let slider = asm
+            .get_component(&ComponentId::new("slider"))
+            .expect("slider survives the solve");
+        let separation = slider.position().length();
+        assert!(
+            (separation - 10.0).abs() < 0.5,
+            "distance mate must separate the components to 10 mm, got {separation}"
+        );
+    }
+
+    /// A fully pinned assembly has nothing left to move, and a fixed-only
+    /// assembly must not report negative freedom.
+    #[test]
+    fn fully_fixed_assembly_reports_zero_dof() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        let mut b = ComponentInstance::new("b", "B", "fb");
+        b.fixed = true;
+        asm.add_component(a);
+        asm.add_component(b);
+        let result = asm.solve(10, 0.01);
+        assert_eq!(result.dof, 0);
+        assert!(result.unsupported.is_empty());
     }
 
     #[test]
@@ -607,29 +755,7 @@ mod tests {
     }
 
     #[test]
-    fn test_assembly_detects_interference() {
-        use super::*;
-        let mut asm = AssemblyModel::new();
-        let mut comp_a = ComponentInstance::new("a", "Part A", "fa");
-        comp_a.fixed = true;
-        comp_a.set_position(DVec3::new(0.0, 0.0, 0.0));
-        let mut comp_b = ComponentInstance::new("b", "Part B", "fb");
-        comp_b.set_position(DVec3::new(5.0, 0.0, 0.0)); // Close overlap
-        asm.add_component(comp_a);
-        asm.add_component(comp_b);
-        // With bounding-box overlap at distance 5, interference should be detected
-        // when bounding boxes are larger than 5mm (default 100mm).
-        // This tests the interference detection infrastructure exists.
-        let report = asm.detect_interference(100.0);
-        assert!(
-            report.has_interference,
-            "Overlapping boxes should be detected"
-        );
-    }
-
-    #[test]
     fn test_assembly_exploded_view() {
-        use super::*;
         let mut asm = AssemblyModel::new();
         let mut comp_a = ComponentInstance::new("a", "Part A", "fa");
         comp_a.fixed = true;
@@ -648,8 +774,6 @@ mod tests {
 
     #[test]
     fn p1a_faceref_serialization_roundtrip_preserves_face_key() {
-        // Verify that serializing and deserializing a FaceRef with a face_key
-        // preserves the stable geometric key.
         let face = FaceRef::new(
             ComponentId::new("part-1"),
             0xDEAD_BEEF, // transient TShape pointer — will change across processes

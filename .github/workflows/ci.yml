@@ -33,6 +33,22 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: python3 scripts/capability_drift_check.py
 
+      # Statuses are facts, not wishes: a NOT_IMPLEMENTED row may not carry
+      # capability evidence, cited tests must exist, cited paths must resolve.
+      - name: Capability status consistency
+        working-directory: ${{ github.workspace }}
+        run: python3 scripts/capability_status_check.py
+
+      # A .rs file no `mod` declaration reaches is never compiled; plan/assembly
+      # sat dead this way while `cargo check` reported success.
+      - name: Module reachability
+        working-directory: ${{ github.workspace }}
+        run: python3 scripts/module_coverage_check.py
+
+      - name: Line-ending guard (CRCRLF)
+        working-directory: ${{ github.workspace }}
+        run: python3 scripts/crlf_check.py
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22

@@ -56,6 +56,10 @@ pub struct AppState {
     /// chat turns so "translate the active body" operates on what was built
     /// earlier, not a fresh empty scene.
     pub geometry_document: Mutex<zylforge_kernel::plan::GeometryDocument>,
+    /// The session assembly. Owned natively, like `geometry_document`: the
+    /// renderer may request an approved insert or mate, but it neither holds nor
+    /// supplies the component list that interference and solving run against.
+    pub assembly: Mutex<zylforge_kernel::assembly::AssemblyModel>,
     pub approval_authority: ApprovalAuthority,
     /// Native human-approval ledger (security boundary). Planning registers a
     /// Pending proposal here; only an explicit native approval command can
@@ -113,6 +117,7 @@ pub fn build_app_state() -> Result<AppState, String> {
         ai: Arc::new(Mutex::new(ai)),
         loaded_shape: Mutex::new(None),
         geometry_document: Mutex::new(zylforge_kernel::plan::GeometryDocument::default()),
+        assembly: Mutex::new(zylforge_kernel::assembly::AssemblyModel::new()),
         approval_authority: ApprovalAuthority::generate(),
         approval_ledger: Mutex::new(zylforge_kernel::plan::PlanApprovalLedger::new()),
         decision_authority: Mutex::new(DecisionAuthority::default()),

@@ -36,6 +36,23 @@ export type InterferenceReport = {
   pairs: InterferencePair[];
 };
 
+/** The kernel's assembly document. `constraints` is the Rust `MateConstraint`
+ * enum; the panel does not interpret it, so it stays opaque here. */
+export type AssemblyModel = {
+  components: ComponentInstance[];
+  constraints: unknown[];
+};
+
+/** Mirrors `zylforge_kernel::assembly::SolveResult`. */
+export type SolveResult = {
+  converged: boolean;
+  iterations: number;
+  max_residual_mm: number;
+  dof: number;
+  /** Constraint kinds the positional solver does **not** enforce — e.g. "angle". */
+  unsupported: string[];
+};
+
 export type ExplodedPosition = {
   component_id: ComponentId;
   original_position: [number, number, number];
@@ -46,25 +63,46 @@ export type ExplodedPosition = {
 // IPC wrappers
 // ---------------------------------------------------------------------------
 
-/** Detect interference between assembly components via bounding-box overlap. */
-export async function detectInterference(
-  components: ComponentInstance[],
-  defaultExtentMm: number,
-): Promise<InterferenceReport> {
-  const json = await invoke<string>("assembly_detect_interference", {
-    componentsJson: JSON.stringify(components),
-    defaultExtentMm,
+/**
+ * Detect interference on the **session** assembly.
+ *
+ * No component list is sent: the kernel runs the OCCT boolean against the
+ * components it holds, so the result cannot describe parts that exist only in
+ * renderer state.
+ */
+export async function detectInterference(): Promise<InterferenceReport> {
+  const json = await invoke<string>("assembly_detect_interference");
+  return JSON.parse(json);
+}
+
+/** The session assembly exactly as the kernel holds it. */
+export async function assemblyState(): Promise<AssemblyModel> {
+  const json = await invoke<string>("assembly_state");
+  return JSON.parse(json);
+}
+
+/**
+ * Solve the session assembly's mates.
+ *
+ * `unsupported` is the important field: an empty array means every constraint
+ * was applied, while `["angle"]` means the solve converged on position only.
+ */
+export async function solveAssembly(
+  maxIterations?: number,
+  toleranceMm?: number,
+): Promise<SolveResult> {
+  const json = await invoke<string>("assembly_solve", {
+    maxIterations: maxIterations ?? null,
+    toleranceMm: toleranceMm ?? null,
   });
   return JSON.parse(json);
 }
 
 /** Generate an exploded view by scaling component offsets from centroid. */
 export async function generateExplodedView(
-  components: ComponentInstance[],
   scaleFactor: number,
 ): Promise<ExplodedPosition[]> {
   const json = await invoke<string>("assembly_generate_exploded_view", {
-    componentsJson: JSON.stringify(components),
     scaleFactor,
   });
   return JSON.parse(json);

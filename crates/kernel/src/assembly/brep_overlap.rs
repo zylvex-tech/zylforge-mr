@@ -1,6 +1,6 @@
 //! Real BRep boolean overlap detection for assembly interference.
 
-use crate::assembly::{self, AssemblyModel, ComponentId, ComponentInstance, InterferencePair, InterferenceReport};
+use crate::assembly::{AssemblyModel, InterferencePair, InterferenceReport};
 use crate::geometry;
 use crate::{KernelError, KernelResult};
 
@@ -48,7 +48,7 @@ pub fn detect_interference_brep(
                     ))
                 })?;
 
-            match try_brep_overlap(a_bytes, b_bytes) {
+            match try_brep_overlap(a_bytes, b_bytes, a.position(), b.position()) {
                 Ok(Some(overlap_volume_mm3)) => {
                     pairs.push(InterferencePair {
                         component_a: a.id.clone(),
@@ -75,13 +75,36 @@ pub fn detect_interference_brep(
 /// Attempt a real boolean intersection between two step blobs. Returns
 /// `Some(volume_mm3)` when the intersection is a real solid with positive
 /// volume; `None` when the bodies are disjoint / intersection is empty.
-fn try_brep_overlap(a_bytes: &[u8], b_bytes: &[u8]) -> KernelResult<Option<f64>> {
+fn try_brep_overlap(
+    a_bytes: &[u8],
+    b_bytes: &[u8],
+    a_pos: cadrum::glam::DVec3,
+    b_pos: cadrum::glam::DVec3,
+) -> KernelResult<Option<f64>> {
+    // Bodies are authored in their own local frames; intersect them in assembly
+    // space by applying each component's placement translation first. Without
+    // this, two identical parts at different positions would report as
+    // interfering and the check would be blind to assembly placement.
     let a = geometry::occt_ffi::load_step_bytes(a_bytes)
-        .map_err(|e| KernelError::Geometry(format!("interference: could not load component A: {e}")))?;
+        .map_err(|e| KernelError::Geometry(format!("interference: could not load component A: {e}")))?
+        .translate_by(a_pos.x, a_pos.y, a_pos.z);
     let b = geometry::occt_ffi::load_step_bytes(b_bytes)
-        .map_err(|e| KernelError::Geometry(format!("interference: could not load component B: {e}")))?;
+        .map_err(|e| KernelError::Geometry(format!("interference: could not load component B: {e}")))?
+        .translate_by(b_pos.x, b_pos.y, b_pos.z);
 
-    let common = a.boolean_with(crate::geometry::occt_ffi::BooleanOp::Intersect, &b)?;
+    let common = match a.boolean_with(crate::geometry::occt_ffi::BooleanOp::Intersect, &b) {
+        Ok(common) => common,
+        Err(err) => {
+            // OCCT has no "empty solid": an intersection with no common volume
+            // comes back as BOOLEAN_FAILED / a degenerate result. For Intersect
+            // that is the honest "disjoint" answer, not an engine failure.
+            let text = err.to_string();
+            if text.contains("BOOLEAN_FAILED") || text.contains("OPERATION_DEGENERATE_RESULT") {
+                return Ok(None);
+            }
+            return Err(err);
+        }
+    };
     let vol = common.volume_mm3();
     if vol > 1e-9 {
         Ok(Some(vol))
@@ -119,8 +142,8 @@ mod tests {
     #[test]
     fn overlapping_boxes_are_detected_by_boolean() {
         let mut asm = AssemblyModel::new();
-        let a = ComponentInstance::new("a", "box-a", "box-a".into());
-        let b = ComponentInstance::new("b", "box-b", "box-b".into());
+        let a = ComponentInstance::new("a", "box-a", "box-a");
+        let b = ComponentInstance::new("b", "box-b", "box-b");
         asm.add_component(a);
         asm.add_component(b);
 
@@ -137,8 +160,11 @@ mod tests {
     #[test]
     fn disjoint_boxes_are_not_detected() {
         let mut asm = AssemblyModel::new();
-        let a = ComponentInstance::new("a", "box-a", "box-a".into());
-        let b = ComponentInstance::new("b", "box-b", "box-b".into());
+        let a = ComponentInstance::new("a", "box-a", "box-a");
+        let mut b = ComponentInstance::new("b", "box-b", "box-b");
+        // Place b two box-widths clear of a: identical local bodies must not be
+        // intersected until each component's placement is applied.
+        b.set_position(cadrum::glam::DVec3::new(20.0, 0.0, 0.0));
         asm.add_component(a);
         asm.add_component(b);
 
@@ -157,8 +183,8 @@ mod tests {
     #[test]
     fn box_inside_sphere_intersects() {
         let mut asm = AssemblyModel::new();
-        let a = ComponentInstance::new("a", "small-box", "box-inside".into());
-        let b = ComponentInstance::new("b", "big-sphere", "sphere-outside".into());
+        let a = ComponentInstance::new("a", "small-box", "box-inside");
+        let b = ComponentInstance::new("b", "big-sphere", "sphere-outside");
         asm.add_component(a);
         asm.add_component(b);
 

@@ -929,6 +929,34 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
+        // Assembly operations (ASM-001/ASM-004). The only renderer-supplied
+        // values are a feature reference and the mate parameters. An insert that
+        // names no feature, or a mate carrying a non-finite distance/angle, can
+        // never be satisfied — refuse it here rather than binding it into an
+        // approval digest.
+        Op::InsertComponent { feature_id } => {
+            if feature_id.trim().is_empty() {
+                return Err(
+                    "INSERT_COMPONENT_FEATURE_MISSING: insert must name the feature that supplies the geometry".into(),
+                );
+            }
+            Ok(())
+        }
+        Op::MateCoincident { .. }
+        | Op::MateParallel { .. }
+        | Op::MatePerpendicular { .. } => Ok(()),
+        Op::MateDistance { distance_mm, .. } => {
+            if !distance_mm.is_finite() {
+                return Err("MATE_DISTANCE_NOT_FINITE: mate distance must be a finite number".into());
+            }
+            Ok(())
+        }
+        Op::MateAngle { angle_rad, .. } => {
+            if !angle_rad.is_finite() {
+                return Err("MATE_ANGLE_NOT_FINITE: mate angle must be a finite number".into());
+            }
+            Ok(())
+        }
         // No catch-all: every planned operation is validated above, so a new
         // variant must add its own arm here. The compiler enforces that, which
         // is stronger than a runtime "not yet validated" refusal.

@@ -1,8 +1,6 @@
 //! Planned mate operations — constrain two placed components.
 
-use crate::assembly::{
-    self, AssemblyModel, ComponentId, FaceRef, MateConstraint,
-};
+use crate::assembly::{AssemblyModel, ComponentId, FaceRef, MateConstraint};
 use crate::plan::{OperationPlan, PlannedOperation};
 use crate::{KernelError, KernelResult};
 
@@ -17,22 +15,29 @@ pub fn add_mate(
     doc: &mut AssemblyModel,
 ) -> KernelResult<()> {
     let operation = &plan.operation;
-    let (face_a, face_b, constraint) = match operation {
-        PlannedOperation::MateCoincident { face_a, face_b } => {
-            (face_a.clone(), face_b.clone(), MateConstraint::Coincident { face_a, face_b })
-        }
-        PlannedOperation::MateParallel { face_a, face_b } => {
-            (face_a.clone(), face_b.clone(), MateConstraint::Parallel { face_a, face_b })
-        }
-        PlannedOperation::MatePerpendicular { face_a, face_b } => {
-            (face_a.clone(), face_b.clone(), MateConstraint::Perpendicular { face_a, face_b })
-        }
-        PlannedOperation::MateDistance { face_a, face_b, distance_mm } => {
-            (face_a.clone(), face_b.clone(), MateConstraint::Distance { face_a, face_b, distance_mm: *distance_mm })
-        }
-        PlannedOperation::MateAngle { face_a, face_b, angle_rad } => {
-            (face_a.clone(), face_b.clone(), MateConstraint::Angle { face_a, face_b, angle_rad: *angle_rad })
-        }
+    let constraint = match operation {
+        PlannedOperation::MateCoincident { face_a, face_b } => MateConstraint::Coincident {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+        },
+        PlannedOperation::MateParallel { face_a, face_b } => MateConstraint::Parallel {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+        },
+        PlannedOperation::MatePerpendicular { face_a, face_b } => MateConstraint::Perpendicular {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+        },
+        PlannedOperation::MateDistance { face_a, face_b, distance_mm } => MateConstraint::Distance {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+            distance_mm: *distance_mm,
+        },
+        PlannedOperation::MateAngle { face_a, face_b, angle_rad } => MateConstraint::Angle {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+            angle_rad: *angle_rad,
+        },
         other => {
             return Err(KernelError::Planning(format!(
                 "add_mate requires a mate plan, got {other:?}"
@@ -131,9 +136,9 @@ mod tests {
             "slider".into(),
             20,
             None,
+            50.0,
             "place slider 50 mm from base".into(),
-        )
-        .replace_distance(50.0);
+        );
         add_mate(&plan, &mut doc).expect("mate must succeed");
         assert_eq!(doc.constraints.len(), 1);
         match &doc.constraints[0] {
@@ -148,7 +153,7 @@ mod tests {
     fn mate_rejects_a_non_mate_plan() {
         let plan = OperationPlan::for_operation(
             PlannedOperation::CreateBox { dx_mm: 1.0, dy_mm: 1.0, dz_mm: 1.0 },
-            "not a mate".into(),
+            "not a mate",
         );
         let mut doc = AssemblyModel::new();
         let err = add_mate(&plan, &mut doc).unwrap_err();
@@ -156,18 +161,5 @@ mod tests {
             err.to_string().contains("add_mate requires a mate plan"),
             "expected a typed planning error, got {err}"
         );
-    }
-}
-
-trait PlanExt {
-    fn replace_distance(self, distance_mm: f64) -> Self;
-}
-
-impl PlanExt for OperationPlan {
-    fn replace_distance(mut self, distance_mm: f64) -> Self {
-        if let PlannedOperation::MateDistance { ref mut distance_mm: d, .. } = self.operation {
-            *d = distance_mm;
-        }
-        self
     }
 }

@@ -1,7 +1,7 @@
 //! Planned insert operations — place a component body into the assembly.
 
-use crate::assembly::{self, AssemblyModel, ComponentId, ComponentInstance, MateConstraint};
-use crate::plan::{ApprovedOperation, OperationPlan, PlannedOperation};
+use crate::assembly::ComponentInstance;
+use crate::plan::{OperationPlan, PlannedOperation};
 use crate::{KernelError, KernelResult};
 
 /// Insert a component into an assembly from an already-approved plan.
@@ -65,7 +65,7 @@ mod tests {
                 dy_mm: 10.0,
                 dz_mm: 10.0,
             },
-            "this is not an insert plan".into(),
+            "this is not an insert plan",
         );
         let mut doc = AssemblyModel::new();
         let err = insert_component(&plan, &mut doc).unwrap_err();

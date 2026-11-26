@@ -55,6 +55,16 @@ jobs:
           if (-not (Test-Path "vendor/occt-8.0.0/win64/vc14/lib")) { throw "OCCT restore failed - lib dir missing" }
           Write-Host "OCCT 8.0.0 restored"
 
+      # The kernel gate. Before this step existed, a broken kernel tip could
+      # merge and stay broken while CI was green: the only Rust verification
+      # lived in this job, after OCCT restore, and nothing ran the assembly
+      # tests specifically. Both are now explicit.
+      - name: Kernel gate (check + assembly tests)
+        run: |
+          cargo check -p zylforge-kernel --message-format=short
+          cargo test -p zylforge-kernel --lib assembly
+          cargo test -p zylforge-kernel --test assembly_fixture
+
       - name: Build step-parser sidecar
         run: |
           cargo build --release -p zylforge-step-parser

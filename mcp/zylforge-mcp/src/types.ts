@@ -57,6 +57,19 @@ export type BooleanKind = "union" | "subtract" | "intersect";
  * to approve in-app; the kernel re-validates and re-hashes it at the trust
  * boundary. The MCP never executes it.
  */
+/**
+ * A face reference for an assembly mate.
+ *
+ * Mirrors the kernel's `FaceRef`: `component` is a `ComponentId` newtype, which
+ * serde serializes as its inner string; `face_key` is the stable geometric
+ * identity and may be absent on same-session references.
+ */
+export interface AssemblyFaceRef {
+  component: string;
+  face_id: number;
+  face_key?: string | null;
+}
+
 export type PlannedOperation =
   | { op: "create_box"; dx_mm: number; dy_mm: number; dz_mm: number }
   | { op: "create_cylinder"; r_mm: number; h_mm: number }
@@ -202,6 +215,22 @@ export type PlannedOperation =
       v: number;
       u_periodic: boolean;
       points_mm: Vec3[];
+    }
+  | { op: "insert_component"; feature_id: string }
+  | { op: "mate_coincident"; face_a: AssemblyFaceRef; face_b: AssemblyFaceRef }
+  | { op: "mate_parallel"; face_a: AssemblyFaceRef; face_b: AssemblyFaceRef }
+  | { op: "mate_perpendicular"; face_a: AssemblyFaceRef; face_b: AssemblyFaceRef }
+  | {
+      op: "mate_distance";
+      face_a: AssemblyFaceRef;
+      face_b: AssemblyFaceRef;
+      distance_mm: number;
+    }
+  | {
+      op: "mate_angle";
+      face_a: AssemblyFaceRef;
+      face_b: AssemblyFaceRef;
+      angle_rad: number;
     };
 
 /** Every kernel-executable `op` tag, in kernel order. */
@@ -248,6 +277,14 @@ export const PLANNED_OPERATION_TAGS: readonly PlannedOperation["op"][] = [
   "create_naca_airfoil",
   "create_naca5_digit_airfoil",
   "create_wing",
+  // Assembly operations (ASM-001/ASM-004) — kept in step with the daemon and
+  // kernel by scripts/capability_drift_check.py.
+  "insert_component",
+  "mate_coincident",
+  "mate_parallel",
+  "mate_perpendicular",
+  "mate_distance",
+  "mate_angle",
 ] as const;
 
 /** A summary of one persisted body in the stateful geometry document. */
@@ -621,6 +658,18 @@ export function summarizeOperation(op: PlannedOperation): string {
       return `Create a NACA five-digit section: design Cl ${n(op.design_lift_coefficient)}, camber at ${n(op.camber_position_pct)}% chord, ${n(op.thickness_pct)}% thickness, ${n(op.chord_mm)} mm chord, extruded ${n(op.span_mm)} mm.`;
     case "create_wing":
       return `Create a two-station wing: root ${n(op.root_thickness_pct)}% × ${n(op.root_chord_mm)} mm chord, tip ${n(op.tip_thickness_pct)}% × ${n(op.tip_chord_mm)} mm chord, ${n(op.span_mm)} mm span, ${op.ruled ? "ruled" : "smooth"} loft.`;
+    case "insert_component":
+      return `Insert the body from feature "${op.feature_id}" into the assembly.`;
+    case "mate_coincident":
+      return `Mate face ${op.face_a.face_id} on "${op.face_a.component}" coincident with face ${op.face_b.face_id} on "${op.face_b.component}".`;
+    case "mate_parallel":
+      return `Mate face ${op.face_a.face_id} on "${op.face_a.component}" parallel to face ${op.face_b.face_id} on "${op.face_b.component}".`;
+    case "mate_perpendicular":
+      return `Mate face ${op.face_a.face_id} on "${op.face_a.component}" perpendicular to face ${op.face_b.face_id} on "${op.face_b.component}".`;
+    case "mate_distance":
+      return `Mate face ${op.face_a.face_id} on "${op.face_a.component}" ${n(op.distance_mm)} mm from face ${op.face_b.face_id} on "${op.face_b.component}".`;
+    case "mate_angle":
+      return `Mate face ${op.face_a.face_id} on "${op.face_a.component}" at ${(op.angle_rad * 180) / Math.PI} deg to face ${op.face_b.face_id} on "${op.face_b.component}".`;
     case "sweep_cut":
       return `Sweep-cut a ${op.profile.profile} profile along a ${op.spine_points_mm.length}-point spine, subtracting from "${op.target_feature}".`;
     case "loft_cut":

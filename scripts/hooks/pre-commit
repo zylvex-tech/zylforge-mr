@@ -1,0 +1,6 @@
+#!/bin/sh
+# Pre-commit gate: the checks CI enforces, run before the commit exists.
+#
+# Installed by scripts/install-hooks.sh (sets core.hooksPath=scripts/hooks).
+# Bypass with `git commit --no-verify` when a gate is genuinely inapplicable.
+exec "$(dirname "$0")/../gates.sh"

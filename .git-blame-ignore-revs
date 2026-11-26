@@ -1,0 +1,9 @@
+# Commits that carry no semantic change, skipped by `git blame`.
+#
+# Enable locally (once per clone):
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+#
+# 6944e4a strips CR/CRLF from plan/mod.rs (7,362 CRCRLF sequences) and main.rs.
+# Without this file every line of the kernel's largest file blames to a
+# whitespace commit.
+6944e4a4c624c01bd7d650a386720c3abc1df35b
