@@ -1,0 +1,19 @@
+# Text is stored and checked out with LF.
+#
+# `crates/kernel/src/plan/mod.rs` reached the branch tip with 7,362 `CRCRLF`
+# endings (two carriage returns), which rustc reports as "bare CR not allowed in
+# doc-comment" — 415 errors from one line-ending fault. `core.autocrlf` does not
+# prevent that: both carriage returns are content, not a platform convention.
+# Declaring the policy here makes the normal form explicit for every clone.
+#
+# Local check: scripts/crlf_check.py (also run by scripts/gates.sh and CI).
+* text=auto eol=lf
+
+# Vendored archives and binary deliverables are not text: never touch them.
+*.tar.gz binary
+*.zip binary
+*.pptx binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.pdf binary
