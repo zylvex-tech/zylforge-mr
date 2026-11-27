@@ -114,6 +114,78 @@ export async function solveAssembly(
   return JSON.parse(json);
 }
 
+/** `zylforge_kernel::plan::OperationPlan`, as the kernel serializes it. A fresh
+ * plan carries no token (Stage A authorization never happens at planning). */
+export type OperationPlan = {
+  plan_id: string;
+  operation: { op: string } & Record<string, unknown>;
+  summary: string;
+  provenance: string;
+  request: string;
+  approval_token: unknown | null;
+};
+
+/** `zylforge_kernel::plan::ApprovedOperation` — the plan narrowed to the four
+ * fields an execution command accepts. Only `approvePlan` produces one. */
+export type ApprovedOperation = {
+  plan_id: string;
+  request: string;
+  operation: unknown;
+  approval_token: unknown;
+};
+
+/**
+ * Stage A: the kernel resolves and validates the operation and registers the
+ * proposal as Pending. Nothing is authorized and nothing is inserted yet.
+ */
+export async function planAssemblyOperation(
+  operation: Record<string, unknown>,
+): Promise<OperationPlan> {
+  const json = await invoke<string>("plan_modelling_operation", { operation });
+  return JSON.parse(json);
+}
+
+/**
+ * Stage B: the human decision. Only the native ledger can confirm this exact
+ * pending plan and issue its execution token, so the caller must be a click the
+ * user made on a plan they have been shown — never an automatic follow-up to
+ * planning.
+ */
+export async function approvePlan(planId: string): Promise<ApprovedOperation> {
+  const json = await invoke<string>("approve_operation_plan", { planId });
+  const plan = JSON.parse(json) as OperationPlan;
+  if (!plan.approval_token) {
+    throw new Error("native approval returned no execution authorization");
+  }
+  const approved: ApprovedOperation = {
+    plan_id: plan.plan_id,
+    request: plan.request,
+    operation: plan.operation,
+    approval_token: plan.approval_token,
+  };
+  return approved;
+}
+
+/** Insert a component for an approved plan; returns the kernel's new document. */
+export async function insertComponent(
+  approved: ApprovedOperation,
+): Promise<AssemblyModel> {
+  const json = await invoke<string>("assembly_insert_component", {
+    approvedJson: JSON.stringify(approved),
+  });
+  return JSON.parse(json);
+}
+
+/** Remove a component for an approved plan; returns the kernel's new document. */
+export async function removeComponent(
+  approved: ApprovedOperation,
+): Promise<AssemblyModel> {
+  const json = await invoke<string>("assembly_remove_component", {
+    approvedJson: JSON.stringify(approved),
+  });
+  return JSON.parse(json);
+}
+
 /** Generate an exploded view by scaling component offsets from centroid. */
 export async function generateExplodedView(
   scaleFactor: number,

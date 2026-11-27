@@ -1,10 +1,8 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback } from "react";
 import {
-  assemblyState,
   detectInterference,
   generateExplodedView,
   solveAssembly,
-  type AssemblyModel,
   type ComponentInstance,
   type InterferenceReport,
   type ExplodedPosition,
@@ -18,60 +16,43 @@ interface Props {
 /**
  * Assembly panel: solve, interference detection, exploded view.
  *
- * The kernel owns the assembly, so the panel reads it back (`assembly_state`)
- * and runs each action against the session model rather than a locally
- * assembled list. The `components` prop only seeds the count until that read
- * completes.
+ * The kernel owns the assembly: the component list comes from the screen's
+ * `assembly_state` read, and every action here runs against the session model
+ * rather than a renderer-supplied list.
  */
 export function AssemblyPanel({ components }: Props) {
   const [interference, setInterference] = useState<InterferenceReport | null>(null);
   const [exploded, setExploded] = useState<ExplodedPosition[] | null>(null);
   const [solve, setSolve] = useState<SolveResult | null>(null);
-  const [model, setModel] = useState<AssemblyModel | null>(null);
   const [scaleFactor, setScaleFactor] = useState(2.0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    try {
-      setModel(await assemblyState());
-    } catch {
-      // No session assembly readable yet (e.g. outside a Tauri host): keep the
-      // prop-derived count rather than failing the whole panel.
-    }
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  const componentCount = model ? model.components.length : components.length;
+  const componentCount = components.length;
 
   const runSolve = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       setSolve(await solveAssembly());
-      await refresh();
     } catch (e) {
       setError(String(e));
     } finally {
       setLoading(false);
     }
-  }, [refresh]);
+  }, []);
 
   const runInterference = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       setInterference(await detectInterference());
-      await refresh();
     } catch (e) {
       setError(String(e));
     } finally {
       setLoading(false);
     }
-  }, [refresh]);
+  }, []);
 
   const runExploded = useCallback(async () => {
     setLoading(true);

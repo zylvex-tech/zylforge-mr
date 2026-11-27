@@ -957,6 +957,14 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
+        Op::RemoveComponent { component_id } => {
+            if component_id.trim().is_empty() {
+                return Err(
+                    "REMOVE_COMPONENT_ID_MISSING: remove must name the component it takes out of the assembly".into(),
+                );
+            }
+            Ok(())
+        }
         // No catch-all: every planned operation is validated above, so a new
         // variant must add its own arm here. The compiler enforces that, which
         // is stronger than a runtime "not yet validated" refusal.

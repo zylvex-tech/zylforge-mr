@@ -2642,6 +2642,32 @@ fn assembly_insert_component(
     serde_json::to_string(&*assembly).map_err(|e| e.to_string())
 }
 
+/// Remove a placed component from the session's assembly from an approved plan.
+///
+/// The plan must be a [`RemoveComponent`] operation naming a component the
+/// assembly actually holds. Every mate that referenced it is dropped with it, so
+/// no constraint outlives the part it constrained.
+#[tauri::command]
+fn assembly_remove_component(
+    state: State<'_, AppState>,
+    approved_json: String,
+) -> Result<String, String> {
+    let approved: zylforge_kernel::plan::ApprovedOperation =
+        serde_json::from_str(&approved_json).map_err(|e| format!("Invalid approved operation: {e}"))?;
+
+    zylforge_kernel::plan::verify_approved(&approved, &state.approval_authority)
+        .map_err(|e| e.to_string())?;
+
+    let mut assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    let plan = zylforge_kernel::plan::OperationPlan::for_operation(
+        approved.operation.clone(),
+        approved.request.clone(),
+    );
+    zylforge_kernel::plan::assembly::remove::remove_component(&plan, &mut assembly)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&*assembly).map_err(|e| e.to_string())
+}
+
 /// Record a mate constraint between two components from an approved plan.
 ///
 /// The plan must be one of the [`Mate*`] operations. The constraint is recorded
@@ -3321,6 +3347,7 @@ fn main() {
             assembly_detect_interference,
             assembly_generate_exploded_view,
             assembly_insert_component,
+            assembly_remove_component,
             assembly_add_mate,
             assembly_solve,
             assembly_state,
