@@ -145,6 +145,23 @@ pub enum MateConstraint {
     },
 }
 
+impl MateConstraint {
+    /// Whether this constraint refers to `component`.
+    ///
+    /// Used when a component leaves the assembly: a mate that names the part
+    /// just removed can never be satisfied again, so it leaves with it.
+    pub fn references(&self, component: &ComponentId) -> bool {
+        let (face_a, face_b) = match self {
+            MateConstraint::Coincident { face_a, face_b }
+            | MateConstraint::Parallel { face_a, face_b }
+            | MateConstraint::Perpendicular { face_a, face_b }
+            | MateConstraint::Distance { face_a, face_b, .. }
+            | MateConstraint::Angle { face_a, face_b, .. } => (face_a, face_b),
+        };
+        face_a.component == *component || face_b.component == *component
+    }
+}
+
 /// The complete assembly model.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssemblyModel {
@@ -172,6 +189,22 @@ impl AssemblyModel {
 
     pub fn add_constraint(&mut self, constraint: MateConstraint) {
         self.constraints.push(constraint);
+    }
+
+    /// Remove a placed component, and every mate that referenced it.
+    ///
+    /// Returns `false` when the assembly held no such component, so the caller
+    /// can tell "removed it" apart from "there was nothing to remove" instead
+    /// of reporting a removal that never happened.
+    pub fn remove_component(&mut self, id: &ComponentId) -> bool {
+        let before = self.components.len();
+        self.components.retain(|component| component.id != *id);
+        if self.components.len() == before {
+            return false;
+        }
+        self.constraints
+            .retain(|constraint| !constraint.references(id));
+        true
     }
 
     pub fn get_component(&self, id: &ComponentId) -> Option<&ComponentInstance> {

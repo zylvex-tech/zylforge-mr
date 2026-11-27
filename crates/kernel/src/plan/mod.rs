@@ -329,6 +329,9 @@ pub enum PlannedOperation {
         face_b: crate::assembly::FaceRef,
         angle_rad: f64,
     },
+    /// Take a placed component out of the assembly, dropping the mates that
+    /// named it (see [`crate::assembly::AssemblyModel::remove_component`]).
+    RemoveComponent { component_id: String },
     /// D2-E (PART-028): split one named body into two pieces with a plane.
     /// The plane is origin + unit normal; `piece_a` is the positive-normal
     /// side, `piece_b` the negative side. Both pieces carry the producing
@@ -613,7 +616,7 @@ impl PlannedOperation {
                 }
                 bytes.extend_from_slice(&points_per_surface.to_be_bytes());
             }
-            // Tags 51..=56 are deliberately above every tag issued before this
+            // Tags 51..=57 are deliberately above every tag issued before this
             // group existed: `CreateWing` already owns 45, and an assembly
             // operation sharing a tag with it would make the versioned encoding
             // ambiguous. See `assembly_canonical_tags_are_unique`.
@@ -651,6 +654,10 @@ impl PlannedOperation {
                 // Radians, full precision. `{:.1}` on radians discarded ~2.9°
                 // of authorising power on a value the user approved exactly.
                 append_f64(&mut bytes, *angle_rad);
+            },
+            PlannedOperation::RemoveComponent { component_id } => {
+                bytes.push(57);
+                append_len_prefixed(&mut bytes, component_id.as_bytes());
             },
             PlannedOperation::CreateWing {
                 root_thickness_pct,
@@ -1732,6 +1739,9 @@ impl PlannedOperation {
                 face_b.face_id,
                 face_b.component.0
             ),
+            PlannedOperation::RemoveComponent { component_id } => {
+                format!("Remove component '{component_id}' from the assembly")
+            }
         }
     }
 }
@@ -2450,6 +2460,7 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
         | PlannedOperation::MatePerpendicular { .. }
         | PlannedOperation::MateDistance { .. }
         | PlannedOperation::MateAngle { .. }
+        | PlannedOperation::RemoveComponent { .. }
         // Work planes/axes are metadata — no geometric facts.
         | PlannedOperation::CreateWorkPlane { .. }
 
@@ -2524,6 +2535,7 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
         PlannedOperation::MatePerpendicular { .. } => "MatePerpendicular",
         PlannedOperation::MateDistance { .. } => "MateDistance",
         PlannedOperation::MateAngle { .. } => "MateAngle",
+        PlannedOperation::RemoveComponent { .. } => "RemoveComponent",
 
     }
 }
@@ -3896,6 +3908,7 @@ pub fn execute_isolated(
         | PlannedOperation::MateParallel { .. }
         | PlannedOperation::MatePerpendicular { .. }
         | PlannedOperation::MateDistance { .. }
+        | PlannedOperation::RemoveComponent { .. }
         | PlannedOperation::MateAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
@@ -4165,7 +4178,8 @@ pub fn execute_with_document(
         | PlannedOperation::MateParallel { .. }
         | PlannedOperation::MatePerpendicular { .. }
         | PlannedOperation::MateDistance { .. }
-        | PlannedOperation::MateAngle { .. } => Err(KernelError::Planning(
+        | PlannedOperation::MateAngle { .. }
+        | PlannedOperation::RemoveComponent { .. } => Err(KernelError::Planning(
             "assembly operations are recorded on the assembly document and produce              no geometry body; use the assembly insert/mate commands rather than              the geometry replay pipeline"
                 .into(),
         )),
@@ -4285,6 +4299,7 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         | PlannedOperation::MateParallel { .. }
         | PlannedOperation::MatePerpendicular { .. }
         | PlannedOperation::MateDistance { .. }
+        | PlannedOperation::RemoveComponent { .. }
         | PlannedOperation::MateAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
@@ -4428,6 +4443,7 @@ pub fn export_step_bytes_to_path(
         | PlannedOperation::MateParallel { .. }
         | PlannedOperation::MatePerpendicular { .. }
         | PlannedOperation::MateDistance { .. }
+        | PlannedOperation::RemoveComponent { .. }
         | PlannedOperation::MateAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
@@ -4520,6 +4536,7 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         | PlannedOperation::MateParallel { .. }
         | PlannedOperation::MatePerpendicular { .. }
         | PlannedOperation::MateDistance { .. }
+        | PlannedOperation::RemoveComponent { .. }
         | PlannedOperation::MateAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }

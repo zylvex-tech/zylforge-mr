@@ -2052,6 +2052,10 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
             face_b: face_b.clone(),
             angle_rad: *angle_rad,
         }),
+        // A removal changes the ASSEMBLY document, not the model's geometry: it
+        // authors no regenerable feature, and the assembly document is the
+        // record of it. Claiming one here would invent geometry history.
+        PlannedOperation::RemoveComponent { .. } => None,
     }
 }
 
