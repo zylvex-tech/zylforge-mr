@@ -4,7 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 // Types — matching the Rust wire shapes exactly
 // ---------------------------------------------------------------------------
 
-export type ComponentId = { id: string };
+/** `zylforge_kernel::assembly::ComponentId` — a serde newtype, so it crosses
+ * the wire as a bare string. */
+export type ComponentId = string;
 export type FaceRef = { component: ComponentId; face_id: number; face_key?: string | null };
 
 export type ComponentInstance = {
@@ -15,15 +17,30 @@ export type ComponentInstance = {
   fixed: boolean;
 };
 
-export type MateType = "Coincident" | "Parallel" | "Perpendicular" | "Tangent" | "Distance";
+/** The variant names of the Rust `MateConstraint` enum. */
+export type MateType =
+  | "Coincident"
+  | "Parallel"
+  | "Perpendicular"
+  | "Distance"
+  | "Angle";
 
-export type MateConstraint = {
-  id: string;
-  mate_type: MateType;
-  face_a: FaceRef;
-  face_b: FaceRef;
-  value_mm: number | null;
-};
+export type MateFacePair = { face_a: FaceRef; face_b: FaceRef };
+
+/**
+ * Mirrors `zylforge_kernel::assembly::MateConstraint`.
+ *
+ * Serde writes the enum externally tagged, so every value is an object with
+ * exactly one key — the variant name — whose value holds that variant's
+ * fields. There is no `id`, no `mate_type` discriminator and no `value_mm`:
+ * the distance and the angle each have their own field, in mm and radians.
+ */
+export type MateConstraint =
+  | { Coincident: MateFacePair }
+  | { Parallel: MateFacePair }
+  | { Perpendicular: MateFacePair }
+  | { Distance: MateFacePair & { distance_mm: number } }
+  | { Angle: MateFacePair & { angle_rad: number } };
 
 export type InterferencePair = {
   component_a: ComponentId;
@@ -36,11 +53,10 @@ export type InterferenceReport = {
   pairs: InterferencePair[];
 };
 
-/** The kernel's assembly document. `constraints` is the Rust `MateConstraint`
- * enum; the panel does not interpret it, so it stays opaque here. */
+/** The kernel's assembly document, `zylforge_kernel::assembly::AssemblyModel`. */
 export type AssemblyModel = {
   components: ComponentInstance[];
-  constraints: unknown[];
+  constraints: MateConstraint[];
 };
 
 /** Mirrors `zylforge_kernel::assembly::SolveResult`. */
@@ -119,7 +135,7 @@ export function createComponent(
   featureId: string,
 ): ComponentInstance {
   return {
-    id: { id },
+    id,
     name,
     feature_id: featureId,
     transform: [

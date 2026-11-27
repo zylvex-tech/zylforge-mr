@@ -135,7 +135,7 @@ export function AssemblyPanel({ components }: Props) {
                 <ul style={{ margin: "4px 0 0", paddingLeft: 20 }}>
                   {interference.pairs.map((p, i) => (
                     <li key={i}>
-                      {p.component_a.id} ↔ {p.component_b.id}
+                      {p.component_a} ↔ {p.component_b}
                       {p.overlap_volume_hint_mm3 > 0 &&
                         ` (${p.overlap_volume_hint_mm3.toFixed(1)} mm³)`}
                     </li>
@@ -180,7 +180,7 @@ export function AssemblyPanel({ components }: Props) {
               <tbody>
                 {exploded.map((pos, i) => (
                   <tr key={i}>
-                    <td style={{ padding: "4px 8px" }}>{pos.component_id.id}</td>
+                    <td style={{ padding: "4px 8px" }}>{pos.component_id}</td>
                     <td style={{ padding: "4px 8px", fontFamily: "monospace", fontSize: 12 }}>
                       ({pos.original_position.map((v) => v.toFixed(1)).join(", ")})
                     </td>

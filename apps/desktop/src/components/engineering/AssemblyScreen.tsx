@@ -32,7 +32,7 @@ export default function AssemblyScreen() {
   };
 
   const removeComponent = (id: string) => {
-    setComponents(components.filter((c) => c.id.id !== id));
+    setComponents(components.filter((c) => c.id !== id));
   };
 
   return (
@@ -60,7 +60,7 @@ export default function AssemblyScreen() {
         <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
           {components.map((c) => (
             <li
-              key={c.id.id}
+              key={c.id}
               style={{
                 display: "flex",
                 justifyContent: "space-between",
@@ -75,7 +75,7 @@ export default function AssemblyScreen() {
                 <div style={{ opacity: 0.6, fontSize: 11 }}>{c.feature_id}</div>
               </div>
               <button
-                onClick={() => removeComponent(c.id.id)}
+                onClick={() => removeComponent(c.id)}
                 style={{ fontSize: 11, padding: "2px 6px" }}
               >
                 ✕
