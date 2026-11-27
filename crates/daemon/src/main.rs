@@ -47,7 +47,7 @@ const RATE_WINDOW_SECS: u64 = 1;
 /// for BOTH the operations listing and the plan-endpoint gate — the two lists
 /// previously drifted apart (revolve_cut and the six Wave-D2 ops were missing
 /// from the gate), which would reject a legitimate proposal with a 400.
-const KNOWN_OPERATION_TAGS: [&str; 48] = [
+const KNOWN_OPERATION_TAGS: [&str; 49] = [
     "create_box",
     "create_cylinder",
     "create_sphere",
@@ -99,6 +99,7 @@ const KNOWN_OPERATION_TAGS: [&str; 48] = [
     "mate_perpendicular",
     "mate_distance",
     "mate_angle",
+    "remove_component",
 ];
 
 /// Middleware-equivalent gate: returns an error response if auth is required and
@@ -819,15 +820,15 @@ mod tests {
     #[test]
     fn known_ops_list_is_complete() {
         // The gate and the listing share KNOWN_OPERATION_TAGS, so the real
-        // invariant is coverage of every kernel-executable op: 48 tags
+        // invariant is coverage of every kernel-executable op: 49 tags
         // including cut_extrude, revolve_cut, the six Wave-D2 verticals, the
         // DIRECT-002 / D3 additions, and the six assembly operations. The count
         // alone is not proof — the cross-registry equality is enforced by
         // scripts/capability_drift_check.py.
         assert_eq!(
             KNOWN_OPERATION_TAGS.len(),
-            48,
-            "KNOWN_OPERATION_TAGS must list exactly 48 operations"
+            49,
+            "KNOWN_OPERATION_TAGS must list exactly 49 operations"
         );
         assert!(
             KNOWN_OPERATION_TAGS.contains(&"revolve_cut"),

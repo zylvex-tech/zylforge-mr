@@ -231,7 +231,8 @@ export type PlannedOperation =
       face_a: AssemblyFaceRef;
       face_b: AssemblyFaceRef;
       angle_rad: number;
-    };
+    }
+  | { op: "remove_component"; component_id: string };
 
 /** Every kernel-executable `op` tag, in kernel order. */
 export const PLANNED_OPERATION_TAGS: readonly PlannedOperation["op"][] = [
@@ -285,6 +286,7 @@ export const PLANNED_OPERATION_TAGS: readonly PlannedOperation["op"][] = [
   "mate_perpendicular",
   "mate_distance",
   "mate_angle",
+  "remove_component",
 ] as const;
 
 /** A summary of one persisted body in the stateful geometry document. */
@@ -670,6 +672,8 @@ export function summarizeOperation(op: PlannedOperation): string {
       return `Mate face ${op.face_a.face_id} on "${op.face_a.component}" ${n(op.distance_mm)} mm from face ${op.face_b.face_id} on "${op.face_b.component}".`;
     case "mate_angle":
       return `Mate face ${op.face_a.face_id} on "${op.face_a.component}" at ${(op.angle_rad * 180) / Math.PI} deg to face ${op.face_b.face_id} on "${op.face_b.component}".`;
+    case "remove_component":
+      return `Remove component "${op.component_id}" from the assembly (its mates are dropped with it).`;
     case "sweep_cut":
       return `Sweep-cut a ${op.profile.profile} profile along a ${op.spine_points_mm.length}-point spine, subtracting from "${op.target_feature}".`;
     case "loft_cut":
