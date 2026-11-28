@@ -216,7 +216,13 @@ export type PlannedOperation =
       u_periodic: boolean;
       points_mm: Vec3[];
     }
-  | { op: "insert_component"; feature_id: string }
+  | { op: "insert_component"; feature_id: string; placement?: number[][]; fixed?: boolean }
+  | { op: "replace_component"; component_id: string; feature_id: string }
+  | { op: "create_sub_assembly"; id: string; name: string; parent?: string | null }
+  | { op: "assign_component_to_sub_assembly"; component_id: string; group_id: string }
+  | { op: "set_component_density"; component_id: string; density_kg_m3?: number | null }
+  | { op: "rename_component_instance"; component_id: string; new_name: string }
+  | { op: "remove_mate"; mate_index: number }
   | { op: "mate_coincident"; face_a: AssemblyFaceRef; face_b: AssemblyFaceRef }
   | { op: "mate_parallel"; face_a: AssemblyFaceRef; face_b: AssemblyFaceRef }
   | { op: "mate_perpendicular"; face_a: AssemblyFaceRef; face_b: AssemblyFaceRef }
@@ -281,6 +287,12 @@ export const PLANNED_OPERATION_TAGS: readonly PlannedOperation["op"][] = [
   // Assembly operations (ASM-001/ASM-004) — kept in step with the daemon and
   // kernel by scripts/capability_drift_check.py.
   "insert_component",
+  "replace_component",
+  "create_sub_assembly",
+  "assign_component_to_sub_assembly",
+  "set_component_density",
+  "rename_component_instance",
+  "remove_mate",
   "mate_coincident",
   "mate_parallel",
   "mate_perpendicular",
@@ -661,7 +673,21 @@ export function summarizeOperation(op: PlannedOperation): string {
     case "create_wing":
       return `Create a two-station wing: root ${n(op.root_thickness_pct)}% × ${n(op.root_chord_mm)} mm chord, tip ${n(op.tip_thickness_pct)}% × ${n(op.tip_chord_mm)} mm chord, ${n(op.span_mm)} mm span, ${op.ruled ? "ruled" : "smooth"} loft.`;
     case "insert_component":
-      return `Insert the body from feature "${op.feature_id}" into the assembly.`;
+      return `Insert the body from feature "${op.feature_id}" into the assembly${op.fixed ? " (grounded)" : ""}.`;
+    case "replace_component":
+      return `Replace the geometry of component "${op.component_id}" with feature "${op.feature_id}" (placement and mates kept).`;
+    case "create_sub_assembly":
+      return `Create sub-assembly "${op.id}" (${op.name})${op.parent ? ` under "${op.parent}"` : ""}.`;
+    case "assign_component_to_sub_assembly":
+      return `Place component "${op.component_id}" in sub-assembly "${op.group_id}".`;
+    case "set_component_density":
+      return op.density_kg_m3 == null
+        ? `Clear the density of component "${op.component_id}".`
+        : `Set the density of component "${op.component_id}" to ${op.density_kg_m3} kg/m³.`;
+    case "rename_component_instance":
+      return `Rename component "${op.component_id}" to "${op.new_name}".`;
+    case "remove_mate":
+      return `Remove mate at index ${op.mate_index} from the assembly.`;
     case "mate_coincident":
       return `Mate face ${op.face_a.face_id} on "${op.face_a.component}" coincident with face ${op.face_b.face_id} on "${op.face_b.component}".`;
     case "mate_parallel":

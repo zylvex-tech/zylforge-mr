@@ -443,11 +443,21 @@ fn every_feature_kind_maps_to_an_advertised_worker_operation() {
                         | FeatureKind::DraftAngle
                         | FeatureKind::WorkPlane
                         | FeatureKind::WorkAxis
-                        | FeatureKind::CutExtrude
+                        |                     FeatureKind::CutExtrude
                         | FeatureKind::RevolveCutPath
+                        // Assembly kinds are applied by the assembly kernel
+                        // against `AssemblyModel`; they are recorded here for
+                        // the feature tree and never dispatch a worker RPC.
+                        | FeatureKind::InsertComponent { .. }
+                        | FeatureKind::MateCoincident { .. }
+                        | FeatureKind::MateParallel { .. }
+                        | FeatureKind::MatePerpendicular { .. }
+                        | FeatureKind::MateDistance { .. }
+                        | FeatureKind::MateAngle { .. }
                 ),
-                "only import_step, draft_angle, work_plane, work_axis, cut_extrude, and \
-                 revolve_cut_path may have no session operation, got {kind:?}"
+                "only import_step, draft_angle, work_plane, work_axis, cut_extrude, \
+                 revolve_cut_path, and the assembly kinds may have no session \
+                 operation, got {kind:?}"
             ),
             Some(op) => assert!(
                 advertised.iter().any(|c| c == op),
@@ -476,6 +486,54 @@ fn every_feature_kind_round_trips_through_the_v3_document() {
             "feature kind must survive save/reopen unchanged"
         );
     }
+}
+
+#[test]
+fn assembly_mate_identity_survives_the_v3_document() {
+    let face = |component: &str, face_id: u64, normal: [f64; 3]| crate::assembly::FaceRef {
+        component: crate::assembly::ComponentId::new(component),
+        face_id,
+        face_key: Some(format!("{component}-{face_id}")),
+        normal: Some(normal),
+    };
+    let kinds = vec![
+        FeatureKind::InsertComponent {
+            feature_id: "f-body".into(),
+        },
+        FeatureKind::MateDistance {
+            face_a: face("a", 3, [0.0, 0.0, 1.0]),
+            face_b: face("b", 9, [1.0, 0.0, 0.0]),
+            distance_mm: 12.5,
+        },
+        FeatureKind::MateAngle {
+            face_a: face("a", 4, [0.0, 1.0, 0.0]),
+            face_b: face("b", 10, [0.0, 0.0, -1.0]),
+            angle_rad: 0.75,
+        },
+    ];
+
+    let project = ProjectId::from_string("p-mates");
+    let mut model = Model::new(ModelId::from_string("m-mates"));
+    for (index, kind) in kinds.iter().enumerate() {
+        model.features.push(Feature::new(
+            FeatureId::from_string(&format!("f-{index}")),
+            kind.clone(),
+        ));
+    }
+
+    let doc = to_v3_document(&project, &model);
+    let restored = from_v3_document(&doc).expect("a v3 document with assembly features must deserialize");
+
+    // Compares faces, normals and distances: a reopened mate must point at the
+    // same two faces, not at whatever the feature id happened to be.
+    assert_eq!(
+        restored
+            .features
+            .iter()
+            .map(|feature| feature.kind.clone())
+            .collect::<Vec<_>>(),
+        kinds
+    );
 }
 
 // ---------------------------------------------------------------------------

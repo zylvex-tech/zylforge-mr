@@ -156,12 +156,90 @@ fn feature_kind_to_value(k: &FeatureKind) -> Value {
         FeatureKind::SewBody => json!({ "kind": "sew_body" }),
         FeatureKind::CleanBody => json!({ "kind": "clean_body" }),
         FeatureKind::InsertComponent { feature_id } => json!({ "kind": "insert_component", "feature_id": feature_id }),
-        FeatureKind::MateCoincident { face_a, face_b } => json!({ "kind": "mate_coincident" }),
-        FeatureKind::MateParallel { face_a, face_b } => json!({ "kind": "mate_parallel" }),
-        FeatureKind::MatePerpendicular { face_a, face_b } => json!({ "kind": "mate_perpendicular" }),
-        FeatureKind::MateDistance { face_a, face_b, distance_mm } => json!({ "kind": "mate_distance" }),
-        FeatureKind::MateAngle { face_a, face_b, angle_rad } => json!({ "kind": "mate_angle" }),
+        FeatureKind::MateCoincident { face_a, face_b } => json!({
+            "kind": "mate_coincident",
+            "face_a": face_ref_to_value(face_a),
+            "face_b": face_ref_to_value(face_b),
+        }),
+        FeatureKind::MateParallel { face_a, face_b } => json!({
+            "kind": "mate_parallel",
+            "face_a": face_ref_to_value(face_a),
+            "face_b": face_ref_to_value(face_b),
+        }),
+        FeatureKind::MatePerpendicular { face_a, face_b } => json!({
+            "kind": "mate_perpendicular",
+            "face_a": face_ref_to_value(face_a),
+            "face_b": face_ref_to_value(face_b),
+        }),
+        FeatureKind::MateDistance { face_a, face_b, distance_mm } => json!({
+            "kind": "mate_distance",
+            "face_a": face_ref_to_value(face_a),
+            "face_b": face_ref_to_value(face_b),
+            "distance_mm": distance_mm,
+        }),
+        FeatureKind::MateAngle { face_a, face_b, angle_rad } => json!({
+            "kind": "mate_angle",
+            "face_a": face_ref_to_value(face_a),
+            "face_b": face_ref_to_value(face_b),
+            "angle_rad": angle_rad,
+        }),
     }
+}
+
+/// A mate's face reference is identity, not decoration: without both faces a
+/// reopened document would name a mate it cannot re-apply. The transient
+/// `face_id` is written too so a same-process reopen can still resolve it, and
+/// the stable key plus normal carry the meaning across processes.
+fn face_ref_to_value(face: &crate::assembly::FaceRef) -> Value {
+    json!({
+        "component": face.component.0,
+        "face_id": face.face_id,
+        "face_key": face.face_key,
+        "normal": face.normal.map(|n| n.to_vec()),
+    })
+}
+
+fn face_ref_from_value(v: &Value) -> ModelResult<crate::assembly::FaceRef> {
+    let component = v
+        .get("component")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| ModelError::V3Schema("face reference missing component".into()))?;
+    let face_id = v
+        .get("face_id")
+        .and_then(|x| x.as_u64())
+        .ok_or_else(|| ModelError::V3Schema("face reference missing face_id".into()))?;
+    let face_key = v
+        .get("face_key")
+        .and_then(|x| x.as_str())
+        .map(str::to_string);
+    let normal = match v.get("normal") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(values)) => {
+            let mut axes = [0.0; 3];
+            if values.len() != 3 {
+                return Err(ModelError::V3Schema(
+                    "face normal must have three components".into(),
+                ));
+            }
+            for (slot, value) in axes.iter_mut().zip(values) {
+                *slot = value.as_f64().ok_or_else(|| {
+                    ModelError::V3Schema("face normal component is not a number".into())
+                })?;
+            }
+            Some(axes)
+        }
+        Some(_) => {
+            return Err(ModelError::V3Schema(
+                "face normal must be an array or null".into(),
+            ))
+        }
+    };
+    Ok(crate::assembly::FaceRef {
+        component: crate::assembly::ComponentId::new(component),
+        face_id,
+        face_key,
+        normal,
+    })
 }
 
 fn entity_ref_to_value(r: &EntityRef) -> Value {
@@ -587,6 +665,71 @@ fn feature_kind_from_value(v: &Value) -> ModelResult<FeatureKind> {
         "offset_body" => FeatureKind::OffsetBody,
         "sew_body" => FeatureKind::SewBody,
         "clean_body" => FeatureKind::CleanBody,
+        "insert_component" => FeatureKind::InsertComponent {
+            feature_id: v
+                .get("feature_id")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string(),
+        },
+        "mate_coincident" => FeatureKind::MateCoincident {
+            face_a: face_ref_from_value(
+                v.get("face_a")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_a".into()))?,
+            )?,
+            face_b: face_ref_from_value(
+                v.get("face_b")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_b".into()))?,
+            )?,
+        },
+        "mate_parallel" => FeatureKind::MateParallel {
+            face_a: face_ref_from_value(
+                v.get("face_a")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_a".into()))?,
+            )?,
+            face_b: face_ref_from_value(
+                v.get("face_b")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_b".into()))?,
+            )?,
+        },
+        "mate_perpendicular" => FeatureKind::MatePerpendicular {
+            face_a: face_ref_from_value(
+                v.get("face_a")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_a".into()))?,
+            )?,
+            face_b: face_ref_from_value(
+                v.get("face_b")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_b".into()))?,
+            )?,
+        },
+        "mate_distance" => FeatureKind::MateDistance {
+            face_a: face_ref_from_value(
+                v.get("face_a")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_a".into()))?,
+            )?,
+            face_b: face_ref_from_value(
+                v.get("face_b")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_b".into()))?,
+            )?,
+            distance_mm: v
+                .get("distance_mm")
+                .and_then(|x| x.as_f64())
+                .ok_or_else(|| ModelError::V3Schema("mate_distance missing distance_mm".into()))?,
+        },
+        "mate_angle" => FeatureKind::MateAngle {
+            face_a: face_ref_from_value(
+                v.get("face_a")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_a".into()))?,
+            )?,
+            face_b: face_ref_from_value(
+                v.get("face_b")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_b".into()))?,
+            )?,
+            angle_rad: v
+                .get("angle_rad")
+                .and_then(|x| x.as_f64())
+                .ok_or_else(|| ModelError::V3Schema("mate_angle missing angle_rad".into()))?,
+        },
         other => {
             return Err(ModelError::V3Schema(format!(
                 "unknown feature kind {other:?}"

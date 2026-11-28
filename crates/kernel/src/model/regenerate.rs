@@ -26,7 +26,6 @@ use crate::model::parameter::{
     resolve_boolean_role, resolve_edge_set_role, resolve_feature_ref_role, resolve_optional_role,
     resolve_profile_role, resolve_role,
 };
-use crate::assembly::{self, ComponentId, FaceRef};
 use crate::model::{
     Feature, FeatureId, FeatureKind, Model, ModelError, ModelResult, ParameterValue,
 };
@@ -579,70 +578,45 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
         FeatureKind::InsertComponent { feature_id } => {
             Ok(ExecutionIntent::Operation(PlannedOperation::InsertComponent {
                 feature_id: feature_id.clone(),
+                placement: None,
+                fixed: false,
             }))
         }
 
-        FeatureKind::MateCoincident { .. } => {
-            let face_a_id = resolve_role(model, &feature.id, &feature.parameters, "face_a")? as u64;
-            let face_b_id = resolve_role(model, &feature.id, &feature.parameters, "face_b")? as u64;
-            let component_id_a = ComponentId::new(feature.id.0.clone());
-            let component_id_b = ComponentId::new(feature.id.0.clone());
-            let face_a = FaceRef::transient(component_id_a, face_a_id);
-            let face_b = FaceRef::transient(component_id_b, face_b_id);
+        // A mate's faces are stored on the kind itself. Rebuilding them from
+        // the feature id and its parameters used to invent two component ids
+        // that no assembly contained, so re-generation mated the wrong parts.
+        FeatureKind::MateCoincident { face_a, face_b } => {
             Ok(ExecutionIntent::Operation(PlannedOperation::MateCoincident {
-                face_a,
-                face_b,
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
             }))
         }
-        FeatureKind::MateParallel { .. } => {
-            let face_a_id = resolve_role(model, &feature.id, &feature.parameters, "face_a")? as u64;
-            let face_b_id = resolve_role(model, &feature.id, &feature.parameters, "face_b")? as u64;
-            let component_id_a = ComponentId::new(feature.id.0.clone());
-            let component_id_b = ComponentId::new(feature.id.0.clone());
-            let face_a = FaceRef::transient(component_id_a, face_a_id);
-            let face_b = FaceRef::transient(component_id_b, face_b_id);
+        FeatureKind::MateParallel { face_a, face_b } => {
             Ok(ExecutionIntent::Operation(PlannedOperation::MateParallel {
-                face_a,
-                face_b,
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
             }))
         }
-        FeatureKind::MatePerpendicular { .. } => {
-            let face_a_id = resolve_role(model, &feature.id, &feature.parameters, "face_a")? as u64;
-            let face_b_id = resolve_role(model, &feature.id, &feature.parameters, "face_b")? as u64;
-            let component_id_a = ComponentId::new(feature.id.0.clone());
-            let component_id_b = ComponentId::new(feature.id.0.clone());
-            let face_a = FaceRef::transient(component_id_a, face_a_id);
-            let face_b = FaceRef::transient(component_id_b, face_b_id);
+        FeatureKind::MatePerpendicular { face_a, face_b } => {
             Ok(ExecutionIntent::Operation(PlannedOperation::MatePerpendicular {
-                face_a,
-                face_b,
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
             }))
         }
-        FeatureKind::MateDistance { .. } => {
-            let face_a_id = resolve_role(model, &feature.id, &feature.parameters, "face_a")? as u64;
-            let face_b_id = resolve_role(model, &feature.id, &feature.parameters, "face_b")? as u64;
+        FeatureKind::MateDistance { face_a, face_b, .. } => {
             let distance_mm = resolve_role(model, &feature.id, &feature.parameters, "distance_mm")?;
-            let component_id_a = ComponentId::new(feature.id.0.clone());
-            let component_id_b = ComponentId::new(feature.id.0.clone());
-            let face_a = FaceRef::transient(component_id_a, face_a_id);
-            let face_b = FaceRef::transient(component_id_b, face_b_id);
             Ok(ExecutionIntent::Operation(PlannedOperation::MateDistance {
-                face_a,
-                face_b,
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
                 distance_mm,
             }))
         }
-        FeatureKind::MateAngle { .. } => {
-            let face_a_id = resolve_role(model, &feature.id, &feature.parameters, "face_a")? as u64;
-            let face_b_id = resolve_role(model, &feature.id, &feature.parameters, "face_b")? as u64;
+        FeatureKind::MateAngle { face_a, face_b, .. } => {
             let angle_rad = resolve_role(model, &feature.id, &feature.parameters, "angle_rad")?;
-            let component_id_a = ComponentId::new(feature.id.0.clone());
-            let component_id_b = ComponentId::new(feature.id.0.clone());
-            let face_a = FaceRef::transient(component_id_a, face_a_id);
-            let face_b = FaceRef::transient(component_id_b, face_b_id);
             Ok(ExecutionIntent::Operation(PlannedOperation::MateAngle {
-                face_a,
-                face_b,
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
                 angle_rad,
             }))
         }

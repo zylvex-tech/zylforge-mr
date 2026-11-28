@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use thiserror::Error;
 use uuid::Uuid;
-use crate::assembly::{self, ComponentId, FaceRef};
+use crate::assembly::{ComponentId, FaceRef};
 
 pub mod authoring;
 pub mod canonical;
@@ -403,12 +403,16 @@ impl FeatureKind {
             FeatureKind::OffsetBody => Some("offset"),
             FeatureKind::SewBody => Some("sew"),
             FeatureKind::CleanBody => Some("clean"),
-            FeatureKind::InsertComponent { feature_id: _ } => Some("insert_component"),
-            FeatureKind::MateCoincident { face_a: _, face_b: _ } => Some("mate_coincident"),
-            FeatureKind::MateParallel { face_a: _, face_b: _ } => Some("mate_parallel"),
-            FeatureKind::MatePerpendicular { face_a: _, face_b: _ } => Some("mate_perpendicular"),
-            FeatureKind::MateDistance { face_a: _, face_b: _, distance_mm: _ } => Some("mate_distance"),
-            FeatureKind::MateAngle { face_a: _, face_b: _, angle_rad: _ } => Some("mate_angle"),
+            // Assembly operations change `AssemblyModel`, not the worker's
+            // geometry session. They are recorded in the feature tree so an
+            // approved assembly change is visible and auditable, but naming a
+            // worker RPC here would be a promise the worker cannot keep.
+            FeatureKind::InsertComponent { .. } => None,
+            FeatureKind::MateCoincident { .. } => None,
+            FeatureKind::MateParallel { .. } => None,
+            FeatureKind::MatePerpendicular { .. } => None,
+            FeatureKind::MateDistance { .. } => None,
+            FeatureKind::MateAngle { .. } => None,
         }
     }
 

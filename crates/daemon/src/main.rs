@@ -47,7 +47,7 @@ const RATE_WINDOW_SECS: u64 = 1;
 /// for BOTH the operations listing and the plan-endpoint gate — the two lists
 /// previously drifted apart (revolve_cut and the six Wave-D2 ops were missing
 /// from the gate), which would reject a legitimate proposal with a 400.
-const KNOWN_OPERATION_TAGS: [&str; 49] = [
+const KNOWN_OPERATION_TAGS: [&str; 55] = [
     "create_box",
     "create_cylinder",
     "create_sphere",
@@ -100,6 +100,12 @@ const KNOWN_OPERATION_TAGS: [&str; 49] = [
     "mate_distance",
     "mate_angle",
     "remove_component",
+    "rename_component_instance",
+    "remove_mate",
+    "replace_component",
+    "create_sub_assembly",
+    "assign_component_to_sub_assembly",
+    "set_component_density",
 ];
 
 /// Middleware-equivalent gate: returns an error response if auth is required and
@@ -827,8 +833,8 @@ mod tests {
         // scripts/capability_drift_check.py.
         assert_eq!(
             KNOWN_OPERATION_TAGS.len(),
-            49,
-            "KNOWN_OPERATION_TAGS must list exactly 49 operations"
+            55,
+            "KNOWN_OPERATION_TAGS must list exactly 55 operations"
         );
         assert!(
             KNOWN_OPERATION_TAGS.contains(&"revolve_cut"),

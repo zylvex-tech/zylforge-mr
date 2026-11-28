@@ -7,7 +7,14 @@ import { invoke } from "@tauri-apps/api/core";
 /** `zylforge_kernel::assembly::ComponentId` — a serde newtype, so it crosses
  * the wire as a bare string. */
 export type ComponentId = string;
-export type FaceRef = { component: ComponentId; face_id: number; face_key?: string | null };
+export type FaceRef = {
+  component: ComponentId;
+  face_id: number;
+  face_key?: string | null;
+  /** Unit face normal in the component's local frame, when known. Orientation
+   * mates are enforceable only when both faces carry one. */
+  normal?: [number, number, number] | null;
+};
 
 export type ComponentInstance = {
   id: ComponentId;
@@ -15,6 +22,17 @@ export type ComponentInstance = {
   feature_id: string;
   transform: number[][];
   fixed: boolean;
+  /** Material density in kg/m³; absent means the component has volume but no
+   * mass in the mass-properties report. */
+  density_kg_m3?: number | null;
+};
+
+/** A named organisational group. Components stay flat in the assembly. */
+export type SubAssembly = {
+  id: string;
+  name: string;
+  parent?: string | null;
+  component_ids: ComponentId[];
 };
 
 /** The variant names of the Rust `MateConstraint` enum. */
@@ -57,6 +75,7 @@ export type InterferenceReport = {
 export type AssemblyModel = {
   components: ComponentInstance[];
   constraints: MateConstraint[];
+  sub_assemblies: SubAssembly[];
 };
 
 /** Mirrors `zylforge_kernel::assembly::SolveResult`. */
@@ -64,9 +83,76 @@ export type SolveResult = {
   converged: boolean;
   iterations: number;
   max_residual_mm: number;
+  max_rotational_residual_rad: number;
   dof: number;
   /** Constraint kinds the positional solver does **not** enforce — e.g. "angle". */
   unsupported: string[];
+};
+
+export type ComponentMass = {
+  component_id: ComponentId;
+  volume_mm3: number;
+  mass_kg: number | null;
+  center_of_mass_mm: [number, number, number];
+};
+
+export type MassPropertiesReport = {
+  total_volume_mm3: number;
+  total_mass_kg: number;
+  center_of_mass_mm: [number, number, number] | null;
+  components: ComponentMass[];
+  components_without_volume: ComponentId[];
+  components_without_density: ComponentId[];
+};
+
+export type MateGraphNode = {
+  component_id: ComponentId;
+  name: string;
+  fixed: boolean;
+  mate_count: number;
+};
+
+export type MateGraphEdge = {
+  mate_index: number;
+  kind: string;
+  component_a: ComponentId;
+  component_b: ComponentId;
+};
+
+export type MateGraph = { nodes: MateGraphNode[]; edges: MateGraphEdge[] };
+
+export type MotionSample = {
+  value: number;
+  converged: boolean;
+  max_residual_mm: number;
+  positions: [ComponentId, [number, number, number]][];
+};
+
+export type MotionStudyResult = {
+  driver_index: number;
+  kind: string;
+  from: number;
+  to: number;
+  steps: number;
+  all_converged: boolean;
+  samples: MotionSample[];
+};
+
+export type HistoryState = {
+  can_undo: boolean;
+  can_redo: boolean;
+  undo_depth: number;
+  redo_depth: number;
+};
+
+export type AuditEntry = {
+  seq: number;
+  at_unix_ms: number;
+  plan_id: string;
+  operation: string;
+  summary: string;
+  before_hash: string;
+  after_hash: string;
 };
 
 export type ExplodedPosition = {
@@ -184,6 +270,156 @@ export async function removeComponent(
   const json = await invoke<string>("assembly_remove_component", {
     approvedJson: JSON.stringify(approved),
   });
+  return JSON.parse(json);
+}
+
+/** Rename a placed component instance for an approved plan. */
+export async function renameComponent(
+  approved: ApprovedOperation,
+): Promise<AssemblyModel> {
+  const json = await invoke<string>("assembly_rename_component", {
+    approvedJson: JSON.stringify(approved),
+  });
+  return JSON.parse(json);
+}
+
+/** Remove a single mate by index for an approved plan. */
+export async function removeMate(
+  approved: ApprovedOperation,
+): Promise<AssemblyModel> {
+  const json = await invoke<string>("assembly_remove_mate", {
+    approvedJson: JSON.stringify(approved),
+  });
+  return JSON.parse(json);
+}
+
+/** Record a mate constraint for an approved plan. */
+export async function addMate(
+  approved: ApprovedOperation,
+): Promise<AssemblyModel> {
+  const json = await invoke<string>("assembly_add_mate", {
+    approvedJson: JSON.stringify(approved),
+  });
+  return JSON.parse(json);
+}
+
+/** Swap a component's geometry for an approved plan, keeping its placement. */
+export async function replaceComponent(
+  approved: ApprovedOperation,
+): Promise<AssemblyModel> {
+  const json = await invoke<string>("assembly_replace_component", {
+    approvedJson: JSON.stringify(approved),
+  });
+  return JSON.parse(json);
+}
+
+/** Create a sub-assembly group for an approved plan. */
+export async function createSubAssembly(
+  approved: ApprovedOperation,
+): Promise<AssemblyModel> {
+  const json = await invoke<string>("assembly_create_sub_assembly", {
+    approvedJson: JSON.stringify(approved),
+  });
+  return JSON.parse(json);
+}
+
+/** Assign a component to a sub-assembly group for an approved plan. */
+export async function assignComponentToSubAssembly(
+  approved: ApprovedOperation,
+): Promise<AssemblyModel> {
+  const json = await invoke<string>("assembly_assign_component_to_sub_assembly", {
+    approvedJson: JSON.stringify(approved),
+  });
+  return JSON.parse(json);
+}
+
+/** Record a component's density for an approved plan. */
+export async function setComponentDensity(
+  approved: ApprovedOperation,
+): Promise<AssemblyModel> {
+  const json = await invoke<string>("assembly_set_component_density", {
+    approvedJson: JSON.stringify(approved),
+  });
+  return JSON.parse(json);
+}
+
+/** Step the session assembly back one approved mutation. */
+export async function undoAssembly(): Promise<{
+  assembly: AssemblyModel;
+  changed: boolean;
+} & HistoryState> {
+  const json = await invoke<string>("assembly_undo");
+  return JSON.parse(json);
+}
+
+/** Step the session assembly forward one undone mutation. */
+export async function redoAssembly(): Promise<{
+  assembly: AssemblyModel;
+  changed: boolean;
+} & HistoryState> {
+  const json = await invoke<string>("assembly_redo");
+  return JSON.parse(json);
+}
+
+export async function assemblyHistoryState(): Promise<HistoryState> {
+  const json = await invoke<string>("assembly_history_state");
+  return JSON.parse(json);
+}
+
+export async function assemblyAuditTrail(): Promise<{
+  entries: AuditEntry[];
+  count: number;
+}> {
+  const json = await invoke<string>("assembly_audit_trail");
+  return JSON.parse(json);
+}
+
+export async function assemblyMassProperties(): Promise<MassPropertiesReport> {
+  const json = await invoke<string>("assembly_mass_properties");
+  return JSON.parse(json);
+}
+
+export async function assemblyMateGraph(): Promise<MateGraph> {
+  const json = await invoke<string>("assembly_mate_graph");
+  return JSON.parse(json);
+}
+
+export async function runMotionStudy(
+  driverIndex: number,
+  from: number,
+  to: number,
+  steps: number,
+): Promise<MotionStudyResult> {
+  const json = await invoke<string>("assembly_motion_study", {
+    driverIndex,
+    from,
+    to,
+    steps,
+  });
+  return JSON.parse(json);
+}
+
+export async function exportMotionCsv(
+  path: string,
+  driverIndex: number,
+  from: number,
+  to: number,
+  steps: number,
+): Promise<{ path: string; frames: number; all_converged: boolean }> {
+  const json = await invoke<string>("assembly_export_motion_csv", {
+    path,
+    driverIndex,
+    from,
+    to,
+    steps,
+  });
+  return JSON.parse(json);
+}
+
+export async function exportAssemblyDocument(
+  path: string,
+): Promise<{ path: string; components: number }> {
+  const json = await invoke<string>("assembly_export_document", { path });
   return JSON.parse(json);
 }
 

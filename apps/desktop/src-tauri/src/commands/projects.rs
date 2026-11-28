@@ -824,6 +824,10 @@ pub fn save_project_file(
     path: String,
     document: String,
 ) -> Result<(), String> {
+    // The session assembly is native state. Stamping it into the saved
+    // envelope makes the saved document describe the assembly the kernel
+    // actually holds, instead of relying on the renderer to mirror it.
+    let document = attach_session_assembly(state.inner(), &document)?;
     save_project_path(Path::new(&path), &document).map_err(classify_project_error)?;
     if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&document) {
         set_session_project_from_document(state.inner(), &parsed);
@@ -834,6 +838,47 @@ pub fn save_project_file(
     Ok(())
 }
 
+/// Insert the native session assembly into a project document before saving.
+fn attach_session_assembly(state: &AppState, document: &str) -> Result<String, String> {
+    let mut parsed: serde_json::Value = serde_json::from_str(document)
+        .map_err(|_| "project document is not valid JSON".to_string())?;
+    let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    zylforge_kernel::assembly::persist::validate(&assembly)
+        .map_err(|e| project_error("PROJECT_ASSEMBLY_INVALID", e))?;
+    parsed["assembly"] = serde_json::to_value(zylforge_kernel::assembly::assembly_to_document(
+        &assembly,
+    ))
+    .map_err(|e| project_error("PROJECT_OPERATION_FAILED", e.to_string()))?;
+    serde_json::to_string(&parsed)
+        .map_err(|e| project_error("PROJECT_OPERATION_FAILED", e.to_string()))
+}
+
+/// Restore the session assembly from an opened project document.
+///
+/// A document without an `assembly` key is an older project with no assembly;
+/// the session starts empty rather than keeping whatever was open before.
+fn restore_session_assembly(state: &AppState, document: &str) -> Result<(), String> {
+    let parsed: serde_json::Value = serde_json::from_str(document)
+        .map_err(|_| "project document is not valid JSON".to_string())?;
+    let assembly = match parsed.get("assembly") {
+        Some(value) => zylforge_kernel::assembly::persist::from_json(&value.to_string())
+            .map_err(|e| project_error("PROJECT_ASSEMBLY_INVALID", e))?,
+        None => zylforge_kernel::assembly::AssemblyModel::new(),
+    };
+    *state.assembly.lock().map_err(|e| e.to_string())? = assembly;
+    state
+        .assembly_history
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clear();
+    state
+        .assembly_audit
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clear();
+    Ok(())
+}
+
 #[tauri::command]
 pub fn open_project_file(
     app: AppHandle,
@@ -841,6 +886,11 @@ pub fn open_project_file(
     path: String,
 ) -> Result<String, String> {
     let result = open_project_path(Path::new(&path)).map_err(classify_project_error)?;
+    // Validate and install the assembly before the rest of the session is
+    // switched over: a corrupt assembly must leave the previous project
+    // untouched, not half-open it and then fail.
+    restore_session_assembly(state.inner(), &result.project_document.to_string())
+        .map_err(classify_project_error)?;
     set_session_project_from_document(state.inner(), &result.project_document);
     if let Ok(recent_path) = recent_projects_path(&app) {
         let _ = record_recent_project(&recent_path, Path::new(&path), &result.project_document);

@@ -38,7 +38,7 @@ fn assembly_fixture_inserts_mates_solves_and_persists() {
     //    supplies its geometry. `insert` mints the component id, so it is read
     //    back from the document rather than assumed.
     for feature in ["base-plate", "bracket", "cover"] {
-        let p = insert::plan_insert_component(feature.to_string(), format!("insert {feature}"));
+        let p = insert::plan_insert_component(feature.to_string(), None, false, format!("insert {feature}"));
         insert::insert_component(&p, &mut doc).expect("insert must succeed");
     }
     assert_eq!(doc.components.len(), 3, "three components inserted");

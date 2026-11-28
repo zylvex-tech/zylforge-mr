@@ -2626,20 +2626,13 @@ fn assembly_insert_component(
     state: State<'_, AppState>,
     approved_json: String,
 ) -> Result<String, String> {
-    let approved: zylforge_kernel::plan::ApprovedOperation =
-        serde_json::from_str(&approved_json).map_err(|e| format!("Invalid approved operation: {e}"))?;
-
-    zylforge_kernel::plan::verify_approved(&approved, &state.approval_authority)
-        .map_err(|e| e.to_string())?;
-
-    let mut assembly = state.assembly.lock().map_err(|e| e.to_string())?;
-    let plan = zylforge_kernel::plan::OperationPlan::for_operation(
-        approved.operation.clone(),
-        approved.request.clone(),
-    );
-    zylforge_kernel::plan::assembly::insert::insert_component(&plan, &mut assembly)
-        .map_err(|e| e.to_string())?;
-    serde_json::to_string(&*assembly).map_err(|e| e.to_string())
+    execute_approved_assembly(
+        &state,
+        approved_json,
+        "InsertComponent",
+        zylforge_kernel::plan::assembly::insert::insert_component,
+    )
+    .map(|(json, _)| json)
 }
 
 /// Remove a placed component from the session's assembly from an approved plan.
@@ -2652,24 +2645,49 @@ fn assembly_remove_component(
     state: State<'_, AppState>,
     approved_json: String,
 ) -> Result<String, String> {
-    let approved: zylforge_kernel::plan::ApprovedOperation =
-        serde_json::from_str(&approved_json).map_err(|e| format!("Invalid approved operation: {e}"))?;
-
-    zylforge_kernel::plan::verify_approved(&approved, &state.approval_authority)
-        .map_err(|e| e.to_string())?;
-
-    let mut assembly = state.assembly.lock().map_err(|e| e.to_string())?;
-    let plan = zylforge_kernel::plan::OperationPlan::for_operation(
-        approved.operation.clone(),
-        approved.request.clone(),
-    );
-    let dropped = zylforge_kernel::plan::assembly::remove::remove_component(&plan, &mut assembly)
-        .map_err(|e| e.to_string())?;
+    let (json, dropped) = execute_approved_assembly(
+        &state,
+        approved_json,
+        "RemoveComponent",
+        zylforge_kernel::plan::assembly::remove::remove_component,
+    )?;
+    let assembly: zylforge_kernel::assembly::AssemblyModel =
+        serde_json::from_str(&json).map_err(|e| e.to_string())?;
     serde_json::to_string(&serde_json::json!({
-        "assembly": &*assembly,
+        "assembly": assembly,
         "dropped_mates": dropped,
     }))
     .map_err(|e| e.to_string())
+}
+
+/// Rename a placed component instance from an approved plan.
+#[tauri::command]
+fn assembly_rename_component(
+    state: State<'_, AppState>,
+    approved_json: String,
+) -> Result<String, String> {
+    execute_approved_assembly(
+        &state,
+        approved_json,
+        "RenameComponentInstance",
+        zylforge_kernel::plan::assembly::insert::rename_component,
+    )
+    .map(|(json, _)| json)
+}
+
+/// Remove a single mate by index from an approved plan.
+#[tauri::command]
+fn assembly_remove_mate(
+    state: State<'_, AppState>,
+    approved_json: String,
+) -> Result<String, String> {
+    execute_approved_assembly(
+        &state,
+        approved_json,
+        "RemoveMate",
+        zylforge_kernel::plan::assembly::insert::remove_mate,
+    )
+    .map(|(json, _)| json)
 }
 
 /// Record a mate constraint between two components from an approved plan.
@@ -2682,20 +2700,13 @@ fn assembly_add_mate(
     state: State<'_, AppState>,
     approved_json: String,
 ) -> Result<String, String> {
-    let approved: zylforge_kernel::plan::ApprovedOperation =
-        serde_json::from_str(&approved_json).map_err(|e| format!("Invalid approved operation: {e}"))?;
-
-    zylforge_kernel::plan::verify_approved(&approved, &state.approval_authority)
-        .map_err(|e| e.to_string())?;
-
-    let mut assembly = state.assembly.lock().map_err(|e| e.to_string())?;
-    let plan = zylforge_kernel::plan::OperationPlan::for_operation(
-        approved.operation.clone(),
-        approved.request.clone(),
-    );
-    zylforge_kernel::plan::assembly::mate::add_mate(&plan, &mut assembly)
-        .map_err(|e| e.to_string())?;
-    serde_json::to_string(&*assembly).map_err(|e| e.to_string())
+    execute_approved_assembly(
+        &state,
+        approved_json,
+        "AddMate",
+        zylforge_kernel::plan::assembly::mate::add_mate,
+    )
+    .map(|(json, _)| json)
 }
 
 /// Solve the session assembly's mate constraints and report what was enforced.
@@ -2722,6 +2733,340 @@ fn assembly_solve(
 fn assembly_state(state: State<'_, AppState>) -> Result<String, String> {
     let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
     serde_json::to_string(&*assembly).map_err(|e| e.to_string())
+}
+
+/// Run one verified assembly mutation, recording history and audit.
+///
+/// Verification happens before any lock is taken on the assembly; a failed
+/// operation restores the pre-operation document so a half-applied change can
+/// never become the state the next approval describes.
+fn execute_approved_assembly<T>(
+    state: &State<'_, AppState>,
+    approved_json: String,
+    operation_name: &str,
+    apply: impl FnOnce(
+        &zylforge_kernel::plan::OperationPlan,
+        &mut zylforge_kernel::assembly::AssemblyModel,
+    ) -> zylforge_kernel::KernelResult<T>,
+) -> Result<(String, T), String> {
+    let approved: zylforge_kernel::plan::ApprovedOperation =
+        serde_json::from_str(&approved_json).map_err(|e| format!("Invalid approved operation: {e}"))?;
+    zylforge_kernel::plan::verify_approved(&approved, &state.approval_authority)
+        .map_err(|e| e.to_string())?;
+
+    let plan = zylforge_kernel::plan::OperationPlan::for_operation(
+        approved.operation.clone(),
+        approved.request.clone(),
+    );
+    let summary = plan.operation.summary();
+
+    // Take every lock the mutation needs before touching the document, in the
+    // same order undo/redo uses. A lock failure can then never leave the
+    // assembly changed but unrecorded.
+    let mut assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    let mut history = state.assembly_history.lock().map_err(|e| e.to_string())?;
+    let mut audit = state.assembly_audit.lock().map_err(|e| e.to_string())?;
+    let before = assembly.clone();
+    let value = match apply(&plan, &mut assembly) {
+        Ok(value) => value,
+        Err(error) => {
+            *assembly = before;
+            return Err(error.to_string());
+        }
+    };
+    history.record(before.clone());
+    audit.record(
+        approved.plan_id.clone(),
+        operation_name,
+        summary,
+        &before,
+        &assembly,
+    );
+    let json = serde_json::to_string(&*assembly).map_err(|e| e.to_string())?;
+    Ok((json, value))
+}
+
+/// Replace a placed component's geometry from an approved plan.
+#[tauri::command]
+fn assembly_replace_component(
+    state: State<'_, AppState>,
+    approved_json: String,
+) -> Result<String, String> {
+    execute_approved_assembly(
+        &state,
+        approved_json,
+        "ReplaceComponent",
+        zylforge_kernel::plan::assembly::replace::replace_component,
+    )
+    .map(|(json, _)| json)
+}
+
+/// Create a sub-assembly group from an approved plan.
+#[tauri::command]
+fn assembly_create_sub_assembly(
+    state: State<'_, AppState>,
+    approved_json: String,
+) -> Result<String, String> {
+    execute_approved_assembly(
+        &state,
+        approved_json,
+        "CreateSubAssembly",
+        zylforge_kernel::plan::assembly::subassembly::create_sub_assembly,
+    )
+    .map(|(json, _)| json)
+}
+
+/// Assign a component to a sub-assembly group from an approved plan.
+#[tauri::command]
+fn assembly_assign_component_to_sub_assembly(
+    state: State<'_, AppState>,
+    approved_json: String,
+) -> Result<String, String> {
+    execute_approved_assembly(
+        &state,
+        approved_json,
+        "AssignComponentToSubAssembly",
+        zylforge_kernel::plan::assembly::subassembly::assign_component_to_sub_assembly,
+    )
+    .map(|(json, _)| json)
+}
+
+/// Record a component's density from an approved plan.
+#[tauri::command]
+fn assembly_set_component_density(
+    state: State<'_, AppState>,
+    approved_json: String,
+) -> Result<String, String> {
+    execute_approved_assembly(
+        &state,
+        approved_json,
+        "SetComponentDensity",
+        zylforge_kernel::plan::assembly::density::set_component_density,
+    )
+    .map(|(json, _)| json)
+}
+
+/// Step the session assembly back one approved mutation.
+#[tauri::command]
+fn assembly_undo(state: State<'_, AppState>) -> Result<String, String> {
+    let mut assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    let mut history = state.assembly_history.lock().map_err(|e| e.to_string())?;
+    let changed = history.undo(&mut assembly);
+    serde_json::to_string(&serde_json::json!({
+        "assembly": &*assembly,
+        "changed": changed,
+        "can_undo": history.can_undo(),
+        "can_redo": history.can_redo(),
+        "undo_depth": history.undo_depth(),
+        "redo_depth": history.redo_depth(),
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// Step the session assembly forward one undone mutation.
+#[tauri::command]
+fn assembly_redo(state: State<'_, AppState>) -> Result<String, String> {
+    let mut assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    let mut history = state.assembly_history.lock().map_err(|e| e.to_string())?;
+    let changed = history.redo(&mut assembly);
+    serde_json::to_string(&serde_json::json!({
+        "assembly": &*assembly,
+        "changed": changed,
+        "can_undo": history.can_undo(),
+        "can_redo": history.can_redo(),
+        "undo_depth": history.undo_depth(),
+        "redo_depth": history.redo_depth(),
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// Undo/redo depth for the assembly panel's buttons.
+#[tauri::command]
+fn assembly_history_state(state: State<'_, AppState>) -> Result<String, String> {
+    let history = state.assembly_history.lock().map_err(|e| e.to_string())?;
+    serde_json::to_string(&serde_json::json!({
+        "can_undo": history.can_undo(),
+        "can_redo": history.can_redo(),
+        "undo_depth": history.undo_depth(),
+        "redo_depth": history.redo_depth(),
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// The session's approved-mutation audit trail.
+#[tauri::command]
+fn assembly_audit_trail(state: State<'_, AppState>) -> Result<String, String> {
+    let audit = state.assembly_audit.lock().map_err(|e| e.to_string())?;
+    serde_json::to_string(&serde_json::json!({
+        "entries": audit.entries(),
+        "count": audit.len(),
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// Mass properties measured from the session document's bodies.
+///
+/// Volumes and centroids come from each placed component's actual body, matched
+/// by feature id. A component whose body is not in the document is named in
+/// `components_without_volume`, never silently assigned a guessed volume.
+#[tauri::command]
+fn assembly_mass_properties(state: State<'_, AppState>) -> Result<String, String> {
+    use std::collections::HashMap;
+    let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+
+    let mut volumes: HashMap<
+        zylforge_kernel::assembly::ComponentId,
+        (f64, [f64; 3]),
+    > = HashMap::new();
+    for component in &assembly.components {
+        // A split can leave several bodies sharing one feature id. Measuring the
+        // first of them would report one piece as the whole part, so an
+        // ambiguous match contributes nothing and is named in the report.
+        let mut matches = doc
+            .bodies
+            .iter()
+            .filter(|b| b.feature_id.as_deref() == Some(component.feature_id.as_str()));
+        let Some(body) = matches.next() else { continue };
+        if matches.next().is_some() {
+            continue;
+        }
+        let handle = zylforge_kernel::geometry::ShapeHandle::from_shape_data(body.shape.clone());
+        volumes.insert(component.id.clone(), (handle.volume_mm3, handle.center_mm));
+    }
+    let report = assembly.mass_properties(&volumes);
+    serde_json::to_string(&report).map_err(|e| e.to_string())
+}
+
+/// The assembly's mate topology.
+#[tauri::command]
+fn assembly_mate_graph(state: State<'_, AppState>) -> Result<String, String> {
+    let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    serde_json::to_string(&assembly.mate_graph()).map_err(|e| e.to_string())
+}
+
+fn run_motion_study(
+    state: &State<'_, AppState>,
+    driver_index: usize,
+    from: f64,
+    to: f64,
+    steps: usize,
+    max_iterations: Option<usize>,
+    tolerance_mm: Option<f64>,
+) -> Result<zylforge_kernel::assembly::MotionStudyResult, String> {
+    let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    assembly
+        .motion_study(
+            driver_index,
+            from,
+            to,
+            steps,
+            max_iterations.unwrap_or(200),
+            tolerance_mm.unwrap_or(0.01),
+        )
+        .map_err(|e| e.to_string())
+}
+
+/// Drive one mate through a range and report every solved frame.
+#[tauri::command]
+fn assembly_motion_study(
+    state: State<'_, AppState>,
+    driver_index: usize,
+    from: f64,
+    to: f64,
+    steps: usize,
+    max_iterations: Option<usize>,
+    tolerance_mm: Option<f64>,
+) -> Result<String, String> {
+    let study = run_motion_study(&state, driver_index, from, to, steps, max_iterations, tolerance_mm)?;
+    serde_json::to_string(&study).map_err(|e| e.to_string())
+}
+
+/// Write a motion study to CSV: one row per frame, one column per component
+/// position, plus the frame's value, convergence and residual.
+#[tauri::command]
+fn assembly_export_motion_csv(
+    state: State<'_, AppState>,
+    path: String,
+    driver_index: usize,
+    from: f64,
+    to: f64,
+    steps: usize,
+    max_iterations: Option<usize>,
+    tolerance_mm: Option<f64>,
+) -> Result<String, String> {
+    let target = std::path::Path::new(&path);
+    if target.extension().and_then(|e| e.to_str()) != Some("csv") {
+        return Err("motion export path must end with .csv".into());
+    }
+    let study = run_motion_study(&state, driver_index, from, to, steps, max_iterations, tolerance_mm)?;
+    let ids: Vec<String> = study
+        .samples
+        .first()
+        .map(|s| s.positions.iter().map(|(id, _)| id.0.clone()).collect())
+        .unwrap_or_default();
+    // The driver is stored in radians for an Angle mate; label the column with
+    // the unit actually written instead of leaving the reader to guess.
+    let unit = if study.kind == "Angle" { "rad" } else { "mm" };
+    let mut csv = format!("step,value_{unit},converged,max_residual_mm");
+    for id in &ids {
+        let x = csv_field(&format!("{id}_x_mm"));
+        let y = csv_field(&format!("{id}_y_mm"));
+        let z = csv_field(&format!("{id}_z_mm"));
+        csv.push_str(&format!(",{x},{y},{z}"));
+    }
+    csv.push('\n');
+    for (step, sample) in study.samples.iter().enumerate() {
+        let mut row = format!(
+            "{},{},{},{}",
+            step, sample.value, sample.converged, sample.max_residual_mm
+        );
+        for id in &ids {
+            let position = sample
+                .positions
+                .iter()
+                .find(|(component, _)| &component.0 == id)
+                .map(|(_, p)| *p)
+                .unwrap_or([f64::NAN; 3]);
+            row.push_str(&format!(",{},{},{}", position[0], position[1], position[2]));
+        }
+        row.push('\n');
+        csv.push_str(&row);
+    }
+    std::fs::write(target, csv).map_err(|e| format!("could not write motion export: {e}"))?;
+    serde_json::to_string(&serde_json::json!({
+        "path": path,
+        "frames": study.samples.len(),
+        "all_converged": study.all_converged,
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// Quote a CSV field when it contains a delimiter, quote or newline.
+fn csv_field(value: &str) -> String {
+    if value
+        .chars()
+        .any(|c| matches!(c, ',' | '"' | '\n' | '\r'))
+    {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
+/// Export the session assembly as a validated, versioned JSON document.
+#[tauri::command]
+fn assembly_export_document(state: State<'_, AppState>, path: String) -> Result<String, String> {
+    let target = std::path::Path::new(&path);
+    if target.extension().and_then(|e| e.to_str()) != Some("json") {
+        return Err("assembly export path must end with .json".into());
+    }
+    let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    zylforge_kernel::assembly::persist::validate(&assembly).map_err(|e| e.to_string())?;
+    let document = zylforge_kernel::assembly::persist::to_json(&assembly).map_err(|e| e.to_string())?;
+    std::fs::write(target, document).map_err(|e| format!("could not write assembly export: {e}"))?;
+    serde_json::to_string(&serde_json::json!({"path": path, "components": assembly.components.len()}))
+        .map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -3352,9 +3697,24 @@ fn main() {
             assembly_generate_exploded_view,
             assembly_insert_component,
             assembly_remove_component,
+            assembly_rename_component,
+            assembly_remove_mate,
             assembly_add_mate,
             assembly_solve,
             assembly_state,
+            assembly_replace_component,
+            assembly_create_sub_assembly,
+            assembly_assign_component_to_sub_assembly,
+            assembly_set_component_density,
+            assembly_undo,
+            assembly_redo,
+            assembly_history_state,
+            assembly_audit_trail,
+            assembly_mass_properties,
+            assembly_mate_graph,
+            assembly_motion_study,
+            assembly_export_motion_csv,
+            assembly_export_document,
             cam_feeds_speeds_lookup,
             cam_extract_face_boundary,
             cam_generate_toolpath,
@@ -3505,6 +3865,7 @@ fn log_info(message: &str) {
 
 #[cfg(test)]
 mod tests {
+    use super::csv_field;
     use super::commands::geometry::{redo_operation_state, undo_operation_state};
     use super::commands::institution::{
         empty_institution_store, institution_authorize_decision, load_institution_store_path,
@@ -3558,6 +3919,8 @@ mod tests {
             loaded_shape: Mutex::new(None),
             geometry_document: Mutex::new(zylforge_kernel::plan::GeometryDocument::default()),
             assembly: Mutex::new(zylforge_kernel::assembly::AssemblyModel::new()),
+            assembly_history: Mutex::new(zylforge_kernel::assembly::AssemblyHistory::default()),
+            assembly_audit: Mutex::new(zylforge_kernel::assembly::AssemblyAudit::default()),
             approval_authority: ApprovalAuthority::generate(),
             approval_ledger: Mutex::new(zylforge_kernel::plan::PlanApprovalLedger::new()),
             decision_authority: Mutex::new(DecisionAuthority::default()),
@@ -3693,6 +4056,13 @@ mod tests {
     }
 
     /// Prevents "defined but never registered" runtime command-not-found defects.
+    #[test]
+    fn motion_csv_quotes_columns_with_delimiters() {
+        assert_eq!(csv_field("bracket_a_x_mm"), "bracket_a_x_mm");
+        assert_eq!(csv_field("a,b_x_mm"), "\"a,b_x_mm\"");
+        assert_eq!(csv_field("say \"hi\"_x_mm"), "\"say \"\"hi\"\"_x_mm\"");
+    }
+
     #[test]
     fn every_tauri_command_is_registered() {
         use std::collections::BTreeSet;

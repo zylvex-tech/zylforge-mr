@@ -137,6 +137,22 @@ pub fn plan_modelling_operation(
         error
     })?;
 
+    // Assembly operations are validated against the session assembly BEFORE the
+    // plan is bound and shown for approval: a mate naming a missing component,
+    // an out-of-range mate index, or a duplicate sub-assembly id is refused here
+    // instead of after a human approved work the kernel would never do.
+    {
+        let assembly = state
+            .assembly
+            .lock()
+            .map_err(|e| format!("session assembly unavailable: {e}"))?;
+        zylforge_kernel::plan::assembly::validate::validate_operation(&operation, &assembly)
+            .map_err(|error| {
+                telemetry::emit(Event::new(EventType::OperationRejected));
+                format!("ASSEMBLY_OPERATION_INVALID: {error}")
+            })?;
+    }
+
     let plan = zylforge_kernel::plan::OperationPlan::for_operation(
         operation,
         "modelling operation authored in the workspace",
@@ -934,7 +950,7 @@ pub fn validate_modelling_operation(
         // names no feature, or a mate carrying a non-finite distance/angle, can
         // never be satisfied — refuse it here rather than binding it into an
         // approval digest.
-        Op::InsertComponent { feature_id } => {
+        Op::InsertComponent { feature_id, .. } => {
             if feature_id.trim().is_empty() {
                 return Err(
                     "INSERT_COMPONENT_FEATURE_MISSING: insert must name the feature that supplies the geometry".into(),
@@ -962,6 +978,72 @@ pub fn validate_modelling_operation(
                 return Err(
                     "REMOVE_COMPONENT_ID_MISSING: remove must name the component it takes out of the assembly".into(),
                 );
+            }
+            Ok(())
+        }
+        Op::RenameComponentInstance {
+            component_id,
+            new_name,
+        } => {
+            if component_id.trim().is_empty() {
+                return Err("RENAME_COMPONENT_ID_MISSING: rename must name a component".into());
+            }
+            if new_name.trim().is_empty() {
+                return Err("RENAME_COMPONENT_NAME_MISSING: new name must not be empty".into());
+            }
+            Ok(())
+        }
+        Op::RemoveMate { mate_index } => {
+            let _ = mate_index;
+            Ok(())
+        }
+        Op::ReplaceComponent {
+            component_id,
+            feature_id,
+        } => {
+            if component_id.trim().is_empty() {
+                return Err(
+                    "REPLACE_COMPONENT_ID_MISSING: replace must name the component whose geometry changes".into(),
+                );
+            }
+            if feature_id.trim().is_empty() {
+                return Err(
+                    "REPLACE_COMPONENT_FEATURE_MISSING: replacement must name the feature that supplies the geometry".into(),
+                );
+            }
+            Ok(())
+        }
+        Op::CreateSubAssembly { id, name, .. } => {
+            if id.trim().is_empty() {
+                return Err("SUBASSEMBLY_ID_MISSING: sub-assembly id must not be empty".into());
+            }
+            if name.trim().is_empty() {
+                return Err("SUBASSEMBLY_NAME_MISSING: sub-assembly name must not be empty".into());
+            }
+            Ok(())
+        }
+        Op::AssignComponentToSubAssembly {
+            component_id,
+            group_id,
+        } => {
+            if component_id.trim().is_empty() || group_id.trim().is_empty() {
+                return Err(
+                    "SUBASSEMBLY_ASSIGNMENT_MISSING: assignment must name a component and a group".into(),
+                );
+            }
+            Ok(())
+        }
+        Op::SetComponentDensity {
+            component_id,
+            density_kg_m3,
+        } => {
+            if component_id.trim().is_empty() {
+                return Err("DENSITY_COMPONENT_ID_MISSING: density must name a component".into());
+            }
+            if let Some(d) = density_kg_m3 {
+                if !d.is_finite() || *d <= 0.0 {
+                    return Err("DENSITY_NOT_POSITIVE: density must be a positive finite number".into());
+                }
             }
             Ok(())
         }

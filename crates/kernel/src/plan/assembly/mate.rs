@@ -87,11 +87,13 @@ pub fn plan_mate_coincident(
         component: ComponentId::new(component_a),
         face_id: face_a_id,
         face_key: face_a_key,
+        normal: None,
     };
     let face_b = FaceRef {
         component: ComponentId::new(component_b),
         face_id: face_b_id,
         face_key: face_b_key,
+        normal: None,
     };
     let operation = PlannedOperation::MateCoincident { face_a, face_b };
     OperationPlan::for_operation(operation, request)
@@ -112,14 +114,103 @@ pub fn plan_mate_distance(
         component: ComponentId::new(component_a),
         face_id: face_a_id,
         face_key: face_a_key,
+        normal: None,
     };
     let face_b = FaceRef {
         component: ComponentId::new(component_b),
         face_id: face_b_id,
         face_key: face_b_key,
+        normal: None,
     };
     let operation = PlannedOperation::MateDistance { face_a, face_b, distance_mm };
     OperationPlan::for_operation(operation, request)
+}
+
+/// Build a plan for a parallel mate. Optional normals let the solver enforce
+/// the orientation instead of reporting it unsupported.
+pub fn plan_mate_parallel(
+    component_a: String,
+    face_a_id: u64,
+    face_a_normal: Option<[f64; 3]>,
+    component_b: String,
+    face_b_id: u64,
+    face_b_normal: Option<[f64; 3]>,
+    request: String,
+) -> OperationPlan {
+    let face_a = FaceRef {
+        component: ComponentId::new(component_a),
+        face_id: face_a_id,
+        face_key: None,
+        normal: face_a_normal,
+    };
+    let face_b = FaceRef {
+        component: ComponentId::new(component_b),
+        face_id: face_b_id,
+        face_key: None,
+        normal: face_b_normal,
+    };
+    OperationPlan::for_operation(PlannedOperation::MateParallel { face_a, face_b }, request)
+}
+
+/// Build a plan for a perpendicular mate.
+pub fn plan_mate_perpendicular(
+    component_a: String,
+    face_a_id: u64,
+    face_a_normal: Option<[f64; 3]>,
+    component_b: String,
+    face_b_id: u64,
+    face_b_normal: Option<[f64; 3]>,
+    request: String,
+) -> OperationPlan {
+    let face_a = FaceRef {
+        component: ComponentId::new(component_a),
+        face_id: face_a_id,
+        face_key: None,
+        normal: face_a_normal,
+    };
+    let face_b = FaceRef {
+        component: ComponentId::new(component_b),
+        face_id: face_b_id,
+        face_key: None,
+        normal: face_b_normal,
+    };
+    OperationPlan::for_operation(
+        PlannedOperation::MatePerpendicular { face_a, face_b },
+        request,
+    )
+}
+
+/// Build a plan for an angle mate.
+pub fn plan_mate_angle(
+    component_a: String,
+    face_a_id: u64,
+    face_a_normal: Option<[f64; 3]>,
+    component_b: String,
+    face_b_id: u64,
+    face_b_normal: Option<[f64; 3]>,
+    angle_rad: f64,
+    request: String,
+) -> OperationPlan {
+    let face_a = FaceRef {
+        component: ComponentId::new(component_a),
+        face_id: face_a_id,
+        face_key: None,
+        normal: face_a_normal,
+    };
+    let face_b = FaceRef {
+        component: ComponentId::new(component_b),
+        face_id: face_b_id,
+        face_key: None,
+        normal: face_b_normal,
+    };
+    OperationPlan::for_operation(
+        PlannedOperation::MateAngle {
+            face_a,
+            face_b,
+            angle_rad,
+        },
+        request,
+    )
 }
 
 #[cfg(test)]

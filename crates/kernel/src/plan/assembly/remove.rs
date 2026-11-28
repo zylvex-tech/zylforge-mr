@@ -88,6 +88,8 @@ mod tests {
         let plan = OperationPlan::for_operation(
             PlannedOperation::InsertComponent {
                 feature_id: "bracket".into(),
+                placement: None,
+                fixed: false,
             },
             "this is not a remove plan",
         );

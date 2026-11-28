@@ -21,7 +21,7 @@
 use crate::model::geometry_value::{BooleanKind, EdgeSetValue, ProfileValue};
 use crate::model::provenance::FeatureOrigin;
 use crate::model::workplane::{ROLE_OFFSET_MM, ROLE_PLANE_FEATURE, ROLE_SUPPORT_PLANE};
-use crate::assembly::{self, FaceRef};
+use crate::assembly::FaceRef;
 use crate::model::{
     Feature, FeatureId, FeatureInput, FeatureKind, Model, ModelError, ModelResult, ParameterValue,
 };
@@ -2027,7 +2027,7 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
             angle_rad: *angle_rad,
             pull_direction: *pull_direction,
         }),
-        PlannedOperation::InsertComponent { feature_id } => Some(AuthoredParameters::InsertComponent {
+        PlannedOperation::InsertComponent { feature_id, .. } => Some(AuthoredParameters::InsertComponent {
             feature_id: feature_id.clone(),
         }),
         PlannedOperation::MateCoincident { face_a, face_b } => Some(AuthoredParameters::MateCoincident {
@@ -2056,6 +2056,14 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
         // authors no regenerable feature, and the assembly document is the
         // record of it. Claiming one here would invent geometry history.
         PlannedOperation::RemoveComponent { .. } => None,
+        // Rename and mate removal touch the assembly document only, never the
+        // geometry model, so they author no regenerable feature either.
+        PlannedOperation::RenameComponentInstance { .. } => None,
+        PlannedOperation::RemoveMate { .. } => None,
+        PlannedOperation::ReplaceComponent { .. } => None,
+        PlannedOperation::CreateSubAssembly { .. } => None,
+        PlannedOperation::AssignComponentToSubAssembly { .. } => None,
+        PlannedOperation::SetComponentDensity { .. } => None,
     }
 }
 

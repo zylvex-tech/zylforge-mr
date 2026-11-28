@@ -1,10 +1,16 @@
 //! Assembly model — multi-body placement with mate constraints.
 
+pub mod audit;
 pub mod brep_overlap;
+pub mod history;
+pub mod persist;
 
+pub use audit::{hash_assembly, AssemblyAudit, AuditEntry};
 pub use brep_overlap::{detect_interference, detect_interference_brep};
+pub use history::AssemblyHistory;
+pub use persist::{to_document as assembly_to_document, AssemblyDocument};
 
-use cadrum::glam::DVec3;
+use cadrum::glam::{DMat3, DVec3};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -37,7 +43,7 @@ impl ComponentId {
 /// 2. If `face_key` is `None`, fall back to `face_id` (same-session only).
 /// 3. If both fail, return [`FaceRefResolution::Missing`] or
 ///    [`FaceRefResolution::Ambiguous`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FaceRef {
     pub component: ComponentId,
     /// Transient TShape pointer — unstable across processes. Same-session only.
@@ -46,6 +52,14 @@ pub struct FaceRef {
     /// persistent identity. `None` on legacy data written before this field.
     #[serde(default)]
     pub face_key: Option<String>,
+    /// Unit face normal in the component's local frame, when known.
+    ///
+    /// Orientation mates (`Parallel`, `Perpendicular`, `Angle`) can only be
+    /// enforced against a real direction. Without this the solver reports the
+    /// mate as unsupported rather than pretending to satisfy it. Legacy data
+    /// deserializes with `None`.
+    #[serde(default)]
+    pub normal: Option<[f64; 3]>,
 }
 
 /// Result of resolving a `FaceRef` against current topology.
@@ -66,6 +80,7 @@ impl FaceRef {
             component,
             face_id,
             face_key,
+            normal: None,
         }
     }
 
@@ -75,6 +90,26 @@ impl FaceRef {
             component,
             face_id,
             face_key: None,
+            normal: None,
+        }
+    }
+
+    /// Attach a unit face normal (local frame) so orientation mates can be
+    /// enforced by the solver.
+    pub fn with_normal(mut self, normal: [f64; 3]) -> Self {
+        self.normal = Some(normal);
+        self
+    }
+
+    /// The stored normal, normalised. `None` when absent or degenerate.
+    pub fn unit_normal(&self) -> Option<DVec3> {
+        let n = self.normal?;
+        let v = DVec3::new(n[0], n[1], n[2]);
+        let len = v.length();
+        if !len.is_finite() || len < 1e-12 {
+            None
+        } else {
+            Some(v / len)
         }
     }
 }
@@ -90,6 +125,10 @@ pub struct ComponentInstance {
     pub transform: [[f64; 4]; 4],
     /// Whether this component is fixed in place (ground).
     pub fixed: bool,
+    /// Material density in kg/m³, when known. Used for mass properties;
+    /// absent density means the component contributes volume but no mass.
+    #[serde(default)]
+    pub density_kg_m3: Option<f64>,
 }
 
 impl ComponentInstance {
@@ -104,6 +143,7 @@ impl ComponentInstance {
             feature_id: feature_id.into(),
             transform: identity_matrix(),
             fixed: false,
+            density_kg_m3: None,
         }
     }
 
@@ -162,11 +202,30 @@ impl MateConstraint {
     }
 }
 
+/// A named group of placed components, optionally nested under another group.
+///
+/// This is hierarchical *organisation*, not a second geometry copy: the
+/// components stay at the top level and each belongs to at most one group, so
+/// solving, interference and mass properties keep operating on one flat set.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubAssembly {
+    pub id: String,
+    pub name: String,
+    /// Parent group id, when this group is nested inside another.
+    #[serde(default)]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub component_ids: Vec<ComponentId>,
+}
+
 /// The complete assembly model.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssemblyModel {
     pub components: Vec<ComponentInstance>,
     pub constraints: Vec<MateConstraint>,
+    /// Named sub-assembly groups (hierarchical organisation of components).
+    #[serde(default)]
+    pub sub_assemblies: Vec<SubAssembly>,
 }
 
 impl Default for AssemblyModel {
@@ -180,7 +239,86 @@ impl AssemblyModel {
         Self {
             components: Vec::new(),
             constraints: Vec::new(),
+            sub_assemblies: Vec::new(),
         }
+    }
+
+    /// Create a sub-assembly group. Refuses duplicate ids and unknown parents;
+    /// both would make the hierarchy ambiguous or dangling.
+    pub fn add_sub_assembly(
+        &mut self,
+        id: impl Into<String>,
+        name: impl Into<String>,
+        parent: Option<String>,
+    ) -> Result<(), String> {
+        let id = id.into();
+        if id.trim().is_empty() {
+            return Err("sub-assembly id must not be empty".into());
+        }
+        if self.sub_assemblies.iter().any(|g| g.id == id) {
+            return Err(format!("sub-assembly '{id}' already exists"));
+        }
+        if let Some(ref parent) = parent {
+            if !self.sub_assemblies.iter().any(|g| g.id == *parent) {
+                return Err(format!("parent sub-assembly '{parent}' does not exist"));
+            }
+        }
+        self.sub_assemblies.push(SubAssembly {
+            id,
+            name: name.into(),
+            parent,
+            component_ids: Vec::new(),
+        });
+        Ok(())
+    }
+
+    /// Place a component in a sub-assembly group. A component belongs to at
+    /// most one group, so the tree is a partition and cannot contain the same
+    /// part twice. Re-assigning moves it.
+    pub fn assign_component_to_group(
+        &mut self,
+        component: &ComponentId,
+        group_id: &str,
+    ) -> Result<(), String> {
+        if self.get_component(component).is_none() {
+            return Err(format!("component '{}' is not in the assembly", component.0));
+        }
+        if !self.sub_assemblies.iter().any(|g| g.id == group_id) {
+            return Err(format!("sub-assembly '{group_id}' does not exist"));
+        }
+        for group in &mut self.sub_assemblies {
+            group.component_ids.retain(|c| c != component);
+        }
+        let group = self
+            .sub_assemblies
+            .iter_mut()
+            .find(|g| g.id == group_id)
+            .expect("group existence checked");
+        group.component_ids.push(component.clone());
+        Ok(())
+    }
+
+    /// Group ids in depth-first order, with their nesting depth. Refuses to
+    /// loop forever on a malformed (cyclic) parent chain.
+    pub fn sub_assembly_tree(&self) -> Vec<(String, usize)> {
+        fn walk(
+            groups: &[SubAssembly],
+            parent: Option<&str>,
+            depth: usize,
+            out: &mut Vec<(String, usize)>,
+        ) {
+            for group in groups.iter().filter(|g| g.parent.as_deref() == parent) {
+                out.push((group.id.clone(), depth));
+                // Depth is bounded by the group count: a cycle would otherwise
+                // recurse forever, so stop at the known maximum.
+                if depth + 1 < groups.len() {
+                    walk(groups, Some(&group.id), depth + 1, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.sub_assemblies, None, 0, &mut out);
+        out
     }
 
     pub fn add_component(&mut self, component: ComponentInstance) {
@@ -189,6 +327,115 @@ impl AssemblyModel {
 
     pub fn add_constraint(&mut self, constraint: MateConstraint) {
         self.constraints.push(constraint);
+    }
+
+    /// Deterministic canonical bytes for the whole assembly document.
+    ///
+    /// Covers component identity, names, feature ids, transforms, fixed flags,
+    /// and every constraint. Used for save/load round-trips, diffing and
+    /// reproducibility checks — two assemblies that describe the same state
+    /// produce byte-identical output.
+    pub fn canonical_bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"zylforge.assembly.v1\0");
+        bytes.extend_from_slice(&(self.components.len() as u32).to_be_bytes());
+        for c in &self.components {
+            bytes.extend_from_slice(c.id.0.as_bytes());
+            bytes.push(0);
+            bytes.extend_from_slice(c.name.as_bytes());
+            bytes.push(0);
+            bytes.extend_from_slice(c.feature_id.as_bytes());
+            bytes.push(0);
+            for row in &c.transform {
+                for v in row {
+                    bytes.extend_from_slice(&v.to_bits().to_be_bytes());
+                }
+            }
+            bytes.push(if c.fixed { 1 } else { 0 });
+            match c.density_kg_m3 {
+                Some(d) => {
+                    bytes.push(1);
+                    bytes.extend_from_slice(&d.to_bits().to_be_bytes());
+                }
+                None => bytes.push(0),
+            }
+        }
+        bytes.extend_from_slice(&(self.constraints.len() as u32).to_be_bytes());
+        for k in &self.constraints {
+            // Delegate to PlannedOperation-style? Use Debug-ish stable tag.
+            let tag: u8 = match k {
+                MateConstraint::Coincident { .. } => 1,
+                MateConstraint::Parallel { .. } => 2,
+                MateConstraint::Perpendicular { .. } => 3,
+                MateConstraint::Distance { .. } => 4,
+                MateConstraint::Angle { .. } => 5,
+            };
+            bytes.push(tag);
+            // Serialize face refs via component + face_id + face_key presence.
+            let (fa, fb, extra) = match k {
+                MateConstraint::Coincident { face_a, face_b }
+                | MateConstraint::Parallel { face_a, face_b }
+                | MateConstraint::Perpendicular { face_a, face_b } => (face_a, face_b, None),
+                MateConstraint::Distance {
+                    face_a,
+                    face_b,
+                    distance_mm,
+                } => (face_a, face_b, Some(*distance_mm)),
+                MateConstraint::Angle {
+                    face_a,
+                    face_b,
+                    angle_rad,
+                } => (face_a, face_b, Some(*angle_rad)),
+            };
+            for fr in [fa, fb] {
+                bytes.extend_from_slice(fr.component.0.as_bytes());
+                bytes.push(0);
+                bytes.extend_from_slice(&fr.face_id.to_be_bytes());
+                match &fr.face_key {
+                    Some(key) => {
+                        bytes.push(1);
+                        bytes.extend_from_slice(key.as_bytes());
+                        bytes.push(0);
+                    }
+                    None => bytes.push(0),
+                }
+                // A normal changes what the solver enforces, so it is part of
+                // the document's identity, not a rendering hint.
+                match fr.normal {
+                    Some(normal) => {
+                        bytes.push(1);
+                        for value in normal {
+                            bytes.extend_from_slice(&value.to_bits().to_be_bytes());
+                        }
+                    }
+                    None => bytes.push(0),
+                }
+            }
+            if let Some(v) = extra {
+                bytes.extend_from_slice(&v.to_bits().to_be_bytes());
+            }
+        }
+        bytes.extend_from_slice(&(self.sub_assemblies.len() as u32).to_be_bytes());
+        for group in &self.sub_assemblies {
+            bytes.extend_from_slice(group.id.as_bytes());
+            bytes.push(0);
+            bytes.extend_from_slice(group.name.as_bytes());
+            bytes.push(0);
+            match &group.parent {
+                Some(parent) => {
+                    bytes.push(1);
+                    bytes.extend_from_slice(parent.as_bytes());
+                    bytes.push(0);
+                }
+                None => bytes.push(0),
+            }
+            bytes.extend_from_slice(&(group.component_ids.len() as u32).to_be_bytes());
+            for component in &group.component_ids {
+                bytes.extend_from_slice(component.0.as_bytes());
+                bytes.push(0);
+            }
+        }
+        bytes
     }
 
     /// Remove a placed component, and every mate that referenced it.
@@ -207,6 +454,12 @@ impl AssemblyModel {
         let mates_before = self.constraints.len();
         self.constraints
             .retain(|constraint| !constraint.references(id));
+        // A removed part must not linger in a sub-assembly: the group would
+        // name a component that no longer exists, and the document would fail
+        // its own persistence validation on the next save.
+        for group in &mut self.sub_assemblies {
+            group.component_ids.retain(|component| component != id);
+        }
         Ok(mates_before - self.constraints.len())
     }
 
@@ -291,12 +544,18 @@ impl AssemblyModel {
 
     /// Solve the assembly constraints using iterative Gauss-Seidel relaxation.
     ///
-    /// Fixed components are anchors. For each constraint, we compute the
-    /// residual error and apply a correction to the non-fixed component's
-    /// position. The solver iterates until convergence or max iterations.
+    /// Fixed components are anchors. Each iteration first corrects the
+    /// translational rows (`Coincident`, `Distance`), then the orientation rows
+    /// (`Parallel`, `Perpendicular`, `Angle`) by rotating the non-fixed
+    /// component about its own origin. An orientation mate can only be enforced
+    /// when both face refs carry a normal; when one is missing the mate is
+    /// named in [`SolveResult::unsupported`] instead of being counted as
+    /// satisfied.
     pub fn solve(&mut self, max_iterations: usize, tolerance_mm: f64) -> SolveResult {
+        let tolerance_rad = (tolerance_mm * 0.01).max(1e-6);
         let mut iterations = 0;
         let mut max_residual = f64::MAX;
+        let mut max_rotational_residual = f64::MAX;
 
         // Build a lookup from ComponentId → index for fast access.
         let id_to_idx: HashMap<ComponentId, usize> = self
@@ -309,6 +568,7 @@ impl AssemblyModel {
         for iter in 0..max_iterations {
             iterations = iter + 1;
             max_residual = 0.0;
+            max_rotational_residual = 0.0;
 
             for constraint in &self.constraints {
                 let (ref_a, ref_b, target_dist, _target_angle) = match constraint {
@@ -399,32 +659,125 @@ impl AssemblyModel {
                 }
             }
 
-            if max_residual < tolerance_mm {
+            // Orientation rows. A rotation is applied only to a component the
+            // solver may move; the residual is measured after every correction
+            // like the positional rows, so a later constraint cannot silently
+            // undo an earlier one.
+            for constraint in &self.constraints {
+                let (face_a, face_b, target_angle) = match constraint {
+                    MateConstraint::Parallel { face_a, face_b } => {
+                        // 0 means "parallel"; the closest of 0/π is chosen from
+                        // the current dot product below.
+                        (face_a, face_b, None)
+                    }
+                    MateConstraint::Perpendicular { face_a, face_b } => {
+                        (face_a, face_b, Some(std::f64::consts::FRAC_PI_2))
+                    }
+                    MateConstraint::Angle {
+                        face_a,
+                        face_b,
+                        angle_rad,
+                    } => (face_a, face_b, Some(*angle_rad)),
+                    MateConstraint::Coincident { .. } | MateConstraint::Distance { .. } => continue,
+                };
+
+                let idx_a = match id_to_idx.get(&face_a.component) {
+                    Some(&i) => i,
+                    None => continue,
+                };
+                let idx_b = match id_to_idx.get(&face_b.component) {
+                    Some(&i) => i,
+                    None => continue,
+                };
+                let (Some(n_a_local), Some(n_b_local)) =
+                    (face_a.unit_normal(), face_b.unit_normal())
+                else {
+                    // Cannot impose a direction we were never given.
+                    continue;
+                };
+
+                let n_a = normalize(rotate_vector(&self.components[idx_a].transform, n_a_local));
+                let n_b = normalize(rotate_vector(&self.components[idx_b].transform, n_b_local));
+                let dot = n_a.dot(n_b).clamp(-1.0, 1.0);
+                let current = dot.acos();
+                let target = target_angle.unwrap_or(if dot >= 0.0 { 0.0 } else {
+                    std::f64::consts::PI
+                });
+                // Take the short way around: an error of 350° is really -10°,
+                // and applying the long arc would flip the part a full turn.
+                let error = (current - target + std::f64::consts::PI)
+                    .rem_euclid(std::f64::consts::TAU)
+                    - std::f64::consts::PI;
+                let residual = error.abs();
+                max_rotational_residual = max_rotational_residual.max(residual);
+                if residual < tolerance_rad {
+                    continue;
+                }
+
+                // Rotate `n_b` toward `n_a` (sign follows the error). When the
+                // vectors are collinear the axis is arbitrary but any
+                // perpendicular works; pick the world axis least aligned.
+                let axis = if n_a.cross(n_b).length() > 1e-9 {
+                    normalize(n_a.cross(n_b))
+                } else {
+                    let candidate = if n_b.x.abs() < 0.9 { DVec3::X } else { DVec3::Y };
+                    normalize(n_b.cross(candidate))
+                };
+                let rot = DMat3::from_axis_angle(axis, error);
+
+                if !self.components[idx_a].fixed && !self.components[idx_b].fixed {
+                    let half = DMat3::from_axis_angle(axis, error * 0.5);
+                    rotate_component(&mut self.components[idx_a], half);
+                    rotate_component(
+                        &mut self.components[idx_b],
+                        DMat3::from_axis_angle(axis, -error * 0.5),
+                    );
+                } else if self.components[idx_a].fixed {
+                    // Turn b toward a: the negative angle closes the gap.
+                    rotate_component(
+                        &mut self.components[idx_b],
+                        DMat3::from_axis_angle(axis, -error),
+                    );
+                } else {
+                    // Turn a toward b (the positive direction of `axis`).
+                    rotate_component(&mut self.components[idx_a], rot);
+                }
+            }
+
+            if max_residual < tolerance_mm && max_rotational_residual < tolerance_rad {
                 break;
             }
         }
 
-        // Constraints this positional solver cannot enforce are reported, never
-        // silently counted as satisfied: orientation mates need rotation, which
-        // the solver does not model. The acceptance criterion for ASM-004 ("DOF
-        // reported") is only meaningful if both are stated.
+        // Constraints this solver cannot enforce are reported, never silently
+        // counted as satisfied: an orientation mate without face normals cannot
+        // be imposed, so it is named instead of being treated as pinned. The
+        // acceptance criterion for ASM-004 ("DOF reported") is only meaningful
+        // if this is stated.
         let mut unsupported: Vec<String> = Vec::new();
         for constraint in &self.constraints {
-            let kind = match constraint {
-                MateConstraint::Parallel { .. } => "parallel",
-                MateConstraint::Perpendicular { .. } => "perpendicular",
-                MateConstraint::Angle { .. } => "angle",
+            let (kind, face_a, face_b) = match constraint {
+                MateConstraint::Parallel { face_a, face_b } => ("parallel", face_a, face_b),
+                MateConstraint::Perpendicular { face_a, face_b } => {
+                    ("perpendicular", face_a, face_b)
+                }
+                MateConstraint::Angle { face_a, face_b, .. } => ("angle", face_a, face_b),
                 MateConstraint::Coincident { .. } | MateConstraint::Distance { .. } => continue,
             };
-            if !unsupported.iter().any(|u| u == kind) {
+            // A normal-carrying orientation mate was enforced; only one we
+            // could not impose is reported.
+            let enforceable = face_a.unit_normal().is_some() && face_b.unit_normal().is_some();
+            if !enforceable && !unsupported.iter().any(|u| u == kind) {
                 unsupported.push(kind.to_string());
             }
         }
 
         SolveResult {
-            converged: max_residual < tolerance_mm,
+            converged: max_residual < tolerance_mm
+                && max_rotational_residual < tolerance_rad,
             iterations,
             max_residual_mm: max_residual,
+            max_rotational_residual_rad: max_rotational_residual,
             dof: self.positional_dof(),
             unsupported,
         }
@@ -484,6 +837,182 @@ impl AssemblyModel {
         dim.saturating_sub(matrix_rank(rows, dim))
     }
 
+    /// Mass properties for the assembly, given each component's measured
+    /// volume and local centre of mass (from the geometry kernel).
+    ///
+    /// Volume is always summed. Mass is only summed for components that carry a
+    /// density — no density is invented, and the caller is told which components
+    /// were missing one. The centre of mass is therefore only reported when at
+    /// least one component has mass.
+    pub fn mass_properties(
+        &self,
+        volumes: &HashMap<ComponentId, (f64, [f64; 3])>,
+    ) -> MassPropertiesReport {
+        let mut total_volume_mm3 = 0.0;
+        let mut total_mass_kg = 0.0;
+        let mut weighted = DVec3::ZERO;
+        let mut components = Vec::new();
+        let mut without_volume = Vec::new();
+        let mut without_density = Vec::new();
+
+        for component in &self.components {
+            let Some(&(volume_mm3, local_center)) = volumes.get(&component.id) else {
+                without_volume.push(component.id.clone());
+                continue;
+            };
+            total_volume_mm3 += volume_mm3;
+            let world_center = transform_point(&component.transform, local_center);
+            let mass_kg = component
+                .density_kg_m3
+                .filter(|d| d.is_finite() && *d > 0.0)
+                .map(|density| volume_mm3 * density / 1.0e9);
+            if mass_kg.is_none() {
+                without_density.push(component.id.clone());
+            }
+            if let Some(mass) = mass_kg {
+                total_mass_kg += mass;
+                weighted += world_center * mass;
+            }
+            components.push(ComponentMass {
+                component_id: component.id.clone(),
+                volume_mm3,
+                mass_kg,
+                center_of_mass_mm: [world_center.x, world_center.y, world_center.z],
+            });
+        }
+
+        let center_of_mass_mm = if total_mass_kg > 0.0 {
+            let c = weighted / total_mass_kg;
+            Some([c.x, c.y, c.z])
+        } else {
+            None
+        };
+
+        MassPropertiesReport {
+            total_volume_mm3,
+            total_mass_kg,
+            center_of_mass_mm,
+            components,
+            components_without_volume: without_volume,
+            components_without_density: without_density,
+        }
+    }
+
+    /// The mate graph: one node per component (with its mate degree) and one
+    /// edge per constraint. Moves no geometry and invents no edges.
+    pub fn mate_graph(&self) -> MateGraph {
+        let mut nodes: Vec<MateGraphNode> = self
+            .components
+            .iter()
+            .map(|c| MateGraphNode {
+                component_id: c.id.clone(),
+                name: c.name.clone(),
+                fixed: c.fixed,
+                mate_count: 0,
+            })
+            .collect();
+        let mut edges = Vec::new();
+        for (index, constraint) in self.constraints.iter().enumerate() {
+            let (kind, face_a, face_b) = match constraint {
+                MateConstraint::Coincident { face_a, face_b } => ("Coincident", face_a, face_b),
+                MateConstraint::Parallel { face_a, face_b } => ("Parallel", face_a, face_b),
+                MateConstraint::Perpendicular { face_a, face_b } => {
+                    ("Perpendicular", face_a, face_b)
+                }
+                MateConstraint::Distance { face_a, face_b, .. } => ("Distance", face_a, face_b),
+                MateConstraint::Angle { face_a, face_b, .. } => ("Angle", face_a, face_b),
+            };
+            for node in &mut nodes {
+                if node.component_id == face_a.component || node.component_id == face_b.component {
+                    node.mate_count += 1;
+                }
+            }
+            edges.push(MateGraphEdge {
+                mate_index: index,
+                kind: kind.to_string(),
+                component_a: face_a.component.clone(),
+                component_b: face_b.component.clone(),
+            });
+        }
+        MateGraph { nodes, edges }
+    }
+
+    /// Kinematic motion study: drive one `Distance` or `Angle` mate through a
+    /// range and solve at each step, recording every component position.
+    ///
+    /// The study runs on a clone, so the assembly document itself is untouched.
+    /// A non-converging step is reported, never silently smoothed over.
+    pub fn motion_study(
+        &self,
+        driver_index: usize,
+        from: f64,
+        to: f64,
+        steps: usize,
+        max_iterations: usize,
+        tolerance_mm: f64,
+    ) -> Result<MotionStudyResult, String> {
+        if steps == 0 || steps > 1000 {
+            return Err("steps must be between 1 and 1000".into());
+        }
+        let driver = self
+            .constraints
+            .get(driver_index)
+            .ok_or_else(|| format!("mate index {driver_index} is out of range"))?;
+        let kind = match driver {
+            MateConstraint::Distance { .. } => "Distance".to_string(),
+            MateConstraint::Angle { .. } => "Angle".to_string(),
+            _ => {
+                return Err(
+                    "motion study driver must be a Distance or Angle mate".to_string(),
+                )
+            }
+        };
+        if !from.is_finite() || !to.is_finite() {
+            return Err("motion-study range must be finite".into());
+        }
+
+        let mut samples = Vec::with_capacity(steps + 1);
+        let mut all_converged = true;
+        for step in 0..=steps {
+            let value = if steps == 0 {
+                from
+            } else {
+                from + (to - from) * (step as f64 / steps as f64)
+            };
+            let mut trial = self.clone();
+            match &mut trial.constraints[driver_index] {
+                MateConstraint::Distance { distance_mm, .. } => *distance_mm = value,
+                MateConstraint::Angle { angle_rad, .. } => *angle_rad = value,
+                _ => unreachable!("driver kind checked above"),
+            }
+            let result = trial.solve(max_iterations, tolerance_mm);
+            all_converged &= result.converged;
+            samples.push(MotionSample {
+                value,
+                converged: result.converged,
+                max_residual_mm: result.max_residual_mm,
+                positions: trial
+                    .components
+                    .iter()
+                    .map(|c| {
+                        let p = c.position();
+                        (c.id.clone(), [p.x, p.y, p.z])
+                    })
+                    .collect(),
+            });
+        }
+
+        Ok(MotionStudyResult {
+            driver_index,
+            kind,
+            from,
+            to,
+            steps,
+            all_converged,
+            samples,
+        })
+    }
+
     /// Generate an exploded view by moving each non-fixed component away from
     /// the assembly centroid by `scale_factor` times its original offset.
     pub fn generate_exploded_view(&self, scale_factor: f64) -> Vec<ExplodedPosition> {
@@ -525,12 +1054,88 @@ pub struct SolveResult {
     pub converged: bool,
     pub iterations: usize,
     pub max_residual_mm: f64,
+    /// Largest orientation residual in radians the solver corrected (0 when no
+    /// orientation mate was enforceable or all were satisfied).
+    #[serde(default)]
+    pub max_rotational_residual_rad: f64,
     /// Remaining translational degrees of freedom (3 per free component minus
     /// the rank of the enforced positional rows).
     pub dof: usize,
     /// Constraint kinds present on the assembly that this solver does not
     /// enforce — e.g. `"angle"`. Empty means every constraint was applied.
     pub unsupported: Vec<String>,
+}
+
+/// Per-component mass properties, with the density-derived mass optional.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComponentMass {
+    pub component_id: ComponentId,
+    pub volume_mm3: f64,
+    /// `None` when the component has no density; the volume is still counted.
+    pub mass_kg: Option<f64>,
+    /// Volume centroid in assembly coordinates (transform applied to the
+    /// geometry kernel's local centre).
+    pub center_of_mass_mm: [f64; 3],
+}
+
+/// Assembly-level mass properties report.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MassPropertiesReport {
+    pub total_volume_mm3: f64,
+    pub total_mass_kg: f64,
+    /// `None` when no component carried a density (no mass to weight by).
+    pub center_of_mass_mm: Option<[f64; 3]>,
+    pub components: Vec<ComponentMass>,
+    /// Components whose geometry volume was not supplied; they contribute
+    /// nothing to the totals, and that omission is named rather than hidden.
+    pub components_without_volume: Vec<ComponentId>,
+    pub components_without_density: Vec<ComponentId>,
+}
+
+/// A node in the mate graph.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MateGraphNode {
+    pub component_id: ComponentId,
+    pub name: String,
+    pub fixed: bool,
+    pub mate_count: usize,
+}
+
+/// An edge in the mate graph — one per constraint, indexed as stored.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MateGraphEdge {
+    pub mate_index: usize,
+    pub kind: String,
+    pub component_a: ComponentId,
+    pub component_b: ComponentId,
+}
+
+/// The assembly's constraint topology.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MateGraph {
+    pub nodes: Vec<MateGraphNode>,
+    pub edges: Vec<MateGraphEdge>,
+}
+
+/// One solved frame of a motion study.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MotionSample {
+    pub value: f64,
+    pub converged: bool,
+    pub max_residual_mm: f64,
+    pub positions: Vec<(ComponentId, [f64; 3])>,
+}
+
+/// Result of driving one mate through a range.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MotionStudyResult {
+    pub driver_index: usize,
+    pub kind: String,
+    pub from: f64,
+    pub to: f64,
+    pub steps: usize,
+    pub all_converged: bool,
+    pub samples: Vec<MotionSample>,
 }
 
 /// Rank of a stack of constraint rows, by Gaussian elimination with partial
@@ -588,6 +1193,65 @@ pub struct ExplodedPosition {
     pub component_id: ComponentId,
     pub original_position: [f64; 3],
     pub exploded_position: [f64; 3],
+}
+
+/// Rotate a local-frame direction into assembly space (rotation only).
+fn rotate_vector(transform: &[[f64; 4]; 4], v: DVec3) -> DVec3 {
+    DVec3::new(
+        transform[0][0] * v.x + transform[0][1] * v.y + transform[0][2] * v.z,
+        transform[1][0] * v.x + transform[1][1] * v.y + transform[1][2] * v.z,
+        transform[2][0] * v.x + transform[2][1] * v.y + transform[2][2] * v.z,
+    )
+}
+
+fn normalize(v: DVec3) -> DVec3 {
+    let len = v.length();
+    if len.is_finite() && len > 1e-12 {
+        v / len
+    } else {
+        DVec3::X
+    }
+}
+
+/// Apply a row-vector 4×4 transform to a point.
+fn transform_point(transform: &[[f64; 4]; 4], p: [f64; 3]) -> DVec3 {
+    DVec3::new(
+        transform[0][0] * p[0]
+            + transform[1][0] * p[1]
+            + transform[2][0] * p[2]
+            + transform[3][0],
+        transform[0][1] * p[0]
+            + transform[1][1] * p[1]
+            + transform[2][1] * p[2]
+            + transform[3][1],
+        transform[0][2] * p[0]
+            + transform[1][2] * p[1]
+            + transform[2][2] * p[2]
+            + transform[3][2],
+    )
+}
+
+/// Rotate a component about its own origin, leaving its position untouched.
+/// The 4×4 transform is row-vector convention (translation in row 3), so
+/// replacing the upper-left 3×3 block with `rot * R` rotates the basis and
+/// keeps the translation row.
+fn rotate_component(component: &mut ComponentInstance, rot: DMat3) {
+    let t = component.transform;
+    let r = DMat3::from_cols(
+        DVec3::new(t[0][0], t[1][0], t[2][0]),
+        DVec3::new(t[0][1], t[1][1], t[2][1]),
+        DVec3::new(t[0][2], t[1][2], t[2][2]),
+    );
+    let next = rot * r;
+    component.transform[0][0] = next.x_axis.x;
+    component.transform[1][0] = next.x_axis.y;
+    component.transform[2][0] = next.x_axis.z;
+    component.transform[0][1] = next.y_axis.x;
+    component.transform[1][1] = next.y_axis.y;
+    component.transform[2][1] = next.y_axis.z;
+    component.transform[0][2] = next.z_axis.x;
+    component.transform[1][2] = next.z_axis.y;
+    component.transform[2][2] = next.z_axis.z;
 }
 
 fn identity_matrix() -> [[f64; 4]; 4] {
@@ -1017,5 +1681,213 @@ mod tests {
             }
             other => panic!("expected Missing, got {other:?}"),
         }
+    }
+
+    fn placed(name: &str, position: [f64; 3], fixed: bool) -> ComponentInstance {
+        let mut c = ComponentInstance::new(name, name, format!("f-{name}"));
+        c.transform[3][0] = position[0];
+        c.transform[3][1] = position[1];
+        c.transform[3][2] = position[2];
+        c.fixed = fixed;
+        c
+    }
+
+    fn world_normal(component: &ComponentInstance, local: [f64; 3]) -> DVec3 {
+        normalize(rotate_vector(
+            &component.transform,
+            DVec3::new(local[0], local[1], local[2]),
+        ))
+    }
+
+    #[test]
+    fn parallel_mate_with_normals_rotates_the_free_component() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(placed("base", [0.0, 0.0, 0.0], true));
+        asm.add_component(placed("slider", [0.0, 10.0, 0.0], false));
+        asm.add_constraint(MateConstraint::Parallel {
+            face_a: FaceRef::transient(ComponentId::new("base"), 1).with_normal([1.0, 0.0, 0.0]),
+            face_b: FaceRef::transient(ComponentId::new("slider"), 2)
+                .with_normal([0.0, 1.0, 0.0]),
+        });
+
+        let result = asm.solve(100, 1e-9);
+        assert!(result.converged, "solve must converge: {result:?}");
+        assert!(result.unsupported.is_empty(), "normals make it enforceable");
+        assert!(result.max_rotational_residual_rad < 1e-6);
+
+        let a = asm.get_component(&ComponentId::new("base")).unwrap();
+        let b = asm.get_component(&ComponentId::new("slider")).unwrap();
+        let dot = world_normal(a, [1.0, 0.0, 0.0]).dot(world_normal(b, [0.0, 1.0, 0.0]));
+        assert!(
+            dot.abs() > 1.0 - 1e-6,
+            "normals must end parallel, dot = {dot}"
+        );
+        // Rotation happens about the component's own origin: its position is
+        // untouched by an orientation mate.
+        assert_eq!(b.position(), DVec3::new(0.0, 10.0, 0.0));
+    }
+
+    #[test]
+    fn perpendicular_mate_holds_a_right_angle() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(placed("base", [0.0, 0.0, 0.0], true));
+        asm.add_component(placed("post", [0.0, 0.0, 0.0], false));
+        asm.add_constraint(MateConstraint::Perpendicular {
+            face_a: FaceRef::transient(ComponentId::new("base"), 1).with_normal([1.0, 0.0, 0.0]),
+            face_b: FaceRef::transient(ComponentId::new("post"), 2).with_normal([1.0, 1.0, 0.0]),
+        });
+
+        let result = asm.solve(100, 1e-9);
+        assert!(result.converged, "{result:?}");
+        let b = asm.get_component(&ComponentId::new("post")).unwrap();
+        let a = asm.get_component(&ComponentId::new("base")).unwrap();
+        let dot = world_normal(a, [1.0, 0.0, 0.0]).dot(world_normal(b, [1.0, 1.0, 0.0]));
+        assert!(dot.abs() < 1e-6, "world faces must be perpendicular, dot = {dot}");
+    }
+
+    #[test]
+    fn mass_properties_sum_volume_and_only_weight_known_densities() {
+        let mut asm = AssemblyModel::new();
+        let mut a = placed("a", [10.0, 0.0, 0.0], false);
+        a.density_kg_m3 = Some(1000.0);
+        asm.add_component(a);
+        asm.add_component(placed("b", [0.0, 0.0, 0.0], false));
+
+        let mut volumes = HashMap::new();
+        volumes.insert(ComponentId::new("a"), (1000.0, [0.0, 0.0, 0.0]));
+        volumes.insert(ComponentId::new("b"), (500.0, [1.0, 2.0, 3.0]));
+
+        let report = asm.mass_properties(&volumes);
+        assert_eq!(report.total_volume_mm3, 1500.0);
+        assert!((report.total_mass_kg - 0.001).abs() < 1e-12);
+        let com = report.center_of_mass_mm.expect("one component has mass");
+        assert!((com[0] - 10.0).abs() < 1e-9, "com = {com:?}");
+        assert!(report.components_without_density == vec![ComponentId::new("b")]);
+        assert!(report.components_without_volume.is_empty());
+    }
+
+    #[test]
+    fn mass_properties_name_components_without_measured_volume() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(placed("a", [0.0, 0.0, 0.0], false));
+        let report = asm.mass_properties(&HashMap::new());
+        assert_eq!(report.total_volume_mm3, 0.0);
+        assert_eq!(report.total_mass_kg, 0.0);
+        assert!(report.center_of_mass_mm.is_none());
+        assert_eq!(report.components_without_volume, vec![ComponentId::new("a")]);
+    }
+
+    #[test]
+    fn mate_graph_counts_each_endpoint_once() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(placed("a", [0.0, 0.0, 0.0], true));
+        asm.add_component(placed("b", [0.0, 0.0, 0.0], false));
+        asm.add_component(placed("c", [0.0, 0.0, 0.0], false));
+        asm.add_constraint(MateConstraint::Coincident {
+            face_a: FaceRef::transient(ComponentId::new("a"), 1),
+            face_b: FaceRef::transient(ComponentId::new("b"), 2),
+        });
+        asm.add_constraint(MateConstraint::Distance {
+            face_a: FaceRef::transient(ComponentId::new("b"), 1),
+            face_b: FaceRef::transient(ComponentId::new("c"), 2),
+            distance_mm: 5.0,
+        });
+
+        let graph = asm.mate_graph();
+        assert_eq!(graph.nodes.len(), 3);
+        assert_eq!(graph.edges.len(), 2);
+        let b = graph.nodes.iter().find(|n| n.component_id.0 == "b").unwrap();
+        assert_eq!(b.mate_count, 2);
+        let c = graph.nodes.iter().find(|n| n.component_id.0 == "c").unwrap();
+        assert_eq!(c.mate_count, 1);
+        assert_eq!(graph.edges[1].kind, "Distance");
+    }
+
+    #[test]
+    fn motion_study_drives_a_distance_and_leaves_the_document_alone() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(placed("base", [0.0, 0.0, 0.0], true));
+        asm.add_component(placed("slider", [50.0, 0.0, 0.0], false));
+        asm.add_constraint(MateConstraint::Distance {
+            face_a: FaceRef::transient(ComponentId::new("base"), 1),
+            face_b: FaceRef::transient(ComponentId::new("slider"), 2),
+            distance_mm: 10.0,
+        });
+
+        let study = asm.motion_study(0, 5.0, 15.0, 5, 50, 1e-6).expect("study");
+        assert_eq!(study.samples.len(), 6);
+        assert!(study.all_converged, "every frame must converge: {study:?}");
+        assert_eq!(study.samples.first().unwrap().value, 5.0);
+        assert_eq!(study.samples.last().unwrap().value, 15.0);
+        for sample in &study.samples {
+            let slider = sample
+                .positions
+                .iter()
+                .find(|(id, _)| id.0 == "slider")
+                .map(|(_, p)| p[0])
+                .unwrap();
+            assert!(
+                (slider - sample.value).abs() < 1e-6,
+                "frame value {} did not move the slider to it (got {slider})",
+                sample.value
+            );
+        }
+        assert_eq!(
+            asm.get_component(&ComponentId::new("slider")).unwrap().position(),
+            DVec3::new(50.0, 0.0, 0.0),
+            "the study runs on a clone"
+        );
+    }
+
+    #[test]
+    fn motion_study_refuses_a_non_driver_and_an_empty_range() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(placed("a", [0.0, 0.0, 0.0], true));
+        asm.add_component(placed("b", [0.0, 0.0, 0.0], false));
+        asm.add_constraint(MateConstraint::Coincident {
+            face_a: FaceRef::transient(ComponentId::new("a"), 1),
+            face_b: FaceRef::transient(ComponentId::new("b"), 2),
+        });
+        let err = asm.motion_study(0, 0.0, 1.0, 2, 10, 1e-6).unwrap_err();
+        assert!(err.contains("Distance or Angle"));
+        let err = asm.motion_study(1, 0.0, 1.0, 2, 10, 1e-6).unwrap_err();
+        assert!(err.contains("out of range"));
+        assert!(asm.motion_study(0, 0.0, 1.0, 0, 10, 1e-6).is_err());
+    }
+
+    #[test]
+    fn canonical_bytes_bind_face_normals() {
+        let mate = |normal: Option<[f64; 3]>| MateConstraint::Parallel {
+            face_a: FaceRef {
+                component: ComponentId::new("a"),
+                face_id: 1,
+                face_key: None,
+                normal,
+            },
+            face_b: FaceRef::transient(ComponentId::new("b"), 2),
+        };
+        let mut without = AssemblyModel::new();
+        without.add_component(placed("a", [0.0; 3], false));
+        without.add_component(placed("b", [0.0; 3], false));
+        without.add_constraint(mate(None));
+
+        let mut with = without.clone();
+        with.constraints[0] = mate(Some([1.0, 0.0, 0.0]));
+
+        assert_ne!(without.canonical_bytes(), with.canonical_bytes());
+        assert_eq!(with.canonical_bytes(), with.clone().canonical_bytes());
+    }
+
+    #[test]
+    fn removing_a_component_also_removes_it_from_its_group() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(placed("a", [0.0; 3], false));
+        asm.add_sub_assembly("g", "G", None).unwrap();
+        asm.assign_component_to_group(&ComponentId::new("a"), "g")
+            .unwrap();
+
+        asm.remove_component(&ComponentId::new("a")).unwrap();
+        assert!(asm.sub_assemblies[0].component_ids.is_empty());
+        super::persist::validate(&asm).expect("document must still validate");
     }
 }

@@ -60,6 +60,12 @@ pub struct AppState {
     /// renderer may request an approved insert or mate, but it neither holds nor
     /// supplies the component list that interference and solving run against.
     pub assembly: Mutex<zylforge_kernel::assembly::AssemblyModel>,
+    /// Two-stack undo/redo over `assembly`. Recorded before every approved
+    /// mutation, so undo returns to a document the kernel actually held.
+    pub assembly_history: Mutex<zylforge_kernel::assembly::AssemblyHistory>,
+    /// Append-only record of approved assembly mutations, with the document
+    /// hash before and after each one.
+    pub assembly_audit: Mutex<zylforge_kernel::assembly::AssemblyAudit>,
     pub approval_authority: ApprovalAuthority,
     /// Native human-approval ledger (security boundary). Planning registers a
     /// Pending proposal here; only an explicit native approval command can
@@ -118,6 +124,8 @@ pub fn build_app_state() -> Result<AppState, String> {
         loaded_shape: Mutex::new(None),
         geometry_document: Mutex::new(zylforge_kernel::plan::GeometryDocument::default()),
         assembly: Mutex::new(zylforge_kernel::assembly::AssemblyModel::new()),
+        assembly_history: Mutex::new(zylforge_kernel::assembly::AssemblyHistory::default()),
+        assembly_audit: Mutex::new(zylforge_kernel::assembly::AssemblyAudit::default()),
         approval_authority: ApprovalAuthority::generate(),
         approval_ledger: Mutex::new(zylforge_kernel::plan::PlanApprovalLedger::new()),
         decision_authority: Mutex::new(DecisionAuthority::default()),

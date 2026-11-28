@@ -299,7 +299,57 @@ pub enum PlannedOperation {
         pull_direction: [f64; 3],
     },
     /// Insert a component into the assembly.
-    InsertComponent { feature_id: String },
+    ///
+    /// `placement` (optional) is the 4×4 transform from the component's local
+    /// frame to the assembly frame; `None` means identity (origin). `fixed`
+    /// grounds the instance so the solver treats it as an anchor. Grounding
+    /// policy: when the assembly holds no fixed component yet, the kernel
+    /// grounds the first inserted instance automatically, so an assembly can
+    /// never be left floating with nothing to solve against.
+    InsertComponent {
+        feature_id: String,
+        #[serde(default)]
+        placement: Option<[[f64; 4]; 4]>,
+        #[serde(default)]
+        fixed: bool,
+    },
+    /// Rename a placed component instance without changing its geometry or
+    /// placement. The kernel owns the display name; the renderer never
+    /// rewrites it.
+    RenameComponentInstance {
+        component_id: String,
+        new_name: String,
+    },
+    /// Remove a single mate constraint by its index in the assembly's
+    /// constraint list. The kernel re-solves after removal; transforms are
+    /// recomputed on the next `solve`.
+    RemoveMate { mate_index: usize },
+    /// Swap the geometry a placed component refers to, keeping its id, name,
+    /// transform, fixed flag, density and every mate that names it.
+    ReplaceComponent {
+        component_id: String,
+        feature_id: String,
+    },
+    /// Create a named sub-assembly group. Groups organise components; they do
+    /// not duplicate geometry.
+    CreateSubAssembly {
+        id: String,
+        name: String,
+        #[serde(default)]
+        parent: Option<String>,
+    },
+    /// Place a component in a sub-assembly group (moving it if it was already
+    /// grouped elsewhere).
+    AssignComponentToSubAssembly {
+        component_id: String,
+        group_id: String,
+    },
+    /// Record a component's material density in kg/m³ (`None` clears it).
+    SetComponentDensity {
+        component_id: String,
+        #[serde(default)]
+        density_kg_m3: Option<f64>,
+    },
     /// D2-D (PART-026): constrain two placed components with a mate. The faces
     /// are referenced by [`FaceRef`] so mates survive face re-id on boolean /
     /// split — the geometric key is authoritative across processes.
@@ -411,6 +461,17 @@ fn append_face_ref(bytes: &mut Vec<u8>, face: &crate::assembly::FaceRef) {
         Some(key) => {
             bytes.push(1);
             append_len_prefixed(bytes, key.as_bytes());
+        }
+        None => bytes.push(0),
+    }
+    // The normal decides whether an orientation mate is enforceable at all,
+    // so an approval that omits it approves a different solve.
+    match face.normal {
+        Some(normal) => {
+            bytes.push(1);
+            for value in normal {
+                append_f64(bytes, value);
+            }
         }
         None => bytes.push(0),
     }
@@ -620,9 +681,80 @@ impl PlannedOperation {
             // group existed: `CreateWing` already owns 45, and an assembly
             // operation sharing a tag with it would make the versioned encoding
             // ambiguous. See `assembly_canonical_tags_are_unique`.
-            PlannedOperation::InsertComponent { feature_id } => {
+            PlannedOperation::InsertComponent {
+                feature_id,
+                placement,
+                fixed,
+            } => {
                 bytes.push(51);
                 append_len_prefixed(&mut bytes, feature_id.as_bytes());
+                // Presence tag so None and Some(identity) are distinct.
+                match placement {
+                    None => bytes.push(0),
+                    Some(m) => {
+                        bytes.push(1);
+                        for row in m {
+                            for v in row {
+                                append_f64(&mut bytes, *v);
+                            }
+                        }
+                    }
+                }
+                bytes.push(if *fixed { 1 } else { 0 });
+            },
+            PlannedOperation::RenameComponentInstance {
+                component_id,
+                new_name,
+            } => {
+                bytes.push(58);
+                append_len_prefixed(&mut bytes, component_id.as_bytes());
+                append_len_prefixed(&mut bytes, new_name.as_bytes());
+            },
+            PlannedOperation::RemoveMate { mate_index } => {
+                bytes.push(59);
+                bytes.extend_from_slice(&(*mate_index as u64).to_be_bytes());
+            },
+            PlannedOperation::ReplaceComponent {
+                component_id,
+                feature_id,
+            } => {
+                bytes.push(60);
+                append_len_prefixed(&mut bytes, component_id.as_bytes());
+                append_len_prefixed(&mut bytes, feature_id.as_bytes());
+            },
+            PlannedOperation::CreateSubAssembly { id, name, parent } => {
+                bytes.push(61);
+                append_len_prefixed(&mut bytes, id.as_bytes());
+                append_len_prefixed(&mut bytes, name.as_bytes());
+                match parent {
+                    Some(parent) => {
+                        bytes.push(1);
+                        append_len_prefixed(&mut bytes, parent.as_bytes());
+                    }
+                    None => bytes.push(0),
+                }
+            },
+            PlannedOperation::AssignComponentToSubAssembly {
+                component_id,
+                group_id,
+            } => {
+                bytes.push(62);
+                append_len_prefixed(&mut bytes, component_id.as_bytes());
+                append_len_prefixed(&mut bytes, group_id.as_bytes());
+            },
+            PlannedOperation::SetComponentDensity {
+                component_id,
+                density_kg_m3,
+            } => {
+                bytes.push(63);
+                append_len_prefixed(&mut bytes, component_id.as_bytes());
+                match density_kg_m3 {
+                    Some(d) => {
+                        bytes.push(1);
+                        append_f64(&mut bytes, *d);
+                    }
+                    None => bytes.push(0),
+                }
             },
             PlannedOperation::MateCoincident { face_a, face_b } => {
                 bytes.push(52);
@@ -1704,10 +1836,57 @@ impl PlannedOperation {
                 target_feature,
                 path_points_mm.len(),
             ),
-            PlannedOperation::InsertComponent { feature_id } => format!(
-                "Insert component {} into assembly",
-                feature_id
+            PlannedOperation::InsertComponent {
+                feature_id,
+                fixed,
+                ..
+            } => format!(
+                "Insert component {} into assembly{}",
+                feature_id,
+                if *fixed { " (grounded)" } else { "" }
             ),
+            PlannedOperation::RenameComponentInstance {
+                component_id,
+                new_name,
+            } => format!(
+                "Rename component {} to '{}'",
+                component_id, new_name
+            ),
+            PlannedOperation::RemoveMate { mate_index } => format!(
+                "Remove mate at index {}",
+                mate_index
+            ),
+            PlannedOperation::ReplaceComponent {
+                component_id,
+                feature_id,
+            } => format!(
+                "Replace the geometry of component '{}' with feature '{}' (placement and mates kept)",
+                component_id, feature_id
+            ),
+            PlannedOperation::CreateSubAssembly { id, name, parent } => match parent {
+                Some(parent) => format!(
+                    "Create sub-assembly '{}' ({}) under '{}'",
+                    id, name, parent
+                ),
+                None => format!("Create sub-assembly '{}' ({})", id, name),
+            },
+            PlannedOperation::AssignComponentToSubAssembly {
+                component_id,
+                group_id,
+            } => format!(
+                "Place component '{}' in sub-assembly '{}'",
+                component_id, group_id
+            ),
+            PlannedOperation::SetComponentDensity {
+                component_id,
+                density_kg_m3,
+            } => match density_kg_m3 {
+                Some(d) => format!(
+                    "Set density of component '{}' to {} kg/m³",
+                    component_id, d
+                ),
+                None => format!("Clear density of component '{}'", component_id),
+            },
             PlannedOperation::MateCoincident { face_a, face_b } => format!(
                 "Mate coincident: face {} on '{}' flush with face {} on '{}'",
                 face_a.face_id, face_a.component.0, face_b.face_id, face_b.component.0
@@ -2461,6 +2640,12 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
         | PlannedOperation::MateDistance { .. }
         | PlannedOperation::MateAngle { .. }
         | PlannedOperation::RemoveComponent { .. }
+        | PlannedOperation::RenameComponentInstance { .. }
+        | PlannedOperation::RemoveMate { .. }
+        | PlannedOperation::ReplaceComponent { .. }
+        | PlannedOperation::CreateSubAssembly { .. }
+        | PlannedOperation::AssignComponentToSubAssembly { .. }
+        | PlannedOperation::SetComponentDensity { .. }
         // Work planes/axes are metadata — no geometric facts.
         | PlannedOperation::CreateWorkPlane { .. }
 
@@ -2536,6 +2721,14 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
         PlannedOperation::MateDistance { .. } => "MateDistance",
         PlannedOperation::MateAngle { .. } => "MateAngle",
         PlannedOperation::RemoveComponent { .. } => "RemoveComponent",
+        PlannedOperation::RenameComponentInstance { .. } => "RenameComponentInstance",
+        PlannedOperation::RemoveMate { .. } => "RemoveMate",
+        PlannedOperation::ReplaceComponent { .. } => "ReplaceComponent",
+        PlannedOperation::CreateSubAssembly { .. } => "CreateSubAssembly",
+        PlannedOperation::AssignComponentToSubAssembly { .. } => {
+            "AssignComponentToSubAssembly"
+        }
+        PlannedOperation::SetComponentDensity { .. } => "SetComponentDensity",
 
     }
 }
@@ -3909,6 +4102,12 @@ pub fn execute_isolated(
         | PlannedOperation::MatePerpendicular { .. }
         | PlannedOperation::MateDistance { .. }
         | PlannedOperation::RemoveComponent { .. }
+        | PlannedOperation::RenameComponentInstance { .. }
+        | PlannedOperation::RemoveMate { .. }
+        | PlannedOperation::ReplaceComponent { .. }
+        | PlannedOperation::CreateSubAssembly { .. }
+        | PlannedOperation::AssignComponentToSubAssembly { .. }
+        | PlannedOperation::SetComponentDensity { .. }
         | PlannedOperation::MateAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
@@ -4179,7 +4378,13 @@ pub fn execute_with_document(
         | PlannedOperation::MatePerpendicular { .. }
         | PlannedOperation::MateDistance { .. }
         | PlannedOperation::MateAngle { .. }
-        | PlannedOperation::RemoveComponent { .. } => Err(KernelError::Planning(
+        | PlannedOperation::RemoveComponent { .. }
+        | PlannedOperation::RenameComponentInstance { .. }
+        | PlannedOperation::RemoveMate { .. }
+        | PlannedOperation::ReplaceComponent { .. }
+        | PlannedOperation::CreateSubAssembly { .. }
+        | PlannedOperation::AssignComponentToSubAssembly { .. }
+        | PlannedOperation::SetComponentDensity { .. } => Err(KernelError::Planning(
             "assembly operations are recorded on the assembly document and produce              no geometry body; use the assembly insert/mate commands rather than              the geometry replay pipeline"
                 .into(),
         )),
@@ -4300,6 +4505,12 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         | PlannedOperation::MatePerpendicular { .. }
         | PlannedOperation::MateDistance { .. }
         | PlannedOperation::RemoveComponent { .. }
+        | PlannedOperation::RenameComponentInstance { .. }
+        | PlannedOperation::RemoveMate { .. }
+        | PlannedOperation::ReplaceComponent { .. }
+        | PlannedOperation::CreateSubAssembly { .. }
+        | PlannedOperation::AssignComponentToSubAssembly { .. }
+        | PlannedOperation::SetComponentDensity { .. }
         | PlannedOperation::MateAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
@@ -4444,6 +4655,12 @@ pub fn export_step_bytes_to_path(
         | PlannedOperation::MatePerpendicular { .. }
         | PlannedOperation::MateDistance { .. }
         | PlannedOperation::RemoveComponent { .. }
+        | PlannedOperation::RenameComponentInstance { .. }
+        | PlannedOperation::RemoveMate { .. }
+        | PlannedOperation::ReplaceComponent { .. }
+        | PlannedOperation::CreateSubAssembly { .. }
+        | PlannedOperation::AssignComponentToSubAssembly { .. }
+        | PlannedOperation::SetComponentDensity { .. }
         | PlannedOperation::MateAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
@@ -4537,6 +4754,12 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         | PlannedOperation::MatePerpendicular { .. }
         | PlannedOperation::MateDistance { .. }
         | PlannedOperation::RemoveComponent { .. }
+        | PlannedOperation::RenameComponentInstance { .. }
+        | PlannedOperation::RemoveMate { .. }
+        | PlannedOperation::ReplaceComponent { .. }
+        | PlannedOperation::CreateSubAssembly { .. }
+        | PlannedOperation::AssignComponentToSubAssembly { .. }
+        | PlannedOperation::SetComponentDensity { .. }
         | PlannedOperation::MateAngle { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
@@ -5919,6 +6142,16 @@ mod tests {
             "face_key is part of face identity"
         );
 
+        // An orientation mate's normals decide whether it can be enforced, so
+        // they belong to the digest too.
+        let mut with_normal = face("a", 1);
+        with_normal.normal = Some([1.0, 0.0, 0.0]);
+        assert_ne!(
+            coincident(face("a", 1), face("b", 2)).canonical_bytes(),
+            coincident(with_normal, face("b", 2)).canonical_bytes(),
+            "face normal is part of the approved constraint"
+        );
+
         // Distance keeps every f64 bit rather than a decimal rendering.
         let distance = |d: f64| PlannedOperation::MateDistance {
             face_a: face("a", 1),
@@ -5961,6 +6194,33 @@ mod tests {
         let ops = [
             PlannedOperation::InsertComponent {
                 feature_id: "f".into(),
+                placement: None,
+                fixed: false,
+            },
+            PlannedOperation::RenameComponentInstance {
+                component_id: "c".into(),
+                new_name: "n".into(),
+            },
+            PlannedOperation::RemoveMate { mate_index: 0 },
+            PlannedOperation::ReplaceComponent {
+                component_id: "c".into(),
+                feature_id: "f2".into(),
+            },
+            PlannedOperation::CreateSubAssembly {
+                id: "g".into(),
+                name: "Group".into(),
+                parent: None,
+            },
+            PlannedOperation::AssignComponentToSubAssembly {
+                component_id: "c".into(),
+                group_id: "g".into(),
+            },
+            PlannedOperation::SetComponentDensity {
+                component_id: "c".into(),
+                density_kg_m3: Some(2700.0),
+            },
+            PlannedOperation::RemoveComponent {
+                component_id: "c".into(),
             },
             PlannedOperation::MateCoincident {
                 face_a: a.clone(),
