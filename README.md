@@ -15,15 +15,25 @@
 | ![Turntable — drilled plate](docs/media/animations/turntable-drilled-plate.svg) | ![Turntable — bearing block](docs/media/animations/turntable-bearing-block.svg) |
 | *Turntable of the drilled plate (animated SVG, real mesh).* | *Turntable of the bearing block.* |
 
-**Every image on this page is derived evidence** — rendered from the actual
-tessellations the kernel produced for the Quick Parts catalogue. Regenerate
-them end to end:
+**Every rendered model image on this page is derived evidence** — rendered from
+the actual tessellations the kernel produced for the Quick Parts catalogue.
+Regenerate them end to end:
 
 ```bash
 cargo build -p zylforge-step-parser
 cargo run -p zylforge-kernel --example export_quick_parts   # real OCCT meshes
 node scripts/render-showcase.mjs                            # stills (showcase/) + turntable animations (animations/)
 ```
+
+### Captured from the running desktop build
+
+These are screenshots of the Windows desktop binary built from this source
+tree on 28 November 2026 — the kernel, geometry and measurements are live.
+
+| | |
+|---|---|
+| ![Engineering Workbench](apps/web/public/media/screenshots/2026-11-28-workbench.png) | ![Engineering Command Center](apps/web/public/media/screenshots/2026-11-28-engineering-command-center.png) |
+| *Engineering Workbench: a bundled STEP sample, watertight validation, and kernel-measured 6,000 mm³ / 2,200 mm².* | *Engineering Command Center: model context, inspector and local kernel status.* |
 
 ---
 

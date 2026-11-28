@@ -85,7 +85,11 @@ test("packaged media is reviewed and CSS font references resolve", () => {
   const ledger = JSON.parse(
     readFileSync("../../docs/website/evidence/media-manifest.json", "utf8"),
   );
-  for (const entry of ledger)
+  // CONCEPT, UNVERIFIED and LOCAL_ONLY entries are staging material, not
+  // shipped evidence: their sources are deliberately kept out of the
+  // repository, so a clean checkout is expected not to have them.
+  const notShipped = new Set(["CONCEPT", "UNVERIFIED", "LOCAL_ONLY"]);
+  for (const entry of ledger.filter((e) => !notShipped.has(e.evidenceStatus)))
     assert.ok(existsSync("../../" + entry.source), entry.id + " source exists");
 });
 test("all internal links and asset references resolve to output", () => {

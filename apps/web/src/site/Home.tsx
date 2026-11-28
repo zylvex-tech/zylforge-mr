@@ -49,7 +49,8 @@ export function Home() {
             </a>
           </div>
           <p className="caption">
-            Evidence-first engineering. Every claim backed by a verifiable trail.
+            Evidence-first engineering. Every claim backed by a verifiable
+            trail.
           </p>
         </div>
         <HoloStage />
@@ -64,31 +65,41 @@ export function Home() {
             <br />
             in action.
           </h2>
-          <p>
-            Real screenshots, real workflows, real results. No concept art.
-          </p>
+          <p>Real screenshots, real workflows, real results. No concept art.</p>
         </div>
-        <div className="capture-placeholder">
-          <div className="device-outline">
-            <span>Desktop viewport</span>
-            <strong>Screenshot</strong>
-            <span>Coming soon</span>
-          </div>
-          <div className="device-outline">
-            <span>Mobile viewport</span>
-            <strong>Screenshot</strong>
-            <span>Coming soon</span>
-          </div>
-          <figcaption>
-            <p>
-              Verified product captures replace marketing claims. Each screenshot
-              will carry version, build and capture context.
-            </p>
-            <p className="caption">
-              Placeholder slots. Actual evidence will include workflow
-              recordings and annotated build captures.
-            </p>
-          </figcaption>
+        <div className="proof-grid">
+          <figure className="proof-shot">
+            <img
+              src="/media/screenshots/2026-11-28-workbench.png"
+              alt="ZylForge Desktop Engineering Workbench showing a loaded STEP sample, kernel-measured volume and surface area, and the feature history panel."
+              loading="lazy"
+            />
+            <figcaption>
+              <strong>Engineering Workbench</strong>
+              <span>OCCT 8.0.0 · measured volume and area · desktop 0.1.0</span>
+            </figcaption>
+          </figure>
+          <figure className="proof-shot">
+            <img
+              src="/media/screenshots/2026-11-28-engineering-command-center.png"
+              alt="ZylForge Desktop Engineering Command Center showing the model inspector, kernel validation status and engineering workflow regions."
+              loading="lazy"
+            />
+            <figcaption>
+              <strong>Engineering Command Center</strong>
+              <span>Model context · validation · local kernel</span>
+            </figcaption>
+          </figure>
+        </div>
+        <div className="proof-context">
+          <p>
+            Both captures are from the Windows desktop build in this repository,
+            taken on 28 November 2026. The geometry, measurements and kernel
+            status are live values from that build — not mockups.
+          </p>
+          <a className="text-link" href="/evidence/">
+            How we record product evidence →
+          </a>
         </div>
       </section>
 

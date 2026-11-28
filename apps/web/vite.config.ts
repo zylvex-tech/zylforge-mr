@@ -24,6 +24,15 @@ export default defineConfig({
             res.end(readFileSync(resolve("public/media/brand", name)));
             return;
           }
+          const path = (req.url || "").split("?")[0];
+          if (path.startsWith("/media/screenshots/")) {
+            const shot = path.replace("/media/screenshots/", "");
+            if (/^[A-Za-z0-9._-]+\.png$/.test(shot)) {
+              res.setHeader("Content-Type", "image/png");
+              res.end(readFileSync(resolve("public/media/screenshots", shot)));
+              return;
+            }
+          }
           next();
         });
       },

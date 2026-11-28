@@ -1,4 +1,10 @@
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
+import {
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+  mkdirSync,
+  copyFileSync,
+} from "node:fs";
 import { render, pages, mediaManifest } from "../dist-ssr/entry-server.js";
 const template = readFileSync("dist/index.html", "utf8");
 const esc = (s) =>
@@ -91,6 +97,14 @@ copyFileSync(
   "public/media/brand/apple-touch-icon.png",
   "dist/media/brand/apple-touch-icon.png",
 );
+mkdirSync("dist/media/screenshots", { recursive: true });
+for (const file of readdirSync("public/media/screenshots")) {
+  if (file.endsWith(".png"))
+    copyFileSync(
+      "public/media/screenshots/" + file,
+      "dist/media/screenshots/" + file,
+    );
+}
 for (const file of [
   "zylforge-logo-full-dark.svg",
   "zylforge-logo-full-light.svg",
