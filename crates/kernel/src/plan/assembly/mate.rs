@@ -45,6 +45,30 @@ pub fn add_mate(
         }
     };
 
+    // A mate that names a component the assembly does not hold can never be
+    // resolved or solved; refusing it at plan time keeps dangling constraints
+    // out of the document instead of letting them surface as silent misses in
+    // the solver.
+    let (comp_a, comp_b) = match &constraint {
+        MateConstraint::Coincident { face_a, face_b }
+        | MateConstraint::Parallel { face_a, face_b }
+        | MateConstraint::Perpendicular { face_a, face_b }
+        | MateConstraint::Distance { face_a, face_b, .. }
+        | MateConstraint::Angle { face_a, face_b, .. } => (&face_a.component, &face_b.component),
+    };
+    if doc.get_component(comp_a).is_none() {
+        return Err(KernelError::Planning(format!(
+            "mate references component '{}' which is not in the assembly",
+            comp_a.0
+        )));
+    }
+    if doc.get_component(comp_b).is_none() {
+        return Err(KernelError::Planning(format!(
+            "mate references component '{}' which is not in the assembly",
+            comp_b.0
+        )));
+    }
+
     doc.add_constraint(constraint);
     Ok(())
 }
@@ -101,11 +125,13 @@ pub fn plan_mate_distance(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::assembly::AssemblyModel;
+    use crate::assembly::{AssemblyModel, ComponentInstance};
 
     #[test]
     fn mate_coincident_records_a_constraint() {
         let mut doc = AssemblyModel::new();
+        doc.add_component(ComponentInstance::new("a", "A", "fa"));
+        doc.add_component(ComponentInstance::new("b", "B", "fb"));
         let plan = plan_mate_coincident(
             "a".into(),
             1,
@@ -129,6 +155,8 @@ mod tests {
     #[test]
     fn mate_distance_records_a_distance_constraint() {
         let mut doc = AssemblyModel::new();
+        doc.add_component(ComponentInstance::new("base", "Base", "fbase"));
+        doc.add_component(ComponentInstance::new("slider", "Slider", "fslider"));
         let plan = plan_mate_distance(
             "base".into(),
             10,

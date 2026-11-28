@@ -32,6 +32,7 @@ export default function AssemblyScreen() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [newFeatureId, setNewFeatureId] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const components = model?.components ?? [];
@@ -88,11 +89,21 @@ export default function AssemblyScreen() {
     setError(null);
     try {
       const approved = await approvePlan(pending.plan.plan_id);
-      const next =
-        pending.kind === "insert"
-          ? await insertComponent(approved)
-          : await removeComponent(approved);
-      setModel(next);
+      if (pending.kind === "insert") {
+        const next = await insertComponent(approved);
+        setModel(next);
+        setNotice(null);
+      } else {
+        const result = await removeComponent(approved);
+        setModel(result.assembly);
+        setNotice(
+          result.dropped_mates > 0
+            ? `Removed ${pending.component.name}; ${result.dropped_mates} mate${
+                result.dropped_mates !== 1 ? "s" : ""
+              } dropped with it.`
+            : `Removed ${pending.component.name}.`,
+        );
+      }
       setPending(null);
       if (pending.kind === "insert") setNewFeatureId("");
     } catch (e) {
@@ -123,6 +134,11 @@ export default function AssemblyScreen() {
         {error && (
           <div style={{ color: "#f44", fontSize: 12, marginBottom: 8, whiteSpace: "pre-wrap" }}>
             {error}
+          </div>
+        )}
+        {notice && (
+          <div style={{ color: "#4f4", fontSize: 12, marginBottom: 8, whiteSpace: "pre-wrap" }}>
+            {notice}
           </div>
         )}
 

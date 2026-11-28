@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import {
   detectInterference,
   generateExplodedView,
@@ -29,6 +29,15 @@ export function AssemblyPanel({ components }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   const componentCount = components.length;
+
+  // The analysis results below describe a specific assembly. If the component
+  // list changes (insert or remove), those results are stale and must not be
+  // shown next to the new list as though they still described it.
+  useEffect(() => {
+    setInterference(null);
+    setExploded(null);
+    setSolve(null);
+  }, [components.map((c) => c.id).join(",")]);
 
   const runSolve = useCallback(async () => {
     setLoading(true);

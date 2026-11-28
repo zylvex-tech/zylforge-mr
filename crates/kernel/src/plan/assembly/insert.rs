@@ -25,9 +25,13 @@ pub fn insert_component(
         }
     };
 
+    let id = uuid::Uuid::new_v4().to_string();
+    // The display name keeps the feature id for provenance and a short id
+    // suffix so two instances of the same feature are distinguishable in the
+    // list instead of collapsing into one unreadable row.
     let instance = ComponentInstance::new(
-        uuid::Uuid::new_v4().to_string(),
-        format!("inserted:{feature_id}"),
+        id.clone(),
+        format!("inserted:{feature_id}:{}", &id[..8]),
         feature_id.clone(),
     );
     doc.add_component(instance);

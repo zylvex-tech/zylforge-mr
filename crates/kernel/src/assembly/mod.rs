@@ -193,18 +193,21 @@ impl AssemblyModel {
 
     /// Remove a placed component, and every mate that referenced it.
     ///
-    /// Returns `false` when the assembly held no such component, so the caller
-    /// can tell "removed it" apart from "there was nothing to remove" instead
-    /// of reporting a removal that never happened.
-    pub fn remove_component(&mut self, id: &ComponentId) -> bool {
+    /// Returns `Ok(n)` where `n` is the number of mates dropped with the part,
+    /// so a caller can account for the cascade instead of discarding it
+    /// silently. Returns `Err(())` when the assembly held no such component, so
+    /// the caller can tell "removed it" apart from "there was nothing to
+    /// remove" instead of reporting a removal that never happened.
+    pub fn remove_component(&mut self, id: &ComponentId) -> Result<usize, ()> {
         let before = self.components.len();
         self.components.retain(|component| component.id != *id);
         if self.components.len() == before {
-            return false;
+            return Err(());
         }
+        let mates_before = self.constraints.len();
         self.constraints
             .retain(|constraint| !constraint.references(id));
-        true
+        Ok(mates_before - self.constraints.len())
     }
 
     pub fn get_component(&self, id: &ComponentId) -> Option<&ComponentInstance> {

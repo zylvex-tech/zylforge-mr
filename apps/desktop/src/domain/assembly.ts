@@ -176,10 +176,11 @@ export async function insertComponent(
   return JSON.parse(json);
 }
 
-/** Remove a component for an approved plan; returns the kernel's new document. */
+/** Remove a component for an approved plan; returns the kernel's new document
+ * and how many mates were dropped with the part. */
 export async function removeComponent(
   approved: ApprovedOperation,
-): Promise<AssemblyModel> {
+): Promise<{ assembly: AssemblyModel; dropped_mates: number }> {
   const json = await invoke<string>("assembly_remove_component", {
     approvedJson: JSON.stringify(approved),
   });

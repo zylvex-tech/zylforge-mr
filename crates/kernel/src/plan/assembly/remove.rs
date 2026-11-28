@@ -13,7 +13,7 @@ use crate::{KernelError, KernelResult};
 pub fn remove_component(
     plan: &OperationPlan,
     doc: &mut crate::assembly::AssemblyModel,
-) -> KernelResult<()> {
+) -> KernelResult<usize> {
     let component_id = match &plan.operation {
         PlannedOperation::RemoveComponent { component_id } => component_id.clone(),
         other => {
@@ -24,13 +24,9 @@ pub fn remove_component(
     };
 
     let id = ComponentId::new(component_id);
-    if !doc.remove_component(&id) {
-        return Err(KernelError::Planning(format!(
-            "component '{}' is not in the assembly",
-            id.0
-        )));
-    }
-    Ok(())
+    doc.remove_component(&id).map_err(|()| {
+        KernelError::Planning(format!("component '{}' is not in the assembly", id.0))
+    })
 }
 
 /// Build a plan that removes a placed component by id.
@@ -63,7 +59,8 @@ mod tests {
         });
 
         let plan = plan_remove_component("cover".into(), "remove cover".into());
-        remove_component(&plan, &mut doc).expect("remove must succeed");
+        let dropped = remove_component(&plan, &mut doc).expect("remove must succeed");
+        assert_eq!(dropped, 2, "both mates named the removed part");
 
         assert_eq!(doc.components.len(), 1);
         assert_eq!(doc.components[0].id, base);

@@ -2663,9 +2663,13 @@ fn assembly_remove_component(
         approved.operation.clone(),
         approved.request.clone(),
     );
-    zylforge_kernel::plan::assembly::remove::remove_component(&plan, &mut assembly)
+    let dropped = zylforge_kernel::plan::assembly::remove::remove_component(&plan, &mut assembly)
         .map_err(|e| e.to_string())?;
-    serde_json::to_string(&*assembly).map_err(|e| e.to_string())
+    serde_json::to_string(&serde_json::json!({
+        "assembly": &*assembly,
+        "dropped_mates": dropped,
+    }))
+    .map_err(|e| e.to_string())
 }
 
 /// Record a mate constraint between two components from an approved plan.
