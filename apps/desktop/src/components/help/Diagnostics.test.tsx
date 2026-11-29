@@ -26,7 +26,7 @@ describe("Diagnostics - real probes, copyable report", () => {
     render(<Diagnostics />);
     const rows = screen.getByTestId("diagnostics-rows");
     expect(rows.textContent).toContain("ZylForge version");
-    expect(rows.textContent).toContain("v0.1.0");
+    expect(rows.textContent).toContain("v0.1.1");
   });
 
   it("never claims the kernel works without evidence: browser build says NOT AVAILABLE", async () => {
@@ -42,7 +42,7 @@ describe("Diagnostics - real probes, copyable report", () => {
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalled());
     const text = (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
     expect(text).toContain("ZylForge diagnostics report");
-    expect(text).toContain("ZylForge version: v0.1.0");
+    expect(text).toContain("ZylForge version: v0.1.1");
     expect(text).toContain("Geometry kernel: NOT AVAILABLE");
     expect(text).not.toMatch(/api[-_]?key|secret|token/i);
   });

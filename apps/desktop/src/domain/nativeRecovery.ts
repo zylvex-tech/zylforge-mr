@@ -23,7 +23,7 @@ export function buildNativeRecoverySnapshot(input: Omit<NativeRecoverySnapshot, 
     source_file: input.sourceFile,
     saved_at: input.savedAt,
     application: "ZylForge Desktop",
-    application_version: "0.1.0",
+    application_version: "0.1.1",
     dirty_state: "DIRTY",
     source_fingerprint: { algorithm: "sha256", status: "calculated_by_native_recovery_service" },
     geometry_summary: {

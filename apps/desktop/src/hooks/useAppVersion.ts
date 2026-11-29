@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
  * in a plain browser or a non-Tauri test environment) so the component still
  * renders without crashing.
  */
-export function useAppVersion(fallback = "0.1.0") {
+export function useAppVersion(fallback = "0.1.1") {
   const [version, setVersion] = useState(fallback);
 
   useEffect(() => {

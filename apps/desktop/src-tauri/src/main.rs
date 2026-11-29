@@ -28,7 +28,7 @@ use commands::*;
 
 #[tauri::command]
 fn get_kernel_status() -> String {
-    "ZylForge Kernel v0.1.0 | OCCT 8.0.0 geometry engine (real, not mock)".to_string()
+    "ZylForge Kernel v0.1.1 | OCCT 8.0.0 geometry engine (real, not mock)".to_string()
 }
 
 /// A real STEP solid (10×20×30 mm box) embedded at compile time so the desktop
@@ -4289,7 +4289,7 @@ mod tests {
             "project_id": "project-1",
             "source_path": "C:/parts/bracket.step",
             "saved_at": "2026-08-21T12:00:00.000Z",
-            "application_version": "0.1.0",
+            "application_version": "0.1.1",
             "dirty_state": "DIRTY",
             "viewport": {"camera": "front", "zoom": 2.0},
             "selection": {"kind": "face", "id": "42"},
@@ -4456,7 +4456,7 @@ mod tests {
                 "validation":[
                   {{"id":"v-1","rule":"watertightness","entityIds":[],"result":"VALID","severity":"INFO",
                     "evidence":{{"closed_shell":true}},"evaluatedAt":"2026-09-04T00:00:00.000Z",
-                    "applicationVersion":"0.1.0","sourceFingerprint":""}}
+                    "applicationVersion":"0.1.1","sourceFingerprint":""}}
                 ]}}"#,
             serde_json::to_string(source.to_str().unwrap()).unwrap()
         );
@@ -5819,7 +5819,7 @@ mod tests {
             "project_id": "p-native-test",
             "project_name": project_name,
             "application": "ZylForge Desktop",
-            "application_version": "0.1.0",
+            "application_version": "0.1.1",
             "created_at": "2026-09-21T00:00:00.000Z",
             "modified_at": "2026-09-21T00:00:00.000Z",
             "native_model": model,
@@ -6027,7 +6027,7 @@ mod tests {
             "project_id": "p-step-compat",
             "project_name": "Step Compat",
             "application": "ZylForge Desktop",
-            "application_version": "0.1.0",
+            "application_version": "0.1.1",
             "created_at": "2026-09-21T00:00:00.000Z",
             "modified_at": "2026-09-21T00:00:00.000Z",
             "source_path": source.to_string_lossy(),
@@ -6091,7 +6091,7 @@ mod tests {
             "project_id": "p-malformed",
             "project_name": "Malformed",
             "application": "ZylForge Desktop",
-            "application_version": "0.1.0",
+            "application_version": "0.1.1",
             "created_at": "2026-09-21T00:00:00.000Z",
             "modified_at": "2026-09-21T00:00:00.000Z",
             "native_model": {
