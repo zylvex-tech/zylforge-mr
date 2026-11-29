@@ -516,7 +516,7 @@ fn assembly_mate_identity_survives_the_v3_document() {
     let mut model = Model::new(ModelId::from_string("m-mates"));
     for (index, kind) in kinds.iter().enumerate() {
         model.features.push(Feature::new(
-            FeatureId::from_string(&format!("f-{index}")),
+            FeatureId::from_string(format!("f-{index}")),
             kind.clone(),
         ));
     }

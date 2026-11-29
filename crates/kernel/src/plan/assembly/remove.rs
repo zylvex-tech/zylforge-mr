@@ -24,7 +24,7 @@ pub fn remove_component(
     };
 
     let id = ComponentId::new(component_id);
-    doc.remove_component(&id).map_err(|()| {
+    doc.remove_component(&id).map_err(|_| {
         KernelError::Planning(format!("component '{}' is not in the assembly", id.0))
     })
 }

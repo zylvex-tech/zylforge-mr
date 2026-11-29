@@ -100,6 +100,7 @@ pub fn plan_mate_coincident(
 }
 
 /// Build a plan for a distance mate.
+#[allow(clippy::too_many_arguments)]
 pub fn plan_mate_distance(
     component_a: String,
     face_a_id: u64,
@@ -181,6 +182,7 @@ pub fn plan_mate_perpendicular(
 }
 
 /// Build a plan for an angle mate.
+#[allow(clippy::too_many_arguments)]
 pub fn plan_mate_angle(
     component_a: String,
     face_a_id: u64,

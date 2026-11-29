@@ -3156,7 +3156,7 @@ fn replay_modelling_operation(
                 };
                 let ridge_profile = to_session_profile(&ridge);
                 let full_turns = (*height_mm / *pitch_mm).floor();
-                if !full_turns.is_finite() || full_turns < 0.0 || full_turns > 500.0 {
+                if !full_turns.is_finite() || !(0.0..=500.0).contains(&full_turns) {
                     return Err(KernelError::Planning(
                         "THREAD_INVALID_EXTENT: height/pitch imply an impossible turn count"
                             .into(),
