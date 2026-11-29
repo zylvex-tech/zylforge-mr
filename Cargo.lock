@@ -5932,7 +5932,7 @@ dependencies = [
 
 [[package]]
 name = "zylforge-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -5948,7 +5948,7 @@ dependencies = [
 
 [[package]]
 name = "zylforge-kernel"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "automerge",
@@ -5970,7 +5970,7 @@ dependencies = [
 
 [[package]]
 name = "zylforge-step-parser"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "zylforge-kernel",
@@ -5978,7 +5978,7 @@ dependencies = [
 
 [[package]]
 name = "zylforge-verify"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "zylforge-kernel",

@@ -69,10 +69,7 @@ fn main() -> ExitCode {
             }
             let (dx, dy, dz) = match parse_box_dims(&args[2..5]) {
                 Ok(dims) => dims,
-                Err(error) => {
-                    print_message(ParseResult::Error { error });
-                    return ExitCode::SUCCESS;
-                }
+                Err(error) => return print_message(ParseResult::Error { error }),
             };
             match create_box(dx, dy, dz) {
                 Ok(data) => print_message(ParseResult::Success { data }),
@@ -86,10 +83,7 @@ fn main() -> ExitCode {
             }
             let (dx, dy, dz) = match parse_box_dims(&args[2..5]) {
                 Ok(dims) => dims,
-                Err(error) => {
-                    print_export_message(ExportResult::Error { error });
-                    return ExitCode::SUCCESS;
-                }
+                Err(error) => return print_export_message(ExportResult::Error { error }),
             };
             let out_path = Path::new(&args[5]);
             match export_box(dx, dy, dz, out_path) {
@@ -104,10 +98,7 @@ fn main() -> ExitCode {
             }
             let (r, h) = match parse_two_dims(&args[2..4], "radius", "height") {
                 Ok(dims) => dims,
-                Err(error) => {
-                    print_message(ParseResult::Error { error });
-                    return ExitCode::SUCCESS;
-                }
+                Err(error) => return print_message(ParseResult::Error { error }),
             };
             match create_cylinder(r, h) {
                 Ok(data) => print_message(ParseResult::Success { data }),
@@ -121,10 +112,7 @@ fn main() -> ExitCode {
             }
             let (r, h) = match parse_two_dims(&args[2..4], "radius", "height") {
                 Ok(dims) => dims,
-                Err(error) => {
-                    print_export_message(ExportResult::Error { error });
-                    return ExitCode::SUCCESS;
-                }
+                Err(error) => return print_export_message(ExportResult::Error { error }),
             };
             let out_path = Path::new(&args[4]);
             match export_cylinder(r, h, out_path) {
@@ -140,10 +128,7 @@ fn main() -> ExitCode {
             let path = Path::new(&args[2]);
             let (dx, dy, dz) = match parse_box_dims(&args[3..6]) {
                 Ok(dims) => dims,
-                Err(error) => {
-                    print_message(ParseResult::Error { error });
-                    return ExitCode::SUCCESS;
-                }
+                Err(error) => return print_message(ParseResult::Error { error }),
             };
             match transform_step(path, dx, dy, dz) {
                 Ok(data) => print_message(ParseResult::Success { data }),
@@ -158,10 +143,7 @@ fn main() -> ExitCode {
             let path = Path::new(&args[2]);
             let (dx, dy, dz) = match parse_box_dims(&args[3..6]) {
                 Ok(dims) => dims,
-                Err(error) => {
-                    print_export_message(ExportResult::Error { error });
-                    return ExitCode::SUCCESS;
-                }
+                Err(error) => return print_export_message(ExportResult::Error { error }),
             };
             let out_path = Path::new(&args[6]);
             match export_transform_step(path, dx, dy, dz, out_path) {

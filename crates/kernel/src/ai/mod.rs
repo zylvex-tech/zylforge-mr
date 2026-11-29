@@ -427,6 +427,7 @@ pub fn probe_transcription_endpoint(
 /// The status-only decision of [`probe_transcription_endpoint`], split out so
 /// it can be pinned by tests without a live HTTP server. 404 → no endpoint;
 /// every other status proves the endpoint exists.
+#[cfg(any(test, feature = "cloud-http"))]
 fn transcription_probe_verdict(url: &str, status: u16) -> Result<(), String> {
     if status == 404 {
         return Err(format!(
