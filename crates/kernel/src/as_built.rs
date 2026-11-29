@@ -17,7 +17,7 @@
 //! A machine attestation says the MACHINE reported these numbers. It does
 //! not certify process, material, or inspection.
 
-use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey};
+use ring::signature::{Ed25519KeyPair, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 
 use crate::proof::{ProofKeypair, ProofSubject};
@@ -207,7 +207,7 @@ pub fn verify_as_built_event_pinned(
 }
 
 fn hex_decode(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 || !s.chars().all(|c| c.is_ascii_hexdigit()) {
+    if !s.len().is_multiple_of(2) || !s.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;
     }
     (0..s.len())
@@ -219,7 +219,7 @@ fn hex_decode(s: &str) -> Option<Vec<u8>> {
 // The gateway is an operator of ProofSubject's sibling schema family; keep
 // the re-export so CLI code can treat keys uniformly.
 pub use crate::proof::ProofKeypair as GatewayKeypair;
-const _: fn(&[u8]) -> Result<String, ()> = crate::proof::proof_public_key_of;
+const _: fn(&[u8]) -> Result<String, &'static str> = crate::proof::proof_public_key_of;
 
 #[allow(dead_code)]
 fn _subject_touch(_s: &ProofSubject) {}
@@ -266,7 +266,7 @@ mod tests {
             150_000.0,
             125_678.76,
             "2026-11-04T09:00:00Z".into(),
-            "b".repeat(16).into(),
+            "b".repeat(16),
         );
         assert_eq!(event.verdict, "out_of_tolerance");
         assert!(event.deviation_pct > PILOT_VOLUME_TOLERANCE_PCT);

@@ -505,7 +505,7 @@ pub fn parse_dat_points(content: &str, chord_mm: f64) -> KernelResult<Vec<[f64; 
             if nu >= 2 && nl >= 2 && nu + nl <= 20_000 {
                 lednicer = true;
                 let mut collected: Vec<[f64; 2]> = Vec::new();
-                for line in tail.iter().copied() {
+                for line in tail.iter() {
                     let mut parts = line.split_whitespace();
                     let (Some(x), Some(y)) = (parts.next(), parts.next()) else {
                         continue;

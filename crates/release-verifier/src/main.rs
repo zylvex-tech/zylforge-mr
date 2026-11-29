@@ -60,7 +60,7 @@ Any code other than 0 means DO NOT MACHINE.
 /// Decode a hex key argument (with even-length + hexdigit validation).
 fn decode_hex_key(value: &str) -> Result<Vec<u8>, String> {
     let t = value.trim();
-    if t.len() % 2 != 0 || !t.chars().all(|c| c.is_ascii_hexdigit()) {
+    if !t.len().is_multiple_of(2) || !t.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("the key is not valid hex".into());
     }
     (0..t.len())
@@ -188,12 +188,11 @@ fn main() -> ExitCode {
                 .ok_or_else(|| {
                     format!("{flag} is required for --as-built{nn}{USAGE}")
                 })?;
-            Ok(argv
-                .get(i + 1)
-                .map(|s| s.clone())
+            argv.get(i + 1)
+                .cloned()
                 .ok_or_else(|| {
                     format!("{flag} needs a value{nn}{USAGE}")
-                })?)
+                })
         };
         let run = || -> Result<(zylforge_kernel::fabrication::FabricationPassport, zylforge_kernel::as_built::AsBuiltEvent), String> {
             let passport_file = get("--passport")?;
@@ -219,7 +218,7 @@ fn main() -> ExitCode {
             let private_pkcs8 = decode_hex_key(&gateway_key)?;
             let keypair = zylforge_kernel::proof::ProofKeypair {
                 public_hex: zylforge_kernel::proof::proof_public_key_of(&private_pkcs8)
-                    .map_err(|()| "gateway key unparseable".to_string())?,
+                    .map_err(|_| "gateway key unparseable".to_string())?,
                 private_pkcs8,
             };
             let event = passport::issue_as_built(

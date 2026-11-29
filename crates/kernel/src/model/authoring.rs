@@ -480,9 +480,9 @@ impl AuthoredParameters {
                     ParameterValue::feature_ref(FeatureId::from_string(target_feature)),
                 )];
                 for (index, point) in path_points_mm.iter().enumerate() {
-                    params.push((format!("path_{index}_x").into(), lit(point[0])));
-                    params.push((format!("path_{index}_y").into(), lit(point[1])));
-                    params.push((format!("path_{index}_z").into(), lit(point[2])));
+                    params.push((format!("path_{index}_x"), lit(point[0])));
+                    params.push((format!("path_{index}_y"), lit(point[1])));
+                    params.push((format!("path_{index}_z"), lit(point[2])));
                 }
                 params
             }

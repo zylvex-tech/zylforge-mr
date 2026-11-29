@@ -132,9 +132,8 @@ pub fn plan_modelling_operation(
     // Emit intent-received event so the telemetry sink records the incoming plan.
     telemetry::emit(Event::new(EventType::IntentReceived));
 
-    validate_modelling_operation(&operation).map_err(|error| {
+    validate_modelling_operation(&operation).inspect_err(|_| {
         telemetry::emit(Event::new(EventType::OperationRejected));
-        error
     })?;
 
     // Assembly operations are validated against the session assembly BEFORE the

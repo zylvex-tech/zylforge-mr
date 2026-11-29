@@ -120,10 +120,10 @@ pub struct ProofKeypair {
 
 /// Mint a PoG signing keypair. The private half stays on the workstation
 /// (credential vault); verifiers hold only the public half.
-pub fn generate_proof_keypair() -> Result<ProofKeypair, ()> {
+pub fn generate_proof_keypair() -> Result<ProofKeypair, &'static str> {
     let rng = ring::rand::SystemRandom::new();
-    let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| ())?;
-    let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).map_err(|_| ())?;
+    let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| "key generation failed")?;
+    let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).map_err(|_| "key parse failed")?;
     Ok(ProofKeypair {
         private_pkcs8: pkcs8.as_ref().to_vec(),
         public_hex: hex(pair.public_key().as_ref()),
@@ -132,8 +132,8 @@ pub fn generate_proof_keypair() -> Result<ProofKeypair, ()> {
 
 /// Derive the public half of a stored private key (single-secret storage —
 /// the same invariant as the release keypair).
-pub fn proof_public_key_of(private_pkcs8: &[u8]) -> Result<String, ()> {
-    let pair = Ed25519KeyPair::from_pkcs8(private_pkcs8).map_err(|_| ())?;
+pub fn proof_public_key_of(private_pkcs8: &[u8]) -> Result<String, &'static str> {
+    let pair = Ed25519KeyPair::from_pkcs8(private_pkcs8).map_err(|_| "key parse failed")?;
     Ok(hex(pair.public_key().as_ref()))
 }
 
@@ -186,9 +186,9 @@ pub fn issue_proof_of_geometry(
     model_fingerprint: String,
     evidence_chain: Vec<String>,
     recorded_at: String,
-) -> Result<ProofOfGeometryRecord, ()> {
+) -> Result<ProofOfGeometryRecord, &'static str> {
     if !claim.value.is_finite() || !claim.tolerance.is_finite() || claim.tolerance < 0.0 {
-        return Err(());
+        return Err("invalid claim");
     }
     let mut record = ProofOfGeometryRecord {
         pog_version: PROOF_OF_GEOMETRY_VERSION,
@@ -199,7 +199,7 @@ pub fn issue_proof_of_geometry(
         recorded_at,
         signature: String::new(),
     };
-    let pair = Ed25519KeyPair::from_pkcs8(&keypair.private_pkcs8).map_err(|_| ())?;
+    let pair = Ed25519KeyPair::from_pkcs8(&keypair.private_pkcs8).map_err(|_| "key parse failed")?;
     let signature = pair.sign(&record.signing_payload());
     record.signature = hex(signature.as_ref());
     Ok(record)
@@ -254,7 +254,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn hex_decode(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return None;
     }
     (0..text.len())

@@ -183,6 +183,7 @@ impl FabricationPassport {
 /// Mint a passport: measure-free by design — the CALLER supplies claims that
 /// came from the kernel measurement path (the IPC layer reads them from the
 /// session shape), so this function stays pure and testable.
+#[allow(clippy::too_many_arguments)]
 pub fn issue_fabrication_passport(
     keypair: &ProofKeypair,
     subject: ProofSubject,
@@ -259,7 +260,7 @@ pub fn verify_fabrication_passport_pinned(
 }
 
 fn hex_decode(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 || !s.chars().all(|c| c.is_ascii_hexdigit()) {
+    if !s.len().is_multiple_of(2) || !s.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;
     }
     (0..s.len())

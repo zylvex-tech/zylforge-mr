@@ -374,8 +374,7 @@ pub fn probe_openai_models(
             .chars()
             .take(240)
             .collect::<String>()
-            .replace('\n', " ")
-            .replace('\r', " ");
+            .replace(['\n', '\r'], " ");
         let code = match status.as_u16() {
             400 | 422 => "AI_BAD_REQUEST",
             401 | 403 => "AI_AUTH_REJECTED",

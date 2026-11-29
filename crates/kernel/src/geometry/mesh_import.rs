@@ -321,8 +321,8 @@ mod tests {
             rec.extend_from_slice(&0f32.to_le_bytes());
         } // normal
         for p in tris {
-            for k in 0..3 {
-                rec.extend_from_slice(&p[k].to_le_bytes());
+            for value in p {
+                rec.extend_from_slice(&value.to_le_bytes());
             }
         }
         rec.extend_from_slice(&0u16.to_le_bytes());
@@ -357,8 +357,8 @@ mod tests {
                 rec.extend_from_slice(&0f32.to_le_bytes());
             }
             for p in t {
-                for k in 0..3 {
-                    rec.extend_from_slice(&p[k].to_le_bytes());
+                for value in p {
+                    rec.extend_from_slice(&value.to_le_bytes());
                 }
             }
             rec.extend_from_slice(&0u16.to_le_bytes());

@@ -445,11 +445,11 @@ impl AssemblyModel {
     /// silently. Returns `Err(())` when the assembly held no such component, so
     /// the caller can tell "removed it" apart from "there was nothing to
     /// remove" instead of reporting a removal that never happened.
-    pub fn remove_component(&mut self, id: &ComponentId) -> Result<usize, ()> {
+    pub fn remove_component(&mut self, id: &ComponentId) -> Result<usize, &'static str> {
         let before = self.components.len();
         self.components.retain(|component| component.id != *id);
         if self.components.len() == before {
-            return Err(());
+            return Err("component not found");
         }
         let mates_before = self.constraints.len();
         self.constraints
@@ -1158,8 +1158,9 @@ fn matrix_rank(mut rows: Vec<Vec<f64>>, cols: usize) -> usize {
             }
             let factor = rows[row][col] / pivot;
             if factor.abs() > EPS {
-                for k in col..cols {
-                    rows[row][k] -= factor * rows[rank][k];
+                let rank_slice: Vec<f64> = rows[rank][col..].to_vec();
+                for (cell, rank_cell) in rows[row][col..].iter_mut().zip(rank_slice.iter()) {
+                    *cell -= factor * *rank_cell;
                 }
             }
         }

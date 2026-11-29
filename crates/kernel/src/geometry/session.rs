@@ -1492,6 +1492,7 @@ impl SessionClient {
     /// supported target format (DATA-008). The worker loads, re-measures, and
     /// writes the result atomically; this returns the re-measured shape data
     /// plus the written byte count (stat'd from the completed file).
+    #[allow(clippy::too_many_arguments)]
     pub fn convert_file(
         &mut self,
         from_path: &std::path::Path,

@@ -2985,6 +2985,7 @@ fn assembly_motion_study(
 /// Write a motion study to CSV: one row per frame, one column per component
 /// position, plus the frame's value, convergence and residual.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn assembly_export_motion_csv(
     state: State<'_, AppState>,
     path: String,
@@ -4967,11 +4968,12 @@ mod tests {
         assert_eq!(unconfigured["speech_to_text"]["status"], "not_configured");
 
         // Verified: the mic can rely on it.
-        let mut verified = crate::commands::startup::SttState::default();
-        verified.endpoint = "https://api.openai.com/v1".into();
-        verified.model = "whisper-1".into();
-        verified.status = "verified".into();
-        verified.reason = "Speech-to-text provider reachable.".into();
+        let verified = crate::commands::startup::SttState {
+            endpoint: "https://api.openai.com/v1".into(),
+            model: "whisper-1".into(),
+            status: "verified".into(),
+            reason: "Speech-to-text provider reachable.".into(),
+        };
         let report = ai_capability_report(&statuses, &verified);
         assert_eq!(report["speech_to_text"]["available"], true);
         assert_eq!(report["speech_to_text"]["status"], "verified");

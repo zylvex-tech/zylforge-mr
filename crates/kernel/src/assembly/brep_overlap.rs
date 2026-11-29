@@ -125,7 +125,7 @@ pub fn detect_interference(
 mod tests {
     use super::*;
     use crate::assembly::{AssemblyModel, ComponentInstance};
-    use crate::geometry::occt_ffi::{BooleanOp, OcctShape};
+    use crate::geometry::occt_ffi::OcctShape;
 
     fn box_step_bytes(dx_mm: f64, dy_mm: f64, dz_mm: f64) -> Vec<u8> {
         let solid = OcctShape::make_box(dx_mm, dy_mm, dz_mm)
