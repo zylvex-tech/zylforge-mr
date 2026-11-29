@@ -75,6 +75,7 @@ export const PRODUCT_COMMANDS: readonly ProductCommand[] = [
   { id: "go.integrations", label: "Go to Integrations", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/integrations" }, primaryNavigation: true },
   { id: "go.settings", label: "Go to Settings", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/settings" }, primaryNavigation: true },
   { id: "go.modelling", label: "Go to Modelling Workspace", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/modelling" } },
+  { id: "go.assembly", label: "Go to Assembly", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/assembly" } },
   // The sketch screen (constraint solver with kernel DOF diagnostics) was routed
   // but unreachable by any navigation (Wave C commissioning, 2026-09-29).
   { id: "go.sketch", label: "Go to Sketch", placement: "Go", status: "LIVE", action: { kind: "navigate", to: "/app/engineering/sketch" } },
@@ -139,7 +140,7 @@ export const PRODUCT_COMMANDS: readonly ProductCommand[] = [
 // in their rendered URL form so command targets can be checked without parsing
 // React component source in tests.
 export const PRODUCT_ROUTES: readonly ProductRoute[] = [
-  ...["/app/workspace", "/app/projects", "/app/engineering", "/app/engineering/workbench", "/app/engineering/materials", "/app/engineering/machines", "/app/engineering/standards", "/app/engineering/viewport", "/app/engineering/modelling", "/app/engineering/sketch", "/app/engineering/release", "/app/engineering/production", "/app/education/lecturer/submission-review", "/app/education/progress", "/app/education/modules", "/app/education/student/workspace", "/app/education/student/assignments", "/app/education/engineering", "/app/engineering/analysis", "/app/ai", "/app/education", "/app/institution", "/app/collaboration", "/app/xr", "/app/integrations", "/app/admin", "/app/settings"].map((path) => ({ path, status: "LIVE" as LifecycleStatus })),
+  ...["/app/workspace", "/app/projects", "/app/engineering", "/app/engineering/workbench", "/app/engineering/materials", "/app/engineering/machines", "/app/engineering/standards", "/app/engineering/viewport", "/app/engineering/modelling", "/app/engineering/assembly", "/app/engineering/sketch", "/app/engineering/release", "/app/engineering/production", "/app/education/lecturer/submission-review", "/app/education/progress", "/app/education/modules", "/app/education/student/workspace", "/app/education/student/assignments", "/app/education/engineering", "/app/engineering/analysis", "/app/ai", "/app/education", "/app/institution", "/app/collaboration", "/app/xr", "/app/integrations", "/app/admin", "/app/settings"].map((path) => ({ path, status: "LIVE" as LifecycleStatus })),
   ...["/help/tutorials", "/help/learning", "/help/user-guide", "/help/manuals", "/help/documentation", "/help/concepts", "/help/commands", "/help/api", "/help/ai-guide", "/help/troubleshooting", "/help/whats-new", "/help/release-notes", "/help/report", "/help/shortcuts", "/help/diagnostics", "/help/about"].map((path) => ({ path, status: "LIVE" as LifecycleStatus })),
   { path: "/auth/signin", status: "PARTIAL" },
 ];
