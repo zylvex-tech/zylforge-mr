@@ -211,9 +211,9 @@ function App() {
                         path="education/lecturer/submission-review"
                         element={<SubmissionReviewScreen />}
                       />
-                      <Route path="engineering/cad" element={<EngineeringCommandCenter />} />
-                      <Route path="engineering/geometry" element={<EngineeringCommandCenter />} />
-                      <Route path="engineering/validation" element={<EngineeringCommandCenter />} />
+                      <Route path="engineering/cad" element={<Navigate to="/app/engineering" replace />} />
+                      <Route path="engineering/geometry" element={<Navigate to="/app/engineering" replace />} />
+                      <Route path="engineering/validation" element={<Navigate to="/app/engineering" replace />} />
                       <Route path="engineering/analysis" element={<FeaScreen />} />
                       <Route path="engineering/manufacturing" element={<CamScreen />} />
                       <Route path="engineering/production" element={<ManufacturingScreen />} />
@@ -227,9 +227,9 @@ function App() {
                       {/* AI — the AI Engineer slice (owned by the dedicated AI
                           subagent) renders for every AI route. */}
                       <Route path="ai" element={<AiEngineerRoute />} />
-                      <Route path="ai/assistant" element={<AiEngineerRoute />} />
-                      <Route path="ai/agents" element={<AiEngineerRoute />} />
-                      <Route path="ai/models" element={<AiEngineerRoute />} />
+                      <Route path="ai/assistant" element={<Navigate to="/app/ai" replace />} />
+                      <Route path="ai/agents" element={<Navigate to="/app/ai" replace />} />
+                      <Route path="ai/models" element={<Navigate to="/app/ai" replace />} />
 
                       {/* Education — the first-class learning experience is the
                           `/app/education` landing; the remaining registered screens

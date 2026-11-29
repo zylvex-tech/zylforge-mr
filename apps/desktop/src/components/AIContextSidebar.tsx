@@ -123,6 +123,13 @@ export default function AIContextSidebar({ collapsed, onToggle }: Props) {
 
   const preview = !isTauriRuntime();
 
+  // P2-7: the sidebar has no voice control of its own. When the capability
+  // report says speech-to-text is unavailable (the shipped build has no
+  // speech backend), the section is hidden instead of permanently reading
+  // "Unavailable". The AI Engineer screen owns the real voice workflow and
+  // its configuration path.
+  const speechAvailable = providers.report?.caps.speechToText.available === true;
+
   // Provider line: live from the shared store, never hard-coded.
   const providerLine = preview
     ? "AI unavailable in browser preview"
@@ -240,7 +247,15 @@ export default function AIContextSidebar({ collapsed, onToggle }: Props) {
         {chat.lastSendError && <p className="ai-composer-notice" role="alert">{chat.lastSendError}</p>}
       </section>
 
-      <section className="ai-context-section"><h3>Voice</h3><div className="ai-unavailable">Unavailable<span>Voice input requires a configured speech provider.</span></div></section>
+      {speechAvailable && (
+        <section className="ai-context-section">
+          <h3>Voice</h3>
+          <p className="ai-sidebar-empty">
+            Speech input is ready. Record and transcribe from the AI Engineer screen; this
+            sidebar has no microphone control.
+          </p>
+        </section>
+      )}
       <div className="ai-sidebar-footer">Model responses and tool results remain separate until tool execution is enabled.</div>
     </aside>
   );

@@ -40,7 +40,9 @@ describe("AIContextSidebar", () => {
   it("shows the copilot heading and a collapsed-accessible control", async () => {
     render(<AIContextSidebar collapsed={false} onToggle={() => undefined} />);
     expect(screen.getByText("Engineering Copilot")).toBeTruthy();
-    expect(screen.getByText("Unavailable")).toBeTruthy();
+    // P2-7: with no speech capability report, the dead "Unavailable" voice
+    // block is hidden rather than permanently denigrating the sidebar.
+    expect(screen.queryByText("Voice input requires a configured speech provider.")).toBeNull();
     expect((screen.getByRole("button", { name: "Ask about this" }) as HTMLButtonElement).disabled).toBe(false);
   });
   it("disables the Send button when no provider is configured", () => {
