@@ -162,3 +162,18 @@ frontend build passed. Focused frontend selection tests did not start because
 of the environment helper error above. Installed runtime selection, inspector
 behavior, camera transforms, model replacement, failed-load clearing, and
 high-DPI behavior remain `NOT VERIFIED`.
+
+## Reconciliation — 2026-11-29
+
+The matrix above is a 2026-08 snapshot. A source-level re-check on 2026-11-29
+found the following rows out of date. These remain **source-level** claims;
+the current v0.1.1 installer has not repeated the installed-GUI journeys.
+
+| Capability | Was | Now (source) | Evidence / remaining gap |
+|------------|-----|--------------|--------------------------|
+| Save As application contract | PARTIAL | LIVE (source) | `projectSave.ts` is the single authoritative save with a `saveAs` mode; `StepViewer.tsx` registers the native-dialog implementation; `projectSaveAs.test.ts` and `ApplicationMenu.test.tsx` cover the contract. Installed-GUI Save As is not re-verified. |
+| Native file dialogs / Save As UI | BLOCKED | PARTIAL | `StepViewer.tsx` calls the native `dialog.saveProjectAs()` path when a project surface is mounted and refuses with an explicit `SAVE_UNAVAILABLE` error otherwise. A rebuilt installer still needs to exercise the picker. |
+| Collaboration | SCAFFOLD | SCAFFOLD (honest local) | The screen now provides local team spaces and `.zylforge.json` bundle export; it does not claim a network service. No membership/authorization or realtime sync exists. |
+| XR | PLANNED | PARTIAL | `XrScreen` renders the loaded OCCT shape in a fullscreen WebGL viewport and states plainly that there is no VR/AR hardware integration. |
+| Help/Learning Center media | placeholder media | text-only | No `MEDIA PLACEHOLDER` marker or article image reference remains under `apps/desktop/src/docs/help/`. |
+| Product command registry | PARTIAL | PARTIAL | The registry now includes the assembly route/command and duplicate engineering/AI aliases redirect to canonical screens. `productRegistry.test.ts` passes. |

@@ -127,3 +127,29 @@ No P0 issues identified in this audit.
 | 8 | P2-6: Add missing tests | None | Medium |
 | 9 | P2-1/P2-2: Clean duplicate routes | None | Low |
 | 10 | P3-*: Polish items | None | Low |
+
+---
+
+## Reconciliation — 2026-11-29
+
+Every P1/P2 finding was re-checked against the tree. The audit is a dated
+snapshot; this section records what the code does now. "Resolved" means the
+finding's stated defect is no longer present at source level and a targeted
+test or direct inspection covers it. Installed-GUI verification is called out
+separately where it is still outstanding.
+
+| Item | Status | Evidence |
+|------|--------|----------|
+| P1-1 Cut/Copy/Paste LIVE with no handler | Resolved | `productRegistry.ts` now marks `edit.cut`/`edit.copy`/`edit.paste` as `PLANNED`; `ApplicationShell.tsx` only calls `preventDefault()` when `shouldInterceptAction()` finds a mounted handler, so the platform clipboard keeps working. |
+| P1-2 AI context hard-coded | Resolved | `AIContextSidebar.tsx` reads the workspace provider, the shared `useViewportStore` selection, and the loaded shape's measured validity/watertightness. `AIContextSidebar.test.tsx` guards the old strings and the live rows. |
+| P1-3 Shortcuts help page drift | Resolved | `KeyboardShortcuts.tsx` derives application rows from `PRODUCT_COMMANDS`; only the non-registry text-size and viewport controls are listed separately. `KeyboardShortcuts.test.tsx` covers the derivation. |
+| P1-4 Help tutorial media placeholders | Resolved | No `MEDIA PLACEHOLDER` marker or article image reference remains under `apps/desktop/src/docs/help/`. |
+| P1-5 Ctrl+A blocked in help text | Resolved | The shell's `shouldInterceptAction()` guard leaves the native Ctrl+A/C/X/V behaviour when no viewport handler is mounted. |
+| P2-1 Duplicate engineering routes | Resolved | `App.tsx` redirects `engineering/cad`, `engineering/geometry` and `engineering/validation` to `/app/engineering` instead of rendering a second Command Center. |
+| P2-2 Duplicate AI routes | Resolved | `App.tsx` redirects `ai/assistant`, `ai/agents` and `ai/models` to `/app/ai`. |
+| P2-3 About kernel "NOT TESTED" | Resolved | `About.tsx` calls `get_kernel_status` and renders the returned status; the browser build states that no kernel exists rather than "NOT TESTED". |
+| P2-4 Collaboration has no backend path | Superseded | `CollaborationScreen` is now an honest local surface (team spaces + `.zylforge.json` bundle export) and no longer claims a network backend. A real signaling service remains future work and is not advertised. |
+| P2-5 XR content unknown | Resolved | `XrScreen` renders the loaded OCCT shape in a fullscreen WebGL viewport and states that there is no VR/AR hardware integration. |
+| P2-6 Critical UI tests missing | Partial | Settings (`domain/settings.test.ts`), help rendering (`LearningCenter`, `LearningPathPage`, `HelpArticlePage`) and menus/registry are covered. `ApplicationShell` keyboard handling still has no dedicated test file. |
+| P2-7 Voice always "Unavailable" | Resolved | `AIContextSidebar` renders the Voice section only when the capability report says speech-to-text is available; otherwise the dead block is hidden. |
+| P2-8 No Save As workflow | Resolved | `projectSave.ts` exposes one authoritative save with a `saveAs` mode; `StepViewer` registers the native-dialog implementation; File → Save As and the toolbar button both call it. `projectSaveAs.test.ts` and `ApplicationMenu.test.tsx` cover the contract. Installed-GUI Save As is still not re-verified in a rebuilt installer. |
