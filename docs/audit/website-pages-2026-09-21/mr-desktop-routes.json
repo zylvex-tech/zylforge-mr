@@ -1,0 +1,888 @@
+{
+  "explicit": [
+    {
+      "route": "/",
+      "component": "{<Navigate to={bootTarget} replace />}",
+      "line": 132
+    },
+    {
+      "route": "/auth/signin",
+      "component": "{<SignIn />}",
+      "line": 135
+    },
+    {
+      "route": "/auth/signup",
+      "component": "{<SignUp />}",
+      "line": 136
+    },
+    {
+      "route": "/auth/forgot-password",
+      "component": "{<ForgotPassword />}",
+      "line": 137
+    },
+    {
+      "route": "/auth/sso",
+      "component": "{<SSOConfiguration />}",
+      "line": 138
+    },
+    {
+      "route": "/auth/verify-email",
+      "component": "{<EmailVerification />}",
+      "line": 139
+    },
+    {
+      "route": "/welcome",
+      "component": "{<AdaptiveFirstInteraction />}",
+      "line": 143
+    },
+    {
+      "route": "/help",
+      "component": "{<ApplicationShell />}",
+      "line": 149
+    },
+    {
+      "route": "/help",
+      "component": "{<Tutorials />}",
+      "line": 150
+    },
+    {
+      "route": "/help/tutorials",
+      "component": "{<Tutorials />}",
+      "line": 151
+    },
+    {
+      "route": "/help/learning",
+      "component": "{<LearningCenter />}",
+      "line": 152
+    },
+    {
+      "route": "/help/learning/:topic",
+      "component": "{<LearningPathPage />}",
+      "line": 153
+    },
+    {
+      "route": "/help/user-guide",
+      "component": "{<UserGuide />}",
+      "line": 154
+    },
+    {
+      "route": "/help/manuals",
+      "component": "{<EngineeringManuals />}",
+      "line": 155
+    },
+    {
+      "route": "/help/documentation",
+      "component": "{<Documentation />}",
+      "line": 156
+    },
+    {
+      "route": "/help/api",
+      "component": "{<ApiDocs />}",
+      "line": 157
+    },
+    {
+      "route": "/help/shortcuts",
+      "component": "{<KeyboardShortcuts />}",
+      "line": 158
+    },
+    {
+      "route": "/help/commands",
+      "component": "{<CommandReference />}",
+      "line": 159
+    },
+    {
+      "route": "/help/ai-guide",
+      "component": "{<AiGuide />}",
+      "line": 160
+    },
+    {
+      "route": "/help/concepts",
+      "component": "{<EngineeringConcepts />}",
+      "line": 161
+    },
+    {
+      "route": "/help/education",
+      "component": "{<EducationGuide />}",
+      "line": 162
+    },
+    {
+      "route": "/help/whats-new",
+      "component": "{<WhatsNew />}",
+      "line": 163
+    },
+    {
+      "route": "/help/release-notes",
+      "component": "{<ReleaseNotes />}",
+      "line": 164
+    },
+    {
+      "route": "/help/troubleshooting",
+      "component": "{<Troubleshooting />}",
+      "line": 165
+    },
+    {
+      "route": "/help/diagnostics",
+      "component": "{<Diagnostics />}",
+      "line": 166
+    },
+    {
+      "route": "/help/report",
+      "component": "{<ReportProblem />}",
+      "line": 167
+    },
+    {
+      "route": "/help/about",
+      "component": "{<About />}",
+      "line": 168
+    },
+    {
+      "route": "/help/tutorials/:topic",
+      "component": "{<HelpArticlePage category=\"tutorials\" />}",
+      "line": 174
+    },
+    {
+      "route": "/help/user-guide/:topic",
+      "component": "{<HelpArticlePage category=\"user-guide\" />}",
+      "line": 175
+    },
+    {
+      "route": "/help/manuals/:topic",
+      "component": "{<HelpArticlePage category=\"manuals\" />}",
+      "line": 176
+    },
+    {
+      "route": "/help/documentation/:topic",
+      "component": "{<HelpArticlePage category=\"documentation\" />}",
+      "line": 177
+    },
+    {
+      "route": "/help/api/:topic",
+      "component": "{<HelpArticlePage category=\"api\" />}",
+      "line": 178
+    },
+    {
+      "route": "/help/commands/:topic",
+      "component": "{<HelpArticlePage category=\"commands\" />}",
+      "line": 179
+    },
+    {
+      "route": "/help/ai-guide/:topic",
+      "component": "{<HelpArticlePage category=\"ai-guide\" />}",
+      "line": 180
+    },
+    {
+      "route": "/help/concepts/:topic",
+      "component": "{<HelpArticlePage category=\"concepts\" />}",
+      "line": 181
+    },
+    {
+      "route": "/help/constraints/:topic",
+      "component": "{<HelpArticlePage category=\"constraints\" />}",
+      "line": 182
+    },
+    {
+      "route": "/help/education/:topic",
+      "component": "{<HelpArticlePage category=\"education\" />}",
+      "line": 183
+    },
+    {
+      "route": "/help/troubleshooting/:topic",
+      "component": "{<HelpArticlePage category=\"troubleshooting\" />}",
+      "line": 184
+    },
+    {
+      "route": "/help/report/:topic",
+      "component": "{<HelpArticlePage category=\"report\" />}",
+      "line": 185
+    },
+    {
+      "route": "/app",
+      "component": "{<ApplicationShell />}",
+      "line": 189
+    },
+    {
+      "route": "/app",
+      "component": "{<Navigate to=\"/app/workspace\" replace />}",
+      "line": 190
+    },
+    {
+      "route": "/app/workspace",
+      "component": "{<WorkspaceScreen />}",
+      "line": 193
+    },
+    {
+      "route": "/app/projects",
+      "component": "{<ProjectsScreen />}",
+      "line": 194
+    },
+    {
+      "route": "/app/engineering",
+      "component": "{<EngineeringCommandCenter />}",
+      "line": 198
+    },
+    {
+      "route": "/app/engineering/workbench",
+      "component": "{<StepViewer autoLoadSample />}",
+      "line": 199
+    },
+    {
+      "route": "/app/engineering/evaluation",
+      "component": "{<ConstraintEvaluationScreen />}",
+      "line": 200
+    },
+    {
+      "route": "/app/engineering/decisions",
+      "component": "{<DecisionWorkspaceScreen />}",
+      "line": 201
+    },
+    {
+      "route": "/app/engineering/modelling",
+      "component": "{<ModellingScreen />}",
+      "line": 202
+    },
+    {
+      "route": "/app/engineering/sketch",
+      "component": "{<SketchScreen />}",
+      "line": 203
+    },
+    {
+      "route": "/app/engineering/release",
+      "component": "{<ReleaseCertificateScreen />}",
+      "line": 204
+    },
+    {
+      "route": "/app/education/lecturer/submission-review",
+      "component": "{<SubmissionReviewScreen />}",
+      "line": 205
+    },
+    {
+      "route": "/app/engineering/cad",
+      "component": "{<EngineeringCommandCenter />}",
+      "line": 209
+    },
+    {
+      "route": "/app/engineering/geometry",
+      "component": "{<EngineeringCommandCenter />}",
+      "line": 210
+    },
+    {
+      "route": "/app/engineering/validation",
+      "component": "{<EngineeringCommandCenter />}",
+      "line": 211
+    },
+    {
+      "route": "/app/engineering/analysis",
+      "component": "{<FeaScreen />}",
+      "line": 212
+    },
+    {
+      "route": "/app/engineering/manufacturing",
+      "component": "{<CamScreen />}",
+      "line": 213
+    },
+    {
+      "route": "/app/engineering/production",
+      "component": "{<ManufacturingScreen />}",
+      "line": 214
+    },
+    {
+      "route": "/app/engineering/package",
+      "component": "{<EngineeringPackageScreen />}",
+      "line": 215
+    },
+    {
+      "route": "/app/engineering/materials",
+      "component": "{<MaterialsScreen />}",
+      "line": 216
+    },
+    {
+      "route": "/app/engineering/machines",
+      "component": "{<MachinesScreen />}",
+      "line": 217
+    },
+    {
+      "route": "/app/engineering/standards",
+      "component": "{<StandardsScreen />}",
+      "line": 218
+    },
+    {
+      "route": "/app/engineering/assembly",
+      "component": "{<AssemblyScreen />}",
+      "line": 219
+    },
+    {
+      "route": "/app/engineering/viewport",
+      "component": "{<ViewportScreen />}",
+      "line": 220
+    },
+    {
+      "route": "/app/ai",
+      "component": "{<AiEngineerRoute />}",
+      "line": 224
+    },
+    {
+      "route": "/app/ai/assistant",
+      "component": "{<AiEngineerRoute />}",
+      "line": 225
+    },
+    {
+      "route": "/app/ai/agents",
+      "component": "{<AiEngineerRoute />}",
+      "line": 226
+    },
+    {
+      "route": "/app/ai/models",
+      "component": "{<AiEngineerRoute />}",
+      "line": 227
+    },
+    {
+      "route": "/app/education",
+      "component": "{<LearningExperience />}",
+      "line": 233
+    },
+    {
+      "route": "/app/education/modules",
+      "component": "{<ModuleLibrary />}",
+      "line": 234
+    },
+    {
+      "route": "/app/education/modules/:moduleId",
+      "component": "{<ModulePlayer />}",
+      "line": 235
+    },
+    {
+      "route": "/app/education/engineering",
+      "component": "{<EducationScreen />}",
+      "line": 236
+    },
+    {
+      "route": "/app/education/student",
+      "component": "{<EducationScreen />}",
+      "line": 237
+    },
+    {
+      "route": "/app/education/lecturer",
+      "component": "{<EducationScreen />}",
+      "line": 238
+    },
+    {
+      "route": "/app/learn",
+      "component": "{<LearnHome />}",
+      "line": 241
+    },
+    {
+      "route": "/app/learn/path/:pathSlug",
+      "component": "{<LearnPathView />}",
+      "line": 242
+    },
+    {
+      "route": "/app/learn/lesson/:lessonId",
+      "component": "{<LearnLessonView />}",
+      "line": 243
+    },
+    {
+      "route": "/app/institution",
+      "component": "{<InstitutionScreen />}",
+      "line": 254
+    },
+    {
+      "route": "/app/collaboration",
+      "component": "{<CollaborationScreen />}",
+      "line": 261
+    },
+    {
+      "route": "/app/collaboration/teams",
+      "component": "{<CollaborationScreen />}",
+      "line": 262
+    },
+    {
+      "route": "/app/xr",
+      "component": "{<XrScreen />}",
+      "line": 265
+    },
+    {
+      "route": "/app/integrations",
+      "component": "{<IntegrationsScreen />}",
+      "line": 268
+    },
+    {
+      "route": "/app/integrations/mcp",
+      "component": "{<IntegrationsScreen />}",
+      "line": 269
+    },
+    {
+      "route": "/app/admin",
+      "component": "{<AdministrationScreen />}",
+      "line": 272
+    },
+    {
+      "route": "/app/settings",
+      "component": "{<SettingsScreen />}",
+      "line": 273
+    },
+    {
+      "route": "/*",
+      "component": "{<NotFoundPage />}",
+      "line": 277
+    }
+  ],
+  "educationRegistry": [
+    {
+      "id": "EDU-001",
+      "group": "education-home",
+      "route": "/app/education",
+      "name": "Learning Hub",
+      "icon": "🎓",
+      "intro": "The main education landing: module library with progress tracking, earned badges, and direct access to the live OCCT workbench for hands-on 3D exercises.",
+      "status": "live",
+      "capabilities": [
+        {
+          "label": "Module library",
+          "description": "6 interactive learning modules with steps, examples, quizzes, and verification exercises.",
+          "status": "live"
+        },
+        {
+          "label": "Progress tracking",
+          "description": "Local-first progress persistence via education_store; survives reloads.",
+          "status": "live"
+        },
+        {
+          "label": "Competency badges",
+          "description": "Badges earned from genuine recorded achievement — never granted for free.",
+          "status": "live"
+        },
+        {
+          "label": "Kernel-backed tasks",
+          "description": "Hands-on steps that pass only when the OCCT kernel's measurement matches.",
+          "status": "live"
+        }
+      ]
+    },
+    {
+      "id": "EDU-002",
+      "group": "education-home",
+      "route": "/app/education/modules",
+      "name": "Module Library",
+      "icon": "📚",
+      "intro": "Browse and start all available learning modules. Each module has numbered steps with real teaching content, worked examples, self-check quizzes, and verification exercises.",
+      "status": "live",
+      "capabilities": [
+        {
+          "label": "6 learning modules",
+          "description": "CAD Sketching, STEP Import, GD&T, Materials, Machining, FEA — all with real content.",
+          "status": "live"
+        },
+        {
+          "label": "Step-by-step lessons",
+          "description": "Each module has 5-8 numbered steps with concept text and worked examples.",
+          "status": "live"
+        },
+        {
+          "label": "Quiz with answer keys",
+          "description": "3-5 questions per module with explanations for every correct answer.",
+          "status": "live"
+        },
+        {
+          "label": "Verification exercises",
+          "description": "Compute a value and check it against the expected answer with tolerance.",
+          "status": "live"
+        }
+      ]
+    },
+    {
+      "id": "EDU-003",
+      "group": "education-home",
+      "route": "/app/education/progress",
+      "name": "My Progress",
+      "icon": "📊",
+      "intro": "Track your learning journey: completed modules, passed kernel tasks, earned badges, and remaining learning path steps.",
+      "status": "live",
+      "capabilities": [
+        {
+          "label": "Completion tracking",
+          "description": "See which modules are completed vs. remaining, with percentage.",
+          "status": "live"
+        },
+        {
+          "label": "Badge display",
+          "description": "View all earned competency badges with descriptions.",
+          "status": "live"
+        },
+        {
+          "label": "Kernel task history",
+          "description": "Review which hands-on kernel tasks you've passed.",
+          "status": "live"
+        },
+        {
+          "label": "Learning path progress",
+          "description": "See your position across all learning paths.",
+          "status": "coming-online"
+        }
+      ]
+    },
+    {
+      "id": "EDU-004",
+      "group": "student",
+      "route": "/app/education/student/workspace",
+      "name": "Student Workspace",
+      "icon": "🧑‍🎓",
+      "intro": "Your personal learning workspace: start modules, track progress, and access the live workbench for hands-on exercises.",
+      "status": "live",
+      "capabilities": [
+        {
+          "label": "Module access",
+          "description": "Start and resume any learning module from where you left off.",
+          "status": "live"
+        },
+        {
+          "label": "Workbench link",
+          "description": "One click to the live OCCT workbench for hands-on 3D steps.",
+          "status": "live"
+        },
+        {
+          "label": "Progress persistence",
+          "description": "Progress saved locally and survives app restarts.",
+          "status": "live"
+        },
+        {
+          "label": "Assignment submission",
+          "description": "Submit completed work for institutional review.",
+          "status": "planned"
+        }
+      ]
+    },
+    {
+      "id": "EDU-005",
+      "group": "student",
+      "route": "/app/education/student/assignments",
+      "name": "Assignments",
+      "icon": "📝",
+      "intro": "View and complete assignments from your institution. Assignments are linked to learning modules and kernel-backed tasks.",
+      "status": "coming-online",
+      "capabilities": [
+        {
+          "label": "Assignment list",
+          "description": "View assigned work with due dates and status.",
+          "status": "coming-online"
+        },
+        {
+          "label": "Submission flow",
+          "description": "Submit completed assignments with model attestation.",
+          "status": "coming-online"
+        },
+        {
+          "label": "Feedback view",
+          "description": "See instructor feedback on submitted work.",
+          "status": "planned"
+        }
+      ]
+    },
+    {
+      "id": "EDU-006",
+      "group": "student",
+      "route": "/app/education/student/portfolio",
+      "name": "Portfolio",
+      "icon": "🗂️",
+      "intro": "Your engineering portfolio: completed models, earned badges, and a record of your learning journey.",
+      "status": "live",
+      "capabilities": [
+        {
+          "label": "Completed models",
+          "description": "Gallery of models you've built during learning.",
+          "status": "live"
+        },
+        {
+          "label": "Badge showcase",
+          "description": "Display earned competency badges.",
+          "status": "live"
+        },
+        {
+          "label": "Export portfolio",
+          "description": "Export your portfolio as a shareable document.",
+          "status": "planned"
+        }
+      ]
+    },
+    {
+      "id": "EDU-007",
+      "group": "lecturer",
+      "route": "/app/education/lecturer/submission-review",
+      "name": "Submission Review",
+      "icon": "✅",
+      "intro": "Review a submitted model against the assignment's assist tier: per-feature authorship, AI share, and a cryptographic attestation verdict. Unverified submissions are labelled UNVERIFIED, never passed by default.",
+      "status": "live",
+      "capabilities": [
+        {
+          "label": "Assist tiers (full autonomy / guided / hint only / locked)",
+          "description": "Assist tiers (full autonomy / guided / hint only / locked) — part of the ZylForge education platform."
+        },
+        {
+          "label": "Per-feature origin breakdown",
+          "description": "Per-feature origin breakdown — part of the ZylForge education platform."
+        },
+        {
+          "label": "AI-share ratio with unattributed warning",
+          "description": "AI-share ratio with unattributed warning — part of the ZylForge education platform."
+        },
+        {
+          "label": "HMAC attestation verdict",
+          "description": "HMAC attestation verdict — part of the ZylForge education platform."
+        }
+      ]
+    },
+    {
+      "id": "EDU-008",
+      "group": "lecturer",
+      "route": "/app/education/lecturer/course-management",
+      "name": "Course Management",
+      "icon": "📋",
+      "intro": "Create and manage courses, assign learning modules to students, and track class progress.",
+      "status": "coming-online",
+      "capabilities": [
+        {
+          "label": "Course creation",
+          "description": "Define courses with selected learning modules.",
+          "status": "coming-online"
+        },
+        {
+          "label": "Student enrollment",
+          "description": "Enroll students in courses.",
+          "status": "planned"
+        },
+        {
+          "label": "Progress overview",
+          "description": "See class-wide completion and badge statistics.",
+          "status": "coming-online"
+        }
+      ]
+    },
+    {
+      "id": "EDU-009",
+      "group": "lecturer",
+      "route": "/app/education/lecturer/lesson-creation",
+      "name": "Lesson Creation",
+      "icon": "✏️",
+      "intro": "Create custom lessons that combine learning modules, kernel-backed tasks, and verification exercises.",
+      "status": "coming-online",
+      "capabilities": [
+        {
+          "label": "Lesson builder",
+          "description": "Combine modules and custom steps into lessons.",
+          "status": "coming-online"
+        },
+        {
+          "label": "Custom exercises",
+          "description": "Define kernel-backed tasks with specific expectations.",
+          "status": "planned"
+        },
+        {
+          "label": "Assessment rubrics",
+          "description": "Define grading criteria for submissions.",
+          "status": "planned"
+        }
+      ]
+    },
+    {
+      "id": "EDU-010",
+      "group": "institution",
+      "route": "/app/education/institution/setup",
+      "name": "Institution Setup",
+      "icon": "🏛️",
+      "intro": "Configure your institution: add lecturers, set RBAC policies, and connect to the education backend.",
+      "status": "live",
+      "capabilities": [
+        {
+          "label": "Lecturer management",
+          "description": "Add and manage lecturer accounts.",
+          "status": "coming-online"
+        },
+        {
+          "label": "RBAC policies",
+          "description": "Define role-based access control for the institution.",
+          "status": "live"
+        },
+        {
+          "label": "Backend connection",
+          "description": "Connect to the hosted education platform.",
+          "status": "planned"
+        }
+      ]
+    },
+    {
+      "id": "EDU-011",
+      "group": "institution",
+      "route": "/app/education/institution/users",
+      "name": "User Management",
+      "icon": "👥",
+      "intro": "Manage students, lecturers, and administrators within your institution.",
+      "status": "live",
+      "capabilities": [
+        {
+          "label": "User directory",
+          "description": "View and manage all institution users.",
+          "status": "live"
+        },
+        {
+          "label": "Role assignment",
+          "description": "Assign student, lecturer, or admin roles.",
+          "status": "live"
+        },
+        {
+          "label": "Bulk enrollment",
+          "description": "Enroll multiple students at once.",
+          "status": "planned"
+        }
+      ]
+    },
+    {
+      "id": "EDU-012",
+      "group": "institution",
+      "route": "/app/education/institution/licensing",
+      "name": "Licensing",
+      "icon": "🔑",
+      "intro": "Manage institutional licenses, seat counts, and subscription status.",
+      "status": "coming-online",
+      "capabilities": [
+        {
+          "label": "License overview",
+          "description": "View current license status and seat count.",
+          "status": "coming-online"
+        },
+        {
+          "label": "Seat management",
+          "description": "Allocate and deallocate seats.",
+          "status": "planned"
+        },
+        {
+          "label": "Usage reporting",
+          "description": "See usage statistics per seat.",
+          "status": "planned"
+        }
+      ]
+    },
+    {
+      "id": "EDU-013",
+      "group": "engineering-education",
+      "route": "/app/education/engineering/cad-fundamentals",
+      "name": "CAD Fundamentals",
+      "icon": "📐",
+      "intro": "Interactive CAD lessons using the real OCCT kernel: sketching, primitives, extrusion, and parametric modelling.",
+      "status": "live",
+      "capabilities": [
+        {
+          "label": "Sketching lessons",
+          "description": "Learn sketching planes, coordinates, primitives, and constraints.",
+          "status": "live"
+        },
+        {
+          "label": "Extrusion exercises",
+          "description": "Build solids from sketches with kernel-verified volumes.",
+          "status": "live"
+        },
+        {
+          "label": "Parametric modelling",
+          "description": "Use the live modelling panel for boolean, fillet, chamfer, loft, sweep, revolve.",
+          "status": "live"
+        },
+        {
+          "label": "STEP import/export",
+          "description": "Import and inspect STEP files with isolated parsing.",
+          "status": "live"
+        }
+      ]
+    },
+    {
+      "id": "EDU-014",
+      "group": "engineering-education",
+      "route": "/app/education/engineering/gdt-tolerancing",
+      "name": "GD&T & Tolerancing",
+      "icon": "📏",
+      "intro": "Learn dimensioning, tolerancing, and GD&T with real examples and self-check exercises.",
+      "status": "live",
+      "capabilities": [
+        {
+          "label": "Tolerance concepts",
+          "description": "Understand why tolerances exist and how they work.",
+          "status": "live"
+        },
+        {
+          "label": "GD&T symbols",
+          "description": "Learn feature control frames, datums, and symbols.",
+          "status": "live"
+        },
+        {
+          "label": "ISO 2768",
+          "description": "General tolerances and title-block conventions.",
+          "status": "live"
+        },
+        {
+          "label": "Verification exercises",
+          "description": "Compute tolerance values and check against expected.",
+          "status": "live"
+        }
+      ]
+    },
+    {
+      "id": "EDU-015",
+      "group": "engineering-education",
+      "route": "/app/education/engineering/materials-machining",
+      "name": "Materials & Machining",
+      "icon": "⚙️",
+      "intro": "Material selection, feeds and speeds, and machining fundamentals with real engineering calculations.",
+      "status": "live",
+      "capabilities": [
+        {
+          "label": "Material properties",
+          "description": "Compare density, stiffness, strength, and cost.",
+          "status": "live"
+        },
+        {
+          "label": "Feeds & speeds",
+          "description": "Compute RPM, feed rate, and MRR with real formulas.",
+          "status": "live"
+        },
+        {
+          "label": "Tool materials",
+          "description": "HSS vs. carbide selection and trade-offs.",
+          "status": "live"
+        },
+        {
+          "label": "Verification exercises",
+          "description": "Compute specific strength, spindle speed, and more.",
+          "status": "live"
+        }
+      ]
+    },
+    {
+      "id": "EDU-016",
+      "group": "engineering-education",
+      "route": "/app/education/engineering/fea-validation",
+      "name": "FEA & Validation",
+      "icon": "🔬",
+      "intro": "Introduction to finite element analysis, mesh quality, boundary conditions, and stress verification.",
+      "status": "live",
+      "capabilities": [
+        {
+          "label": "FEA concepts",
+          "description": "Mesh elements, boundary conditions, and convergence.",
+          "status": "live"
+        },
+        {
+          "label": "Stress calculations",
+          "description": "Hand-check F/A, von Mises, and safety factor.",
+          "status": "live"
+        },
+        {
+          "label": "Kernel FEA",
+          "description": "Run FEA on real geometry in the workbench.",
+          "status": "live"
+        },
+        {
+          "label": "Validation reports",
+          "description": "Generate validation evidence from FEA results.",
+          "status": "coming-online"
+        }
+      ]
+    }
+  ]
+}

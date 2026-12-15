@@ -1,0 +1,258 @@
+{
+  "zylvex": {
+    "html_count": 90,
+    "broken_links": [
+      {
+        "page": "/docs/",
+        "target": "/docs/architecture/eos-overview/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/architecture/adr-0001/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/architecture/adr-0002/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/architecture/adr-0003/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/verification/semantic-engine/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/verification/evidence-graph/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/verification/release-locks/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/verification/failure-gate/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/capability/matrix/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/capability/fusion-freecad/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/capability/blender-cycles/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/policy/release-policy/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/policy/air-gapped/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/policy/tolerances/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/sdk/connector-interface/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/sdk/custom-connector/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/sdk/event-bus-hooks/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/manufacturing/cost-engine/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/manufacturing/database-schema/"
+      },
+      {
+        "page": "/docs/",
+        "target": "/docs/manufacturing/cnc-prep/"
+      },
+      {
+        "page": "/",
+        "target": "/products/music-blockchain/"
+      }
+    ],
+    "missing_assets": [
+      {
+        "page": "/media-centre/",
+        "asset": "/images/zylforge/digital-twin-diagram.png"
+      }
+    ],
+    "no_h1": [
+      "/admin/intelligence/",
+      "/admin/operations/",
+      "/admin/readiness/",
+      "/admin/security/",
+      "/customer/dashboard/",
+      "/products/harmonia-xr/viewer/",
+      "/products/provenance/audit/"
+    ],
+    "multiple_h1": [],
+    "missing_description": [
+      "/maintenance.html"
+    ],
+    "root_canonical_count": 89,
+    "source_page_count": 79,
+    "source_routes": [
+      "/about",
+      "/academy",
+      "/admin/intelligence",
+      "/admin/operations",
+      "/admin/readiness",
+      "/admin/security",
+      "/ai",
+      "/architecture",
+      "/blog",
+      "/careers",
+      "/case-studies",
+      "/company",
+      "/contact",
+      "/contact/support",
+      "/contact/waitlist",
+      "/customer/dashboard",
+      "/demonstrations/aerospace",
+      "/demonstrations/ai-engineering",
+      "/demonstrations/manufacturing",
+      "/demonstrations",
+      "/demonstrations/simulation",
+      "/developers",
+      "/docs/[slug]",
+      "/docs",
+      "/downloads",
+      "/early-access",
+      "/ecosystem",
+      "/engineering-proof",
+      "/eula",
+      "/faq",
+      "/gallery",
+      "/glossary",
+      "/investors",
+      "/knowledge",
+      "/labs",
+      "/learn",
+      "/media",
+      "/media-centre",
+      "/mission",
+      "/",
+      "/partners",
+      "/partnerships",
+      "/pricing",
+      "/privacy",
+      "/products/aeri",
+      "/products/collatz/dashboard",
+      "/products/collatz",
+      "/products/collatz/proof",
+      "/products/eagle-rock",
+      "/products/eagle-rock/proof",
+      "/products/harmonia-xr",
+      "/products/harmonia-xr/viewer",
+      "/products/music",
+      "/products",
+      "/products/physical-hardware",
+      "/products/provenance/audit",
+      "/products/provenance",
+      "/products/provenance/verify",
+      "/products/zylforge/ai-assistant",
+      "/products/zylforge/drawing-builder",
+      "/products/zylforge/ide",
+      "/products/zylforge/manufacturing-prep",
+      "/products/zylforge",
+      "/products/zylforge/parametric-modeler",
+      "/products/zylforge/proof",
+      "/products/zylforge/validation-engine",
+      "/proof",
+      "/research",
+      "/search",
+      "/solutions/aerospace",
+      "/solutions/manufacturing",
+      "/status",
+      "/team",
+      "/technology",
+      "/terms",
+      "/timeline",
+      "/trust",
+      "/vision",
+      "/why-zylvex"
+    ]
+  },
+  "mr-web": {
+    "html_count": 1,
+    "broken_links": [],
+    "missing_assets": [],
+    "no_h1": [
+      "/"
+    ],
+    "multiple_h1": [],
+    "missing_description": [],
+    "root_canonical_count": 0
+  },
+  "web-build": {
+    "html_count": 28,
+    "broken_links": [],
+    "missing_assets": [],
+    "no_h1": [],
+    "multiple_h1": [],
+    "missing_description": [],
+    "root_canonical_count": 0
+  },
+  "source_comparison": {
+    "App.tsx": "different",
+    "components\\Family.module.css": "mr-only",
+    "components\\Family.tsx": "mr-only",
+    "components\\FinalCTA.module.css": "mr-only",
+    "components\\FinalCTA.tsx": "mr-only",
+    "components\\Footer.module.css": "mr-only",
+    "components\\Footer.tsx": "mr-only",
+    "components\\gallery-data.ts": "different",
+    "components\\Governance.module.css": "mr-only",
+    "components\\Governance.tsx": "mr-only",
+    "components\\Hero.module.css": "mr-only",
+    "components\\Hero.tsx": "mr-only",
+    "components\\HoloStage.module.css": "different",
+    "components\\HoloStage.tsx": "different",
+    "components\\Logo.tsx": "different",
+    "components\\Nav.module.css": "mr-only",
+    "components\\Nav.tsx": "mr-only",
+    "components\\Pillars.module.css": "mr-only",
+    "components\\Pillars.tsx": "mr-only",
+    "components\\Pipeline.module.css": "mr-only",
+    "components\\Pipeline.tsx": "mr-only",
+    "components\\TrustStrip.module.css": "mr-only",
+    "components\\TrustStrip.tsx": "mr-only",
+    "components\\Universities.module.css": "mr-only",
+    "components\\Universities.tsx": "mr-only",
+    "content\\information.ts": "different",
+    "content\\media-manifest.ts": "different",
+    "content\\pages.ts": "different",
+    "content\\products.ts": "different",
+    "content\\types.ts": "different",
+    "docs\\help\\getting-started.md": "mr-only",
+    "entry-server.tsx": "different",
+    "main.tsx": "different",
+    "site\\enquiry.ts": "different",
+    "site\\Home.tsx": "different",
+    "site\\Intake.tsx": "different",
+    "site\\Layout.tsx": "different",
+    "site\\Media.tsx": "different",
+    "site\\StatusBadge.tsx": "different",
+    "site\\VideoFeature.tsx": "different",
+    "styles\\site.css": "different",
+    "styles\\themes.css": "different",
+    "theme\\themeRegistry.ts": "different"
+  }
+}

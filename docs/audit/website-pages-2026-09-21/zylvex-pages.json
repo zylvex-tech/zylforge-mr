@@ -1,0 +1,1858 @@
+[
+  {
+    "route": "/404/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Out of Physical Bounds"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 154,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 31377
+  },
+  {
+    "route": "/404.html",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Out of Physical Bounds"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 154,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 31377
+  },
+  {
+    "route": "/about/",
+    "title": "About Zylvex \u2014 The African Engineering Renaissance",
+    "description": "The African Engineering Renaissance. Our mission, vision, and the deterministic engineering OS story behind Zylvex.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "The African Engineering Renaissance"
+    ],
+    "outline": [
+      "Sovereign Physical AI",
+      "Deterministic Geometry Core",
+      "Global Industrial Grade",
+      "Our Mission",
+      "The Zylvex Story",
+      "The Software vs. Physics Divide",
+      "Industrial Operating System",
+      "Explore the Zylvex Technology Core",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 349,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 43277
+  },
+  {
+    "route": "/academy/",
+    "title": "Zylvex Academy \u2014 Master Physics-Constrained Engineering",
+    "description": "Structured learning paths for parametric B-Rep CAD modeling, finite element stress analysis, and 5-axis CNC G-Code post-processing.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Master Physics-Constrained Engineering"
+    ],
+    "outline": [
+      "Parametric B-Rep CAD Modeling",
+      "FEA Structural & Thermal Validation",
+      "5-Axis CNC & Toolpath Post-Processing",
+      "Zylvex Certified Hardware Operator",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 275,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 54422
+  },
+  {
+    "route": "/admin/intelligence/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [],
+    "outline": [
+      "Zylvex Engineering Intelligence Operations Center",
+      "Autonomous Agent Execution Pipeline",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 203,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 39254
+  },
+  {
+    "route": "/admin/operations/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [],
+    "outline": [
+      "Zylvex Operations Center \u2014 Private Alpha",
+      "Active Pilot Organizations (Stage 3 Rollout)",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 212,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 39916
+  },
+  {
+    "route": "/admin/readiness/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [],
+    "outline": [
+      "Zylvex Production Readiness Dashboard",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 289,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 56065
+  },
+  {
+    "route": "/admin/security/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [],
+    "outline": [
+      "Zylvex Security & Compliance Operations Center",
+      "Enterprise Security Status Controls",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 196,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 40730
+  },
+  {
+    "route": "/ai/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Engineering Command Center"
+    ],
+    "outline": [
+      "Context Modifiers",
+      "Active Knowledge Nodes",
+      "Source Evidence",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 225,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 39779
+  },
+  {
+    "route": "/architecture/",
+    "title": "Zylvex Technical Architecture Baseline \u2014 Zylvex Technologies",
+    "description": "Deterministic B-Rep geometry kernel, local ONNX neural execution, and air-gapped data vaults under ADR-0002.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Zylvex System Architecture"
+    ],
+    "outline": [
+      "1. Deterministic B-Rep Kernel",
+      "2. Local Neural ONNX Model",
+      "3. Sovereign Vault (.zforge)",
+      "Read ADR-0002 Architecture Spec",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 215,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 39241
+  },
+  {
+    "route": "/blog/",
+    "title": "Engineering Publications & Articles \u2014 Zylvex",
+    "description": "Technical whitepapers, research articles, and architectural decisions from the Zylvex engineering team.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Publications & Technical Whitepapers"
+    ],
+    "outline": [
+      "ADR-0002: Offline-First Air-Gapped Execution Architecture",
+      "Parametric B-Rep vs Mesh-Based CAD Kernels in Aerospace",
+      "Aerospace Research: From Simulation to Physical Validation",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 218,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 40965
+  },
+  {
+    "route": "/careers/",
+    "title": "Careers | Zylvex",
+    "description": "Join the African Engineering Renaissance.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Build Reality With Us"
+    ],
+    "outline": [
+      "Senior Rust Engineer (Collatz Engine)",
+      "Computational Designer (ZylForge)",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 166,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 31998
+  },
+  {
+    "route": "/case-studies/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Engineering Case Studies"
+    ],
+    "outline": [
+      "Aerospace Component Design Automation",
+      "The Problem",
+      "Engineering Challenge",
+      "Zylvex Workflow",
+      "Outcome",
+      "Hybrid Rocket Engineering Workflow",
+      "The Problem",
+      "Engineering Challenge",
+      "Zylvex Workflow",
+      "Outcome",
+      "Engineering Education Immersion",
+      "The Problem",
+      "Engineering Challenge",
+      "Zylvex Workflow",
+      "Outcome",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 390,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 55192
+  },
+  {
+    "route": "/company/",
+    "title": "Company | Zylvex Technologies Limited",
+    "description": "Corporate information, mission, vision, values, and roadmap for Zylvex Technologies.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Company"
+    ],
+    "outline": [
+      "Directory",
+      "About Zylvex Technologies Limited",
+      "Founder Story",
+      "Values & Philosophy",
+      "Physics First",
+      "Offline Autonomy",
+      "Constraint-Driven",
+      "Transparent Verification",
+      "Mission",
+      "Vision",
+      "Roadmap",
+      "Investors & Partners",
+      "Careers",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 516,
+    "images": 4,
+    "images_without_alt": 0,
+    "bytes": 62217
+  },
+  {
+    "route": "/contact/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Connect with our team."
+    ],
+    "outline": [
+      "Zylvex Technologies Ltd",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 245,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 43956
+  },
+  {
+    "route": "/contact/support/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "contact@zylvex.tech"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 205,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 35366
+  },
+  {
+    "route": "/contact/waitlist/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "waitlist@zylvex.tech"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 237,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 36158
+  },
+  {
+    "route": "/customer/dashboard/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [],
+    "outline": [
+      "Zylvex Customer Self-Service Portal",
+      "Recent Engineering Evidence Packages",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 177,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 41977
+  },
+  {
+    "route": "/demonstrations/aerospace/",
+    "title": "Eagle Rock Aerospace Research Concepts | Zylvex",
+    "description": "Research concepts for aerospace validation workflows and planned test campaigns.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Eagle Rock Aerospace Research Concepts"
+    ],
+    "outline": [
+      "1. The Problem",
+      "2. Engineering Input",
+      "3. The Process",
+      "4. AI Assistance",
+      "5. Validation",
+      "6. Output",
+      "7. Lessons Learned",
+      "Related Technologies",
+      "View Raw Evidence",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 417,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 50635
+  },
+  {
+    "route": "/demonstrations/ai-engineering/",
+    "title": "AI Constraint Analysis | Zylvex",
+    "description": "How Zylvex Intent Model catches human mathematical errors.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Constraint Analysis & Mathematical Validation"
+    ],
+    "outline": [
+      "1. The Problem",
+      "2. Engineering Input",
+      "3. The Process",
+      "4. AI Assistance",
+      "5. Validation",
+      "6. Output",
+      "7. Lessons Learned",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 364,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 45884
+  },
+  {
+    "route": "/demonstrations/",
+    "title": "Demonstrations | Zylvex",
+    "description": "Empirical evidence of Zylvex engineering intelligence.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Engineering Demonstrations"
+    ],
+    "outline": [
+      "Eagle Rock \u2014 Aerospace Research",
+      "CAD-to-CNC Pipeline",
+      "Constraint Analysis",
+      "Harmonia FEA Overlay",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 218,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 46668
+  },
+  {
+    "route": "/demonstrations/manufacturing/",
+    "title": "CAD-to-CNC Demonstration | Zylvex",
+    "description": "Validating ZylForge natural language intent to 5-axis G-Code.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "ZylForge CAD-to-CNC Pipeline"
+    ],
+    "outline": [
+      "1. The Problem",
+      "2. Engineering Input",
+      "3. The Process",
+      "4. AI Assistance",
+      "5. Validation",
+      "6. Output",
+      "7. Lessons Learned",
+      "Related Technologies",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 403,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 48248
+  },
+  {
+    "route": "/demonstrations/simulation/",
+    "title": "Harmonia FEA Simulation | Zylvex",
+    "description": "Real-time structural stress visualization overlaid on a physical assembly.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Harmonia XR FEA Overlay"
+    ],
+    "outline": [
+      "1. The Problem",
+      "2. Engineering Input",
+      "3. The Process",
+      "4. AI Assistance",
+      "5. Validation",
+      "6. Output",
+      "7. Lessons Learned",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 323,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 44670
+  },
+  {
+    "route": "/developers/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "developers"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 141,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 32585
+  },
+  {
+    "route": "/docs/architecture/offline-first/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "ADR-0002: Sovereign Offline-First Data Vault"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 269,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 42116
+  },
+  {
+    "route": "/docs/first-project/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Technical Spec: FIRST PROJECT"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 237,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 41070
+  },
+  {
+    "route": "/docs/getting-started/installation/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Technical Spec: INSTALLATION"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 236,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 41237
+  },
+  {
+    "route": "/docs/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "ZylForge OS Documentation"
+    ],
+    "outline": [
+      "Architecture & Operating System",
+      "Verification & Evidence Engine",
+      "Capability Registry & Routing",
+      "Policy Engine & Governance",
+      "Connector SDK & Plugin Development",
+      "Manufacturing & Digital Thread",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 335,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 74037
+  },
+  {
+    "route": "/docs/troubleshooting-guide/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Technical Spec: TROUBLESHOOTING GUIDE"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 237,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 41174
+  },
+  {
+    "route": "/docs/zylforge/ai-assistant/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Local Neural AI Assistant Engine"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 284,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 42179
+  },
+  {
+    "route": "/docs/zylforge/drawing-builder/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Automated 2D Drawing Engine & GD&T"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 264,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 41979
+  },
+  {
+    "route": "/docs/zylforge/manufacturing-prep/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "5-Axis CNC Manufacturing Post-Processor"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 261,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 41956
+  },
+  {
+    "route": "/docs/zylforge/parametric-modeler/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Parametric B-Rep Geometry Modeler"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 290,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 42535
+  },
+  {
+    "route": "/docs/zylforge/validation-engine/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "FEA Structural & Thermal Validation Engine"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 270,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 42084
+  },
+  {
+    "route": "/downloads/",
+    "title": "Downloads Centre \u2014 Open Source & Platform Installers | Zylvex",
+    "description": "Zylvex platform research tools and open-source packages. Desktop installers are in development and not yet publicly available.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Downloads Centre"
+    ],
+    "outline": [
+      "Platform Installers",
+      "ZylForge Desktop \u2014 In Development",
+      "ZylForge Android Tutorial \u2014 In Development",
+      "SDKs & PyPI Packages",
+      "Eagle Rock Aerothermal Python Package",
+      "Eagle Rock Static Test Stand (Concept)",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 275,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 56988
+  },
+  {
+    "route": "/early-access/",
+    "title": "Apply for Early Access & Enterprise Licensing \u2014 Zylvex",
+    "description": "Deploy ZylForge, Eagle Rock, and Collatz on your local workstation or air-gapped defense manufacturing facility.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Apply for ZylForge Early Access"
+    ],
+    "outline": [
+      "Air-Gapped Privacy",
+      "Local GPU Inference",
+      "ITAR & CMMC Ready",
+      "Apply for Early Access & Licensing",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 264,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 42208
+  },
+  {
+    "route": "/ecosystem/",
+    "title": "Ecosystem | Zylvex Architecture",
+    "description": "The Zylvex product ecosystem from human idea to physical validation.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "The Architecture"
+    ],
+    "outline": [
+      "Data Flow Topology",
+      "Human Idea",
+      "Collatz",
+      "Engineering Intent",
+      "ZylForge",
+      "Digital Twin",
+      "Harmonia XR",
+      "Physical World",
+      "Eagle Rock",
+      "Collatz",
+      "ZylForge",
+      "Harmonia XR",
+      "Eagle Rock",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 360,
+    "images": 4,
+    "images_without_alt": 0,
+    "bytes": 83916
+  },
+  {
+    "route": "/engineering-proof/",
+    "title": "Engineering Proof | Zylvex",
+    "description": "Empirical evidence of Zylvex engineering capability. Software metrics, hardware prototypes, and research papers.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Reality < Evidence"
+    ],
+    "outline": [
+      "Software Architecture",
+      "Core Kernel (Collatz)",
+      "ZylForge Agent Framework",
+      "Live Test Matrix",
+      "Hardware Validation",
+      "Published Research",
+      "Evolution Timeline",
+      "2024: The Foundation",
+      "2025: Research & Mathematics",
+      "2026: Platform Activation",
+      "Future: Intelligence Ecosystem",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 285,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 49795
+  },
+  {
+    "route": "/eula/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "End User License Agreement (EULA)"
+    ],
+    "outline": [
+      "1. License Grant",
+      "2. Software Use Restrictions",
+      "3. Local Inference and Data Sovereignty",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 274,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 33244
+  },
+  {
+    "route": "/faq/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Master Technical FAQ"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 272,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 43574
+  },
+  {
+    "route": "/gallery/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Engineering Media Registry"
+    ],
+    "outline": [
+      "ZylForge CAD & Neural Engine Loop[Video MP4]",
+      "HarmoniaXR Spatial Digital Twin[Video MP4]",
+      "Zylvex Ecosystem Core Loop[Video MP4]",
+      "Collatz Telemetry Reduction Loop[Video MP4]",
+      "Eagle Rock Engine Diagram",
+      "Aerospace Turbine CAD",
+      "ZylForge FEA Analysis",
+      "Robotic Arms Welding",
+      "Satellite Cleanroom Assembly",
+      "Collatz Manifold V1",
+      "Harmonia XR Workspace",
+      "Students AR Visors",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 430,
+    "images": 14,
+    "images_without_alt": 0,
+    "bytes": 66861
+  },
+  {
+    "route": "/glossary/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Engineering Glossary"
+    ],
+    "outline": [
+      "AI Engineering",
+      "Constraint Engine",
+      "Mathematics",
+      "Collatz Compression",
+      "XR",
+      "Passthrough AR",
+      "Aerospace",
+      "Hybrid Rocket Engine",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 321,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 43157
+  },
+  {
+    "route": "/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Autonomous Engineering.Deterministic Physical AI."
+    ],
+    "outline": [
+      "Our Core Philosophy",
+      "Engineering Beyond Cloud LLMs",
+      "ZylForge: The Engineering OS",
+      "The Zylvex Ecosystem",
+      "Five Products. Two Initiatives.",
+      "Local ZylForge Technical Assistant",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 478,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 66059
+  },
+  {
+    "route": "/investors/",
+    "title": "Investor Relations \u2014 Zylvex Technologies",
+    "description": "Institutional overview, capital allocation strategy, and industrial AI market positioning.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Capitalization for Physics-Constrained AI"
+    ],
+    "outline": [
+      "High-Margin Software Core",
+      "Defense & Aerospace Market",
+      "Deterministic IP Moat",
+      "Institutional Investor Relations",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 234,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 39302
+  },
+  {
+    "route": "/knowledge/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Knowledge Explorer & Ecosystem Graph"
+    ],
+    "outline": [
+      "ZylForge AI Engineering Workspace",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 237,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 41825
+  },
+  {
+    "route": "/labs/",
+    "title": "Applied Physics & AI Labs \u2014 Zylvex Technologies",
+    "description": "Advanced research in aerothermal CFD, B-Rep topology optimization, and spatial digital twins.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Applied Physics & AI Research Labs"
+    ],
+    "outline": [
+      "Eagle Rock Aerothermal",
+      "Collatz Solvers",
+      "B-Rep Neural Topology",
+      "Explore Research Publications",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 241,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 39291
+  },
+  {
+    "route": "/learn/",
+    "title": "Learning Architecture \u2014 Zylvex Technologies",
+    "description": "Deep technical guides on CAD geometry kernels, FEA stress validation, and local AI execution.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Mastering Physical AI Engineering"
+    ],
+    "outline": [
+      "Parametric B-Rep CAD",
+      "FEA Stress Validation",
+      "CNC Toolpath Generation",
+      "Access Complete Documentation",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 222,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 38245
+  },
+  {
+    "route": "/maintenance.html",
+    "title": "System Upgrade in Progress | Zylvex Technologies",
+    "description": "",
+    "canonical": "",
+    "h1": [
+      "We are upgrading the Zylvex Ecosystem"
+    ],
+    "outline": [],
+    "words": 95,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 4878
+  },
+  {
+    "route": "/media/",
+    "title": "Media & Press | Zylvex Technologies",
+    "description": "Explore the Zylvex Engineering Documentary, a 9-video cinematic archive of our ecosystem, plus press resources, brand assets, and company facts.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Zylvex Media Center"
+    ],
+    "outline": [
+      "ZylForge Engineering OS \u2014 Ecosystem Knowledge Flow",
+      "Harmonia XR \u2014 Interactive Digital Twin & Spatial CAD Inspection",
+      "AERI Initiative \u2014 Workshop Fabrication & University Innovation",
+      "Physical AI \u2014 Spatial Engineering Inspection & Deterministic Verification",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 303,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 48607
+  },
+  {
+    "route": "/media-centre/",
+    "title": "Media Centre | Zylvex Technologies",
+    "description": "Cinematic films, engineering galleries, simulation data, and XR experiences.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Media Centre"
+    ],
+    "outline": [
+      "Manufacturing1 ASSETS",
+      "CNC Adaptive Toolpath",
+      "Aerospace1 ASSETS",
+      "Titanium Aerospace Bracket",
+      "XR Experiences1 ASSETS",
+      "Sensor to Digital Model Loop",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 275,
+    "images": 3,
+    "images_without_alt": 0,
+    "bytes": 42650
+  },
+  {
+    "route": "/mission/",
+    "title": "Company Mission & Manifesto \u2014 Zylvex Technologies",
+    "description": "Unifying CAD, FEA, and manufacturing into a deterministic, air-gapped engineering OS.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Solve Human Problems with Physics, Code, and Intent"
+    ],
+    "outline": [
+      "Deterministic Physics",
+      "Air-Gapped Sovereign Computing",
+      "Africa-Led Global Breakthroughs",
+      "Join the Engineering Renaissance",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 248,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 38732
+  },
+  {
+    "route": "/partners/",
+    "title": "Hardware Partner Program \u2014 Zylvex Technologies",
+    "description": "OEM integration standards for CNC machines, CMM inspection tools, and enterprise XR visors.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Industrial Hardware Partner Program"
+    ],
+    "outline": [
+      "CNC Toolpath Certification",
+      "CMM Telemetry Verification",
+      "Enterprise XR Streaming",
+      "Become a Certified Hardware Partner",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 236,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 39331
+  },
+  {
+    "route": "/partnerships/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Build the future with us."
+    ],
+    "outline": [
+      "Technology Partners",
+      "Partnership Benefits",
+      "University & Research Partners",
+      "Partnership Benefits",
+      "Investment & Strategic Partners",
+      "Partnership Benefits",
+      "Partner Network",
+      "Start a conversation.",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 356,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 47559
+  },
+  {
+    "route": "/pricing/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Deterministic Software. Simple Licensing."
+    ],
+    "outline": [
+      "Starter",
+      "Professional",
+      "Enterprise",
+      "Request Enterprise Licensing",
+      "Frequently Asked Questions",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 376,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 44958
+  },
+  {
+    "route": "/privacy/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Privacy Policy"
+    ],
+    "outline": [
+      "1. Information We Collect",
+      "2. Zero-Data AI Training Commitment",
+      "3. Data Sharing and Retention",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 316,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 33780
+  },
+  {
+    "route": "/products/aeri/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "AERI: African Engineering Renaissance Initiative"
+    ],
+    "outline": [
+      "University Fabrication Labs",
+      "Air-Gapped Workstations",
+      "Open-Source Machine Blueprints",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 235,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 43291
+  },
+  {
+    "route": "/products/collatz/dashboard/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Eagle Rock Test #004"
+    ],
+    "outline": [
+      "Archived Streams",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 274,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 41703
+  },
+  {
+    "route": "/products/collatz/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Data at the speedof reality."
+    ],
+    "outline": [
+      "Rocket testing drowns in its own data.",
+      "Six layers of intelligence.",
+      "Stream Ingestion",
+      "State Compression",
+      "Pattern Discovery",
+      "Anomaly Detection",
+      "Reality Diff Enhancement",
+      "Learning Feedback",
+      "Patterns invisible to humans.",
+      "Not just a diff. A trend.",
+      "Every test makes the next design better.",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 734,
+    "images": 3,
+    "images_without_alt": 0,
+    "bytes": 50762
+  },
+  {
+    "route": "/products/collatz/proof/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Illustrative ScenarioFull Intelligence Walkthrough"
+    ],
+    "outline": [
+      "Raw Engineering Stream",
+      "Collatz Compression \u2014 2.34 seconds",
+      "Pattern Detection",
+      "Reality Diff Enhancement",
+      "Knowledge Transfer \u2192 ZylForge",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 606,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 54158
+  },
+  {
+    "route": "/products/eagle-rock/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Engineering truth.Pursued through research."
+    ],
+    "outline": [
+      "Simulations predict. Reality dictates.",
+      "High-Frequency Ingestion",
+      "Time-Series Alignment",
+      "Telemetry Architecture",
+      "Engineering Experiments",
+      "Knowledge Integration",
+      "Trust & Evidence",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 492,
+    "images": 3,
+    "images_without_alt": 0,
+    "bytes": 41096
+  },
+  {
+    "route": "/products/eagle-rock/proof/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Engineering Evidence.Nothing hidden."
+    ],
+    "outline": [
+      "Illustrative Scenario Log",
+      "Injector Plate Pressure Test",
+      "FEA vs Physical Measurement",
+      "Sensor Telemetry",
+      "Engineering Notes",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 294,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 44843
+  },
+  {
+    "route": "/products/harmonia-xr/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "HarmoniaXR: Immersive XR Education & Learning Platform"
+    ],
+    "outline": [
+      "B-Rep Mesh Optimization",
+      "Real-Time FEA Overlay",
+      "Digital Twin Synchronization",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 236,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 42996
+  },
+  {
+    "route": "/products/harmonia-xr/viewer/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [],
+    "outline": [
+      "Digital Twins",
+      "Component State",
+      "FEA Prediction",
+      "Reality Diff",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 269,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 45401
+  },
+  {
+    "route": "/products/",
+    "title": "Product Universe Explorer | Zylvex",
+    "description": "Explore the interconnected Zylvex engineering intelligence ecosystem.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Product Universe Explorer"
+    ],
+    "outline": [
+      "ZylForge",
+      "HarmoniaXR",
+      "Collatz Compression Engine",
+      "Eagle Rock",
+      "Music Blockchain",
+      "AERI",
+      "Workshop Hardware (PRD-001)",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 338,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 83767
+  },
+  {
+    "route": "/products/music/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Precision Audio. Built for engineers."
+    ],
+    "outline": [
+      "Routine cleanup eats creative time",
+      "Waveform-first local AI processing",
+      "Acoustic Engineering Features",
+      "Blockchain Rights Registry",
+      "Smart Contract Royalties",
+      "Streaming Integration",
+      "Music NFT Minting",
+      "Precision Waveform Workflows",
+      "Immutable Ownership Registry",
+      "Automated Royalty Distribution",
+      "Africa-First",
+      "Audio Platform Development",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 410,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 43565
+  },
+  {
+    "route": "/products/physical-hardware/",
+    "title": "20 Physical Workshop Products | ZylForge Hardware Portfolio",
+    "description": "Physical products manufacturable in a fabrication workshop using ZylForge CAD, FEA stress validation, and 5-axis CNC G-Code post-processing.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "20 Workshop Physical Products"
+    ],
+    "outline": [
+      "ZylForge Engineering Workstation",
+      "Eagle Rock 10kN Test Stand",
+      "Cold-Saw Cutting Table",
+      "AERI Compute Node Enclosure",
+      "HarmoniaXR Training Pod",
+      "50-Ton Hydraulic Press Frame",
+      "CNC Router Safety Enclosure",
+      "Vibration-Damped Metrology Workbench",
+      "Off-Grid Solar Power Station",
+      "Motorized Welding Positioner",
+      "Sovereign Bridge Data Diode",
+      "Industrial Dust Collection Cyclone",
+      "Chemical Fume Hood Station",
+      "Heavy Industrial Pallet Racking",
+      "5-Axis CNC Tool Grinder Rig",
+      "Modular Steel Connection Kit",
+      "Universal Tensile Testing Machine",
+      "Heavy Duty Belt Conveyor System",
+      "EMP-Shielded Server Rack Container",
+      "STEM Lab-in-a-Box Kit",
+      "Manufacture These Products in Your Workshop",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 1155,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 192177
+  },
+  {
+    "route": "/products/provenance/audit/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [],
+    "outline": [
+      "Provenance Blocks \u2014 Chronological",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 388,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 59366
+  },
+  {
+    "route": "/products/provenance/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "The engineering recordwe intend to make unchangeable."
+    ],
+    "outline": [
+      "\"How do I know this really happened?\"",
+      "Every event. One chain. Unbreakable.",
+      "Mathematically tamper-evident.",
+      "Who needs provenance.",
+      "Aerospace",
+      "Defence",
+      "Universities",
+      "Government",
+      "Enterprise",
+      "Investors",
+      "Trust requires no intermediary.",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 688,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 60814
+  },
+  {
+    "route": "/products/provenance/verify/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Provenance Verifier \u2014 Concept Demo"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 224,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 35646
+  },
+  {
+    "route": "/products/zylforge/ai-assistant/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "AI Engineering Assistant"
+    ],
+    "outline": [
+      "How The AI Assistant Works",
+      "01 / Natural Language Compiler",
+      "02 / GNN Assembly Audits",
+      "03 / Compliance & Standards",
+      "Core Capabilities",
+      "Natural Language CAD Input",
+      "Constraint-Aware Alternatives",
+      "Engineering Knowledge Base",
+      "Real-Time Manufacturability Audits",
+      "Conversational Design Loop",
+      "Development Status & Sandbox",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 537,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 62327
+  },
+  {
+    "route": "/products/zylforge/drawing-builder/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Automated Engineering Drawing Engine"
+    ],
+    "outline": [
+      "Core Production Features",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 253,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 46035
+  },
+  {
+    "route": "/products/zylforge/ide/",
+    "title": "ZylForge IDE | Live Engineering Environment",
+    "description": "Interactive demonstration of the ZylForge AI Engineering OS.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "ZylForge Engine v4.2"
+    ],
+    "outline": [
+      "Active Solver: Topology Optimization",
+      "Pipeline Status",
+      "Engineering Evidence Record",
+      "Parametric Design",
+      "Simulation Validation (FEA)",
+      "Manufacturing Data",
+      "Design Timeline",
+      "Export Centre",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 378,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 64980
+  },
+  {
+    "route": "/products/zylforge/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "ZylForge: The Engineering Operating System"
+    ],
+    "outline": [
+      "The Problem",
+      "Why Traditional CAD Toolchains Are Fragmented",
+      "Platform Subsystems",
+      "The 5 Core Services of ZylForge v2",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 379,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 56121
+  },
+  {
+    "route": "/products/zylforge/manufacturing-prep/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Manufacturing Preparation"
+    ],
+    "outline": [
+      "Unifying CAD and CAM Pipelines",
+      "01 / Manufacturability Auditing",
+      "02 / Native Additive Slicing",
+      "03 / Sheet Metal Unrolling",
+      "Core Capabilities",
+      "CNC Machining Constraint Audits",
+      "Additive Slicing & Supports",
+      "Sheet Metal Bend Allowance",
+      "Injection Molding Draft Checks",
+      "CNC G-Code Compiler (Roadmap)",
+      "Development Status & Sandbox",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 548,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 62993
+  },
+  {
+    "route": "/products/zylforge/parametric-modeler/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Parametric 3D Modeller"
+    ],
+    "outline": [
+      "Architecture & Geometry Kernel",
+      "01 / Hybrid representation",
+      "02 / Graph-Reduction Solver",
+      "03 / Non-Destructive Direct Edit",
+      "Core Capabilities",
+      "Parametric Solid & Surface Modeling",
+      "Push-Pull Direct Editing",
+      "Constraint-Based 2D Sketching",
+      "Multi-Part Assembly & Motion",
+      "STEP, IGES, & STL Import/Export",
+      "Development Status & Sandbox",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 569,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 63524
+  },
+  {
+    "route": "/products/zylforge/proof/",
+    "title": "Proof Vault | ZylForge",
+    "description": "Empirical evidence, benchmarks, and engineering proof for ZylForge.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "ZylForge Proof Vault"
+    ],
+    "outline": [
+      "Software Proof",
+      "Engineering Proof",
+      "Research Proof",
+      "Manufacturing Proof",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 215,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 47149
+  },
+  {
+    "route": "/products/zylforge/validation-engine/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Validation Engine"
+    ],
+    "outline": [
+      "Simulation & Solver Architecture",
+      "01 / Real-Time FEA Guardrails",
+      "02 / GPU-Accelerated Sparse Solvers",
+      "03 / Automated GD&T Auditing",
+      "Core Capabilities",
+      "Linear Static Stress Analysis",
+      "Steady-State Thermal Analysis",
+      "Modal Frequency & Vibration",
+      "Tolerance Stack-Up Audits",
+      "CAD-Simulation Association",
+      "Development Status & Sandbox",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 527,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 61905
+  },
+  {
+    "route": "/proof/",
+    "title": "Engineering Proof | Zylvex",
+    "description": "Live engineering metrics, software health, and verification dashboard for Zylvex systems.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "The Proof Engine"
+    ],
+    "outline": [
+      "Live System Health",
+      "Live Engineering Dashboard",
+      "Engineering Capabilities",
+      "Explore the Architecture",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 385,
+    "images": 4,
+    "images_without_alt": 0,
+    "bytes": 78713
+  },
+  {
+    "route": "/research/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Advancing the bounds of applied physics & geometry."
+    ],
+    "outline": [
+      "Real-Time Simulation & XR Video Loops",
+      "ZylForge CAD & Neural Engine Loop",
+      "HarmoniaXR Spatial Digital Twin",
+      "Core Technical Research Areas",
+      "AI Research & Symbolic Physics",
+      "High-Performance Geometry Systems",
+      "Spatial XR Computing (OpenXR)",
+      "Precision Audio & Wave Mechanics",
+      "Research Concepts Waitlists",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 392,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 42834
+  },
+  {
+    "route": "/search/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Global Search"
+    ],
+    "outline": [
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 138,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 31648
+  },
+  {
+    "route": "/solutions/aerospace/",
+    "title": "Aerospace & Defense Engineering Solutions \u2014 Zylvex",
+    "description": "Deterministic physical AI, high-pressure CFD aerothermal solvers, and air-gapped ITAR security for aerospace primes.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Aerospace & Propulsion Engineering Solutions"
+    ],
+    "outline": [
+      "Eagle Rock Open Hardware",
+      "ITAR & CMMC Level 3 Security",
+      "Von Mises SF $\\ge$ 2.5 Validation",
+      "Request Aerospace Enterprise Trial",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 249,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 43770
+  },
+  {
+    "route": "/solutions/manufacturing/",
+    "title": "Industrial Manufacturing & CNC Solutions \u2014 Zylvex",
+    "description": "Automated 5-axis CNC G-Code post-processing, CMM telemetry probe binding, and shop floor quality assurance.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "5-Axis CNC & Shop Floor Quality Assurance"
+    ],
+    "outline": [
+      "5-Axis Post-Processor Suite",
+      "CMM Probe Telemetry Binding",
+      "Adaptive Trochoidal Milling",
+      "Schedule Machine Shop Audit",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 247,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 43440
+  },
+  {
+    "route": "/status/",
+    "title": "System Status | Zylvex",
+    "description": "Operational status of the Zylvex public web infrastructure.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "System Status"
+    ],
+    "outline": [
+      "All Systems Operational",
+      "Core Infrastructure",
+      "Past Incidents",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 213,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 44316
+  },
+  {
+    "route": "/team/",
+    "title": "Executive Leadership & Engineering Team | Zylvex",
+    "description": "The executive team, researchers, and system architects behind Zylvex Technologies.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "The Builders of Physical AI"
+    ],
+    "outline": [
+      "Haroon Amin",
+      "Shaun Williams",
+      "Rabiu S.K. Adamu",
+      "Fahad Salman",
+      "Join the Zylvex Engineering Team",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 280,
+    "images": 6,
+    "images_without_alt": 0,
+    "bytes": 48477
+  },
+  {
+    "route": "/technology/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "AI constrained by physical law."
+    ],
+    "outline": [
+      "Built for Performance",
+      "Physics-Constrained AI",
+      "B-rep/Mesh Hybrid Kernel",
+      "Offline-First Platform",
+      "Sandboxed Plugin SDK",
+      "Security, IP Protection, & Compute Model",
+      "On-Device Data Sovereignty",
+      "Hybrid Cloud Compute Bounds",
+      "Plugin Isolation (ADR-003)",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 455,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 38332
+  },
+  {
+    "route": "/terms/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Terms of Service"
+    ],
+    "outline": [
+      "1. Use of Site and Intellectual Property",
+      "2. Waitlist Registration",
+      "3. Governing Law",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 264,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 33006
+  },
+  {
+    "route": "/timeline/",
+    "title": "Engineering Timeline | Zylvex",
+    "description": "The trajectory of the Zylvex engineering ecosystem.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Engineering Timeline"
+    ],
+    "outline": [
+      "Foundation",
+      "The Digital Headquarters",
+      "Engineering Intelligence Vision",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 261,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 37968
+  },
+  {
+    "route": "/trust/",
+    "title": "Zylvex Technologies \u2014 Engineering Intelligence Ecosystem",
+    "description": "Zylvex Technologies builds the engineering ecosystem of the future \u2014 connecting AI, manufacturing, immersive learning, aerospace, and digital ownership into one unified platform.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Trust Centre"
+    ],
+    "outline": [
+      "Who Are We",
+      "Zylvex Technologies Limited",
+      "Why We Exist",
+      "Our Mission",
+      "Our Vision",
+      "Leadership",
+      "The Founder's Story",
+      "Can You Trust Us?",
+      "Engineering Proof",
+      "Research & Academy",
+      "Transparency",
+      "Legal Information",
+      "Can We Work With You?",
+      "Partnerships",
+      "Investors",
+      "Careers",
+      "Press",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 465,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 47865
+  },
+  {
+    "route": "/vision/",
+    "title": "Vision | Zylvex",
+    "description": "Investor and Government Presentation Layer. The future of global engineering.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "The Zylvex Master Plan"
+    ],
+    "outline": [
+      "1. The Problem",
+      "2. Why Now",
+      "3. Our Approach",
+      "4. The Products",
+      "Market Impact & African Engineering",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 261,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 35078
+  },
+  {
+    "route": "/why-zylvex/",
+    "title": "Why Zylvex \u2014 Fragmented Legacy CAD vs Deterministic Engineering OS",
+    "description": "Compare fragmented legacy CAD, external FEA solvers, and manual G-Code against Zylvex Unified Engineering OS.",
+    "canonical": "https://zylvex.tech/",
+    "h1": [
+      "Stop Patching Fragmented Toolchains"
+    ],
+    "outline": [
+      "Ready for Air-Gapped Precision?",
+      "Local ZylForge Technical Assistant"
+    ],
+    "words": 272,
+    "images": 2,
+    "images_without_alt": 0,
+    "bytes": 49871
+  }
+]

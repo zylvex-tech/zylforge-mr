@@ -1,0 +1,113 @@
+{
+  "$schema": "zylforge-media-manifest-v1",
+  "description": "Media acquisition manifest for ZylForge RC2. All entries are PLACEHOLDER until genuine captures or produced concept films are supplied. Do not use AI-generated media as runtime evidence.",
+  "films": [
+    {
+      "id": "film-hero",
+      "title": "Homepage Hero Film — Engineering Lifecycle",
+      "spec": "12s loop, 16:9, 4K, graphite/teal, safe composition for responsive crop",
+      "status": "PLACEHOLDER",
+      "directory": "films/hero/",
+      "files": ["hero-poster.jpg", "hero.mp4", "hero.webm"],
+      "notes": "No text, no logos, no fake UI in footage. SVG logo overlaid at edit. Leave negative space left for headline/CTA."
+    },
+    {
+      "id": "film-engineering",
+      "title": "ZylForge Engineering Product Film",
+      "spec": "15s, 16:9, 4K, graphite/teal, six connected workflow stages",
+      "status": "PLACEHOLDER",
+      "directory": "films/engineering/",
+      "files": ["engineering-poster.jpg", "engineering.mp4"],
+      "notes": "No readable generated text, no fake compliance logos, no fabricated FEA results. Leave room for genuine interface captures."
+    },
+    {
+      "id": "film-zylcode",
+      "title": "ZylCode Product Film",
+      "spec": "12s, 16:9, 4K, dark graphite, teal/cyan/blue accents",
+      "status": "PLACEHOLDER",
+      "directory": "films/zylcode/",
+      "files": ["zylcode-poster.jpg", "zylcode.mp4"],
+      "notes": "No fake GitHub branding, no readable fabricated code, no fake success screens. Reserve area for genuine screenshots."
+    },
+    {
+      "id": "film-learn",
+      "title": "ZylForge Learn Mobile Film",
+      "spec": "15s, 16:9, 4K, inclusive audience, educational atmosphere",
+      "status": "PLACEHOLDER",
+      "directory": "films/learn/",
+      "files": ["learn-poster.jpg", "learn.mp4"],
+      "notes": "No fake app store badges, no generated interface text, no false account screens. Leave device screens clean for compositing."
+    },
+    {
+      "id": "film-fabrication",
+      "title": "Fabrication Job Pack Service Film",
+      "spec": "15s, 16:9, 4K, realistic Nigerian fabrication workshop",
+      "status": "PLACEHOLDER",
+      "directory": "films/fabrication/",
+      "files": ["fabrication-poster.jpg", "fabrication.mp4"],
+      "notes": "Workers in PPE. No fake customer names, no fake certification, no unsafe practices. Allow blank document regions for compositing."
+    },
+    {
+      "id": "film-nigeria-global",
+      "title": "Nigeria to Global — Location Film",
+      "spec": "10s, 16:9, 4K, dark graphite world map with teal lines",
+      "status": "PLACEHOLDER",
+      "directory": "films/nigeria-global/",
+      "files": ["nigeria-global-poster.jpg", "nigeria-global.mp4"],
+      "notes": "Geographically accurate. No fake office locations. Leave clean space for address text and SVG logo."
+    },
+    {
+      "id": "film-logo-ident",
+      "title": "ZylForge Animated Logo Ident",
+      "spec": "5s, 16:9 + square + transparent BG, graphite with teal construction lines",
+      "status": "PLACEHOLDER",
+      "directory": "films/logo-ident/",
+      "files": ["ident-16x9.mp4", "ident-square.mp4", "ident-transparent.webm"],
+      "notes": "Use exact official ZylForge compact-Z SVG. No deformation, no particle explosion, no liquid morphing."
+    }
+  ],
+  "screenshots": [
+    { "id": "eng-desktop-modelling", "title": "Desktop — Modelling Workspace", "platform": "Windows", "status": "PENDING_CAPTURE", "directory": "screenshots/engineering/" },
+    { "id": "eng-cam-toolpath", "title": "Desktop — CAM Toolpath View", "platform": "Windows", "status": "PENDING_CAPTURE", "directory": "screenshots/engineering/" },
+    { "id": "eng-bom-report", "title": "Desktop — BOM and Cut-List Report", "platform": "Windows", "status": "PENDING_CAPTURE", "directory": "screenshots/engineering/" },
+    { "id": "eng-assembly", "title": "Desktop — Assembly Constraints", "platform": "Windows", "status": "PENDING_CAPTURE", "directory": "screenshots/engineering/" },
+    { "id": "eng-fea", "title": "Desktop — FEA Stress Visualisation", "platform": "Windows", "status": "PENDING_CAPTURE", "directory": "screenshots/engineering/" },
+    { "id": "eng-release-cert", "title": "Desktop — Release Certificate", "platform": "Windows", "status": "PENDING_CAPTURE", "directory": "screenshots/engineering/" },
+    { "id": "code-repo-graph", "title": "ZylCode — Repository Dependency Graph", "platform": "Cross-platform", "status": "PENDING_CAPTURE", "directory": "screenshots/zylcode/" },
+    { "id": "code-planning", "title": "ZylCode — Multi-Agent Planning", "platform": "Cross-platform", "status": "PENDING_CAPTURE", "directory": "screenshots/zylcode/" },
+    { "id": "code-evidence", "title": "ZylCode — Verification Evidence Package", "platform": "Cross-platform", "status": "PENDING_CAPTURE", "directory": "screenshots/zylcode/" },
+    { "id": "learn-android-lesson", "title": "Learn — Android Lesson View", "platform": "Android", "status": "PENDING_CAPTURE", "directory": "screenshots/android/" },
+    { "id": "learn-android-materials", "title": "Learn — Android Materials Library", "platform": "Android", "status": "PENDING_CAPTURE", "directory": "screenshots/android/" },
+    { "id": "learn-android-quiz", "title": "Learn — Android Quiz", "platform": "Android", "status": "PENDING_CAPTURE", "directory": "screenshots/android/" },
+    { "id": "learn-ipad-lesson", "title": "Learn — iPad Lesson View", "platform": "iPad", "status": "PENDING_CAPTURE", "directory": "screenshots/ios/" },
+    { "id": "learn-ios-achievements", "title": "Learn — iOS Achievements", "platform": "iPhone", "status": "PENDING_CAPTURE", "directory": "screenshots/ios/" }
+  ],
+  "diagrams": [
+    { "id": "diag-architecture", "title": "Local-First Architecture Diagram", "status": "PENDING_CREATION", "directory": "diagrams/" },
+    { "id": "diag-governance", "title": "AI Governance Flow — Propose, Approve, Prove", "status": "PENDING_CREATION", "directory": "diagrams/" },
+    { "id": "diag-workflow", "title": "Engineering Workflow — Requirement to Release", "status": "PENDING_CREATION", "directory": "diagrams/" },
+    { "id": "diag-formats", "title": "Supported File Formats Matrix", "status": "PENDING_CREATION", "directory": "diagrams/" }
+  ],
+  "concepts": [
+    { "id": "conc-architecture", "title": "Engineering OS Concept Architecture", "status": "PENDING_CREATION", "directory": "concepts/" },
+    { "id": "conc-governance", "title": "AI Governance Concept", "status": "PENDING_CREATION", "directory": "concepts/" }
+  ],
+  "logo_system": [
+    { "id": "logo-horizontal", "title": "Primary Horizontal Wordmark", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylforge-horizontal.svg" },
+    { "id": "logo-stacked", "title": "Stacked Wordmark", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylforge-stacked.svg" },
+    { "id": "logo-compact", "title": "Compact Z Symbol", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylforge-compact-z.svg" },
+    { "id": "logo-mono", "title": "Monochrome Mark", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylforge-mono.svg" },
+    { "id": "logo-dark-bg", "title": "Dark-Background Version", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylforge-dark-bg.svg" },
+    { "id": "logo-light-bg", "title": "Light-Background Version", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylforge-light-bg.svg" },
+    { "id": "logo-favicon", "title": "Small Favicon", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "favicon.svg" },
+    { "id": "logo-app-icon", "title": "Windows Application Icon", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylforge-app-icon.svg" },
+    { "id": "logo-android", "title": "Android Adaptive Icon", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylforge-android.svg" },
+    { "id": "logo-ios", "title": "iOS Application Icon", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylforge-ios.svg" },
+    { "id": "logo-social", "title": "Social Avatar", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylforge-social.svg" },
+    { "id": "logo-og", "title": "Open Graph Identity", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylforge-og.svg" },
+    { "id": "logo-lockup-eng", "title": "Engineering Sub-brand Lockup", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylforge-eng-lockup.svg" },
+    { "id": "logo-lockup-code", "title": "ZylCode Sub-brand Lockup", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylcode-lockup.svg" },
+    { "id": "logo-lockup-learn", "title": "Learn Sub-brand Lockup", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylforge-learn-lockup.svg" },
+    { "id": "logo-lockup-services", "title": "Services Sub-brand Lockup", "status": "PROVISIONAL_LOCAL_RELEASE_CANDIDATE", "directory": "logos/", "file": "zylforge-services-lockup.svg" }
+  ]
+}
