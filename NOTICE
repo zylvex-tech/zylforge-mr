@@ -1,0 +1,29 @@
+ZylForge Desktop
+Copyright (c) 2026 Zylvex Technologies Ltd (RC 9864490)
+
+This product includes software developed by third parties. The authoritative
+inventory of third-party components is THIRD_PARTY_LICENSES.md, generated from
+the workspace lockfile (Cargo.lock), the npm lockfiles (package-lock.json in
+the repository root and in apps/desktop) and the vendored Open CASCADE
+Technology SDK under vendor/occt-8.0.0/.
+
+Principal third-party component and its obligations:
+
+  Open CASCADE Technology (OCCT) 8.0.0
+  Copyright (c) Open CASCADE SAS
+  Licence: GNU Lesser General Public License v2.1 with the Open CASCADE
+  exception. The licence text is vendored at
+  vendor/occt-8.0.0/LICENSE_LGPL_21.txt.
+
+  OCCT is linked into the ZylForge geometry worker. Under the LGPL you are
+  entitled to the corresponding source of the LGPL-covered components and to
+  relink them; ZylForge preserves OCCT's notices and does not claim to own
+  OCCT. Modifications to OCCT itself, if any, are recorded in
+  THIRD_PARTY_LICENSES.md.
+
+Other components include the Tauri framework (MIT OR Apache-2.0), React
+(MIT), and the Rust and npm crates listed in the lockfiles (each under its
+own licence).
+
+"ZylForge" and the ZylForge marks are trademarks of Zylvex Technologies Ltd.
+This notice does not grant any right to use them.
