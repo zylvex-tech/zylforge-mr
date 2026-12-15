@@ -18,16 +18,26 @@ use zylforge_kernel::proof::{self, ProofKeypair};
 
 fn arg(flag: &str) -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
-    args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned()
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = PathBuf::from(arg("--out").unwrap_or_else(|| "license.zylforge.json".into()));
     let licensee = arg("--licensee").ok_or("--licensee is required")?;
     let edition = arg("--edition").unwrap_or_else(|| "professional".into());
-    let seats = arg("--seats").and_then(|s| s.parse::<u32>().ok()).unwrap_or(1);
+    let seats = arg("--seats")
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(1);
     let features: Vec<String> = arg("--features")
-        .map(|f| f.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+        .map(|f| {
+            f.split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
         .unwrap_or_default();
     let expires_at = arg("--expires");
     let issued_at = arg("--issued-at").unwrap_or_else(|| {
@@ -42,23 +52,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map(|i| u8::from_str_radix(&hex_str[i..i + 2], 16))
             .collect::<Result<Vec<u8>, _>>()?;
         ProofKeypair {
-            public_hex: proof::proof_public_key_of(&private_pkcs8).map_err(|_| "key unparseable")?,
+            public_hex: proof::proof_public_key_of(&private_pkcs8)
+                .map_err(|_| "key unparseable")?,
             private_pkcs8,
         }
     } else {
         proof::generate_proof_keypair().map_err(|_| "keypair generation failed")?
     };
 
-    let license_id = arg("--license-id").unwrap_or_else(|| format!("lic-{}", &keypair.public_hex[..12]));
+    let license_id =
+        arg("--license-id").unwrap_or_else(|| format!("lic-{}", &keypair.public_hex[..12]));
     let license = license::issue_license(
-        &keypair,
-        license_id,
-        licensee,
-        edition,
-        features,
-        seats,
-        expires_at,
-        issued_at,
+        &keypair, license_id, licensee, edition, features, seats, expires_at, issued_at,
     );
     let json = serde_json::to_string_pretty(&license)?;
     std::fs::write(&out, json)?;

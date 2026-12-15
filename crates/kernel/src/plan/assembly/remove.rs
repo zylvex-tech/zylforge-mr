@@ -24,9 +24,8 @@ pub fn remove_component(
     };
 
     let id = ComponentId::new(component_id);
-    doc.remove_component(&id).map_err(|_| {
-        KernelError::Planning(format!("component '{}' is not in the assembly", id.0))
-    })
+    doc.remove_component(&id)
+        .map_err(|_| KernelError::Planning(format!("component '{}' is not in the assembly", id.0)))
 }
 
 /// Build a plan that removes a placed component by id.

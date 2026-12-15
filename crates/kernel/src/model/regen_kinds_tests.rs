@@ -247,7 +247,10 @@ fn regen_cut_extrude_replays_a_profile_bound_pocket_after_reopen() {
     let (volume, _, watertight, faces) = active_geometry(&pocket);
     assert_volume_near(volume, PLATE - 4_000.0, 0.01, "20x20 through pocket");
     assert!(watertight, "cut-extrude result must stay watertight");
-    assert!(faces > 6, "the pocket must create real interior faces, got {faces}");
+    assert!(
+        faces > 6,
+        "the pocket must create real interior faces, got {faces}"
+    );
 }
 
 /// Union of two overlapping boxes at the origin corner:
@@ -299,9 +302,8 @@ fn regen_boolean_intersect_measures_only_the_overlap() {
 
 #[test]
 fn regen_primitive_box_measures_exact_volume() {
-    let (volume, centre, watertight, faces) = active_geometry(&model(vec![box_feature(
-        "f-box", 0, 10.0, 20.0, 30.0,
-    )]));
+    let (volume, centre, watertight, faces) =
+        active_geometry(&model(vec![box_feature("f-box", 0, 10.0, 20.0, 30.0)]));
     assert_volume_near(volume, 6_000.0, 0.001, "10×20×30 box");
     assert_centre_near(centre, [5.0, 10.0, 15.0], 0.05, "box centre");
     assert!(watertight, "box must be watertight");
@@ -338,7 +340,11 @@ fn regen_primitive_cone_measures_frustum_volume() {
         "f-cone",
         FeatureKind::PrimitiveCone,
         0,
-        &[("r1_mm", lit(10.0)), ("r2_mm", lit(4.0)), ("h_mm", lit(20.0))],
+        &[
+            ("r1_mm", lit(10.0)),
+            ("r2_mm", lit(4.0)),
+            ("h_mm", lit(20.0)),
+        ],
     )]));
     // V = π·h/3·(r1² + r1·r2 + r2²)
     let expected = PI * 20.0 / 3.0 * (100.0 + 40.0 + 16.0);
@@ -372,7 +378,11 @@ fn regen_translate_body_shifts_centre_and_preserves_volume() {
             "f-tx",
             FeatureKind::TranslateBody,
             1,
-            &[("dx_mm", lit(5.0)), ("dy_mm", lit(0.0)), ("dz_mm", lit(2.0))],
+            &[
+                ("dx_mm", lit(5.0)),
+                ("dy_mm", lit(0.0)),
+                ("dz_mm", lit(2.0)),
+            ],
         ),
     ]));
     assert_volume_near(volume, PLATE, 0.001, "translated plate volume");
@@ -433,7 +443,12 @@ fn regen_mirror_body_preserves_volume_and_mirrors_centre() {
 fn regen_scale_body_scales_volume_by_factor_cubed() {
     let (volume, centre, watertight, _) = active_geometry(&model(vec![
         box_feature("f-box", 0, 100.0, 60.0, 10.0),
-        feature("f-scale", FeatureKind::ScaleBody, 1, &[("factor", lit(2.0))]),
+        feature(
+            "f-scale",
+            FeatureKind::ScaleBody,
+            1,
+            &[("factor", lit(2.0))],
+        ),
     ]));
     assert_volume_near(volume, PLATE * 8.0, 0.01, "2× scale → 8× volume");
     assert_centre_near(centre, [100.0, 60.0, 10.0], 0.1, "scaled centre");
@@ -619,10 +634,7 @@ fn regen_revolve_cut_removes_the_revolved_tool_from_its_target() {
             FeatureKind::RevolveCutPath,
             1,
             &[
-                (
-                    "target",
-                    ParameterValue::feature_ref(fid("f-target")),
-                ),
+                ("target", ParameterValue::feature_ref(fid("f-target"))),
                 (
                     "profile",
                     ParameterValue::profile(ProfileValue::Polygon {
@@ -946,7 +958,10 @@ fn regen_draft_angle_never_stub_errors_and_measures_when_it_succeeds() {
                 volume > 50_000.0 && volume < 70_000.0,
                 "drafted plate must stay a plausible solid, got {volume}"
             );
-            assert!(active.shape.is_watertight, "drafted solid must stay watertight");
+            assert!(
+                active.shape.is_watertight,
+                "drafted solid must stay watertight"
+            );
         }
         Err(err) => {
             let msg = err.to_string();
@@ -1145,8 +1160,8 @@ fn regen_metadata_kinds_produce_no_geometry_and_leave_the_plate_intact() {
 /// the box its filename declares.
 #[test]
 fn regen_import_step_measures_the_sample_asset() {
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../assets/models/box_10x20x30.step");
+    let sample =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models/box_10x20x30.step");
     assert!(
         sample.is_file(),
         "sample asset missing: {}",
@@ -1270,8 +1285,8 @@ fn regen_split_tangent_plane_fails_closed_and_changes_nothing() {
     );
     let reopened = from_v3_document(&doc).expect("v3 document must reopen");
     let authority = ApprovalAuthority::generate();
-    let err = regenerate_model(&reopened, &authority)
-        .expect_err("a tangent split must fail closed");
+    let err =
+        regenerate_model(&reopened, &authority).expect_err("a tangent split must fail closed");
     assert!(
         err.to_string().contains("BOOLEAN_FAILED")
             || err.to_string().contains("SPLIT_DEGENERATE_PIECE")
@@ -1353,7 +1368,12 @@ fn regen_path_pattern_unions_touching_copies_into_one_solid() {
             ],
         ),
     ]));
-    assert_volume_near(volume, 300.0 * 80.0 * 20.0, 0.01, "three face-touching copies");
+    assert_volume_near(
+        volume,
+        300.0 * 80.0 * 20.0,
+        0.01,
+        "three face-touching copies",
+    );
     assert!(watertight, "the unioned path pattern must stay watertight");
     // Centre of a uniform 300×80×20 bar: (150, 40, 10).
     assert!((centre[0] - 150.0).abs() < 0.5, "centre x: {}", centre[0]);
@@ -1387,16 +1407,15 @@ fn regen_path_pattern_disjoint_copies_fail_typed() {
     );
     let reopened = from_v3_document(&doc).expect("v3 document must reopen");
     let authority = ApprovalAuthority::generate();
-    let err = regenerate_model(&reopened, &authority)
-        .expect_err("disjoint path copies must fail closed");
+    let err =
+        regenerate_model(&reopened, &authority).expect_err("disjoint path copies must fail closed");
     assert!(
-        err.to_string().contains("BOOLEAN_FAILED")
-            || err.to_string().contains("PATH_PATTERN"),
+        err.to_string().contains("BOOLEAN_FAILED") || err.to_string().contains("PATH_PATTERN"),
         "got: {err}"
     );
 }
-    // PRECONDITION: this test spawns the session worker. A kernel session-protocol
-    // change (a new op) is invisible to a stale zylforge-step-parser.exe and
-    // surfaces as PROTOCOL_UNKNOWN_OP — rebuild the worker first:
-    //   cargo build -p zylforge-step-parser
-    // (CI builds --workspace, so hosted runs are immune.)
+// PRECONDITION: this test spawns the session worker. A kernel session-protocol
+// change (a new op) is invisible to a stale zylforge-step-parser.exe and
+// surfaces as PROTOCOL_UNKNOWN_OP — rebuild the worker first:
+//   cargo build -p zylforge-step-parser
+// (CI builds --workspace, so hosted runs are immune.)

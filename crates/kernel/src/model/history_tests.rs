@@ -238,8 +238,7 @@ fn a_missing_parent_fails_the_plan_instead_of_regenerating_blindly() {
     // Remove the plate entirely; the pocket now names a target that is gone.
     model.features.retain(|f| f.id.0 != "f-plate");
 
-    let error = build_plan(&model)
-        .expect_err("a cut with a missing target must not plan");
+    let error = build_plan(&model).expect_err("a cut with a missing target must not plan");
     assert!(
         error.to_string().contains("REFERENCE_INVALIDATED")
             || error.to_string().contains("does not exist"),
@@ -428,8 +427,7 @@ fn an_authored_airfoil_regenerates_the_solid_it_built() {
         span_mm: 40.0,
         points_per_surface: 24,
     };
-    let parameters =
-        parameters_of_operation(&operation).expect("an airfoil must be authorable");
+    let parameters = parameters_of_operation(&operation).expect("an airfoil must be authorable");
 
     let mut model = Model::new(ModelId::from_string("m-airfoil"));
     author_feature(
@@ -442,7 +440,11 @@ fn an_authored_airfoil_regenerates_the_solid_it_built() {
 
     // The durable record is the airfoil itself, not a frozen polygon: the
     // designation inputs are editable in the tree after reopening.
-    let recorded = model.features.iter().find(|f| f.id.0 == "f-airfoil").unwrap();
+    let recorded = model
+        .features
+        .iter()
+        .find(|f| f.id.0 == "f-airfoil")
+        .unwrap();
     assert_eq!(recorded.kind, FeatureKind::NacaAirfoil);
     assert!(recorded.parameters.contains_key("thickness_pct"));
     assert!(recorded.parameters.contains_key("chord_mm"));
@@ -496,10 +498,12 @@ fn editing_an_authored_airfoil_thickness_changes_the_regenerated_solid() {
     .unwrap();
 
     let before = total_volume(&regenerate(&model));
-    let feature = model.features.iter_mut().find(|f| f.id.0 == "f-airfoil").unwrap();
-    feature
-        .parameters
-        .insert("thickness_pct".into(), lit(20.0));
+    let feature = model
+        .features
+        .iter_mut()
+        .find(|f| f.id.0 == "f-airfoil")
+        .unwrap();
+    feature.parameters.insert("thickness_pct".into(), lit(20.0));
     let after = total_volume(&regenerate(&model));
 
     // A thicker section contains a larger area (roughly proportional to t).

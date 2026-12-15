@@ -185,14 +185,10 @@ fn main() -> ExitCode {
             let i = argv
                 .iter()
                 .position(|a| a == flag)
-                .ok_or_else(|| {
-                    format!("{flag} is required for --as-built{nn}{USAGE}")
-                })?;
+                .ok_or_else(|| format!("{flag} is required for --as-built{nn}{USAGE}"))?;
             argv.get(i + 1)
                 .cloned()
-                .ok_or_else(|| {
-                    format!("{flag} needs a value{nn}{USAGE}")
-                })
+                .ok_or_else(|| format!("{flag} needs a value{nn}{USAGE}"))
         };
         let run = || -> Result<(zylforge_kernel::fabrication::FabricationPassport, zylforge_kernel::as_built::AsBuiltEvent), String> {
             let passport_file = get("--passport")?;
@@ -276,7 +272,9 @@ fn main() -> ExitCode {
             .and_then(|i| argv.get(i + 1))
             .map(|s| {
                 if Path::new(s).is_file() {
-                    std::fs::read_to_string(s).map(|c| c.trim().to_string()).unwrap_or_else(|_| s.clone())
+                    std::fs::read_to_string(s)
+                        .map(|c| c.trim().to_string())
+                        .unwrap_or_else(|_| s.clone())
                 } else {
                     s.clone()
                 }
@@ -329,7 +327,9 @@ fn main() -> ExitCode {
             .and_then(|i| argv.get(i + 1))
             .map(|s| {
                 if Path::new(s).is_file() {
-                    std::fs::read_to_string(s).map(|c| c.trim().to_string()).unwrap_or_else(|_| s.clone())
+                    std::fs::read_to_string(s)
+                        .map(|c| c.trim().to_string())
+                        .unwrap_or_else(|_| s.clone())
                 } else {
                     s.clone()
                 }
@@ -366,8 +366,23 @@ fn main() -> ExitCode {
                 .clone()
                 .unwrap_or_else(|| "perpetual".into())
         );
-        println!("features: {}", if license.features.is_empty() { "base only".to_string() } else { license.features.join(", ") });
-        println!("verdict: {}{}", verdict.as_str(), if expired { " (EXPIRED at check time)" } else { "" });
+        println!(
+            "features: {}",
+            if license.features.is_empty() {
+                "base only".to_string()
+            } else {
+                license.features.join(", ")
+            }
+        );
+        println!(
+            "verdict: {}{}",
+            verdict.as_str(),
+            if expired {
+                " (EXPIRED at check time)"
+            } else {
+                ""
+            }
+        );
         return ExitCode::from(match verdict {
             zylforge_kernel::license::LicenseVerdict::Authentic if !expired => 0,
             zylforge_kernel::license::LicenseVerdict::Authentic => 11,

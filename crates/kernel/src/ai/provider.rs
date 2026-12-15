@@ -216,7 +216,10 @@ mod tests {
     #[test]
     fn availability_is_verified_only_after_a_probe_or_call() {
         assert_eq!(Availability::Verified.as_str(), "VERIFIED");
-        assert_eq!(Availability::ConfiguredUnverified.as_str(), "CONFIGURED_UNVERIFIED");
+        assert_eq!(
+            Availability::ConfiguredUnverified.as_str(),
+            "CONFIGURED_UNVERIFIED"
+        );
         assert_eq!(Availability::Failed.as_str(), "FAILED");
         assert_eq!(Availability::NotConfigured.as_str(), "NOT_CONFIGURED");
         assert_eq!(Availability::Unreachable.as_str(), "UNREACHABLE");

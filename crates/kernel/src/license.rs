@@ -166,7 +166,10 @@ pub fn verify_license(license: &LicenseDocument) -> LicenseVerdict {
         Some(s) => s,
         None => return LicenseVerdict::Malformed,
     };
-    if public.verify(&license.signing_payload(), &signature).is_ok() {
+    if public
+        .verify(&license.signing_payload(), &signature)
+        .is_ok()
+    {
         LicenseVerdict::Authentic
     } else {
         LicenseVerdict::Tampered
@@ -223,7 +226,10 @@ mod tests {
         let license = sample();
         assert_eq!(verify_license(&license), LicenseVerdict::Authentic);
         assert!(license.unlocks("fabrication.passport"));
-        assert!(!license.unlocks("fea.static"), "features not purchased stay locked");
+        assert!(
+            !license.unlocks("fea.static"),
+            "features not purchased stay locked"
+        );
     }
 
     #[test]

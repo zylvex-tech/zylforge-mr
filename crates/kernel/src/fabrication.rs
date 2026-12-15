@@ -114,7 +114,9 @@ impl FabricationPassport {
         for claim in &self.geometry_claims {
             append_field(
                 &mut bytes,
-                serde_json::to_string(&claim.kind).unwrap_or_default().as_bytes(),
+                serde_json::to_string(&claim.kind)
+                    .unwrap_or_default()
+                    .as_bytes(),
             );
             append_f64(&mut bytes, claim.value);
             append_f64(&mut bytes, claim.tolerance);
@@ -169,9 +171,9 @@ impl PassportVerdict {
 impl FabricationPassport {
     /// The signed `volume_exact_mm3` claim, if the passport carries one.
     pub fn claimed_volume_mm3(&self) -> Option<f64> {
-        self.geometry_claims.iter().find_map(|c| {
-            (c.kind == ProofClaimKind::VolumeExactMm3).then_some(c.value)
-        })
+        self.geometry_claims
+            .iter()
+            .find_map(|c| (c.kind == ProofClaimKind::VolumeExactMm3).then_some(c.value))
     }
 
     /// The signed artifact sha256, if the passport binds an artifact.
@@ -209,8 +211,8 @@ pub fn issue_fabrication_passport(
         signature: String::new(),
     };
     let payload = passport.signing_payload();
-    let pair = Ed25519KeyPair::from_pkcs8(&keypair.private_pkcs8)
-        .expect("a held keypair must parse");
+    let pair =
+        Ed25519KeyPair::from_pkcs8(&keypair.private_pkcs8).expect("a held keypair must parse");
     passport.signature = hex(pair.sign(&payload).as_ref());
     passport
 }
@@ -218,9 +220,12 @@ pub fn issue_fabrication_passport(
 /// Re-sign a passport after the caller amended a field (e.g. attached the
 /// real artifact binding post-issue). The held keypair must be the SAME
 /// issuer key already embedded — this re-signature never changes authorship.
-pub fn re_sign_passport(keypair: &ProofKeypair, mut passport: FabricationPassport) -> FabricationPassport {
-    let pair = Ed25519KeyPair::from_pkcs8(&keypair.private_pkcs8)
-        .expect("a held keypair must parse");
+pub fn re_sign_passport(
+    keypair: &ProofKeypair,
+    mut passport: FabricationPassport,
+) -> FabricationPassport {
+    let pair =
+        Ed25519KeyPair::from_pkcs8(&keypair.private_pkcs8).expect("a held keypair must parse");
     passport.issuer_public_key_hex = keypair.public_hex.clone();
     let payload = passport.signing_payload();
     passport.signature = hex(pair.sign(&payload).as_ref());
@@ -238,7 +243,10 @@ pub fn verify_fabrication_passport(passport: &FabricationPassport) -> PassportVe
         Some(s) => s,
         None => return PassportVerdict::Malformed,
     };
-    if public.verify(&passport.signing_payload(), &signature).is_ok() {
+    if public
+        .verify(&passport.signing_payload(), &signature)
+        .is_ok()
+    {
         PassportVerdict::Authentic
     } else {
         PassportVerdict::Tampered
@@ -340,8 +348,7 @@ mod tests {
         );
         // GS1 link swapped downstream
         let mut tampered = sample_passport();
-        tampered.gs1_digital_link =
-            Some("https://gs1.example/01/09506000134399".into());
+        tampered.gs1_digital_link = Some("https://gs1.example/01/09506000134399".into());
         assert_eq!(
             verify_fabrication_passport(&tampered),
             PassportVerdict::Tampered

@@ -194,7 +194,6 @@ pub enum SketchConstraint {
     // that pins only x is not a midpoint constraint, it is a coincidence
     // constraint on one axis, and reporting it as `Midpoint` would overstate what
     // the solver actually guarantees.
-
     /// Two circular entities (circle OR arc) share one centre. Requires BOTH
     /// entities to be round; resolved through the same
     /// [`round_geometry`] lookup as `Radius`/`Diameter`/`Tangent`, so a
@@ -247,7 +246,6 @@ pub enum SketchConstraint {
     // They are ordinary constraints in every other respect: deletion cascades
     // see them (they reference points), the rank/DOF machinery counts their
     // two rows, serde round-trips them, and a duplicate is still a duplicate.
-
     /// Instance point `target` is the rigid TRANSLATION of seed point `source`
     /// by the constant offset `(dx, dy)` captured when the linear pattern step
     /// was created.
@@ -423,10 +421,7 @@ impl SketchSolver {
     /// than something solve does internally: pre-D1.2 callers relied on
     /// dangling-reference tolerance, and changing `solve` would retroactively
     /// alter already-accepted behaviour. Callers opt in.
-    pub fn validate_constraint(
-        &self,
-        c: &SketchConstraint,
-    ) -> Result<(), ConstraintViolation> {
+    pub fn validate_constraint(&self, c: &SketchConstraint) -> Result<(), ConstraintViolation> {
         let has_point = |p: PointId| self.points.iter().any(|q| q.id == p);
         // An edge reference is only resolvable if BOTH of its points exist, so
         // that a "valid" line cannot later vanish from the solver's edge map.
@@ -509,7 +504,9 @@ impl SketchSolver {
                 need_finite("x", *x)?;
                 need_finite("y", *y)
             }
-            SketchConstraint::EdgeHorizontal(e) | SketchConstraint::EdgeVertical(e) => need_line(*e),
+            SketchConstraint::EdgeHorizontal(e) | SketchConstraint::EdgeVertical(e) => {
+                need_line(*e)
+            }
             SketchConstraint::Radius(e, r) => {
                 need_round(*e)?;
                 need_finite("radius", *r)
@@ -545,14 +542,25 @@ impl SketchSolver {
             // A link names two DISTINCT points (the seed point and the instance
             // point) and carries constant transform parameters, which must be
             // finite like any other dimension.
-            SketchConstraint::PatternOffset { source, target, dx, dy } => {
+            SketchConstraint::PatternOffset {
+                source,
+                target,
+                dx,
+                dy,
+            } => {
                 need_point(*source)?;
                 need_point(*target)?;
                 need_finite("dx", *dx)?;
                 need_finite("dy", *dy)?;
                 self.require_distinct_points(*source, *target)
             }
-            SketchConstraint::PatternRotation { source, target, center_x, center_y, angle_rad } => {
+            SketchConstraint::PatternRotation {
+                source,
+                target,
+                center_x,
+                center_y,
+                angle_rad,
+            } => {
                 need_point(*source)?;
                 need_point(*target)?;
                 need_finite("center_x", *center_x)?;
@@ -563,11 +571,7 @@ impl SketchSolver {
         }
     }
 
-    fn require_distinct_points(
-        &self,
-        a: PointId,
-        b: PointId,
-    ) -> Result<(), ConstraintViolation> {
+    fn require_distinct_points(&self, a: PointId, b: PointId) -> Result<(), ConstraintViolation> {
         if a == b {
             Err(ConstraintViolation::DegenerateScope {
                 detail: "a point cannot constrain itself".to_string(),
@@ -614,12 +618,14 @@ impl SketchSolver {
             .iter()
             .enumerate()
             .filter_map(|(i, existing)| {
-                conflict_between(existing, candidate, i, candidate_index).map(|kind| SketchConflict {
-                    existing: i,
-                    candidate: candidate_index,
-                    kind,
-                    existing_type: constraint_type_name(existing).to_string(),
-                    candidate_type: constraint_type_name(candidate).to_string(),
+                conflict_between(existing, candidate, i, candidate_index).map(|kind| {
+                    SketchConflict {
+                        existing: i,
+                        candidate: candidate_index,
+                        kind,
+                        existing_type: constraint_type_name(existing).to_string(),
+                        candidate_type: constraint_type_name(candidate).to_string(),
+                    }
                 })
             })
             .collect()
@@ -740,7 +746,11 @@ impl SketchSolver {
         // nothing. Refuse before any iteration. (NaN FixPoint targets are
         // caught by the residual guard below, since pinning to NaN poisons the
         // packed vector the same way.)
-        if self.points.iter().any(|p| !p.x.is_finite() || !p.y.is_finite()) {
+        if self
+            .points
+            .iter()
+            .any(|p| !p.x.is_finite() || !p.y.is_finite())
+        {
             let free: usize = fixed.iter().filter(|f| !**f).count();
             return SolveResult {
                 converged: false,
@@ -782,7 +792,9 @@ impl SketchSolver {
             .iter()
             .flat_map(|c| match constraint_row_count(c) {
                 1 => vec![ResidualRow::Constraint(c)],
-                n => (0..n as u8).map(|part| ResidualRow::ConstraintPart(c, part)).collect(),
+                n => (0..n as u8)
+                    .map(|part| ResidualRow::ConstraintPart(c, part))
+                    .collect(),
             })
             .chain(self.arcs.iter().map(ResidualRow::ArcWellFormed))
             .chain(self.projections.iter().flat_map(|p| {
@@ -1567,9 +1579,7 @@ fn total_row_count(
     arcs: &[SketchArc],
     projections: &[SketchProjection],
 ) -> usize {
-    constraints.iter().map(constraint_row_count).sum::<usize>()
-        + arcs.len()
-        + projections.len() * 4
+    constraints.iter().map(constraint_row_count).sum::<usize>() + arcs.len() + projections.len() * 4
 }
 
 /// The always-on well-formedness residual for one arc:
@@ -1849,8 +1859,7 @@ fn eval_constraint_part(
         // differentiable at zero; an absolute value would put a kink exactly
         // where Newton needs a gradient.
         SketchConstraint::Collinear(ea, eb) => {
-            let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) =
-                (edge_map.get(ea), edge_map.get(eb))
+            let (Some(&(sa, ea_idx)), Some(&(sb, eb_idx))) = (edge_map.get(ea), edge_map.get(eb))
             else {
                 return 0.0;
             };
@@ -1889,11 +1898,9 @@ fn eval_constraint_part(
         // axis leaves the reflection undefined, so that row goes inactive instead
         // of producing a NaN.
         SketchConstraint::Symmetric(pa, pb, axis) => {
-            let (Some(&ia), Some(&ib), Some(&(s, ei))) = (
-                id_to_idx.get(pa),
-                id_to_idx.get(pb),
-                edge_map.get(axis),
-            ) else {
+            let (Some(&ia), Some(&ib), Some(&(s, ei))) =
+                (id_to_idx.get(pa), id_to_idx.get(pb), edge_map.get(axis))
+            else {
                 return 0.0;
             };
             let fx = points[ei].x - points[s].x;
@@ -1922,7 +1929,12 @@ fn eval_constraint_part(
         // CONSTANTS at pattern creation. Both equations are affine in the two
         // points, so Newton sees a constant exact Jacobian — the most
         // well-behaved rows in the system.
-        SketchConstraint::PatternOffset { source, target, dx, dy } => {
+        SketchConstraint::PatternOffset {
+            source,
+            target,
+            dx,
+            dy,
+        } => {
             let (Some(&si), Some(&ti)) = (id_to_idx.get(source), id_to_idx.get(target)) else {
                 return 0.0;
             };
@@ -1932,7 +1944,13 @@ fn eval_constraint_part(
                 points[ti].y - (points[si].y + dy)
             }
         }
-        SketchConstraint::PatternRotation { source, target, center_x, center_y, angle_rad } => {
+        SketchConstraint::PatternRotation {
+            source,
+            target,
+            center_x,
+            center_y,
+            angle_rad,
+        } => {
             let (Some(&si), Some(&ti)) = (id_to_idx.get(source), id_to_idx.get(target)) else {
                 return 0.0;
             };
@@ -1967,18 +1985,32 @@ const DIMENSION_VALUE_EPS: f64 = 1e-9;
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum ConstraintViolation {
     /// A referenced point id is not in the sketch.
-    UnknownPoint { point: usize },
+    UnknownPoint {
+        point: usize,
+    },
     /// A referenced edge id is not in the sketch.
-    UnknownEdge { edge: usize },
+    UnknownEdge {
+        edge: usize,
+    },
     /// The edge exists but one of its endpoints does not, so it cannot be solved.
-    DanglingEdge { edge: usize },
+    DanglingEdge {
+        edge: usize,
+    },
     /// A line-based constraint was applied to a circular entity (or vice versa).
-    NotALineEntity { edge: usize },
-    NotARoundEntity { edge: usize },
+    NotALineEntity {
+        edge: usize,
+    },
+    NotARoundEntity {
+        edge: usize,
+    },
     /// A dimension carried a NaN or infinity.
-    NonFiniteValue { field: String },
+    NonFiniteValue {
+        field: String,
+    },
     /// The constraint applied to itself (a point with itself, an edge with itself).
-    DegenerateScope { detail: String },
+    DegenerateScope {
+        detail: String,
+    },
 }
 
 /// The KIND of relationship between two constraints (Wave D1.2 / SKETCH-041).
@@ -2160,7 +2192,8 @@ fn conflict_between(
         (existing, candidate)
     {
         if pa == pb && comparable(*ax) && comparable(*bx) && comparable(*ay) && comparable(*by) {
-            let differs = (ax - bx).abs() > DIMENSION_VALUE_EPS || (ay - by).abs() > DIMENSION_VALUE_EPS;
+            let differs =
+                (ax - bx).abs() > DIMENSION_VALUE_EPS || (ay - by).abs() > DIMENSION_VALUE_EPS;
             if differs {
                 return Some(ConflictKind::ConflictingFix);
             }
@@ -2175,7 +2208,8 @@ fn conflict_between(
             let same_entities = match (&va, &vb) {
                 // Radius vs Diameter on the SAME round entity: the demanded
                 // diameter must be exactly twice the demanded radius.
-                (ValueScope::Radius(e), ValueScope::Diameter(e2)) | (ValueScope::Diameter(e2), ValueScope::Radius(e)) => {
+                (ValueScope::Radius(e), ValueScope::Diameter(e2))
+                | (ValueScope::Diameter(e2), ValueScope::Radius(e)) => {
                     if e == e2 {
                         let (r, d) = if matches!(va, ValueScope::Radius(_)) {
                             (xv, xv2)
@@ -2964,7 +2998,11 @@ mod tests {
     }
 
     fn point_xy(solver: &SketchSolver, id: usize) -> (f64, f64) {
-        let p = solver.points.iter().find(|p| p.id == PointId(id)).expect("point");
+        let p = solver
+            .points
+            .iter()
+            .find(|p| p.id == PointId(id))
+            .expect("point");
         (p.x, p.y)
     }
 
@@ -2981,7 +3019,12 @@ mod tests {
     /// x AND y.
     #[test]
     fn concentric_pulls_two_circle_centres_onto_one_point() {
-        let points = vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 40.0, 30.0), pt(3, 50.0, 30.0)];
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 10.0, 0.0),
+            pt(2, 40.0, 30.0),
+            pt(3, 50.0, 30.0),
+        ];
         let constraints = vec![
             SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
             SketchConstraint::FixPoint(PointId(1), 10.0, 0.0),
@@ -2996,8 +3039,14 @@ mod tests {
         let result = solver.solve(900, 1e-9);
         assert!(result.converged, "concentric must converge: {result:?}");
         let (cx, cy) = point_xy(&solver, 2);
-        assert!(cx.abs() < 1e-6, "centre x must reach the shared centre, got {cx}");
-        assert!(cy.abs() < 1e-6, "centre y must reach the shared centre, got {cy}");
+        assert!(
+            cx.abs() < 1e-6,
+            "centre x must reach the shared centre, got {cx}"
+        );
+        assert!(
+            cy.abs() < 1e-6,
+            "centre y must reach the shared centre, got {cy}"
+        );
     }
 
     /// Concentric must be legitimate for every ROUND pairing, including
@@ -3033,9 +3082,15 @@ mod tests {
         solver.add_constraint(SketchConstraint::Concentric(EdgeId(0), EdgeId(1)));
 
         let result = solver.solve(1200, 1e-9);
-        assert!(result.converged, "circle↔arc concentric must converge: {result:?}");
+        assert!(
+            result.converged,
+            "circle↔arc concentric must converge: {result:?}"
+        );
         let (cx, cy) = point_xy(&solver, 2);
-        assert!(cx.abs() < 1e-6 && cy.abs() < 1e-6, "arc centre must share the circle's centre, got ({cx}, {cy})");
+        assert!(
+            cx.abs() < 1e-6 && cy.abs() < 1e-6,
+            "arc centre must share the circle's centre, got ({cx}, {cy})"
+        );
         let (sx, sy) = point_xy(&solver, 3);
         let derived = (sx * sx + sy * sy).sqrt();
         assert!(
@@ -3065,7 +3120,9 @@ mod tests {
         );
         assert_eq!(
             solver.validate_constraint(&SketchConstraint::Concentric(EdgeId(1), EdgeId(1))),
-            Err(ConstraintViolation::DegenerateScope { detail: "an edge cannot constrain itself".to_string() }),
+            Err(ConstraintViolation::DegenerateScope {
+                detail: "an edge cannot constrain itself".to_string()
+            }),
             "an entity cannot be concentric with itself"
         );
     }
@@ -3077,11 +3134,19 @@ mod tests {
     /// implementation, so end is checked too.
     #[test]
     fn collinear_pulls_both_endpoints_onto_the_first_segments_line() {
-        let points = vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 3.0, 8.0), pt(3, 9.0, 5.0)];
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 10.0, 0.0),
+            pt(2, 3.0, 8.0),
+            pt(3, 9.0, 5.0),
+        ];
         let mut solver = SketchSolver::new(
             points,
             vec![edge(0, 0, 1), edge(1, 2, 3)],
-            vec![SketchConstraint::FixPoint(PointId(0), 0.0, 0.0), SketchConstraint::FixPoint(PointId(1), 10.0, 0.0)],
+            vec![
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::FixPoint(PointId(1), 10.0, 0.0),
+            ],
         );
         solver.add_constraint(SketchConstraint::Collinear(EdgeId(0), EdgeId(1)));
 
@@ -3089,15 +3154,26 @@ mod tests {
         assert!(result.converged, "collinear must converge: {result:?}");
         let (_, y_start) = point_xy(&solver, 2);
         let (_, y_end) = point_xy(&solver, 3);
-        assert!(y_start.abs() < 1e-6, "second segment's start must reach y=0, got {y_start}");
-        assert!(y_end.abs() < 1e-6, "second segment's end must reach y=0, got {y_end}");
+        assert!(
+            y_start.abs() < 1e-6,
+            "second segment's start must reach y=0, got {y_start}"
+        );
+        assert!(
+            y_end.abs() < 1e-6,
+            "second segment's end must reach y=0, got {y_end}"
+        );
     }
 
     /// Collinear is a LINE-to-LINE relation. Applying it to a circle must be
     /// refused by type — a circle has no endpoints to put on a line.
     #[test]
     fn collinear_rejects_a_circle_and_an_unknown_edge() {
-        let points = vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 20.0, 0.0), pt(3, 30.0, 0.0)];
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 10.0, 0.0),
+            pt(2, 20.0, 0.0),
+            pt(3, 30.0, 0.0),
+        ];
         let mut solver = SketchSolver::new(points, vec![edge(0, 0, 1)], vec![]);
         solver.add_circle(round(1, 2, 3));
         assert_eq!(
@@ -3117,18 +3193,32 @@ mod tests {
     /// blow up). It must solve exactly like the horizontal case.
     #[test]
     fn collinear_handles_a_vertical_reference_segment() {
-        let points = vec![pt(0, 0.0, 0.0), pt(1, 0.0, 10.0), pt(2, 7.0, 2.0), pt(3, 4.0, 8.0)];
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 0.0, 10.0),
+            pt(2, 7.0, 2.0),
+            pt(3, 4.0, 8.0),
+        ];
         let mut solver = SketchSolver::new(
             points,
             vec![edge(0, 0, 1), edge(1, 2, 3)],
-            vec![SketchConstraint::FixPoint(PointId(0), 0.0, 0.0), SketchConstraint::FixPoint(PointId(1), 0.0, 10.0)],
+            vec![
+                SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                SketchConstraint::FixPoint(PointId(1), 0.0, 10.0),
+            ],
         );
         solver.add_constraint(SketchConstraint::Collinear(EdgeId(0), EdgeId(1)));
         let result = solver.solve(800, 1e-9);
-        assert!(result.converged, "vertical collinear must converge: {result:?}");
+        assert!(
+            result.converged,
+            "vertical collinear must converge: {result:?}"
+        );
         let (x_start, _) = point_xy(&solver, 2);
         let (x_end, _) = point_xy(&solver, 3);
-        assert!(x_start.abs() < 1e-6 && x_end.abs() < 1e-6, "both endpoints must reach x=0, got ({x_start}, {x_end})");
+        assert!(
+            x_start.abs() < 1e-6 && x_end.abs() < 1e-6,
+            "both endpoints must reach x=0, got ({x_start}, {x_end})"
+        );
     }
 
     /// Solving the same sketch twice must land on the same answer. LM damping is
@@ -3138,9 +3228,17 @@ mod tests {
     fn collinear_is_deterministic_across_repeated_solves() {
         let build = || {
             let mut s = SketchSolver::new(
-                vec![pt(0, 0.0, 0.0), pt(1, 12.0, 0.0), pt(2, 5.0, 9.0), pt(3, 7.0, -4.0)],
+                vec![
+                    pt(0, 0.0, 0.0),
+                    pt(1, 12.0, 0.0),
+                    pt(2, 5.0, 9.0),
+                    pt(3, 7.0, -4.0),
+                ],
                 vec![edge(0, 0, 1), edge(1, 2, 3)],
-                vec![SketchConstraint::FixPoint(PointId(0), 0.0, 0.0), SketchConstraint::FixPoint(PointId(1), 12.0, 0.0)],
+                vec![
+                    SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                    SketchConstraint::FixPoint(PointId(1), 12.0, 0.0),
+                ],
             );
             s.add_constraint(SketchConstraint::Collinear(EdgeId(0), EdgeId(1)));
             s
@@ -3152,7 +3250,10 @@ mod tests {
         for id in 0..4usize {
             let (ax, ay) = point_xy(&a, id);
             let (bx, by) = point_xy(&b, id);
-            assert!((ax - bx).abs() < 1e-12 && (ay - by).abs() < 1e-12, "point {id} must be bit-identical across solves");
+            assert!(
+                (ax - bx).abs() < 1e-12 && (ay - by).abs() < 1e-12,
+                "point {id} must be bit-identical across solves"
+            );
         }
     }
 
@@ -3175,7 +3276,10 @@ mod tests {
         let result = solver.solve(500, 1e-9);
         assert!(result.converged, "midpoint must converge: {result:?}");
         let (mx, my) = point_xy(&solver, 2);
-        assert!((mx - 5.0).abs() < 1e-6 && (my - 3.0).abs() < 1e-6, "point must land on (5, 3), got ({mx}, {my})");
+        assert!(
+            (mx - 5.0).abs() < 1e-6 && (my - 3.0).abs() < 1e-6,
+            "point must land on (5, 3), got ({mx}, {my})"
+        );
     }
 
     /// Endpoint order must not change the mathematics. The same segment authored
@@ -3202,14 +3306,22 @@ mod tests {
             (forward.0 - reversed.0).abs() < 1e-9 && (forward.1 - reversed.1).abs() < 1e-9,
             "reversing the segment must not move the midpoint: {forward:?} vs {reversed:?}"
         );
-        assert!((forward.0 - 5.0).abs() < 1e-6 && (forward.1 - 3.0).abs() < 1e-6, "and it must still be (5, 3), got {forward:?}");
+        assert!(
+            (forward.0 - 5.0).abs() < 1e-6 && (forward.1 - 3.0).abs() < 1e-6,
+            "and it must still be (5, 3), got {forward:?}"
+        );
     }
 
     /// Midpoint takes a POINT and a LINE. An unknown point, an unknown edge, and
     /// a circle "segment" must each fail with their own typed reason.
     #[test]
     fn midpoint_rejects_invalid_references() {
-        let points = vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 20.0, 0.0), pt(3, 30.0, 0.0)];
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 10.0, 0.0),
+            pt(2, 20.0, 0.0),
+            pt(3, 30.0, 0.0),
+        ];
         let mut solver = SketchSolver::new(points, vec![edge(0, 0, 1)], vec![]);
         solver.add_circle(round(1, 2, 3));
         assert_eq!(
@@ -3231,7 +3343,11 @@ mod tests {
     /// onto it must be refused as DANGLING rather than as merely "unknown".
     #[test]
     fn midpoint_rejects_a_segment_with_a_missing_endpoint() {
-        let solver = SketchSolver::new(vec![pt(0, 0.0, 0.0), pt(2, 4.0, 0.0)], vec![edge(0, 0, 9)], vec![]);
+        let solver = SketchSolver::new(
+            vec![pt(0, 0.0, 0.0), pt(2, 4.0, 0.0)],
+            vec![edge(0, 0, 9)],
+            vec![],
+        );
         assert_eq!(
             solver.validate_constraint(&SketchConstraint::Midpoint(PointId(2), EdgeId(0))),
             Err(ConstraintViolation::DanglingEdge { edge: 0 }),
@@ -3261,12 +3377,19 @@ mod tests {
                 SketchConstraint::FixPoint(PointId(1), 10.0, 0.0),
             ],
         );
-        solver.add_constraint(SketchConstraint::Symmetric(PointId(2), PointId(3), EdgeId(0)));
+        solver.add_constraint(SketchConstraint::Symmetric(
+            PointId(2),
+            PointId(3),
+            EdgeId(0),
+        ));
         let result = solver.solve(900, 1e-9);
         assert!(result.converged, "symmetric must converge: {result:?}");
         let (ax, ay) = point_xy(&solver, 2);
         let (bx, by) = point_xy(&solver, 3);
-        assert!((ay + by).abs() < 1e-6, "offsets across y=0 must be equal and opposite, got ay={ay} by={by}");
+        assert!(
+            (ay + by).abs() < 1e-6,
+            "offsets across y=0 must be equal and opposite, got ay={ay} by={by}"
+        );
         assert!(
             (ax - bx).abs() < 1e-6,
             "both points must share their coordinate along the axis, got ax={ax} bx={bx}"
@@ -3284,7 +3407,12 @@ mod tests {
     /// asserting a stronger, different, and wrong property.
     #[test]
     fn symmetric_reflects_about_a_diagonal_axis() {
-        let points = vec![pt(0, 0.0, 0.0), pt(1, 10.0, 10.0), pt(2, 2.0, 9.0), pt(3, 5.0, 6.0)];
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 10.0, 10.0),
+            pt(2, 2.0, 9.0),
+            pt(3, 5.0, 6.0),
+        ];
         let mut solver = SketchSolver::new(
             points,
             vec![edge(0, 0, 1)],
@@ -3293,9 +3421,16 @@ mod tests {
                 SketchConstraint::FixPoint(PointId(1), 10.0, 10.0),
             ],
         );
-        solver.add_constraint(SketchConstraint::Symmetric(PointId(2), PointId(3), EdgeId(0)));
+        solver.add_constraint(SketchConstraint::Symmetric(
+            PointId(2),
+            PointId(3),
+            EdgeId(0),
+        ));
         let result = solver.solve(1200, 1e-9);
-        assert!(result.converged, "diagonal symmetric must converge: {result:?}");
+        assert!(
+            result.converged,
+            "diagonal symmetric must converge: {result:?}"
+        );
         let (ax, ay) = point_xy(&solver, 2);
         let (bx, by) = point_xy(&solver, 3);
         // Reflection about y=x is the coordinate swap: p3 must be (ay, ax).
@@ -3316,21 +3451,40 @@ mod tests {
     /// own typed reason.
     #[test]
     fn symmetric_rejects_invalid_combinations() {
-        let points = vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 20.0, 0.0), pt(3, 30.0, 0.0)];
+        let points = vec![
+            pt(0, 0.0, 0.0),
+            pt(1, 10.0, 0.0),
+            pt(2, 20.0, 0.0),
+            pt(3, 30.0, 0.0),
+        ];
         let mut solver = SketchSolver::new(points, vec![edge(0, 0, 1)], vec![]);
         solver.add_circle(round(1, 2, 3));
         assert_eq!(
-            solver.validate_constraint(&SketchConstraint::Symmetric(PointId(0), PointId(1), EdgeId(1))),
+            solver.validate_constraint(&SketchConstraint::Symmetric(
+                PointId(0),
+                PointId(1),
+                EdgeId(1)
+            )),
             Err(ConstraintViolation::NotALineEntity { edge: 1 }),
             "the symmetry axis must be a line, not a circle"
         );
         assert_eq!(
-            solver.validate_constraint(&SketchConstraint::Symmetric(PointId(0), PointId(1), EdgeId(55))),
+            solver.validate_constraint(&SketchConstraint::Symmetric(
+                PointId(0),
+                PointId(1),
+                EdgeId(55)
+            )),
             Err(ConstraintViolation::UnknownEdge { edge: 55 })
         );
         assert_eq!(
-            solver.validate_constraint(&SketchConstraint::Symmetric(PointId(0), PointId(0), EdgeId(0))),
-            Err(ConstraintViolation::DegenerateScope { detail: "a point cannot constrain itself".to_string() }),
+            solver.validate_constraint(&SketchConstraint::Symmetric(
+                PointId(0),
+                PointId(0),
+                EdgeId(0)
+            )),
+            Err(ConstraintViolation::DegenerateScope {
+                detail: "a point cannot constrain itself".to_string()
+            }),
             "a point cannot be symmetric with itself"
         );
     }
@@ -3370,8 +3524,14 @@ mod tests {
             ],
         );
         let result = solver.solve(200, 1e-9);
-        assert!(result.converged, "the authored rectangle solves: {result:?}");
-        assert_eq!(result.dof, 0, "8 variables − 8 independent rows: fully constrained");
+        assert!(
+            result.converged,
+            "the authored rectangle solves: {result:?}"
+        );
+        assert_eq!(
+            result.dof, 0,
+            "8 variables − 8 independent rows: fully constrained"
+        );
         assert_eq!(result.status, SolverStatus::FullyConstrained);
         // The dimensions are honoured exactly.
         let (x1, _) = point_xy(&solver, 1);
@@ -3380,11 +3540,19 @@ mod tests {
         assert!((y2 - 40.0).abs() < 1e-7, "the 40 mm span is honoured: {y2}");
         // Drag p1 off the rectangle: the orientation + dimension rows pull it
         // back — the composite, not the raw coordinates, is the truth.
-        solver.move_point(PointId(1), 70.0, 12.0).expect("corner moves");
+        solver
+            .move_point(PointId(1), 70.0, 12.0)
+            .expect("corner moves");
         let after_drag = solver.solve(200, 1e-9);
-        assert!(after_drag.converged, "the dragged rectangle re-solves: {after_drag:?}");
+        assert!(
+            after_drag.converged,
+            "the dragged rectangle re-solves: {after_drag:?}"
+        );
         let (px, py) = point_xy(&solver, 1);
-        assert!((px - 60.0).abs() < 1e-5 && py.abs() < 1e-5, "the corner returns to the constrained rectangle: ({px},{py})");
+        assert!(
+            (px - 60.0).abs() < 1e-5 && py.abs() < 1e-5,
+            "the corner returns to the constrained rectangle: ({px},{py})"
+        );
     }
 
     #[test]
@@ -3398,7 +3566,10 @@ mod tests {
         .iter()
         .map(constraint_type_name)
         .collect();
-        assert_eq!(names, vec!["concentric", "collinear", "midpoint", "symmetric"]);
+        assert_eq!(
+            names,
+            vec!["concentric", "collinear", "midpoint", "symmetric"]
+        );
     }
 
     // ── Wave D1.2 / SKETCH-041: conflict identification ─────────────────────
@@ -3413,7 +3584,8 @@ mod tests {
             vec![],
             vec![SketchConstraint::Distance(PointId(0), PointId(1), 5.0)],
         );
-        let findings = solver.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), 7.0));
+        let findings =
+            solver.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), 7.0));
         assert_eq!(findings.len(), 1, "exactly one provable conflict");
         let f = &findings[0];
         assert_eq!(f.kind, ConflictKind::ConflictingDimension);
@@ -3433,8 +3605,13 @@ mod tests {
             vec![],
             vec![SketchConstraint::Distance(PointId(0), PointId(1), 5.0)],
         );
-        let findings = solver.probe_constraint(&SketchConstraint::Distance(PointId(1), PointId(0), 7.0));
-        assert_eq!(findings.len(), 1, "swapped endpoints measure the same distance");
+        let findings =
+            solver.probe_constraint(&SketchConstraint::Distance(PointId(1), PointId(0), 7.0));
+        assert_eq!(
+            findings.len(),
+            1,
+            "swapped endpoints measure the same distance"
+        );
         assert_eq!(findings[0].kind, ConflictKind::ConflictingDimension);
     }
 
@@ -3454,7 +3631,10 @@ mod tests {
 
         // ...and agreeing values must NOT be reported as a conflict.
         let ok = solver.probe_constraint(&SketchConstraint::Diameter(EdgeId(0), 6.0));
-        assert!(ok.is_empty(), "radius 3 and diameter 6 agree, so no conflict: {ok:?}");
+        assert!(
+            ok.is_empty(),
+            "radius 3 and diameter 6 agree, so no conflict: {ok:?}"
+        );
     }
 
     /// Two fixes on one point at different coordinates is the simplest possible
@@ -3487,11 +3667,17 @@ mod tests {
         assert_eq!(findings[0].kind, ConflictKind::ConflictingOrientation);
 
         let pair = SketchSolver::new(
-            vec![pt(0, 0.0, 0.0), pt(1, 5.0, 0.0), pt(2, 0.0, 5.0), pt(3, 5.0, 5.0)],
+            vec![
+                pt(0, 0.0, 0.0),
+                pt(1, 5.0, 0.0),
+                pt(2, 0.0, 5.0),
+                pt(3, 5.0, 5.0),
+            ],
             vec![edge(0, 0, 1), edge(1, 2, 3)],
             vec![SketchConstraint::Parallel(EdgeId(0), EdgeId(1))],
         );
-        let findings = pair.probe_constraint(&SketchConstraint::Perpendicular(EdgeId(0), EdgeId(1)));
+        let findings =
+            pair.probe_constraint(&SketchConstraint::Perpendicular(EdgeId(0), EdgeId(1)));
         assert_eq!(findings.len(), 1, "parallel + perpendicular on one pair");
         assert_eq!(findings[0].kind, ConflictKind::ConflictingOrientation);
     }
@@ -3506,11 +3692,17 @@ mod tests {
             vec![],
             vec![SketchConstraint::Distance(PointId(0), PointId(1), 5.0)],
         );
-        let findings = solver.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), 5.0));
+        let findings =
+            solver.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), 5.0));
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].kind, ConflictKind::Duplicate);
         assert!(
-            !matches!(findings[0].kind, ConflictKind::ConflictingDimension | ConflictKind::ConflictingFix | ConflictKind::ConflictingOrientation),
+            !matches!(
+                findings[0].kind,
+                ConflictKind::ConflictingDimension
+                    | ConflictKind::ConflictingFix
+                    | ConflictKind::ConflictingOrientation
+            ),
             "a duplicate must not masquerade as a contradiction"
         );
     }
@@ -3528,9 +3720,15 @@ mod tests {
                 SketchConstraint::Distance(PointId(1), PointId(2), 6.0),
             ],
         );
-        assert!(solver.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(2), 7.0)).is_empty());
-        assert!(solver.probe_constraint(&SketchConstraint::Coincident(PointId(0), PointId(2))).is_empty());
-        assert!(solver.probe_constraint(&SketchConstraint::Horizontal(PointId(0))).is_empty());
+        assert!(solver
+            .probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(2), 7.0))
+            .is_empty());
+        assert!(solver
+            .probe_constraint(&SketchConstraint::Coincident(PointId(0), PointId(2)))
+            .is_empty());
+        assert!(solver
+            .probe_constraint(&SketchConstraint::Horizontal(PointId(0)))
+            .is_empty());
     }
 
     /// A NaN dimension must never be reported as a conflict: NaN compares false
@@ -3542,11 +3740,29 @@ mod tests {
             vec![],
             vec![SketchConstraint::Distance(PointId(0), PointId(1), 5.0)],
         );
-        assert!(solver.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), f64::NAN)).is_empty());
-        assert!(solver.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), f64::INFINITY)).is_empty());
+        assert!(solver
+            .probe_constraint(&SketchConstraint::Distance(
+                PointId(0),
+                PointId(1),
+                f64::NAN
+            ))
+            .is_empty());
+        assert!(solver
+            .probe_constraint(&SketchConstraint::Distance(
+                PointId(0),
+                PointId(1),
+                f64::INFINITY
+            ))
+            .is_empty());
         assert_eq!(
-            solver.validate_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), f64::NAN)),
-            Err(ConstraintViolation::NonFiniteValue { field: "distance".to_string() }),
+            solver.validate_constraint(&SketchConstraint::Distance(
+                PointId(0),
+                PointId(1),
+                f64::NAN
+            )),
+            Err(ConstraintViolation::NonFiniteValue {
+                field: "distance".to_string()
+            }),
             "a NaN dimension must be refused up front"
         );
     }
@@ -3591,8 +3807,13 @@ mod tests {
         let near = build(4.99);
         let far = build(1.0);
         for s in [&near, &far] {
-            let findings = s.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), 7.0));
-            assert_eq!(findings.len(), 1, "the contradiction is in the numbers, not the geometry");
+            let findings =
+                s.probe_constraint(&SketchConstraint::Distance(PointId(0), PointId(1), 7.0));
+            assert_eq!(
+                findings.len(),
+                1,
+                "the contradiction is in the numbers, not the geometry"
+            );
             assert_eq!(findings[0].kind, ConflictKind::ConflictingDimension);
         }
     }
@@ -3629,7 +3850,10 @@ mod tests {
         let json = serde_json::to_string(&conflict).expect("serializes");
         let back: SketchConflict = serde_json::from_str(&json).expect("deserializes");
         assert_eq!(conflict, back);
-        assert!(json.contains("\"conflicting_dimension\""), "the kind must be a stable token, got {json}");
+        assert!(
+            json.contains("\"conflicting_dimension\""),
+            "the kind must be a stable token, got {json}"
+        );
     }
 
     // ── Wave D1.2 regression: D1.1 must be untouched ──────────────────────
@@ -3651,12 +3875,18 @@ mod tests {
             ],
         );
         let result = solver.solve(400, 1e-9);
-        assert!(result.converged, "the legacy sketch still solves: {result:?}");
+        assert!(
+            result.converged,
+            "the legacy sketch still solves: {result:?}"
+        );
         // 6 point DOF; FixPoint pins 2 columns, leaving 4 free. EdgeHorizontal and
         // EdgeVertical are two independent equations, so 4 − 2 = 2 remain. The
         // self-coincident contributes no rank. If D1.2 had leaked a row into this
         // path, the rank would have moved and this number would be wrong.
-        assert_eq!(result.dof, 2, "legacy DOF accounting must be untouched by D1.2");
+        assert_eq!(
+            result.dof, 2,
+            "legacy DOF accounting must be untouched by D1.2"
+        );
     }
 
     /// A two-equation D1.2 constraint must remove TWO degrees of freedom — the
@@ -3668,7 +3898,10 @@ mod tests {
             SketchSolver::new(
                 vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 3.0, 4.0)],
                 vec![edge(0, 0, 1)],
-                vec![SketchConstraint::FixPoint(PointId(0), 0.0, 0.0), SketchConstraint::FixPoint(PointId(1), 10.0, 0.0)],
+                vec![
+                    SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
+                    SketchConstraint::FixPoint(PointId(1), 10.0, 0.0),
+                ],
             )
         };
         let mut unconstrained = base();
@@ -3678,7 +3911,10 @@ mod tests {
         let mut constrained = base();
         constrained.add_constraint(SketchConstraint::Midpoint(PointId(2), EdgeId(0)));
         let after = constrained.solve(200, 1e-9);
-        assert_eq!(after.dof, 0, "a midpoint must remove BOTH of the point's 2 DOF");
+        assert_eq!(
+            after.dof, 0,
+            "a midpoint must remove BOTH of the point's 2 DOF"
+        );
     }
 
     /// D1.1's derived-radius path must still hold with a D1.2 constraint present.
@@ -3692,7 +3928,12 @@ mod tests {
     #[test]
     fn d11_arc_behaviour_survives_alongside_d12_constraints() {
         let mut solver = SketchSolver::new(
-            vec![pt(0, 0.0, 0.0), pt(1, 20.0, 0.0), pt(2, 0.0, 20.0), pt(3, 6.0, 8.0)],
+            vec![
+                pt(0, 0.0, 0.0),
+                pt(1, 20.0, 0.0),
+                pt(2, 0.0, 20.0),
+                pt(3, 6.0, 8.0),
+            ],
             vec![],
             vec![SketchConstraint::FixPoint(PointId(0), 0.0, 0.0)],
         );
@@ -3708,11 +3949,17 @@ mod tests {
         // And a D1.2 constraint alongside, to prove the two coexist.
         solver.add_constraint(SketchConstraint::Concentric(EdgeId(0), EdgeId(1)));
         let result = solver.solve(1200, 1e-9);
-        assert!(result.converged, "the D1.1 arc path must still converge: {result:?}");
+        assert!(
+            result.converged,
+            "the D1.1 arc path must still converge: {result:?}"
+        );
         // The kernel derives an arc's radius from its START point: |start − centre|.
         let (sx, sy) = point_xy(&solver, 1);
         let derived = (sx * sx + sy * sy).sqrt();
-        assert!((derived - 6.0).abs() < 1e-5, "the arc's derived radius must still be honoured, got {derived}");
+        assert!(
+            (derived - 6.0).abs() < 1e-5,
+            "the arc's derived radius must still be honoured, got {derived}"
+        );
         assert!(
             solver.arcs[0].ccw && solver.arcs[0].id == EdgeId(1),
             "adding a constraint must not mutate the arc's ccw sweep or id"
@@ -4534,7 +4781,10 @@ mod tests {
         ];
         let mut solver = SketchSolver::new(points, edges, constraints);
         let r = solver.solve(500, 1e-6);
-        assert!(r.converged, "a redundant duplicate must not break the solve");
+        assert!(
+            r.converged,
+            "a redundant duplicate must not break the solve"
+        );
         assert_eq!(r.status, St::FullyConstrained);
         assert_eq!(r.dof, 0);
         assert_eq!(
@@ -4626,14 +4876,22 @@ mod tests {
     #[test]
     fn d13_concentric_removes_exactly_two_dof() {
         let points = vec![
-            pt(0, 0.0, 0.0),   // centre of circle 0 (pinned)
-            pt(1, 20.0, 0.0),  // rim of circle 0
-            pt(2, 3.0, 1.0),   // centre of circle 1 (free)
-            pt(3, 8.0, 1.0),   // rim of circle 1
+            pt(0, 0.0, 0.0),  // centre of circle 0 (pinned)
+            pt(1, 20.0, 0.0), // rim of circle 0
+            pt(2, 3.0, 1.0),  // centre of circle 1 (free)
+            pt(3, 8.0, 1.0),  // rim of circle 1
         ];
         let circles = vec![
-            SketchCircle { id: EdgeId(0), center: PointId(0), rim_point: PointId(1) },
-            SketchCircle { id: EdgeId(1), center: PointId(2), rim_point: PointId(3) },
+            SketchCircle {
+                id: EdgeId(0),
+                center: PointId(0),
+                rim_point: PointId(1),
+            },
+            SketchCircle {
+                id: EdgeId(1),
+                center: PointId(2),
+                rim_point: PointId(3),
+            },
         ];
         // Without Concentric: 6 free variables (centre 1 + both rims), rank 0.
         let mut solver = SketchSolver::new(
@@ -4805,9 +5063,8 @@ mod tests {
     /// refused outright — covered by the D1.2 validation tests.)
     #[test]
     fn d13_dangling_reference_is_an_inactive_row_and_changes_nothing() {
-        let solve_clean = || {
-            SketchSolver::new(vec![pt(0, 1.0, 2.0)], vec![], vec![]).solve(50, 1e-6)
-        };
+        let solve_clean =
+            || SketchSolver::new(vec![pt(0, 1.0, 2.0)], vec![], vec![]).solve(50, 1e-6);
         let solve_dangling = || {
             SketchSolver::new(
                 vec![pt(0, 1.0, 2.0)],
@@ -4908,8 +5165,14 @@ mod tests {
             assert_eq!(back, status, "round trip failed for {json}");
         }
         // And the wire tags are the stable snake_case names the frontend maps.
-        assert_eq!(serde_json::to_string(&St::NonConverged).unwrap(), "\"non_converged\"");
-        assert_eq!(serde_json::to_string(&St::Indeterminate).unwrap(), "\"indeterminate\"");
+        assert_eq!(
+            serde_json::to_string(&St::NonConverged).unwrap(),
+            "\"non_converged\""
+        );
+        assert_eq!(
+            serde_json::to_string(&St::Indeterminate).unwrap(),
+            "\"indeterminate\""
+        );
     }
 
     /// OVER-CONSTRAINED, reachable at last: a `Distance` between two PINNED
@@ -5010,7 +5273,12 @@ mod tests {
         // Anchoring the rectangle consumes the gauge: one FixPoint per
         // coordinate pair.
         let mut anchored = SketchSolver::new(
-            vec![pt(0, 0.0, 0.0), pt(1, 10.0, 0.0), pt(2, 10.0, 5.0), pt(3, 0.0, 5.0)],
+            vec![
+                pt(0, 0.0, 0.0),
+                pt(1, 10.0, 0.0),
+                pt(2, 10.0, 5.0),
+                pt(3, 0.0, 5.0),
+            ],
             vec![edge(0, 0, 1), edge(1, 1, 2), edge(2, 2, 3), edge(3, 3, 0)],
             vec![
                 SketchConstraint::FixPoint(PointId(0), 0.0, 0.0),
@@ -5072,18 +5340,45 @@ mod tests {
         // p3(4,9) (deliberately OFF the source - the projection must pull it).
         let mut s = SketchSolver::new(
             vec![
-                SketchPoint { id: PointId(0), x: 0.0, y: 0.0 },
-                SketchPoint { id: PointId(1), x: 10.0, y: 0.0 },
-                SketchPoint { id: PointId(2), x: 3.0, y: 7.0 },
-                SketchPoint { id: PointId(3), x: 4.0, y: 9.0 },
+                SketchPoint {
+                    id: PointId(0),
+                    x: 0.0,
+                    y: 0.0,
+                },
+                SketchPoint {
+                    id: PointId(1),
+                    x: 10.0,
+                    y: 0.0,
+                },
+                SketchPoint {
+                    id: PointId(2),
+                    x: 3.0,
+                    y: 7.0,
+                },
+                SketchPoint {
+                    id: PointId(3),
+                    x: 4.0,
+                    y: 9.0,
+                },
             ],
             vec![
-                SketchEdge { id: EdgeId(0), start: PointId(0), end: PointId(1) },
-                SketchEdge { id: EdgeId(1), start: PointId(2), end: PointId(3) },
+                SketchEdge {
+                    id: EdgeId(0),
+                    start: PointId(0),
+                    end: PointId(1),
+                },
+                SketchEdge {
+                    id: EdgeId(1),
+                    start: PointId(2),
+                    end: PointId(3),
+                },
             ],
             vec![],
         );
-        s.add_projection(SketchProjection { projected: EdgeId(1), source: EdgeId(0) });
+        s.add_projection(SketchProjection {
+            projected: EdgeId(1),
+            source: EdgeId(0),
+        });
         s
     }
 
@@ -5111,9 +5406,15 @@ mod tests {
         let r = s.solve(500, 1e-9);
         assert!(r.converged, "the projected system solves");
         let (x2, y2) = xy(&s, 2);
-        assert!((x2 - 0.0).abs() < 1e-8 && (y2 - 0.0).abs() < 1e-8, "projected start lands on the source start, got ({x2},{y2})");
+        assert!(
+            (x2 - 0.0).abs() < 1e-8 && (y2 - 0.0).abs() < 1e-8,
+            "projected start lands on the source start, got ({x2},{y2})"
+        );
         let (x3, y3) = xy(&s, 3);
-        assert!((x3 - 10.0).abs() < 1e-8 && (y3 - 0.0).abs() < 1e-8, "projected end lands on the source end, got ({x3},{y3})");
+        assert!(
+            (x3 - 10.0).abs() < 1e-8 && (y3 - 0.0).abs() < 1e-8,
+            "projected end lands on the source end, got ({x3},{y3})"
+        );
     }
 
     #[test]
@@ -5137,7 +5438,10 @@ mod tests {
         let r1 = after.solve(500, 1e-9);
         assert!(r1.converged);
         let (ax, ay) = xy(&after, 3);
-        assert!((ax - 25.0).abs() < 1e-8 && (ay - 5.0).abs() < 1e-8, "the projected end followed the upstream edit, got ({ax},{ay})");
+        assert!(
+            (ax - 25.0).abs() < 1e-8 && (ay - 5.0).abs() < 1e-8,
+            "the projected end followed the upstream edit, got ({ax},{ay})"
+        );
     }
 
     #[test]
@@ -5148,14 +5452,20 @@ mod tests {
         let mut with = anchored_proj_solver();
         with.validate_projections().unwrap();
         let r_with = with.solve(200, 1e-9);
-        assert_eq!(r_with.dof, 0, "a fixed source + projection fully drives the pair");
+        assert_eq!(
+            r_with.dof, 0,
+            "a fixed source + projection fully drives the pair"
+        );
         // And the same anchored source WITHOUT the relation keeps 4 DOF.
         let mut without = proj_solver();
         without.add_constraint(SketchConstraint::FixPoint(PointId(0), 0.0, 0.0));
         without.add_constraint(SketchConstraint::FixPoint(PointId(1), 10.0, 0.0));
         without.projections.clear();
         let r_without = without.solve(200, 1e-9);
-        assert_eq!(r_without.dof, 4, "without the relation the projected pair is free");
+        assert_eq!(
+            r_without.dof, 4,
+            "without the relation the projected pair is free"
+        );
     }
 
     #[test]
@@ -5166,26 +5476,38 @@ mod tests {
         s.edges.retain(|e| e.id != EdgeId(0));
         let err = s.validate_projections().expect_err("must refuse");
         assert!(err.contains("SKETCH_PROJECTION_INVALIDATED"));
-        assert!(err.contains("edge 1") && err.contains("edge 0"), "names both: {err}");
+        assert!(
+            err.contains("edge 1") && err.contains("edge 0"),
+            "names both: {err}"
+        );
     }
 
     #[test]
     fn d15_projection_cycles_and_self_projection_are_refused() {
         let mut s = proj_solver();
-        s.add_projection(SketchProjection { projected: EdgeId(0), source: EdgeId(1) });
+        s.add_projection(SketchProjection {
+            projected: EdgeId(0),
+            source: EdgeId(1),
+        });
         let err = s.validate_projections().expect_err("cycle refused");
         assert!(err.contains("cycle"), "got: {err}");
 
         let mut s2 = proj_solver();
         s2.projections.clear();
-        s2.add_projection(SketchProjection { projected: EdgeId(0), source: EdgeId(0) });
+        s2.add_projection(SketchProjection {
+            projected: EdgeId(0),
+            source: EdgeId(0),
+        });
         let err2 = s2.validate_projections().expect_err("self refused");
         assert!(err2.contains("itself"), "got: {err2}");
     }
 
     #[test]
     fn d15_projection_relations_round_trip_through_serde() {
-        let p = SketchProjection { projected: EdgeId(7), source: EdgeId(2) };
+        let p = SketchProjection {
+            projected: EdgeId(7),
+            source: EdgeId(2),
+        };
         let json = serde_json::to_string(&p).unwrap();
         let back: SketchProjection = serde_json::from_str(&json).unwrap();
         assert_eq!(p, back);

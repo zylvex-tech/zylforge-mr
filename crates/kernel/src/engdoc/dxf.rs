@@ -146,7 +146,13 @@ mod tests {
                 label: "Section A-A".into(),
                 plane_point: [50.0, 0.0, 0.0],
                 plane_normal: [1.0, 0.0, 0.0],
-                contour: vec![[0.0, 0.0], [20.0, 0.0], [20.0, 60.0], [0.0, 60.0], [0.0, 0.0]],
+                contour: vec![
+                    [0.0, 0.0],
+                    [20.0, 0.0],
+                    [20.0, 60.0],
+                    [0.0, 60.0],
+                    [0.0, 0.0],
+                ],
                 extent_mm: [0.0, 0.0, 20.0, 60.0],
             }],
             bbox_mm: [0.0, 0.0, 0.0, 100.0, 60.0, 20.0],
@@ -164,14 +170,14 @@ mod tests {
             dxf.starts_with("0\nSECTION\n2\nENTITIES\n"),
             "opens ENTITIES section"
         );
-        assert!(dxf.ends_with("0\nENDSEC\n0\nEOF\n"), "terminates with ENDSEC+EOF");
+        assert!(
+            dxf.ends_with("0\nENDSEC\n0\nEOF\n"),
+            "terminates with ENDSEC+EOF"
+        );
 
         let lines: Vec<&str> = dxf.lines().collect();
         assert_eq!(lines.len() % 2, 0, "tag stream must be even (code+value)");
-        let pair_list: Vec<(&str, &str)> = lines
-            .chunks(2)
-            .map(|c| (c[0], c[1]))
-            .collect();
+        let pair_list: Vec<(&str, &str)> = lines.chunks(2).map(|c| (c[0], c[1])).collect();
         let mut iter = pair_list.iter().copied();
         let mut line_entities = 0usize;
         let mut layers_seen = std::collections::BTreeSet::new();
@@ -193,17 +199,26 @@ mod tests {
                         got.insert(c, v);
                     }
                     for required in ["8", "10", "20", "11", "21"] {
-                        assert!(got.contains_key(required), "LINE missing group code {required}");
+                        assert!(
+                            got.contains_key(required),
+                            "LINE missing group code {required}"
+                        );
                     }
                     layers_seen.insert(got["8"].to_string());
                 }
                 _ => {}
             }
         }
-        assert!(line_entities >= 12, "both views + section decompose to LINEs: {line_entities}");
+        assert!(
+            line_entities >= 12,
+            "both views + section decompose to LINEs: {line_entities}"
+        );
         assert!(layers_seen.contains("FRONT"), "FRONT layer present");
         assert!(layers_seen.contains("TOP"), "TOP layer present");
-        assert!(layers_seen.contains("SECTIONS"), "section-cut layer present");
+        assert!(
+            layers_seen.contains("SECTIONS"),
+            "section-cut layer present"
+        );
     }
 
     #[test]
@@ -229,6 +244,9 @@ mod tests {
     #[test]
     fn dxf_carries_the_part_name_as_text() {
         let dxf = drawing_to_dxf(&sample_drawing()).expect("dxf");
-        assert!(dxf.contains("Test Bracket"), "the part name is on the ZYLFORGE layer");
+        assert!(
+            dxf.contains("Test Bracket"),
+            "the part name is on the ZYLFORGE layer"
+        );
     }
 }

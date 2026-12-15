@@ -242,7 +242,10 @@ mod tests {
         for axis in [normal, u, v] {
             assert!((dot(axis, axis) - 1.0).abs() < 1e-12, "unit length");
         }
-        assert!(dot(u, v).abs() < 1e-12 && dot(normal, u).abs() < 1e-12 && dot(normal, v).abs() < 1e-12, "orthogonal");
+        assert!(
+            dot(u, v).abs() < 1e-12 && dot(normal, u).abs() < 1e-12 && dot(normal, v).abs() < 1e-12,
+            "orthogonal"
+        );
         let n2 = cross(u, v);
         for i in 0..3 {
             assert!((n2[i] - normal[i]).abs() < 1e-12, "right-handed u x v = n");
@@ -307,24 +310,30 @@ mod tests {
         use super::super::{Feature, FeatureId, FeatureKind};
         let mut model = Model::new(super::super::ModelId::from_string("m-d15"));
         let mut plane = Feature::new(FeatureId::from_string("wp-1"), FeatureKind::WorkPlane);
-        plane
-            .parameters
-            .insert("origin_x".into(), super::super::ParameterValue::Literal { number: 0.0 });
-        plane
-            .parameters
-            .insert("origin_y".into(), super::super::ParameterValue::Literal { number: 0.0 });
-        plane
-            .parameters
-            .insert("origin_z".into(), super::super::ParameterValue::Literal { number: 10.0 });
-        plane
-            .parameters
-            .insert("normal_x".into(), super::super::ParameterValue::Literal { number: 0.0 });
-        plane
-            .parameters
-            .insert("normal_y".into(), super::super::ParameterValue::Literal { number: 0.0 });
-        plane
-            .parameters
-            .insert("normal_z".into(), super::super::ParameterValue::Literal { number: 1.0 });
+        plane.parameters.insert(
+            "origin_x".into(),
+            super::super::ParameterValue::Literal { number: 0.0 },
+        );
+        plane.parameters.insert(
+            "origin_y".into(),
+            super::super::ParameterValue::Literal { number: 0.0 },
+        );
+        plane.parameters.insert(
+            "origin_z".into(),
+            super::super::ParameterValue::Literal { number: 10.0 },
+        );
+        plane.parameters.insert(
+            "normal_x".into(),
+            super::super::ParameterValue::Literal { number: 0.0 },
+        );
+        plane.parameters.insert(
+            "normal_y".into(),
+            super::super::ParameterValue::Literal { number: 0.0 },
+        );
+        plane.parameters.insert(
+            "normal_z".into(),
+            super::super::ParameterValue::Literal { number: 1.0 },
+        );
         model.features.push(plane);
 
         // Datum plane resolves.
@@ -334,8 +343,8 @@ mod tests {
         let f2 = super::support_plane_frame(&model, "wp-1").expect("work plane resolves");
         assert_eq!(f2.origin, [0.0, 0.0, 10.0]);
         // Origin datum refuses truthfully.
-        let err = super::support_plane_frame(&model, DATUM_ORIGIN_ID)
-            .expect_err("origin is a point");
+        let err =
+            super::support_plane_frame(&model, DATUM_ORIGIN_ID).expect_err("origin is a point");
         assert!(err.to_string().contains("datum-origin"));
     }
 
@@ -350,10 +359,7 @@ mod tests {
         let mut model = Model::new(ModelId::from_string("m-d15-graph"));
 
         // A sketch-like feature supported on the XY datum plane via FeatureRef.
-        let mut sketch = Feature::new(
-            FeatureId::from_string("sketch-1"),
-            FeatureKind::WorkPlane,
-        );
+        let mut sketch = Feature::new(FeatureId::from_string("sketch-1"), FeatureKind::WorkPlane);
         sketch.parameters.insert(
             "support_plane".into(),
             ParameterValue::FeatureRef {
@@ -370,10 +376,7 @@ mod tests {
         );
 
         // A NON-datum missing reference still fails truthfully.
-        let mut bad = Feature::new(
-            FeatureId::from_string("sketch-2"),
-            FeatureKind::WorkPlane,
-        );
+        let mut bad = Feature::new(FeatureId::from_string("sketch-2"), FeatureKind::WorkPlane);
         bad.parameters.insert(
             "support_plane".into(),
             ParameterValue::FeatureRef {

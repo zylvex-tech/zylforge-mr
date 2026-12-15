@@ -38,7 +38,12 @@ fn assembly_fixture_inserts_mates_solves_and_persists() {
     //    supplies its geometry. `insert` mints the component id, so it is read
     //    back from the document rather than assumed.
     for feature in ["base-plate", "bracket", "cover"] {
-        let p = insert::plan_insert_component(feature.to_string(), None, false, format!("insert {feature}"));
+        let p = insert::plan_insert_component(
+            feature.to_string(),
+            None,
+            false,
+            format!("insert {feature}"),
+        );
         insert::insert_component(&p, &mut doc).expect("insert must succeed");
     }
     assert_eq!(doc.components.len(), 3, "three components inserted");
@@ -103,10 +108,7 @@ fn assembly_fixture_inserts_mates_solves_and_persists() {
         result.converged,
         "the positional mates must converge: {result:?}"
     );
-    assert_eq!(
-        result.dof, 4,
-        "6 free - 2 enforced rows: {result:?}"
-    );
+    assert_eq!(result.dof, 4, "6 free - 2 enforced rows: {result:?}");
 
     // 4. The three orientation mates are named, not quietly dropped.
     assert_eq!(
@@ -121,7 +123,11 @@ fn assembly_fixture_inserts_mates_solves_and_persists() {
 
     // The coincident mate actually moved the bracket onto the base.
     let base_pos = doc.get_component(&base).expect("base").position().length();
-    let bracket_pos = doc.get_component(&bracket).expect("bracket").position().length();
+    let bracket_pos = doc
+        .get_component(&bracket)
+        .expect("bracket")
+        .position()
+        .length();
     assert!(base_pos < 1e-9, "the fixed base must not move");
     assert!(
         bracket_pos < 0.05,

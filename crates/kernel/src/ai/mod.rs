@@ -243,11 +243,8 @@ impl AiRuntime {
                 return;
             }
         };
-        self.registry.register_or_replace(Arc::new(LocalProvider::new(
-            cfg.clone(),
-            true,
-            transport,
-        )));
+        self.registry
+            .register_or_replace(Arc::new(LocalProvider::new(cfg.clone(), true, transport)));
         self.config.local = cfg;
         self.config.local_enabled = true;
     }
@@ -382,7 +379,9 @@ pub fn probe_openai_models(
             429 => "AI_RATE_LIMITED",
             _ => "AI_PROVIDER_UNAVAILABLE",
         };
-        return Err(format!("{code}: /models returned HTTP {status} — {snippet}"));
+        return Err(format!(
+            "{code}: /models returned HTTP {status} — {snippet}"
+        ));
     }
     parse_models_json(&text)
 }
@@ -458,17 +457,14 @@ pub fn validate_provider_endpoint(endpoint: &str, allow_private: bool) -> Result
     if trimmed.is_empty() {
         return Err("AI_BAD_REQUEST: endpoint is empty".into());
     }
-    let (scheme, rest) = trimmed
-        .split_once("://")
-        .ok_or_else(|| "AI_BAD_REQUEST: endpoint must include a scheme (http:// or https://)".to_string())?;
+    let (scheme, rest) = trimmed.split_once("://").ok_or_else(|| {
+        "AI_BAD_REQUEST: endpoint must include a scheme (http:// or https://)".to_string()
+    })?;
     let scheme = scheme.to_ascii_lowercase();
     if scheme != "https" && scheme != "http" {
         return Err("AI_BAD_REQUEST: endpoint scheme must be http or https".into());
     }
-    let authority = rest
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or(rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
     if authority.contains('@') {
         return Err("AI_BAD_REQUEST: endpoint must not embed credentials (user:pass@host)".into());
     }
@@ -606,12 +602,18 @@ mod tests {
             r#"{"object":"list","data":[{"id":"deepseek-flash"},{"id":"deepseek-v4-pro","name":"x"}]}"#,
         )
         .expect("valid models response parses");
-        assert_eq!(models, vec!["deepseek-flash".to_string(), "deepseek-v4-pro".to_string()]);
+        assert_eq!(
+            models,
+            vec!["deepseek-flash".to_string(), "deepseek-v4-pro".to_string()]
+        );
 
         assert!(parse_models_json(r#"{"data":"not-an-array"}"#).is_err());
         assert!(parse_models_json("not json at all").is_err());
         // An empty data array is valid and yields no ids (provider advertises none).
-        assert_eq!(parse_models_json(r#"{"data":[]}"#).unwrap(), Vec::<String>::new());
+        assert_eq!(
+            parse_models_json(r#"{"data":[]}"#).unwrap(),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

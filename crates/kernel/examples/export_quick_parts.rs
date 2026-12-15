@@ -132,7 +132,12 @@ fn recipe(id: &str) -> Vec<(&'static str, PlannedOperation)> {
             (
                 "base",
                 PlannedOperation::ExtrudeProfile {
-                    profile: poly(&[[0.0, 0.0, 0.0], [120.0, 0.0, 0.0], [120.0, 50.0, 0.0], [0.0, 50.0, 0.0]]),
+                    profile: poly(&[
+                        [0.0, 0.0, 0.0],
+                        [120.0, 0.0, 0.0],
+                        [120.0, 50.0, 0.0],
+                        [0.0, 50.0, 0.0],
+                    ]),
                     vector_mm: [0.0, 0.0, 6.0],
                     plane_feature: None,
                 },
@@ -142,7 +147,12 @@ fn recipe(id: &str) -> Vec<(&'static str, PlannedOperation)> {
                 PlannedOperation::ExtrudeProfile {
                     // XZ-plane profile (y=0) extruded across +Y; the polygon
                     // must vary in Z, not Y, or the prism degenerates.
-                    profile: poly(&[[0.0, 0.0, 0.0], [6.0, 0.0, 0.0], [6.0, 0.0, 80.0], [0.0, 0.0, 80.0]]),
+                    profile: poly(&[
+                        [0.0, 0.0, 0.0],
+                        [6.0, 0.0, 0.0],
+                        [6.0, 0.0, 80.0],
+                        [0.0, 0.0, 80.0],
+                    ]),
                     vector_mm: [0.0, 50.0, 0.0],
                     plane_feature: None,
                 },
@@ -185,11 +195,15 @@ fn main() {
         let mut shape: Option<ShapeData> = None;
         for (feature, operation) in recipe(id).into_iter() {
             let feature_id = format!("qp-img-{id}-{feature}");
-            let mut plan = OperationPlan::for_operation(operation, format!("quick parts image: {id}/{feature}"));
+            let mut plan = OperationPlan::for_operation(
+                operation,
+                format!("quick parts image: {id}/{feature}"),
+            );
             authorize_plan(&mut plan, &authority).expect("plan must authorize");
             let approved = ApprovedOperation::from(&plan);
-            let step_shape = execute_feature_with_document(&approved, &authority, &mut doc, &feature_id)
-                .unwrap_or_else(|e| panic!("{id} step {feature} failed: {e}"));
+            let step_shape =
+                execute_feature_with_document(&approved, &authority, &mut doc, &feature_id)
+                    .unwrap_or_else(|e| panic!("{id} step {feature} failed: {e}"));
             println!("{id}/{feature}: volume {:.2} mm^3", step_shape.volume_mm3);
             shape = Some(step_shape);
         }

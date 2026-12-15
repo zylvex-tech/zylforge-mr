@@ -86,13 +86,7 @@ fn redact_secrets(text: &str) -> String {
 /// ModelOrEndpointNotFound, 408/504 → Timeout, 429 → RateLimited, 5xx →
 /// Unavailable. `AI_PROVIDER_UNAVAILABLE` therefore only appears for real
 /// outages, never for a malformed request or a bad model id.
-fn status_to_error(
-    status: u16,
-    body: &str,
-    provider_id: &str,
-    url: &str,
-    model: &str,
-) -> AiError {
+fn status_to_error(status: u16, body: &str, provider_id: &str, url: &str, model: &str) -> AiError {
     let snippet = sanitize_body(body);
     let snippet = if snippet.is_empty() {
         String::new()
@@ -113,9 +107,7 @@ fn status_to_error(
         408 | 504 => AiError::timeout(format!(
             "provider gateway timeout (HTTP {status}) {context}"
         )),
-        429 => AiError::rate_limited(format!(
-            "provider rate-limited (HTTP {status}) {context}"
-        )),
+        429 => AiError::rate_limited(format!("provider rate-limited (HTTP {status}) {context}")),
         500..=599 => AiError::unavailable(format!(
             "provider server error (HTTP {status}) {context}{snippet}"
         )),
@@ -209,7 +201,13 @@ impl OpenAiCompatibleProvider {
         model: &str,
     ) -> Result<ProviderResponse, AiError> {
         if !resp.is_success() {
-            return Err(status_to_error(resp.status, &resp.body, &self.id, url, model));
+            return Err(status_to_error(
+                resp.status,
+                &resp.body,
+                &self.id,
+                url,
+                model,
+            ));
         }
         let value: Value = serde_json::from_str(&resp.body).map_err(|e| {
             AiError::invalid_response(format!("provider envelope was not JSON: {e}"))
@@ -238,7 +236,13 @@ impl OpenAiCompatibleProvider {
         model: &str,
     ) -> Result<ChatProviderReply, AiError> {
         if !resp.is_success() {
-            return Err(status_to_error(resp.status, &resp.body, &self.id, url, model));
+            return Err(status_to_error(
+                resp.status,
+                &resp.body,
+                &self.id,
+                url,
+                model,
+            ));
         }
         let value: Value = serde_json::from_str(&resp.body).map_err(|e| {
             AiError::invalid_response(format!("chat envelope was not JSON: {e}"))
@@ -350,9 +354,12 @@ impl AiProvider for OpenAiCompatibleProvider {
                 .collect::<Vec<_>>());
         }
 
-        let http_req =
-            HttpRequest::json_post(url.clone(), body.to_string(), Duration::from_secs(self.config.timeout_secs))
-                .header("authorization", format!("Bearer {}", self.config.api_key));
+        let http_req = HttpRequest::json_post(
+            url.clone(),
+            body.to_string(),
+            Duration::from_secs(self.config.timeout_secs),
+        )
+        .header("authorization", format!("Bearer {}", self.config.api_key));
         let resp = self.transport.post_json(&http_req)?;
         self.parse_chat_response(&resp, &url, &model)
     }
@@ -417,7 +424,13 @@ impl AnthropicProvider {
         model: &str,
     ) -> Result<ProviderResponse, AiError> {
         if !resp.is_success() {
-            return Err(status_to_error(resp.status, &resp.body, &self.id, url, model));
+            return Err(status_to_error(
+                resp.status,
+                &resp.body,
+                &self.id,
+                url,
+                model,
+            ));
         }
         let value: Value = serde_json::from_str(&resp.body).map_err(|e| {
             AiError::invalid_response(format!("provider envelope was not JSON: {e}"))
@@ -446,7 +459,13 @@ impl AnthropicProvider {
         model: &str,
     ) -> Result<ChatProviderReply, AiError> {
         if !resp.is_success() {
-            return Err(status_to_error(resp.status, &resp.body, &self.id, url, model));
+            return Err(status_to_error(
+                resp.status,
+                &resp.body,
+                &self.id,
+                url,
+                model,
+            ));
         }
         let value: Value = serde_json::from_str(&resp.body).map_err(|e| {
             AiError::invalid_response(format!("chat envelope was not JSON: {e}"))
@@ -571,11 +590,21 @@ mod tests {
     fn cloud_availability_is_unverified_until_a_probe_pins_it() {
         let mut c = cfg();
         c.api_key = "".into();
-        let p = OpenAiCompatibleProvider::new("openai", "OpenAI", c.clone(), Arc::new(MockTransport::new()));
+        let p = OpenAiCompatibleProvider::new(
+            "openai",
+            "OpenAI",
+            c.clone(),
+            Arc::new(MockTransport::new()),
+        );
         assert_eq!(p.availability(), Availability::NotConfigured);
 
         c.api_key = "sk-present".into();
-        let p = OpenAiCompatibleProvider::new("openai", "OpenAI", c.clone(), Arc::new(MockTransport::new()));
+        let p = OpenAiCompatibleProvider::new(
+            "openai",
+            "OpenAI",
+            c.clone(),
+            Arc::new(MockTransport::new()),
+        );
         assert_eq!(p.availability(), Availability::ConfiguredUnverified);
         assert!(!p.availability().is_ready(), "a key alone is not readiness");
 
@@ -583,8 +612,9 @@ mod tests {
         assert_eq!(p.availability(), Availability::Verified);
         assert!(p.availability().is_ready());
 
-        let p = OpenAiCompatibleProvider::new("openai", "OpenAI", c, Arc::new(MockTransport::new()))
-            .with_availability(Availability::Failed);
+        let p =
+            OpenAiCompatibleProvider::new("openai", "OpenAI", c, Arc::new(MockTransport::new()))
+                .with_availability(Availability::Failed);
         assert_eq!(p.availability(), Availability::Failed);
         assert!(!p.availability().is_ready());
     }
@@ -654,8 +684,7 @@ mod tests {
             } } ]
         })
         .to_string();
-        let mock =
-            Arc::new(MockTransport::new().push_post(Ok(HttpResponse { status: 200, body })));
+        let mock = Arc::new(MockTransport::new().push_post(Ok(HttpResponse { status: 200, body })));
         let p = OpenAiCompatibleProvider::new("openai", "OpenAI", cfg(), mock.clone());
         let req = ChatRequest {
             provider: None,
@@ -740,8 +769,14 @@ mod tests {
         assert!(!err.code.is_failover_candidate());
         let text = err.to_string();
         assert!(text.contains("HTTP 400"), "status must be named: {text}");
-        assert!(text.contains("deepseek-flash"), "body snippet must be surfaced: {text}");
-        assert!(text.contains("model test-model"), "model must be named: {text}");
+        assert!(
+            text.contains("deepseek-flash"),
+            "body snippet must be surfaced: {text}"
+        );
+        assert!(
+            text.contains("model test-model"),
+            "model must be named: {text}"
+        );
     }
 
     #[test]
@@ -779,8 +814,14 @@ mod tests {
         let p = OpenAiCompatibleProvider::new("openai", "OpenAI", cfg(), mock);
         let error = p.infer_intent(&IntentRequest::new("x", "s")).unwrap_err();
         let text = error.to_string();
-        assert!(text.contains("extra detail"), "body snippet must be surfaced: {text}");
-        assert!(!text.contains("sk-test-fixture"), "key must be redacted: {text}");
+        assert!(
+            text.contains("extra detail"),
+            "body snippet must be surfaced: {text}"
+        );
+        assert!(
+            !text.contains("sk-test-fixture"),
+            "key must be redacted: {text}"
+        );
     }
 
     #[test]
@@ -794,7 +835,11 @@ mod tests {
         let error = p.infer_intent(&IntentRequest::new("x", "s")).unwrap_err();
         let text = error.to_string();
         // The message carries the fixed context plus at most a 240-char snippet.
-        assert!(text.len() < 500, "snippet must be bounded: {} chars", text.len());
+        assert!(
+            text.len() < 500,
+            "snippet must be bounded: {} chars",
+            text.len()
+        );
         assert!(text.contains('…'), "truncation marker expected: {text}");
     }
 

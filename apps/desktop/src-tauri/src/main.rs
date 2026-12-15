@@ -11,8 +11,7 @@ use zylforge_kernel::{
     geometry::ShapeHandle,
     institution::SystemRole,
     plan::ApprovedOperation,
-    telemetry,
-    Event, EventType,
+    telemetry, Event, EventType,
 };
 mod commands;
 mod credential;
@@ -251,10 +250,12 @@ fn proof_keypair() -> Option<zylforge_kernel::proof::ProofKeypair> {
     if let Ok(Some(stored)) = credential::read_secret(PROOF_KEY_PROVIDER, PROOF_KEY_PROFILE) {
         // A stored value we cannot decode is never replaced (see release_keypair).
         let bytes = zylforge_kernel::institution::decode_audit_key(&stored)?;
-        return proof::proof_public_key_of(&bytes).ok().map(|public_hex| proof::ProofKeypair {
-            private_pkcs8: bytes,
-            public_hex,
-        });
+        return proof::proof_public_key_of(&bytes)
+            .ok()
+            .map(|public_hex| proof::ProofKeypair {
+                private_pkcs8: bytes,
+                public_hex,
+            });
     }
     let fresh = proof::generate_proof_keypair().ok()?;
     let encoded = zylforge_kernel::institution::encode_audit_key(&fresh.private_pkcs8);
@@ -556,10 +557,7 @@ fn execute_geometry_operation_gated(
     approved: ApprovedOperation,
 ) -> Result<String, String> {
     {
-        let mut ledger = state
-            .approval_ledger
-            .lock()
-            .map_err(|e| e.to_string())?;
+        let mut ledger = state.approval_ledger.lock().map_err(|e| e.to_string())?;
         ledger
             .authorize_execution(&approved, &state.approval_authority)
             .map_err(|e| e.to_string())?;
@@ -780,21 +778,16 @@ fn interop_import_mesh_file(state: State<'_, AppState>, path: String) -> Result<
     let import = if lower.ends_with(".stl") {
         zylforge_kernel::geometry::mesh_import::ImportMesh::parse_stl(&bytes)
     } else if lower.ends_with(".obj") {
-        let text = String::from_utf8(bytes)
-            .map_err(|e| format!("MESH_NOT_UTF8: OBJ expected: {e}"))?;
+        let text =
+            String::from_utf8(bytes).map_err(|e| format!("MESH_NOT_UTF8: OBJ expected: {e}"))?;
         zylforge_kernel::geometry::mesh_import::ImportMesh::parse_obj(&text)
     } else {
-        return Err(
-            "MESH_SOURCE_UNSUPPORTED: mesh intake reads .stl and .obj files".into(),
-        );
+        return Err("MESH_SOURCE_UNSUPPORTED: mesh intake reads .stl and .obj files".into());
     }
     .map_err(|e| e.to_string())?;
     let v = import.verify();
 
-    let handle = zylforge_kernel::geometry::ShapeHandle::from_import_mesh(
-        import,
-        &path,
-    );
+    let handle = zylforge_kernel::geometry::ShapeHandle::from_import_mesh(import, &path);
     let serialized = serialize_shape(&handle, handle.volume_mm3)?;
     {
         let mut loaded = state.loaded_shape.lock().map_err(|e| e.to_string())?;
@@ -946,9 +939,8 @@ fn proof_verify(record: serde_json::Value, public_key_hex: String) -> Result<Str
 /// verifies records but can never produce one.
 #[tauri::command]
 fn proof_public_key() -> Result<String, String> {
-    let keys = proof_keypair().ok_or_else(|| {
-        "PROOF_KEY_UNAVAILABLE: no credential backend is available".to_string()
-    })?;
+    let keys = proof_keypair()
+        .ok_or_else(|| "PROOF_KEY_UNAVAILABLE: no credential backend is available".to_string())?;
     Ok(keys.public_hex)
 }
 
@@ -1016,7 +1008,13 @@ fn passport_issue_for_session(
             name: format!("{}.step", active.id),
             kind: "step".into(),
         };
-        (active.shape.clone(), fingerprint, active.feature_id.clone(), provenance, Some(artifact_binding))
+        (
+            active.shape.clone(),
+            fingerprint,
+            active.feature_id.clone(),
+            provenance,
+            Some(artifact_binding),
+        )
     };
     let subject = match feature_id {
         Some(id) => zylforge_kernel::proof::ProofSubject::Feature { id },
@@ -1078,7 +1076,9 @@ fn passport_stamp_artifact(
 ) -> Result<String, String> {
     let artifact = std::path::Path::new(&artifact_path);
     if !artifact.is_file() {
-        return Err(format!("STAMP_ARTIFACT_MISSING: no file at {artifact_path}"));
+        return Err(format!(
+            "STAMP_ARTIFACT_MISSING: no file at {artifact_path}"
+        ));
     }
     let bytes = std::fs::read(artifact).map_err(|e| format!("STAMP_READ_FAILED: {e}"))?;
     let stem = artifact
@@ -1150,10 +1150,12 @@ issuer-key: {}
 /// Verify a passport JSON offline against its EMBEDDED issuer key, with an
 /// optional pinned key for "WHO signed this" discipline.
 #[tauri::command]
-fn passport_verify_json(passport: serde_json::Value, pinned_key: Option<String>) -> Result<String, String> {
+fn passport_verify_json(
+    passport: serde_json::Value,
+    pinned_key: Option<String>,
+) -> Result<String, String> {
     let parsed: zylforge_kernel::fabrication::FabricationPassport =
-        serde_json::from_value(passport)
-            .map_err(|e| format!("PASSPORT_MALFORMED: {e}"))?;
+        serde_json::from_value(passport).map_err(|e| format!("PASSPORT_MALFORMED: {e}"))?;
     let verdict = match pinned_key.as_deref() {
         Some(key) => zylforge_kernel::fabrication::verify_fabrication_passport_pinned(&parsed, key),
         None => zylforge_kernel::fabrication::verify_fabrication_passport(&parsed),
@@ -1195,12 +1197,12 @@ fn badge_issue_for_lesson(
     evidence_sha256: String,
     evidence_kind: String,
 ) -> Result<String, String> {
-    let keys = proof_keypair().ok_or_else(|| {
-        "PROOF_KEY_UNAVAILABLE: no credential backend is available".to_string()
-    })?;
+    let keys = proof_keypair()
+        .ok_or_else(|| "PROOF_KEY_UNAVAILABLE: no credential backend is available".to_string())?;
     if lesson_id.trim().is_empty() || evidence_sha256.trim().len() != 64 {
-        return Err("BADGE_REQUEST_INVALID: lesson_id and a 64-hex evidence hash are required"
-            .to_string());
+        return Err(
+            "BADGE_REQUEST_INVALID: lesson_id and a 64-hex evidence hash are required".to_string(),
+        );
     }
     // The evidence kind is signed INTO the credential (evidence_chain) and
     // carried on the badge so a verifier knows what was actually witnessed:
@@ -1215,7 +1217,9 @@ fn badge_issue_for_lesson(
     }
     let credential = zylforge_kernel::proof::issue_proof_of_geometry(
         &keys,
-        zylforge_kernel::proof::ProofSubject::Feature { id: lesson_id.clone() },
+        zylforge_kernel::proof::ProofSubject::Feature {
+            id: lesson_id.clone(),
+        },
         zylforge_kernel::proof::ProofClaim {
             kind: zylforge_kernel::proof::ProofClaimKind::DofStatus,
             value: 0.0, // status code 0 = completed-validated (badge convention)
@@ -1269,9 +1273,7 @@ fn badge_issue_for_lesson(
 /// Verify a kernel-witnessed badge credential (offline, public key).
 #[tauri::command]
 fn badge_verify(badge: serde_json::Value) -> Result<String, String> {
-    let proof = badge
-        .get("proof")
-        .ok_or("BADGE_INVALID: no proof object")?;
+    let proof = badge.get("proof").ok_or("BADGE_INVALID: no proof object")?;
     let signature = proof
         .get("signature_hex")
         .and_then(|v| v.as_str())
@@ -1422,13 +1424,8 @@ fn airfoil_preview_json(params: &serde_json::Value) -> Result<String, String> {
             inspection,
         )
     };
-    let checks = zylforge_kernel::aero::section_checks(
-        &points,
-        request.chord_mm,
-        0.2,
-        1.0,
-    )
-    .map_err(|e| e.to_string())?;
+    let checks = zylforge_kernel::aero::section_checks(&points, request.chord_mm, 0.2, 1.0)
+        .map_err(|e| e.to_string())?;
     serde_json::to_string(&serde_json::json!({
         "designation": designation,
         "family": request.family,
@@ -1502,8 +1499,8 @@ fn airfoil_export_dat_text(params: &serde_json::Value) -> Result<String, String>
 }
 
 fn airfoil_import_dat_json(content: &str, chord_mm: f64) -> Result<String, String> {
-    let points = zylforge_kernel::aero::parse_dat_points(content, chord_mm)
-        .map_err(|e| e.to_string())?;
+    let points =
+        zylforge_kernel::aero::parse_dat_points(content, chord_mm).map_err(|e| e.to_string())?;
     let checks = zylforge_kernel::aero::section_checks(&points, chord_mm, 0.2, 1.0)
         .map_err(|e| e.to_string())?;
     let area = zylforge_kernel::aero::polygonal_area_mm2(&points);
@@ -1800,10 +1797,7 @@ fn export_geometry_operation(
     // plan: valid while the record is Approved or already Consumed, and it
     // never consumes the execution authorization.
     {
-        let mut ledger = state
-            .approval_ledger
-            .lock()
-            .map_err(|e| e.to_string())?;
+        let mut ledger = state.approval_ledger.lock().map_err(|e| e.to_string())?;
         ledger
             .authorize_export(&approved, &state.approval_authority)
             .map_err(|e| e.to_string())?;
@@ -2594,7 +2588,12 @@ fn assembly_detect_interference(state: State<'_, AppState>) -> Result<String, St
     let bodies: Vec<(String, Vec<u8>)> = doc
         .bodies
         .iter()
-        .map(|b| (b.feature_id.clone().unwrap_or_default(), b.step_bytes.clone()))
+        .map(|b| {
+            (
+                b.feature_id.clone().unwrap_or_default(),
+                b.step_bytes.clone(),
+            )
+        })
         .collect();
     let report = zylforge_kernel::assembly::detect_interference(&assembly, &bodies)
         .map_err(|e| e.to_string())?;
@@ -2696,10 +2695,7 @@ fn assembly_remove_mate(
 /// on the assembly document; solving and face resolution happen in the assembly
 /// solver and face-ref resolver.
 #[tauri::command]
-fn assembly_add_mate(
-    state: State<'_, AppState>,
-    approved_json: String,
-) -> Result<String, String> {
+fn assembly_add_mate(state: State<'_, AppState>, approved_json: String) -> Result<String, String> {
     execute_approved_assembly(
         &state,
         approved_json,
@@ -2750,7 +2746,8 @@ fn execute_approved_assembly<T>(
     ) -> zylforge_kernel::KernelResult<T>,
 ) -> Result<(String, T), String> {
     let approved: zylforge_kernel::plan::ApprovedOperation =
-        serde_json::from_str(&approved_json).map_err(|e| format!("Invalid approved operation: {e}"))?;
+        serde_json::from_str(&approved_json)
+            .map_err(|e| format!("Invalid approved operation: {e}"))?;
     zylforge_kernel::plan::verify_approved(&approved, &state.approval_authority)
         .map_err(|e| e.to_string())?;
 
@@ -2915,10 +2912,8 @@ fn assembly_mass_properties(state: State<'_, AppState>) -> Result<String, String
     let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
     let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
 
-    let mut volumes: HashMap<
-        zylforge_kernel::assembly::ComponentId,
-        (f64, [f64; 3]),
-    > = HashMap::new();
+    let mut volumes: HashMap<zylforge_kernel::assembly::ComponentId, (f64, [f64; 3])> =
+        HashMap::new();
     for component in &assembly.components {
         // A split can leave several bodies sharing one feature id. Measuring the
         // first of them would report one piece as the whole part, so an
@@ -2978,7 +2973,15 @@ fn assembly_motion_study(
     max_iterations: Option<usize>,
     tolerance_mm: Option<f64>,
 ) -> Result<String, String> {
-    let study = run_motion_study(&state, driver_index, from, to, steps, max_iterations, tolerance_mm)?;
+    let study = run_motion_study(
+        &state,
+        driver_index,
+        from,
+        to,
+        steps,
+        max_iterations,
+        tolerance_mm,
+    )?;
     serde_json::to_string(&study).map_err(|e| e.to_string())
 }
 
@@ -3000,7 +3003,15 @@ fn assembly_export_motion_csv(
     if target.extension().and_then(|e| e.to_str()) != Some("csv") {
         return Err("motion export path must end with .csv".into());
     }
-    let study = run_motion_study(&state, driver_index, from, to, steps, max_iterations, tolerance_mm)?;
+    let study = run_motion_study(
+        &state,
+        driver_index,
+        from,
+        to,
+        steps,
+        max_iterations,
+        tolerance_mm,
+    )?;
     let ids: Vec<String> = study
         .samples
         .first()
@@ -3045,10 +3056,7 @@ fn assembly_export_motion_csv(
 
 /// Quote a CSV field when it contains a delimiter, quote or newline.
 fn csv_field(value: &str) -> String {
-    if value
-        .chars()
-        .any(|c| matches!(c, ',' | '"' | '\n' | '\r'))
-    {
+    if value.chars().any(|c| matches!(c, ',' | '"' | '\n' | '\r')) {
         format!("\"{}\"", value.replace('"', "\"\""))
     } else {
         value.to_string()
@@ -3064,10 +3072,14 @@ fn assembly_export_document(state: State<'_, AppState>, path: String) -> Result<
     }
     let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
     zylforge_kernel::assembly::persist::validate(&assembly).map_err(|e| e.to_string())?;
-    let document = zylforge_kernel::assembly::persist::to_json(&assembly).map_err(|e| e.to_string())?;
-    std::fs::write(target, document).map_err(|e| format!("could not write assembly export: {e}"))?;
-    serde_json::to_string(&serde_json::json!({"path": path, "components": assembly.components.len()}))
-        .map_err(|e| e.to_string())
+    let document =
+        zylforge_kernel::assembly::persist::to_json(&assembly).map_err(|e| e.to_string())?;
+    std::fs::write(target, document)
+        .map_err(|e| format!("could not write assembly export: {e}"))?;
+    serde_json::to_string(
+        &serde_json::json!({"path": path, "components": assembly.components.len()}),
+    )
+    .map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -3475,8 +3487,8 @@ fn sketch_solve(input_json: String) -> Result<String, String> {
 /// to D1.3. It reports only what can be PROVED from the constraints themselves.
 #[tauri::command]
 fn sketch_probe_constraint(input_json: String) -> Result<String, String> {
-    let input: commands::sketch::SketchProbeInput =
-        serde_json::from_str(&input_json).map_err(|e| format!("Invalid sketch probe input: {e}"))?;
+    let input: commands::sketch::SketchProbeInput = serde_json::from_str(&input_json)
+        .map_err(|e| format!("Invalid sketch probe input: {e}"))?;
     let output = commands::sketch::probe_sketch_constraint(input)?;
     serde_json::to_string(&output).map_err(|e| e.to_string())
 }
@@ -3791,7 +3803,9 @@ fn spawn_daemon_sidecar(_app: tauri::AppHandle) -> Option<std::process::Child> {
 
     // Already running? (dev loop restarts, or the user started one.)
     if TcpStream::connect(("127.0.0.1", port)).is_ok() {
-        log_info(&format!("daemon sidecar: port {port} already answering; reusing"));
+        log_info(&format!(
+            "daemon sidecar: port {port} already answering; reusing"
+        ));
         return None;
     }
 
@@ -3819,7 +3833,9 @@ fn spawn_daemon_sidecar(_app: tauri::AppHandle) -> Option<std::process::Child> {
     let exe = match exe {
         Some(path) => path,
         None => {
-            log_info("daemon sidecar: zylforge-daemon binary not bundled; MCP uses its mock bridge");
+            log_info(
+                "daemon sidecar: zylforge-daemon binary not bundled; MCP uses its mock bridge",
+            );
             return None;
         }
     };
@@ -3866,7 +3882,6 @@ fn log_info(message: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::csv_field;
     use super::commands::geometry::{redo_operation_state, undo_operation_state};
     use super::commands::institution::{
         empty_institution_store, institution_authorize_decision, load_institution_store_path,
@@ -3885,19 +3900,18 @@ mod tests {
         MAX_EDUCATION_STORE_BYTES, MAX_LEARN_STORE_BYTES, MAX_WORKSPACE_STORE_BYTES,
     };
     use super::commands::window::validate_window_action;
+    use super::csv_field;
     use super::{
         ai_capability_report, airfoil_export_dat_text, airfoil_import_dat_json,
-        airfoil_preview_json, decision_context_from_session, edit_feature_parameters_state,
+        airfoil_preview_json, author_model_feature_state, build_provenance,
+        decision_context_from_session, edit_feature_parameters_state,
         execute_geometry_operation_gated, execute_geometry_operation_inner,
-        export_geometry_operation_inner,
-        author_model_feature_state, submission_model_document_state,
-        get_session_model_fingerprint_inner, get_feature_history_state,
-        build_provenance,
-        get_session_project_status_state, materialize_sample,
+        export_geometry_operation_inner, get_feature_history_state,
+        get_session_model_fingerprint_inner, get_session_project_status_state, materialize_sample,
         parse_approved_operation, regenerate_native_model_state, reset_engineering_session_state,
         sanitize_upload_name, select_shape_entity, serialize_shape, serialize_shape_data,
-        stage_upload, validate_modelling_operation, AppState, SessionProjectContext,
-        MAX_UPLOAD_BYTES, SAMPLE_STEP,
+        stage_upload, submission_model_document_state, validate_modelling_operation, AppState,
+        SessionProjectContext, MAX_UPLOAD_BYTES, SAMPLE_STEP,
     };
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -3963,7 +3977,9 @@ mod tests {
         let keys = proof_mod::generate_proof_keypair().expect("keypair");
         let record = proof_mod::issue_proof_of_geometry(
             &keys,
-            proof_mod::ProofSubject::Feature { id: "f-plate".into() },
+            proof_mod::ProofSubject::Feature {
+                id: "f-plate".into(),
+            },
             proof_mod::ProofClaim {
                 kind: proof_mod::ProofClaimKind::VolumeExactMm3,
                 value: 125_678.76,
@@ -3998,7 +4014,9 @@ mod tests {
         let keys = proof_mod::generate_proof_keypair().expect("keypair");
         let record = proof_mod::issue_proof_of_geometry(
             &keys,
-            proof_mod::ProofSubject::Feature { id: "edu-001-concentric-circles".into() },
+            proof_mod::ProofSubject::Feature {
+                id: "edu-001-concentric-circles".into(),
+            },
             proof_mod::ProofClaim {
                 kind: proof_mod::ProofClaimKind::DofStatus,
                 value: 0.0,
@@ -4915,7 +4933,8 @@ mod tests {
                 true,
             ),
         ];
-        let report = ai_capability_report(&statuses, &crate::commands::startup::SttState::default());
+        let report =
+            ai_capability_report(&statuses, &crate::commands::startup::SttState::default());
 
         // Text intent MUST mirror resolve: a real (model-derived) provider is
         // configured (openai) but not ready, so resolve returns
@@ -4955,7 +4974,8 @@ mod tests {
             false,
             true,
         )];
-        let report = ai_capability_report(&statuses, &crate::commands::startup::SttState::default());
+        let report =
+            ai_capability_report(&statuses, &crate::commands::startup::SttState::default());
         assert_eq!(report["text_intent"]["available"], false);
     }
 
@@ -4963,7 +4983,8 @@ mod tests {
     fn ai_capability_report_derives_stt_from_the_dedicated_provider() {
         let statuses: Vec<ProviderStatus> = vec![];
         // Not configured: honest, no fabricated STT.
-        let unconfigured = ai_capability_report(&statuses, &crate::commands::startup::SttState::default());
+        let unconfigured =
+            ai_capability_report(&statuses, &crate::commands::startup::SttState::default());
         assert_eq!(unconfigured["speech_to_text"]["available"], false);
         assert_eq!(unconfigured["speech_to_text"]["status"], "not_configured");
 
@@ -4978,7 +4999,10 @@ mod tests {
         assert_eq!(report["speech_to_text"]["available"], true);
         assert_eq!(report["speech_to_text"]["status"], "verified");
         assert_eq!(report["speech_to_text"]["model"], "whisper-1");
-        assert_eq!(report["speech_to_text"]["endpoint"], "https://api.openai.com/v1");
+        assert_eq!(
+            report["speech_to_text"]["endpoint"],
+            "https://api.openai.com/v1"
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -5509,8 +5533,8 @@ mod tests {
 
     #[test]
     fn validate_modelling_operation_checks_the_naca_section_in_the_kernel() {
-        let valid: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
-            serde_json::json!({
+        let valid: zylforge_kernel::plan::PlannedOperation =
+            serde_json::from_value(serde_json::json!({
                 "op": "create_naca_airfoil",
                 "thickness_pct": 12.0,
                 "camber_pct": 2.0,
@@ -5518,13 +5542,12 @@ mod tests {
                 "chord_mm": 150.0,
                 "span_mm": 600.0,
                 "points_per_surface": 60
-            }),
-        )
-        .expect("the wire shape must deserialize");
+            }))
+            .expect("the wire shape must deserialize");
         validate_modelling_operation(&valid).expect("NACA 2412 must be accepted");
 
-        let too_thick: zylforge_kernel::plan::PlannedOperation = serde_json::from_value(
-            serde_json::json!({
+        let too_thick: zylforge_kernel::plan::PlannedOperation =
+            serde_json::from_value(serde_json::json!({
                 "op": "create_naca_airfoil",
                 "thickness_pct": 55.0,
                 "camber_pct": 0.0,
@@ -5532,9 +5555,8 @@ mod tests {
                 "chord_mm": 150.0,
                 "span_mm": 600.0,
                 "points_per_surface": 60
-            }),
-        )
-        .unwrap();
+            }))
+            .unwrap();
         let error = validate_modelling_operation(&too_thick)
             .expect_err("a 55% section is not a four-digit airfoil");
         assert!(error.contains("NACA_AIRFOIL_THICKNESS"), "got: {error}");
@@ -5692,7 +5714,10 @@ mod tests {
                 serde_json::from_value(value.clone()).expect("must deserialize");
             let error = validate_modelling_operation(&op)
                 .expect_err("an unusable offset-face selector must be refused");
-            assert!(error.contains(expected), "expected {expected}, got: {error}");
+            assert!(
+                error.contains(expected),
+                "expected {expected}, got: {error}"
+            );
         }
     }
 
@@ -5735,14 +5760,18 @@ mod tests {
                 serde_json::from_value(value.clone()).expect("must deserialize");
             let error = validate_modelling_operation(&op)
                 .expect_err("an unusable B-spline grid must be refused");
-            assert!(error.contains(expected), "expected {expected}, got: {error}");
+            assert!(
+                error.contains(expected),
+                "expected {expected}, got: {error}"
+            );
         }
     }
 
     /// The plan the renderer receives must carry a token whose hashes the kernel
     /// computed, and it must be usable for execution without re-derivation.
     #[test]
-    fn a_planned_modelling_operation_is_bound_by_the_kernels_own_hashes() {        let authority = ApprovalAuthority::generate();
+    fn a_planned_modelling_operation_is_bound_by_the_kernels_own_hashes() {
+        let authority = ApprovalAuthority::generate();
         let operation: zylforge_kernel::plan::PlannedOperation =
             serde_json::from_value(serde_json::json!({
                 "op": "extrude_profile",
@@ -6695,7 +6724,8 @@ mod tests {
         assert_eq!(model.features.len(), 1, "the box is a session feature");
         let fingerprint = zylforge_kernel::model::model_fingerprint(&model);
         assert!(!fingerprint.is_empty(), "the session has a fingerprint");
-        let authored: serde_json::Value = serde_json::from_str(&authoring).expect("authoring parses");
+        let authored: serde_json::Value =
+            serde_json::from_str(&authoring).expect("authoring parses");
         assert_eq!(
             authored["model_fingerprint"].as_str(),
             Some(fingerprint.as_str()),
@@ -6708,7 +6738,11 @@ mod tests {
         let doc_json = submission_model_document_state(&state).expect("submission document");
         let doc: serde_json::Value = serde_json::from_str(&doc_json).expect("document parses");
         let features = doc["features"].as_array().expect("features array");
-        assert_eq!(features.len(), 1, "the saveable document contains the built feature");
+        assert_eq!(
+            features.len(),
+            1,
+            "the saveable document contains the built feature"
+        );
         assert!(
             doc_json.contains("f-d14-continuity"),
             "the document carries the authored box feature id"
@@ -6778,8 +6812,9 @@ mod tests {
 
         // Replay: the SAME approved payload, again. Refused by the ledger even
         // though the signature is still authentic and unexpired.
-        let error = execute_geometry_operation_gated(&state, ApprovedOperation::from(&approved_plan))
-            .expect_err("the authorization is single-use");
+        let error =
+            execute_geometry_operation_gated(&state, ApprovedOperation::from(&approved_plan))
+                .expect_err("the authorization is single-use");
         assert!(
             error.contains("PLAN_ALREADY_EXECUTED"),
             "replay is refused by name: {error}"
@@ -6803,9 +6838,8 @@ mod tests {
         let mut forged = plan.clone();
         zylforge_kernel::plan::authorize_plan(&mut forged, &state.approval_authority)
             .expect("the authority can sign — but signing is not approval");
-        let error =
-            execute_geometry_operation_gated(&state, ApprovedOperation::from(&forged))
-                .expect_err("a rejected plan can never execute");
+        let error = execute_geometry_operation_gated(&state, ApprovedOperation::from(&forged))
+            .expect_err("a rejected plan can never execute");
         assert!(
             error.contains("PLAN_REJECTED"),
             "the refusal is specific: {error}"
@@ -6819,7 +6853,10 @@ mod tests {
     fn d14_build_provenance_is_honest_and_parseable() {
         let stamp = build_provenance();
         assert!(stamp.starts_with("build "), "stamp format: {stamp}");
-        assert!(stamp.contains("·"), "stamp separates with a middle dot: {stamp}");
+        assert!(
+            stamp.contains("·"),
+            "stamp separates with a middle dot: {stamp}"
+        );
     }
 
     /// The workbench mount decision: a live session fingerprint means RESTORE

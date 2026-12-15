@@ -14,8 +14,8 @@
 //! true orthographic drops of the measured 3D edges. Nothing is fabricated; an
 //! empty or non-finite input is refused with a typed error, never defaulted.
 
-pub mod dxf;
 pub mod drawing;
+pub mod dxf;
 
 use serde::{Deserialize, Serialize};
 

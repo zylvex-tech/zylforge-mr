@@ -81,9 +81,20 @@ fn revolve_cut(target: &str) -> AuthoredParameters {
 #[test]
 fn revolve_cut_records_its_target_as_an_explicit_input_dependency() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
-    author_feature(&mut model, "f-cut", revolve_cut("f-target"), OriginWitness::HumanAuthored)
-        .unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    author_feature(
+        &mut model,
+        "f-cut",
+        revolve_cut("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     assert_eq!(
         model.features[1].inputs,
         vec![crate::model::FeatureInput {
@@ -123,9 +134,20 @@ fn revolve_cut_against_a_missing_target_is_refused_at_authoring() {
 #[test]
 fn revolve_cut_regenerates_into_the_approved_operation() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
-    author_feature(&mut model, "f-cut", revolve_cut("f-target"), OriginWitness::HumanAuthored)
-        .unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    author_feature(
+        &mut model,
+        "f-cut",
+        revolve_cut("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     let plan = crate::model::regenerate::build_plan(&model).unwrap();
     let op = plan
         .intents
@@ -319,17 +341,19 @@ fn a_spline_sweep_round_trips_through_the_parameter_bridge_without_loss() {
             normal: [0.0, 0.0, 1.0],
             center_mm: [0.0, 0.0, 0.0],
         },
-        spine_points_mm: vec![
-            [0.0, 0.0, 0.0],
-            [20.0, 0.0, 10.0],
-            [40.0, 10.0, 20.0],
-        ],
+        spine_points_mm: vec![[0.0, 0.0, 0.0], [20.0, 0.0, 10.0], [40.0, 10.0, 20.0]],
     };
     let parameters = parameters_of_operation(&operation).expect("a spline sweep has parameters");
     assert_eq!(parameters.kind(), crate::model::FeatureKind::SweepPath);
 
     let mut model = new_model();
-    author_feature(&mut model, "f-duct", parameters, OriginWitness::AiProposedAccepted).unwrap();
+    author_feature(
+        &mut model,
+        "f-duct",
+        parameters,
+        OriginWitness::AiProposedAccepted,
+    )
+    .unwrap();
 
     let plan = crate::model::regenerate::build_plan(&model).expect("must re-plan");
     match &plan.intents[0].1 {
@@ -362,7 +386,13 @@ fn a_polyline_sweep_does_not_inherit_the_spline_spine_kind() {
     };
     let parameters = parameters_of_operation(&operation).expect("a sweep has parameters");
     let mut model = new_model();
-    author_feature(&mut model, "f-rod", parameters, OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-rod",
+        parameters,
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     let plan = crate::model::regenerate::build_plan(&model).expect("must re-plan");
     match &plan.intents[0].1 {
         crate::model::ExecutionIntent::Operation(replanned) => {
@@ -509,7 +539,13 @@ fn d2_wedge_authors_and_round_trips_the_approved_operation() {
 #[test]
 fn d2_sweep_cut_records_its_target_and_refuses_a_dangling_one() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     author_feature(
         &mut model,
         "f-cut",
@@ -542,7 +578,13 @@ fn d2_sweep_cut_records_its_target_and_refuses_a_dangling_one() {
 #[test]
 fn d2_sweep_cut_regenerates_into_the_approved_operation() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     author_feature(
         &mut model,
         "f-cut",
@@ -573,7 +615,13 @@ fn d2_sweep_cut_regenerates_into_the_approved_operation() {
 #[test]
 fn d2_loft_cut_round_trips_sections_and_refuses_a_dangling_one() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     author_feature(
         &mut model,
         "f-cut",
@@ -616,7 +664,13 @@ fn d2_loft_cut_round_trips_sections_and_refuses_a_dangling_one() {
 #[test]
 fn d2_suppressing_the_target_blocks_the_sweep_and_loft_cuts() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     author_feature(
         &mut model,
         "f-sweep",
@@ -689,8 +743,20 @@ fn web(target: &str) -> AuthoredParameters {
 #[test]
 fn d2_rib_records_its_target_and_refuses_a_dangling_one() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
-    author_feature(&mut model, "f-rib", rib("f-target"), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    author_feature(
+        &mut model,
+        "f-rib",
+        rib("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     assert_eq!(
         model.features[1].inputs,
         vec![crate::model::FeatureInput {
@@ -715,8 +781,20 @@ fn d2_rib_records_its_target_and_refuses_a_dangling_one() {
 #[test]
 fn d2_rib_regenerates_into_the_approved_operation() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
-    author_feature(&mut model, "f-rib", rib("f-target"), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    author_feature(
+        &mut model,
+        "f-rib",
+        rib("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     let plan = crate::model::regenerate::build_plan(&model).unwrap();
     match &plan
         .intents
@@ -740,17 +818,31 @@ fn d2_rib_regenerates_into_the_approved_operation() {
 #[test]
 fn d2_web_records_profiles_and_blocks_when_the_target_is_suppressed() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
-    author_feature(&mut model, "f-web", web("f-target"), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    author_feature(
+        &mut model,
+        "f-web",
+        web("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     // Both profile_0 and profile_1 roles must be present.
     assert!(model.features[1].parameters.contains_key("profile_0"));
     assert!(model.features[1].parameters.contains_key("profile_1"));
     model.features[0].suppressed = true;
     let plan = crate::model::regenerate::build_plan(&model).unwrap();
     let blocked: Vec<_> = plan.blocked.iter().map(|id| id.0.as_str()).collect();
-    assert!(blocked.contains(&"f-web"), "web must be blocked: {blocked:?}");
+    assert!(
+        blocked.contains(&"f-web"),
+        "web must be blocked: {blocked:?}"
+    );
 }
-
 
 // ── Wave D2 / Vertical D: helical thread authoring contracts ────────────────
 
@@ -868,11 +960,19 @@ fn d2_reorder_to_same_position_is_a_noop() {
     let mut model = new_model();
     author_feature(&mut model, "f-plate", plate(), OriginWitness::HumanAuthored).unwrap();
     author_feature(&mut model, "f-wedge", wedge(), OriginWitness::HumanAuthored).unwrap();
-    let before = model.features.iter().map(|f| f.id.0.clone()).collect::<Vec<_>>();
+    let before = model
+        .features
+        .iter()
+        .map(|f| f.id.0.clone())
+        .collect::<Vec<_>>();
     model
         .reorder_feature(&crate::model::FeatureId::from_string("f-plate"), 0)
         .unwrap();
-    let after = model.features.iter().map(|f| f.id.0.clone()).collect::<Vec<_>>();
+    let after = model
+        .features
+        .iter()
+        .map(|f| f.id.0.clone())
+        .collect::<Vec<_>>();
     assert_eq!(before, after);
 }
 
@@ -958,8 +1058,20 @@ fn split(target: &str) -> AuthoredParameters {
 #[test]
 fn d2e_split_records_its_target_and_refuses_a_dangling_one() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
-    author_feature(&mut model, "f-split", split("f-target"), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    author_feature(
+        &mut model,
+        "f-split",
+        split("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     assert_eq!(
         model.features[1].inputs,
         vec![crate::model::FeatureInput {
@@ -999,25 +1111,45 @@ fn d2e_split_records_its_target_and_refuses_a_dangling_one() {
 #[test]
 fn d2e_split_refuses_an_invalid_plane() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     let zero_normal = AuthoredParameters::Split {
         target_feature: "f-target".into(),
         plane_origin: [0.0, 0.0, 10.0],
         plane_normal: [0.0, 0.0, 0.0],
     };
-    let error = author_feature(&mut model, "f-split", zero_normal, OriginWitness::HumanAuthored)
-        .expect_err("a zero-length plane normal must be refused at authoring");
-    assert!(
-        error.to_string().contains("NOT_FINITE"),
-        "got: {error}"
-    );
+    let error = author_feature(
+        &mut model,
+        "f-split",
+        zero_normal,
+        OriginWitness::HumanAuthored,
+    )
+    .expect_err("a zero-length plane normal must be refused at authoring");
+    assert!(error.to_string().contains("NOT_FINITE"), "got: {error}");
 }
 
 #[test]
 fn d2e_split_regenerates_into_the_approved_operation() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
-    author_feature(&mut model, "f-split", split("f-target"), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    author_feature(
+        &mut model,
+        "f-split",
+        split("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     let plan = crate::model::regenerate::build_plan(&model).unwrap();
     match &plan
         .intents
@@ -1042,16 +1174,31 @@ fn d2e_split_regenerates_into_the_approved_operation() {
 #[test]
 fn d2e_split_round_trips_through_the_v3_document() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
-    author_feature(&mut model, "f-split", split("f-target"), OriginWitness::HumanAuthored).unwrap();
-    let doc = crate::model::serde_v3::to_v3_document(
-        &crate::model::ProjectId::from_string("p1"),
-        &model,
-    );
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    author_feature(
+        &mut model,
+        "f-split",
+        split("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    let doc =
+        crate::model::serde_v3::to_v3_document(&crate::model::ProjectId::from_string("p1"), &model);
     let reopened = crate::model::serde_v3::from_v3_document(&doc).unwrap();
-    assert_eq!(reopened.features[1].kind, crate::model::FeatureKind::SplitBody);
+    assert_eq!(
+        reopened.features[1].kind,
+        crate::model::FeatureKind::SplitBody
+    );
     assert!(
-        reopened.features[1].parameters.contains_key("plane_normal_z"),
+        reopened.features[1]
+            .parameters
+            .contains_key("plane_normal_z"),
         "the split plane roles must survive save/reopen"
     );
 }
@@ -1059,12 +1206,27 @@ fn d2e_split_round_trips_through_the_v3_document() {
 #[test]
 fn d2e_suppressing_the_target_blocks_the_split() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
-    author_feature(&mut model, "f-split", split("f-target"), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    author_feature(
+        &mut model,
+        "f-split",
+        split("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     model.features[0].suppressed = true;
     let plan = crate::model::regenerate::build_plan(&model).unwrap();
     let blocked: Vec<_> = plan.blocked.iter().map(|id| id.0.as_str()).collect();
-    assert!(blocked.contains(&"f-split"), "split must be blocked: {blocked:?}");
+    assert!(
+        blocked.contains(&"f-split"),
+        "split must be blocked: {blocked:?}"
+    );
 }
 
 // ── Wave D2 / Vertical F: path pattern authoring contracts (PART-036) ──────
@@ -1079,9 +1241,20 @@ fn path_pattern(target: &str) -> AuthoredParameters {
 #[test]
 fn d2f_path_pattern_records_indexed_points_and_refuses_a_dangling_target() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
-    author_feature(&mut model, "f-path", path_pattern("f-target"), OriginWitness::HumanAuthored)
-        .unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    author_feature(
+        &mut model,
+        "f-path",
+        path_pattern("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     // The target input plus all three indexed path points persist.
     assert_eq!(
         model.features[1].inputs,
@@ -1113,13 +1286,24 @@ fn d2f_path_pattern_records_indexed_points_and_refuses_a_dangling_target() {
 #[test]
 fn d2f_path_pattern_refuses_a_single_point_path() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     let one_point = AuthoredParameters::PathPattern {
         target_feature: "f-target".into(),
         path_points_mm: vec![[0.0, 0.0, 0.0]],
     };
-    let error = author_feature(&mut model, "f-path", one_point, OriginWitness::HumanAuthored)
-        .expect_err("a one-point path is not a pattern");
+    let error = author_feature(
+        &mut model,
+        "f-path",
+        one_point,
+        OriginWitness::HumanAuthored,
+    )
+    .expect_err("a one-point path is not a pattern");
     assert!(
         error.to_string().contains("PATH_PATTERN_REQUIRES_PATH"),
         "got: {error}"
@@ -1129,9 +1313,20 @@ fn d2f_path_pattern_refuses_a_single_point_path() {
 #[test]
 fn d2f_path_pattern_regenerates_into_the_approved_operation() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
-    author_feature(&mut model, "f-path", path_pattern("f-target"), OriginWitness::HumanAuthored)
-        .unwrap();
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    author_feature(
+        &mut model,
+        "f-path",
+        path_pattern("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
     let plan = crate::model::regenerate::build_plan(&model).unwrap();
     match &plan
         .intents
@@ -1155,15 +1350,27 @@ fn d2f_path_pattern_regenerates_into_the_approved_operation() {
 #[test]
 fn d2f_path_pattern_round_trips_through_the_v3_document() {
     let mut model = new_model();
-    author_feature(&mut model, "f-target", plate(), OriginWitness::HumanAuthored).unwrap();
-    author_feature(&mut model, "f-path", path_pattern("f-target"), OriginWitness::HumanAuthored)
-        .unwrap();
-    let doc = crate::model::serde_v3::to_v3_document(
-        &crate::model::ProjectId::from_string("p1"),
-        &model,
-    );
+    author_feature(
+        &mut model,
+        "f-target",
+        plate(),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    author_feature(
+        &mut model,
+        "f-path",
+        path_pattern("f-target"),
+        OriginWitness::HumanAuthored,
+    )
+    .unwrap();
+    let doc =
+        crate::model::serde_v3::to_v3_document(&crate::model::ProjectId::from_string("p1"), &model);
     let reopened = crate::model::serde_v3::from_v3_document(&doc).unwrap();
-    assert_eq!(reopened.features[1].kind, crate::model::FeatureKind::PathPattern);
+    assert_eq!(
+        reopened.features[1].kind,
+        crate::model::FeatureKind::PathPattern
+    );
     assert!(
         reopened.features[1].parameters.contains_key("path_2_x"),
         "the indexed path roles must survive save/reopen"

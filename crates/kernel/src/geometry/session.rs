@@ -220,13 +220,9 @@ impl SessionState {
             }
             "sweep_helix" => {
                 let p: super::protocol::SweepHelixParams = parse_params(&req.params)?;
-                let shape = OcctShape::sweep_helix(
-                    &p.profile,
-                    p.radius_mm,
-                    p.pitch_mm,
-                    p.height_mm,
-                )
-                .map_err(map_execution_error)?;
+                let shape =
+                    OcctShape::sweep_helix(&p.profile, p.radius_mm, p.pitch_mm, p.height_mm)
+                        .map_err(map_execution_error)?;
                 let data = super::measure_shape(&shape, "session:sweep_helix")
                     .map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
@@ -245,7 +241,8 @@ impl SessionState {
                 let p: super::protocol::BsplineSolidParams = parse_params(&req.params)?;
                 if p.u < 2 || p.v < 3 {
                     return Err(WorkerError::OpInvalidParams {
-                        detail: "BSPLINE_GRID_INVALID: the grid must be at least 2x3 (u x v)".into(),
+                        detail: "BSPLINE_GRID_INVALID: the grid must be at least 2x3 (u x v)"
+                            .into(),
                     });
                 }
                 if p.points_mm.len() != p.u * p.v {
@@ -261,8 +258,8 @@ impl SessionState {
                 let grid: Vec<Vec<[f64; 3]>> = (0..p.u)
                     .map(|i| (0..p.v).map(|j| p.points_mm[i * p.v + j]).collect())
                     .collect();
-                let shape = OcctShape::bspline_solid(&grid, p.u_periodic)
-                    .map_err(map_execution_error)?;
+                let shape =
+                    OcctShape::bspline_solid(&grid, p.u_periodic).map_err(map_execution_error)?;
                 let data = super::measure_shape(&shape, "session:bspline_solid")
                     .map_err(map_execution_error)?;
                 let slot = self.alloc_slot(shape);
@@ -358,9 +355,7 @@ impl SessionState {
                     "step" | "stp" => {
                         super::occt_ffi::load_step(from).map_err(map_execution_error)?
                     }
-                    "iges" | "igs" => {
-                        OcctShape::load_iges(from).map_err(map_execution_error)?
-                    }
+                    "iges" | "igs" => OcctShape::load_iges(from).map_err(map_execution_error)?,
                     other => {
                         return Err(WorkerError::OpInvalidParams {
                             detail: format!(
@@ -372,8 +367,9 @@ impl SessionState {
                 // Re-measure through the single measurement path: the conversion
                 // report carries kernel facts, and an open-shell source is
                 // refused exactly like a workbench import.
-                let data = super::measure_shape(&shape, &format!("session:convert({})", p.from_path))
-                    .map_err(map_execution_error)?;
+                let data =
+                    super::measure_shape(&shape, &format!("session:convert({})", p.from_path))
+                        .map_err(map_execution_error)?;
                 // Serialize with the requested writer. B-Rep targets keep real
                 // topology; mesh targets tessellate the measured mesh.
                 let name = p.name.unwrap_or_else(|| "ZylForge conversion".to_string());
@@ -444,7 +440,7 @@ impl SessionState {
                     let diag = ((bb[3] - bb[0]).powi(2)
                         + (bb[4] - bb[1]).powi(2)
                         + (bb[5] - bb[2]).powi(2))
-                        .sqrt();
+                    .sqrt();
                     if !diag.is_finite() || diag <= 0.0 {
                         return Err(WorkerError::OpInvalidParams {
                             detail: "HOLE_THROUGH_ALL_DEGENERATE: target body has a degenerate bounding box"
@@ -455,8 +451,8 @@ impl SessionState {
                 } else {
                     p.depth_mm
                 };
-                let mut hole = OcctShape::make_cylinder(p.radius_mm, depth)
-                    .map_err(map_execution_error)?;
+                let mut hole =
+                    OcctShape::make_cylinder(p.radius_mm, depth).map_err(map_execution_error)?;
                 // Minimal rotation carrying the tool's +Z onto the normalized
                 // direction: axis = +Z × d, angle = atan2(|+Z × d|, +Z · d).
                 let d = [
@@ -468,16 +464,16 @@ impl SessionState {
                 if cross_mag > 1e-12 {
                     let angle = cross_mag.atan2(d[2]);
                     hole = hole
-                        .rotate_around([0.0, 0.0, 0.0], [-d[1] / cross_mag, d[0] / cross_mag, 0.0], angle)
+                        .rotate_around(
+                            [0.0, 0.0, 0.0],
+                            [-d[1] / cross_mag, d[0] / cross_mag, 0.0],
+                            angle,
+                        )
                         .map_err(map_execution_error)?;
                 } else if d[2] < 0.0 {
                     // d ≈ −Z: a half turn about +X flips the tool.
                     hole = hole
-                        .rotate_around(
-                            [0.0, 0.0, 0.0],
-                            [1.0, 0.0, 0.0],
-                            std::f64::consts::PI,
-                        )
+                        .rotate_around([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], std::f64::consts::PI)
                         .map_err(map_execution_error)?;
                 }
                 let hole = hole.translate_by(p.position[0], p.position[1], p.position[2]);
@@ -1515,9 +1511,7 @@ impl SessionClient {
                 "svg_height": svg_height,
             }),
         )?;
-        let bytes = std::fs::metadata(to_path)
-            .map_err(KernelError::Io)?
-            .len();
+        let bytes = std::fs::metadata(to_path).map_err(KernelError::Io)?.len();
         Ok((data, bytes))
     }
 
@@ -2062,8 +2056,7 @@ mod tests {
         let step = scratch.json_path("box.step");
         let iges = scratch.json_path("box.iges");
         let stl = scratch.json_path("box.stl");
-        let serialize =
-            request_frame("op-2", "serialize", &format!("{{\"path\":\"{step}\"}}"));
+        let serialize = request_frame("op-2", "serialize", &format!("{{\"path\":\"{step}\"}}"));
         let to_iges = request_frame(
             "op-3",
             "convert",
@@ -2106,7 +2099,10 @@ mod tests {
         assert!(stl_bytes.len() > 84, "STL must exceed the 84-byte header");
         let triangles =
             u32::from_le_bytes([stl_bytes[80], stl_bytes[81], stl_bytes[82], stl_bytes[83]]);
-        assert!(triangles > 0, "binary STL must carry a non-zero triangle count");
+        assert!(
+            triangles > 0,
+            "binary STL must carry a non-zero triangle count"
+        );
         assert_eq!(
             stl_bytes.len(),
             84 + triangles as usize * 50,
@@ -2121,8 +2117,7 @@ mod tests {
         let step = scratch.json_path("box.step");
         let out = scratch.json_path("occupied.stl");
         std::fs::write(scratch.0.join("occupied.stl"), b"precious").expect("stage target");
-        let serialize =
-            request_frame("op-2", "serialize", &format!("{{\"path\":\"{step}\"}}"));
+        let serialize = request_frame("op-2", "serialize", &format!("{{\"path\":\"{step}\"}}"));
         let convert = request_frame(
             "op-3",
             "convert",
@@ -2155,8 +2150,7 @@ mod tests {
         let scratch = ConvertScratch::new();
         let step = scratch.json_path("box.step");
         let out = scratch.json_path("out.dwg");
-        let serialize =
-            request_frame("op-2", "serialize", &format!("{{\"path\":\"{step}\"}}"));
+        let serialize = request_frame("op-2", "serialize", &format!("{{\"path\":\"{step}\"}}"));
         let bad_source = request_frame(
             "op-3",
             "convert",

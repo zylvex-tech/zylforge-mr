@@ -105,7 +105,10 @@ pub fn volume_deviation_verdict(
     claimed_mm3: f64,
     tolerance_pct: f64,
 ) -> (&'static str, f64) {
-    if !(claimed_mm3.is_finite() && claimed_mm3 > 0.0 && actual_mm3.is_finite() && actual_mm3 >= 0.0)
+    if !(claimed_mm3.is_finite()
+        && claimed_mm3 > 0.0
+        && actual_mm3.is_finite()
+        && actual_mm3 >= 0.0)
     {
         return ("undetermined", f64::NAN);
     }
@@ -135,8 +138,11 @@ pub fn issue_as_built_event(
     attested_at: String,
     event_id: String,
 ) -> AsBuiltEvent {
-    let (verdict, deviation) =
-        volume_deviation_verdict(actual_volume_mm3, claimed_volume_mm3, PILOT_VOLUME_TOLERANCE_PCT);
+    let (verdict, deviation) = volume_deviation_verdict(
+        actual_volume_mm3,
+        claimed_volume_mm3,
+        PILOT_VOLUME_TOLERANCE_PCT,
+    );
     let mut event = AsBuiltEvent {
         event_version: AS_BUILT_EVENT_VERSION,
         event_id,
@@ -238,8 +244,8 @@ mod tests {
             "a".repeat(64),
             "PRUSA-MK4-01".into(),
             "shop-floor".into(),
-            125_700.0,   // actual: +0.17% off the claim
-            125_678.76,  // claimed
+            125_700.0,  // actual: +0.17% off the claim
+            125_678.76, // claimed
             "2026-11-04T09:00:00Z".into(),
             "aaaa2c44-0000-4000-8000-00000000000a".into(),
         )

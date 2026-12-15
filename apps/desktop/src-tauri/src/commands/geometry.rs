@@ -91,9 +91,7 @@ pub fn plan_geometry_operation(
         .map_err(|e| e.to_string())?;
     {
         let mut ledger = state.approval_ledger.lock().map_err(|e| e.to_string())?;
-        ledger
-            .register(plan.clone())
-            .map_err(|e| e.to_string())?;
+        ledger.register(plan.clone()).map_err(|e| e.to_string())?;
     }
     telemetry::emit(Event::new(EventType::IntentReceived));
     telemetry::emit(Event::new(EventType::OperationPlanned));
@@ -160,9 +158,7 @@ pub fn plan_modelling_operation(
     // issued here — approve_operation_plan is the human decision boundary.
     {
         let mut ledger = state.approval_ledger.lock().map_err(|e| e.to_string())?;
-        ledger
-            .register(plan.clone())
-            .map_err(|e| e.to_string())?;
+        ledger.register(plan.clone()).map_err(|e| e.to_string())?;
     }
     telemetry::emit(Event::new(EventType::OperationPlanned));
     serde_json::to_string(&plan).map_err(|e| e.to_string())
@@ -197,9 +193,7 @@ pub fn reject_operation_plan(
 ) -> Result<String, String> {
     let rejected = {
         let mut ledger = state.approval_ledger.lock().map_err(|e| e.to_string())?;
-        ledger
-            .reject(&plan_id)
-            .map_err(|e| e.to_string())?
+        ledger.reject(&plan_id).map_err(|e| e.to_string())?
     };
     telemetry::emit(Event::new(EventType::HumanRejected));
     serde_json::to_string(&serde_json::json!({
@@ -389,7 +383,8 @@ pub fn validate_modelling_operation(
         } => {
             if target_feature.trim().is_empty() {
                 return Err(
-                    "SWEEP_CUT_TARGET_MISSING: a sweep-cut must name the target body feature".into(),
+                    "SWEEP_CUT_TARGET_MISSING: a sweep-cut must name the target body feature"
+                        .into(),
                 );
             }
             profile.validate().map_err(|e| e.to_string())?;
@@ -439,8 +434,9 @@ pub fn validate_modelling_operation(
                 return Err("RIB_TARGET_MISSING: a rib must name the target body feature".into());
             }
             profile.validate().map_err(|e| e.to_string())?;
-            let length_sq =
-                vector_mm[0] * vector_mm[0] + vector_mm[1] * vector_mm[1] + vector_mm[2] * vector_mm[2];
+            let length_sq = vector_mm[0] * vector_mm[0]
+                + vector_mm[1] * vector_mm[1]
+                + vector_mm[2] * vector_mm[2];
             if !length_sq.is_finite() || length_sq < 1e-12 {
                 return Err(
                     "RIB_DEGENERATE_THICKNESS: the rib thickness vector must be finite and non-zero"
@@ -465,8 +461,9 @@ pub fn validate_modelling_operation(
                     .validate()
                     .map_err(|e| format!("profile {}: {}", i + 1, e))?;
             }
-            let length_sq =
-                vector_mm[0] * vector_mm[0] + vector_mm[1] * vector_mm[1] + vector_mm[2] * vector_mm[2];
+            let length_sq = vector_mm[0] * vector_mm[0]
+                + vector_mm[1] * vector_mm[1]
+                + vector_mm[2] * vector_mm[2];
             if !length_sq.is_finite() || length_sq < 1e-12 {
                 return Err(
                     "WEB_DEGENERATE_THICKNESS: the web thickness vector must be finite and non-zero"
@@ -808,7 +805,10 @@ pub fn validate_modelling_operation(
                         .into(),
                 );
             }
-            if !path_points_mm.iter().all(|p| p.iter().all(|v| v.is_finite())) {
+            if !path_points_mm
+                .iter()
+                .all(|p| p.iter().all(|v| v.is_finite()))
+            {
                 return Err("PATH_PATTERN_INVALID: every path point must be finite".into());
             }
             Ok(())
@@ -921,13 +921,8 @@ pub fn validate_modelling_operation(
             let same_point = |a: &[f64; 3], b: &[f64; 3]| -> bool {
                 (0..3).all(|k| (a[k] - b[k]).abs() <= 1e-9)
             };
-            if points_mm
-                .iter()
-                .all(|p| same_point(p, &points_mm[0]))
-            {
-                return Err(
-                    "BSPLINE_GRID_DEGENERATE: all grid points are identical".into(),
-                );
+            if points_mm.iter().all(|p| same_point(p, &points_mm[0])) {
+                return Err("BSPLINE_GRID_DEGENERATE: all grid points are identical".into());
             }
             let v = *v as usize;
             for row in 0..(*u as usize) {
@@ -957,12 +952,14 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
-        Op::MateCoincident { .. }
-        | Op::MateParallel { .. }
-        | Op::MatePerpendicular { .. } => Ok(()),
+        Op::MateCoincident { .. } | Op::MateParallel { .. } | Op::MatePerpendicular { .. } => {
+            Ok(())
+        }
         Op::MateDistance { distance_mm, .. } => {
             if !distance_mm.is_finite() {
-                return Err("MATE_DISTANCE_NOT_FINITE: mate distance must be a finite number".into());
+                return Err(
+                    "MATE_DISTANCE_NOT_FINITE: mate distance must be a finite number".into(),
+                );
             }
             Ok(())
         }
@@ -1027,7 +1024,8 @@ pub fn validate_modelling_operation(
         } => {
             if component_id.trim().is_empty() || group_id.trim().is_empty() {
                 return Err(
-                    "SUBASSEMBLY_ASSIGNMENT_MISSING: assignment must name a component and a group".into(),
+                    "SUBASSEMBLY_ASSIGNMENT_MISSING: assignment must name a component and a group"
+                        .into(),
                 );
             }
             Ok(())
@@ -1041,14 +1039,15 @@ pub fn validate_modelling_operation(
             }
             if let Some(d) = density_kg_m3 {
                 if !d.is_finite() || *d <= 0.0 {
-                    return Err("DENSITY_NOT_POSITIVE: density must be a positive finite number".into());
+                    return Err(
+                        "DENSITY_NOT_POSITIVE: density must be a positive finite number".into(),
+                    );
                 }
             }
             Ok(())
-        }
-        // No catch-all: every planned operation is validated above, so a new
-        // variant must add its own arm here. The compiler enforces that, which
-        // is stronger than a runtime "not yet validated" refusal.
+        } // No catch-all: every planned operation is validated above, so a new
+          // variant must add its own arm here. The compiler enforces that, which
+          // is stronger than a runtime "not yet validated" refusal.
     }
 }
 
@@ -1079,18 +1078,20 @@ pub fn explain_model_state(state: State<'_, AppState>) -> Result<String, String>
         }));
     }
 
-    let active = doc.active_body().map(|b| serde_json::json!({
-        "id": b.id,
-        "label": b.label,
-        "feature_id": b.feature_id,
-        "volume_mm3": b.shape.volume_mm3,
-        "area_mm2": b.shape.area_mm2,
-        "is_watertight": b.shape.is_watertight,
-        "face_count": b.shape.face_count,
-        "edge_count": b.shape.edge_count,
-        "center_mm": b.shape.center_mm,
-        "bounding_box_mm": b.shape.bounding_box_mm,
-    }));
+    let active = doc.active_body().map(|b| {
+        serde_json::json!({
+            "id": b.id,
+            "label": b.label,
+            "feature_id": b.feature_id,
+            "volume_mm3": b.shape.volume_mm3,
+            "area_mm2": b.shape.area_mm2,
+            "is_watertight": b.shape.is_watertight,
+            "face_count": b.shape.face_count,
+            "edge_count": b.shape.edge_count,
+            "center_mm": b.shape.center_mm,
+            "bounding_box_mm": b.shape.bounding_box_mm,
+        })
+    });
 
     let summary = serde_json::json!({
         "fingerprint": fingerprint,

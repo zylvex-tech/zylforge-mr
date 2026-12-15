@@ -845,10 +845,9 @@ fn attach_session_assembly(state: &AppState, document: &str) -> Result<String, S
     let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
     zylforge_kernel::assembly::persist::validate(&assembly)
         .map_err(|e| project_error("PROJECT_ASSEMBLY_INVALID", e))?;
-    parsed["assembly"] = serde_json::to_value(zylforge_kernel::assembly::assembly_to_document(
-        &assembly,
-    ))
-    .map_err(|e| project_error("PROJECT_OPERATION_FAILED", e.to_string()))?;
+    parsed["assembly"] =
+        serde_json::to_value(zylforge_kernel::assembly::assembly_to_document(&assembly))
+            .map_err(|e| project_error("PROJECT_OPERATION_FAILED", e.to_string()))?;
     serde_json::to_string(&parsed)
         .map_err(|e| project_error("PROJECT_OPERATION_FAILED", e.to_string()))
 }

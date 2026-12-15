@@ -826,9 +826,7 @@ pub fn topology_evidence(faces: &[FaceData], edges: &[EdgeData]) -> TopologyEvid
         };
         let candidates: Vec<&String> = face_keys
             .iter()
-            .filter(|k| {
-                incidence.get(*k).copied().unwrap_or(0) == 1 && !degenerate.contains(*k)
-            })
+            .filter(|k| incidence.get(*k).copied().unwrap_or(0) == 1 && !degenerate.contains(*k))
             .collect();
         let open: Vec<&String> = candidates
             .iter()
@@ -960,9 +958,17 @@ impl ShapeHandle {
         let v = mesh.verify();
         let mesh_data = MeshData {
             schema_version: 1,
-            vertices: mesh.vertices.iter().map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect(),
+            vertices: mesh
+                .vertices
+                .iter()
+                .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
+                .collect(),
             normals: Vec::new(),
-            indices: mesh.triangles.iter().flat_map(|t| t.iter().copied()).collect(),
+            indices: mesh
+                .triangles
+                .iter()
+                .flat_map(|t| t.iter().copied())
+                .collect(),
             face_ids: Vec::new(),
             edges: Vec::new(),
             bounds_mm: v.bounds_mm,

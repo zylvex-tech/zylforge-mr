@@ -156,10 +156,11 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             // still declares the plane it was drawn on — re-check that it really
             // lies there, so a document edited by hand fails as an inconsistent
             // definition instead of silently keeping stale geometry.
-            let plane =
-                crate::model::workplane::plane_of(model, &feature.id, &feature.parameters)?;
+            let plane = crate::model::workplane::plane_of(model, &feature.id, &feature.parameters)?;
             if let Some(id) = &plane {
-                crate::model::workplane::validate_profile_on_plane(model, &profile, &vector, &id.0)?;
+                crate::model::workplane::validate_profile_on_plane(
+                    model, &profile, &vector, &id.0,
+                )?;
             }
             let plane_feature = plane.map(|id| id.0);
             Ok(ExecutionIntent::Operation(
@@ -181,7 +182,8 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             ))
         }
         FeatureKind::CutExtrude => {
-            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let target =
+                resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
             let profile = resolve_profile_role(&feature.id, &feature.parameters, "profile")?;
             let dx = resolve_role(model, &feature.id, &feature.parameters, "dx_mm")?;
             let dy = resolve_role(model, &feature.id, &feature.parameters, "dy_mm")?;
@@ -189,10 +191,11 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             let vector = [dx, dy, dz];
             // CAD-013: same contract as an extrude — a persisted cutting profile
             // must still lie on the plane it declares.
-            let plane =
-                crate::model::workplane::plane_of(model, &feature.id, &feature.parameters)?;
+            let plane = crate::model::workplane::plane_of(model, &feature.id, &feature.parameters)?;
             if let Some(id) = &plane {
-                crate::model::workplane::validate_profile_on_plane(model, &profile, &vector, &id.0)?;
+                crate::model::workplane::validate_profile_on_plane(
+                    model, &profile, &vector, &id.0,
+                )?;
             }
             let plane_feature = plane.map(|id| id.0);
             Ok(ExecutionIntent::Operation(PlannedOperation::CutExtrude {
@@ -305,20 +308,32 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             let v = resolve_role(model, &feature.id, &feature.parameters, "grid_v")? as u32;
             let u_periodic = crate::model::parameter::resolve_parameter(
                 model,
-                feature
-                    .parameters
-                    .get("u_periodic")
-                    .ok_or_else(|| {
-                        ModelError::UnresolvedParameter(feature.id.clone(), "u_periodic".into())
-                    })?,
+                feature.parameters.get("u_periodic").ok_or_else(|| {
+                    ModelError::UnresolvedParameter(feature.id.clone(), "u_periodic".into())
+                })?,
             )
             .map(|x| x == 1.0)
             .unwrap_or(false);
             let mut points = Vec::with_capacity((u * v) as usize);
             for i in 0..(u as usize * v as usize) {
-                let x = resolve_role(model, &feature.id, &feature.parameters, &format!("pt_{i}_x"))?;
-                let y = resolve_role(model, &feature.id, &feature.parameters, &format!("pt_{i}_y"))?;
-                let z = resolve_role(model, &feature.id, &feature.parameters, &format!("pt_{i}_z"))?;
+                let x = resolve_role(
+                    model,
+                    &feature.id,
+                    &feature.parameters,
+                    &format!("pt_{i}_x"),
+                )?;
+                let y = resolve_role(
+                    model,
+                    &feature.id,
+                    &feature.parameters,
+                    &format!("pt_{i}_y"),
+                )?;
+                let z = resolve_role(
+                    model,
+                    &feature.id,
+                    &feature.parameters,
+                    &format!("pt_{i}_z"),
+                )?;
                 points.push([x, y, z]);
             }
             Ok(ExecutionIntent::Operation(PlannedOperation::BsplineSolid {
@@ -347,7 +362,8 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             ))
         }
         FeatureKind::RevolveCutPath => {
-            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let target =
+                resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
             let profile = resolve_profile_role(&feature.id, &feature.parameters, "profile")?;
             let ox = resolve_role(model, &feature.id, &feature.parameters, "axis_ox")?;
             let oy = resolve_role(model, &feature.id, &feature.parameters, "axis_oy")?;
@@ -382,14 +398,16 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
                 &feature.parameters,
                 "points_per_surface",
             )?;
-            Ok(ExecutionIntent::Operation(PlannedOperation::CreateNacaAirfoil {
-                thickness_pct,
-                camber_pct,
-                camber_position_pct,
-                chord_mm,
-                span_mm,
-                points_per_surface: points_per_surface.round().max(0.0) as u32,
-            }))
+            Ok(ExecutionIntent::Operation(
+                PlannedOperation::CreateNacaAirfoil {
+                    thickness_pct,
+                    camber_pct,
+                    camber_position_pct,
+                    chord_mm,
+                    span_mm,
+                    points_per_surface: points_per_surface.round().max(0.0) as u32,
+                },
+            ))
         }
         FeatureKind::Naca5DigitAirfoil => {
             let design_lift_coefficient = resolve_role(
@@ -436,7 +454,8 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             }))
         }
         FeatureKind::SweepCutPath => {
-            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let target =
+                resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
             let profile = resolve_profile_role(&feature.id, &feature.parameters, "profile")?;
             // Spine points stored as spine_0_x/y/z, spine_1_x/y/z, ...
             let mut spine_points = Vec::new();
@@ -468,7 +487,8 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             }))
         }
         FeatureKind::LoftCutSections => {
-            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let target =
+                resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
             let mut sections = Vec::new();
             let mut i = 0;
             loop {
@@ -489,7 +509,8 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             }))
         }
         FeatureKind::RibBody => {
-            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let target =
+                resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
             let profile = resolve_profile_role(&feature.id, &feature.parameters, "profile")?;
             let vx = resolve_role(model, &feature.id, &feature.parameters, "vec_x")?;
             let vy = resolve_role(model, &feature.id, &feature.parameters, "vec_y")?;
@@ -501,7 +522,8 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             }))
         }
         FeatureKind::WebNetwork => {
-            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let target =
+                resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
             let mut profiles = Vec::new();
             let mut i = 0;
             loop {
@@ -522,21 +544,25 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             }))
         }
         FeatureKind::HelicalThreadRidge => {
-            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let target =
+                resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
             let radius = resolve_role(model, &feature.id, &feature.parameters, "radius_mm")?;
             let pitch = resolve_role(model, &feature.id, &feature.parameters, "pitch_mm")?;
             let height = resolve_role(model, &feature.id, &feature.parameters, "height_mm")?;
             let depth = resolve_role(model, &feature.id, &feature.parameters, "ridge_depth_mm")?;
-            Ok(ExecutionIntent::Operation(PlannedOperation::HelicalThread {
-                target_feature: target.0,
-                radius_mm: radius,
-                pitch_mm: pitch,
-                height_mm: height,
-                ridge_depth_mm: depth,
-            }))
+            Ok(ExecutionIntent::Operation(
+                PlannedOperation::HelicalThread {
+                    target_feature: target.0,
+                    radius_mm: radius,
+                    pitch_mm: pitch,
+                    height_mm: height,
+                    ridge_depth_mm: depth,
+                },
+            ))
         }
         FeatureKind::SplitBody => {
-            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let target =
+                resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
             let ox = resolve_role(model, &feature.id, &feature.parameters, "plane_origin_x")?;
             let oy = resolve_role(model, &feature.id, &feature.parameters, "plane_origin_y")?;
             let oz = resolve_role(model, &feature.id, &feature.parameters, "plane_origin_z")?;
@@ -550,7 +576,8 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             }))
         }
         FeatureKind::PathPattern => {
-            let target = resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
+            let target =
+                resolve_feature_ref_role(model, &feature.id, &feature.parameters, "target")?;
             let mut points = Vec::new();
             let mut index = 0;
             loop {
@@ -569,41 +596,43 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
                     _ => break,
                 }
             }
-            Ok(ExecutionIntent::Operation(PlannedOperation::PathPatternActive {
-                target_feature: target.0,
-                path_points_mm: points,
-            }))
+            Ok(ExecutionIntent::Operation(
+                PlannedOperation::PathPatternActive {
+                    target_feature: target.0,
+                    path_points_mm: points,
+                },
+            ))
         }
         // Assembly operations
-        FeatureKind::InsertComponent { feature_id } => {
-            Ok(ExecutionIntent::Operation(PlannedOperation::InsertComponent {
+        FeatureKind::InsertComponent { feature_id } => Ok(ExecutionIntent::Operation(
+            PlannedOperation::InsertComponent {
                 feature_id: feature_id.clone(),
                 placement: None,
                 fixed: false,
-            }))
-        }
+            },
+        )),
 
         // A mate's faces are stored on the kind itself. Rebuilding them from
         // the feature id and its parameters used to invent two component ids
         // that no assembly contained, so re-generation mated the wrong parts.
-        FeatureKind::MateCoincident { face_a, face_b } => {
-            Ok(ExecutionIntent::Operation(PlannedOperation::MateCoincident {
+        FeatureKind::MateCoincident { face_a, face_b } => Ok(ExecutionIntent::Operation(
+            PlannedOperation::MateCoincident {
                 face_a: face_a.clone(),
                 face_b: face_b.clone(),
-            }))
-        }
+            },
+        )),
         FeatureKind::MateParallel { face_a, face_b } => {
             Ok(ExecutionIntent::Operation(PlannedOperation::MateParallel {
                 face_a: face_a.clone(),
                 face_b: face_b.clone(),
             }))
         }
-        FeatureKind::MatePerpendicular { face_a, face_b } => {
-            Ok(ExecutionIntent::Operation(PlannedOperation::MatePerpendicular {
+        FeatureKind::MatePerpendicular { face_a, face_b } => Ok(ExecutionIntent::Operation(
+            PlannedOperation::MatePerpendicular {
                 face_a: face_a.clone(),
                 face_b: face_b.clone(),
-            }))
-        }
+            },
+        )),
         FeatureKind::MateDistance { face_a, face_b, .. } => {
             let distance_mm = resolve_role(model, &feature.id, &feature.parameters, "distance_mm")?;
             Ok(ExecutionIntent::Operation(PlannedOperation::MateDistance {
@@ -741,11 +770,13 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
             // CAD-013: a mirror that names a work plane must still mirror
             // across THAT plane's frame — a hand-edited origin/normal is
             // refused instead of mirrored.
-            let plane =
-                crate::model::workplane::plane_of(model, &feature.id, &feature.parameters)?;
+            let plane = crate::model::workplane::plane_of(model, &feature.id, &feature.parameters)?;
             if let Some(id) = &plane {
                 crate::model::workplane::verify_mirror_on_plane(
-                    model, [ox, oy, oz], [nx, ny, nz], &id.0,
+                    model,
+                    [ox, oy, oz],
+                    [nx, ny, nz],
+                    &id.0,
                 )?;
             }
             Ok(ExecutionIntent::Operation(PlannedOperation::MirrorActive {
@@ -989,7 +1020,8 @@ fn retarget_active_body_off_tool(doc: &mut GeometryDocument, tool_feature: &str)
         .active_body_id
         .as_ref()
         .and_then(|id| doc.bodies.iter().find(|b| &b.id == id))
-        .and_then(|b| b.feature_id.as_deref()) == Some(tool_feature);
+        .and_then(|b| b.feature_id.as_deref())
+        == Some(tool_feature);
     if !active_is_tool {
         return;
     }

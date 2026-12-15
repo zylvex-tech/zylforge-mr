@@ -18,10 +18,10 @@
 //! deterministic authored index, provenance from the origin witness, and (for
 //! booleans) a validated tool reference.
 
+use crate::assembly::FaceRef;
 use crate::model::geometry_value::{BooleanKind, EdgeSetValue, ProfileValue};
 use crate::model::provenance::FeatureOrigin;
 use crate::model::workplane::{ROLE_OFFSET_MM, ROLE_PLANE_FEATURE, ROLE_SUPPORT_PLANE};
-use crate::assembly::FaceRef;
 use crate::model::{
     Feature, FeatureId, FeatureInput, FeatureKind, Model, ModelError, ModelResult, ParameterValue,
 };
@@ -394,12 +394,41 @@ impl AuthoredParameters {
             AuthoredParameters::Offset { .. } => FeatureKind::OffsetBody,
             AuthoredParameters::Sew { .. } => FeatureKind::SewBody,
             AuthoredParameters::Clean => FeatureKind::CleanBody,
-            AuthoredParameters::InsertComponent { feature_id } => FeatureKind::InsertComponent { feature_id: feature_id.clone() },
-            AuthoredParameters::MateCoincident { face_a, face_b } => FeatureKind::MateCoincident { face_a: face_a.clone(), face_b: face_b.clone() },
-            AuthoredParameters::MateParallel { face_a, face_b } => FeatureKind::MateParallel { face_a: face_a.clone(), face_b: face_b.clone() },
-            AuthoredParameters::MatePerpendicular { face_a, face_b } => FeatureKind::MatePerpendicular { face_a: face_a.clone(), face_b: face_b.clone() },
-            AuthoredParameters::MateDistance { face_a, face_b, distance_mm } => FeatureKind::MateDistance { face_a: face_a.clone(), face_b: face_b.clone(), distance_mm: *distance_mm },
-            AuthoredParameters::MateAngle { face_a, face_b, angle_rad } => FeatureKind::MateAngle { face_a: face_a.clone(), face_b: face_b.clone(), angle_rad: *angle_rad },
+            AuthoredParameters::InsertComponent { feature_id } => FeatureKind::InsertComponent {
+                feature_id: feature_id.clone(),
+            },
+            AuthoredParameters::MateCoincident { face_a, face_b } => FeatureKind::MateCoincident {
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
+            },
+            AuthoredParameters::MateParallel { face_a, face_b } => FeatureKind::MateParallel {
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
+            },
+            AuthoredParameters::MatePerpendicular { face_a, face_b } => {
+                FeatureKind::MatePerpendicular {
+                    face_a: face_a.clone(),
+                    face_b: face_b.clone(),
+                }
+            }
+            AuthoredParameters::MateDistance {
+                face_a,
+                face_b,
+                distance_mm,
+            } => FeatureKind::MateDistance {
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
+                distance_mm: *distance_mm,
+            },
+            AuthoredParameters::MateAngle {
+                face_a,
+                face_b,
+                angle_rad,
+            } => FeatureKind::MateAngle {
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
+                angle_rad: *angle_rad,
+            },
             AuthoredParameters::DraftAngle { .. } => FeatureKind::DraftAngle,
         }
     }
@@ -693,7 +722,10 @@ impl AuthoredParameters {
                 span_mm,
                 points_per_surface,
             } => vec![
-                ("design_lift_coefficient".into(), lit(design_lift_coefficient)),
+                (
+                    "design_lift_coefficient".into(),
+                    lit(design_lift_coefficient),
+                ),
                 ("camber_position_pct".into(), lit(camber_position_pct)),
                 ("thickness_pct".into(), lit(thickness_pct)),
                 ("chord_mm".into(), lit(chord_mm)),
@@ -761,7 +793,10 @@ impl AuthoredParameters {
                 ("dir_z".into(), lit(direction[2])),
                 ("radius_mm".into(), lit(radius_mm)),
                 ("depth_mm".into(), lit(depth_mm)),
-                ("through_all".into(), lit(if through_all { 1.0 } else { 0.0 })),
+                (
+                    "through_all".into(),
+                    lit(if through_all { 1.0 } else { 0.0 }),
+                ),
             ],
             AuthoredParameters::Shell {
                 thickness_mm,
@@ -906,25 +941,63 @@ impl AuthoredParameters {
                 ParameterValue::feature_ref(FeatureId::from_string(feature_id)),
             )],
             AuthoredParameters::MateCoincident { face_a, face_b } => vec![
-                ("face_a".into(), ParameterValue::literal(face_a.face_id as f64)),
-                ("face_b".into(), ParameterValue::literal(face_b.face_id as f64)),
+                (
+                    "face_a".into(),
+                    ParameterValue::literal(face_a.face_id as f64),
+                ),
+                (
+                    "face_b".into(),
+                    ParameterValue::literal(face_b.face_id as f64),
+                ),
             ],
             AuthoredParameters::MateParallel { face_a, face_b } => vec![
-                ("face_a".into(), ParameterValue::literal(face_a.face_id as f64)),
-                ("face_b".into(), ParameterValue::literal(face_b.face_id as f64)),
+                (
+                    "face_a".into(),
+                    ParameterValue::literal(face_a.face_id as f64),
+                ),
+                (
+                    "face_b".into(),
+                    ParameterValue::literal(face_b.face_id as f64),
+                ),
             ],
             AuthoredParameters::MatePerpendicular { face_a, face_b } => vec![
-                ("face_a".into(), ParameterValue::literal(face_a.face_id as f64)),
-                ("face_b".into(), ParameterValue::literal(face_b.face_id as f64)),
+                (
+                    "face_a".into(),
+                    ParameterValue::literal(face_a.face_id as f64),
+                ),
+                (
+                    "face_b".into(),
+                    ParameterValue::literal(face_b.face_id as f64),
+                ),
             ],
-            AuthoredParameters::MateDistance { face_a, face_b, distance_mm } => vec![
-                ("face_a".into(), ParameterValue::literal(face_a.face_id as f64)),
-                ("face_b".into(), ParameterValue::literal(face_b.face_id as f64)),
+            AuthoredParameters::MateDistance {
+                face_a,
+                face_b,
+                distance_mm,
+            } => vec![
+                (
+                    "face_a".into(),
+                    ParameterValue::literal(face_a.face_id as f64),
+                ),
+                (
+                    "face_b".into(),
+                    ParameterValue::literal(face_b.face_id as f64),
+                ),
                 ("distance_mm".into(), ParameterValue::literal(distance_mm)),
             ],
-            AuthoredParameters::MateAngle { face_a, face_b, angle_rad } => vec![
-                ("face_a".into(), ParameterValue::literal(face_a.face_id as f64)),
-                ("face_b".into(), ParameterValue::literal(face_b.face_id as f64)),
+            AuthoredParameters::MateAngle {
+                face_a,
+                face_b,
+                angle_rad,
+            } => vec![
+                (
+                    "face_a".into(),
+                    ParameterValue::literal(face_a.face_id as f64),
+                ),
+                (
+                    "face_b".into(),
+                    ParameterValue::literal(face_b.face_id as f64),
+                ),
                 ("angle_rad".into(), ParameterValue::literal(angle_rad)),
             ],
             AuthoredParameters::DraftAngle {
@@ -960,7 +1033,7 @@ impl AuthoredParameters {
                 (vector_mm[0] * vector_mm[0]
                     + vector_mm[1] * vector_mm[1]
                     + vector_mm[2] * vector_mm[2])
-                .sqrt()
+                    .sqrt()
             ),
             AuthoredParameters::Web {
                 target_feature,
@@ -972,7 +1045,7 @@ impl AuthoredParameters {
                 (vector_mm[0] * vector_mm[0]
                     + vector_mm[1] * vector_mm[1]
                     + vector_mm[2] * vector_mm[2])
-                .sqrt()
+                    .sqrt()
             ),
             AuthoredParameters::HelicalThread {
                 target_feature,
@@ -989,8 +1062,12 @@ impl AuthoredParameters {
                 plane_normal,
             } => format!(
                 "Split {target_feature} at ({}, {}, {}) normal ({}, {}, {})",
-                plane_origin[0], plane_origin[1], plane_origin[2],
-                plane_normal[0], plane_normal[1], plane_normal[2],
+                plane_origin[0],
+                plane_origin[1],
+                plane_origin[2],
+                plane_normal[0],
+                plane_normal[1],
+                plane_normal[2],
             ),
             AuthoredParameters::PathPattern {
                 target_feature,
@@ -1108,10 +1185,7 @@ impl AuthoredParameters {
                 ..
             } => format!(
                 "Offset face on z-plane family through ({}, {}, {}) by {} mm",
-                plane_point_mm[0],
-                plane_point_mm[1],
-                plane_point_mm[2],
-                distance_mm
+                plane_point_mm[0], plane_point_mm[1], plane_point_mm[2], distance_mm
             ),
             AuthoredParameters::BsplineTube { u, v, .. } => {
                 format!("B-spline tube through a {}x{} grid", u, v)
@@ -1411,11 +1485,13 @@ pub fn author_feature(
         }
         if path_points_mm.len() < 2 {
             return Err(ModelError::Invalid(
-                "PATH_PATTERN_REQUIRES_PATH: a path pattern needs at least 2 path points"
-                    .into(),
+                "PATH_PATTERN_REQUIRES_PATH: a path pattern needs at least 2 path points".into(),
             ));
         }
-        if !path_points_mm.iter().all(|p| p.iter().all(|v| v.is_finite())) {
+        if !path_points_mm
+            .iter()
+            .all(|p| p.iter().all(|v| v.is_finite()))
+        {
             return Err(ModelError::NotFinite);
         }
     }
@@ -1429,7 +1505,12 @@ pub fn author_feature(
     } = &parameters
     {
         model.work_plane_feature(plane)?;
-        crate::model::workplane::verify_mirror_on_plane(model, *plane_origin, *plane_normal, plane)?;
+        crate::model::workplane::verify_mirror_on_plane(
+            model,
+            *plane_origin,
+            *plane_normal,
+            plane,
+        )?;
     }
 
     // CAD-013: the work-plane facts only the model can check, refused HERE so a
@@ -1493,9 +1574,7 @@ pub fn author_feature(
             vector_mm,
             plane_feature: Some(plane),
             ..
-        } => crate::model::workplane::validate_profile_on_plane(
-            model, profile, vector_mm, plane,
-        )?,
+        } => crate::model::workplane::validate_profile_on_plane(model, profile, vector_mm, plane)?,
         _ => {}
     }
 
@@ -2027,27 +2106,43 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
             angle_rad: *angle_rad,
             pull_direction: *pull_direction,
         }),
-        PlannedOperation::InsertComponent { feature_id, .. } => Some(AuthoredParameters::InsertComponent {
-            feature_id: feature_id.clone(),
-        }),
-        PlannedOperation::MateCoincident { face_a, face_b } => Some(AuthoredParameters::MateCoincident {
-            face_a: face_a.clone(),
-            face_b: face_b.clone(),
-        }),
-        PlannedOperation::MateParallel { face_a, face_b } => Some(AuthoredParameters::MateParallel {
-            face_a: face_a.clone(),
-            face_b: face_b.clone(),
-        }),
-        PlannedOperation::MatePerpendicular { face_a, face_b } => Some(AuthoredParameters::MatePerpendicular {
-            face_a: face_a.clone(),
-            face_b: face_b.clone(),
-        }),
-        PlannedOperation::MateDistance { face_a, face_b, distance_mm } => Some(AuthoredParameters::MateDistance {
+        PlannedOperation::InsertComponent { feature_id, .. } => {
+            Some(AuthoredParameters::InsertComponent {
+                feature_id: feature_id.clone(),
+            })
+        }
+        PlannedOperation::MateCoincident { face_a, face_b } => {
+            Some(AuthoredParameters::MateCoincident {
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
+            })
+        }
+        PlannedOperation::MateParallel { face_a, face_b } => {
+            Some(AuthoredParameters::MateParallel {
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
+            })
+        }
+        PlannedOperation::MatePerpendicular { face_a, face_b } => {
+            Some(AuthoredParameters::MatePerpendicular {
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
+            })
+        }
+        PlannedOperation::MateDistance {
+            face_a,
+            face_b,
+            distance_mm,
+        } => Some(AuthoredParameters::MateDistance {
             face_a: face_a.clone(),
             face_b: face_b.clone(),
             distance_mm: *distance_mm,
         }),
-        PlannedOperation::MateAngle { face_a, face_b, angle_rad } => Some(AuthoredParameters::MateAngle {
+        PlannedOperation::MateAngle {
+            face_a,
+            face_b,
+            angle_rad,
+        } => Some(AuthoredParameters::MateAngle {
             face_a: face_a.clone(),
             face_b: face_b.clone(),
             angle_rad: *angle_rad,
