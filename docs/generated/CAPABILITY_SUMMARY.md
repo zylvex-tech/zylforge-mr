@@ -62,6 +62,6 @@ The remaining 275 are UI_WIRED, PARTIAL or NOT_IMPLEMENTED.
 | Modelling operations (rail) | 41 | `apps/desktop/src/components/engineering/ModellingPanel.tsx` OPERATIONS |
 | Operation groups | 7 | same file, OPERATION_GROUPS |
 | MCP propose-only modelling tools | 42 | `mcp/zylforge-mcp/src/tools/modelling.ts` |
-| Tauri IPC commands | 98 | `apps/desktop/src-tauri/src/main.rs` |
+| Tauri IPC commands | 154 | registered entries in `invoke_handler` (`apps/desktop/src-tauri/src/main.rs`) |
 | Built-in AI provider types | 4 | `apps/desktop/src/domain/ai/providerConfig.ts` |
 | Kernel modules (directories) | 15 | `crates/kernel/src/` |

@@ -6,7 +6,7 @@
 > **82 proven** (23.0%), 88 UI_WIRED,
 > 23 PARTIAL, 164 NOT_IMPLEMENTED.
 > Code registers **41 modelling operations** in 7 groups, **42 MCP
-> propose-only modelling tools**, **98 Tauri IPC commands**, **4 AI provider types**.
+> propose-only modelling tools**, **154 Tauri IPC commands**, **4 AI provider types**.
 > Full table: `docs/generated/CAPABILITY_SUMMARY.md`. Regenerate: `node scripts/gen-capability-report.mjs`.
 <!-- END GENERATED: capability-summary -->
 

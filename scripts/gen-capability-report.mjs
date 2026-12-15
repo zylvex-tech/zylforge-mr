@@ -98,7 +98,8 @@ const groupCount = [...groupsBlock.matchAll(/group: "/g)].length;
 const mcpModelling = read("mcp/zylforge-mcp/src/tools/modelling.ts");
 const mcpModellingCount = [...mcpModelling.matchAll(/registerModellingTool\(server/g)].length;
 const tauriMain = read("apps/desktop/src-tauri/src/main.rs");
-const ipcCount = [...tauriMain.matchAll(/#\[tauri::command\]/g)].length;
+const ipcHandlerBlock = tauriMain.match(/invoke_handler\(tauri::generate_handler!\[([\s\S]*?)\]\)/)?.[1] ?? "";
+const ipcCount = [...ipcHandlerBlock.matchAll(/([a-z][a-z0-9_]+),/g)].length;
 const providerConfig = read("apps/desktop/src/domain/ai/providerConfig.ts");
 const providerCount = [...providerConfig.matchAll(/\{ id: "[a-z-]+", name: "/g)].length;
 const kernelModules = existsSync(join(repoRoot, "crates/kernel/src"))
@@ -143,7 +144,7 @@ ${[...domainCounts.keys()].sort().map((d) => {
 | Modelling operations (rail) | ${opCount} | \`apps/desktop/src/components/engineering/ModellingPanel.tsx\` OPERATIONS |
 | Operation groups | ${groupCount} | same file, OPERATION_GROUPS |
 | MCP propose-only modelling tools | ${mcpModellingCount} | \`mcp/zylforge-mcp/src/tools/modelling.ts\` |
-| Tauri IPC commands | ${ipcCount} | \`apps/desktop/src-tauri/src/main.rs\` |
+| Tauri IPC commands | ${ipcCount} | registered entries in \`invoke_handler\` (\`apps/desktop/src-tauri/src/main.rs\`) |
 | Built-in AI provider types | ${providerCount} | \`apps/desktop/src/domain/ai/providerConfig.ts\` |
 | Kernel modules (directories) | ${kernelModules} | \`crates/kernel/src/\` |
 `;
