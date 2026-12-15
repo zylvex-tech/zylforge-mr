@@ -103,8 +103,21 @@ jobs:
       - name: Check Rust workspace
         run: cargo check --workspace --release
 
+      - name: Format check
+        run: cargo fmt --all -- --check
+
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      # Installs the audit tool on the runner (no dependency is added to this
+      # project), then enforces the allowlist gate.
+      - name: Dependency audit (Rust, allowlisted)
+        run: |
+          cargo install cargo-audit --locked
+          node scripts/audit_gate.mjs --cargo
+
+      - name: Third-party licence inventory is current
+        run: node scripts/gen-third-party-licenses.mjs --check
 
       - name: Rust tests
         run: cargo test --workspace
