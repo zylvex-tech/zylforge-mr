@@ -43,6 +43,16 @@ ZylForge is an AI-native Engineering Operating System. AI proposes — the deter
 
 ## Current production status
 
+<!-- BEGIN GENERATED: capability-summary -->
+> **GENERATED BLOCK - do not edit by hand.** Registry `docs/governance/ZYLFORGE_PRODUCTION_CAPABILITY_REGISTRY_V1.csv`
+> holds **357 capabilities across 28 domains** -
+> **82 proven** (23.0%), 88 UI_WIRED,
+> 23 PARTIAL, 164 NOT_IMPLEMENTED.
+> Code registers **41 modelling operations** in 7 groups, **42 MCP
+> propose-only modelling tools**, **98 Tauri IPC commands**, **4 AI provider types**.
+> Full table: `docs/generated/CAPABILITY_SUMMARY.md`. Regenerate: `node scripts/gen-capability-report.mjs`.
+<!-- END GENERATED: capability-summary -->
+
 ### How to read the claims in this file
 
 Six different things get called "done" in software, and ZylForge deliberately
@@ -128,11 +138,11 @@ The verified engineering vertical is available in the Tauri desktop app:
   fail-closed edit (undo captured server-side), then the model replays
   through real OCCT. The number changes live during the drag; the geometry is
   never faked mid-gesture.
-- **MCP server, 53 tools** — 39 propose-only modelling tools covering EVERY
+- **MCP server** - propose-only modelling tools covering EVERY
   kernel-executable planned operation (primitives, transforms, extrude/
   cut-extrude/revolve/sweep/loft and their cuts, rib/web/thread, patterns,
   reference geometry, spline sweep, offset-face push/pull, B-spline solids)
-  plus 14 further tools: 13 read/executable (modelling document/list, FEA
+  plus read/executable tools (modelling document/list, FEA
   mesh/analysis, CAM toolpaths and feeds, materials, measurement, certificate
   verification) and one approval-gated release issuance. Proposals carry a
   provenance hash byte-identical to the kernel's canonical encoding —
@@ -246,8 +256,8 @@ zylforge-mr/
 ├── apps/
 │   ├── desktop/              # Tauri desktop app (the shipped client)
 │   └── web/                  # Marketing site
-├── mcp/zylforge-mcp/         # Universal MCP server (39 propose-only modelling
-│                             #   tools + 14 further read/executable/release tools;
+├── mcp/zylforge-mcp/         # Universal MCP server (propose-only modelling
+│                             #   tools + read/executable/release tools;
 │                             #   approval stays in-app)
 ├── assets/models/            # Sample STEP fixtures
 ├── docs/                     # Architecture, capability matrix, governance registry
@@ -288,7 +298,7 @@ cargo test -p zylforge-verify
 # via `npm test` in apps/desktop). tsc is part of the build.
 cd apps/desktop && pnpm test
 
-# MCP server (typecheck, build, offline selftest exercising all 53 tools)
+# MCP server (typecheck, build, offline selftest exercising all tools)
 cd mcp/zylforge-mcp && pnpm typecheck && pnpm build && node dist/index.js --selftest
 ```
 

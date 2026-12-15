@@ -1,5 +1,17 @@
 # ZYLFORGE FULL BUILD MASTER PLAN
 
+<!-- BEGIN GENERATED: capability-summary -->
+> **GENERATED BLOCK - do not edit by hand.** Registry `docs/governance/ZYLFORGE_PRODUCTION_CAPABILITY_REGISTRY_V1.csv`
+> holds **357 capabilities across 28 domains** -
+> **82 proven** (23.0%), 88 UI_WIRED,
+> 23 PARTIAL, 164 NOT_IMPLEMENTED.
+> Code registers **41 modelling operations** in 7 groups, **42 MCP
+> propose-only modelling tools**, **98 Tauri IPC commands**, **4 AI provider types**.
+> Full table: `docs/generated/CAPABILITY_SUMMARY.md`. Regenerate: `node scripts/gen-capability-report.mjs`.
+<!-- END GENERATED: capability-summary -->
+
+> **HISTORICAL SNAPSHOT (2026-10-24).** The narrative below is the owner's governing plan of that date. Its counts (348 rows, 46 MCP tools) are superseded by the generated block above; the registry CSV remains the machine authority for row status.
+
 **The complete tool inventory, engine map, education/branding/help expansion, and the
 completion register for every unfinished capability.**
 Zylvex Technologies Limited (RC 9864490) · 2026-10-24 · Governing plan (supersedes no

@@ -1,5 +1,17 @@
 # G2_CAPABILITY_MATRIX — Core CAD Tool Universe
 
+<!-- BEGIN GENERATED: capability-summary -->
+> **GENERATED BLOCK - do not edit by hand.** Registry `docs/governance/ZYLFORGE_PRODUCTION_CAPABILITY_REGISTRY_V1.csv`
+> holds **357 capabilities across 28 domains** -
+> **82 proven** (23.0%), 88 UI_WIRED,
+> 23 PARTIAL, 164 NOT_IMPLEMENTED.
+> Code registers **41 modelling operations** in 7 groups, **42 MCP
+> propose-only modelling tools**, **98 Tauri IPC commands**, **4 AI provider types**.
+> Full table: `docs/generated/CAPABILITY_SUMMARY.md`. Regenerate: `node scripts/gen-capability-report.mjs`.
+<!-- END GENERATED: capability-summary -->
+
+> **HISTORICAL SNAPSHOT (2026-09-25).** The row-level narrative below is preserved as evidence of that date. It is superseded for counts and current status by the generated block above; some rows it lists as ABSENT have since shipped - check the registry before quoting.
+
 **Date:** 2026-09-25 · **Baseline commit:** `49c5abebee5f5b58988e8c998eeb3cf60d507783`
 (+2 unpushed; working tree dirty, preserved as found; all changes uncommitted)
 **Authority:** `ZYLFORGE_MASTER_BUILD_MATRIX.md §4` (row-set, exit gates) ·

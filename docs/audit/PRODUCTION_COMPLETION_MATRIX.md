@@ -1,5 +1,18 @@
 # ZylForge Production Completion Matrix
 
+<!-- BEGIN GENERATED: capability-summary -->
+> **GENERATED BLOCK - do not edit by hand.** Registry `docs/governance/ZYLFORGE_PRODUCTION_CAPABILITY_REGISTRY_V1.csv`
+> holds **357 capabilities across 28 domains** -
+> **82 proven** (23.0%), 88 UI_WIRED,
+> 23 PARTIAL, 164 NOT_IMPLEMENTED.
+> Code registers **41 modelling operations** in 7 groups, **42 MCP
+> propose-only modelling tools**, **98 Tauri IPC commands**, **4 AI provider types**.
+> Full table: `docs/generated/CAPABILITY_SUMMARY.md`. Regenerate: `node scripts/gen-capability-report.mjs`.
+<!-- END GENERATED: capability-summary -->
+
+> **HISTORICAL SNAPSHOT (2026-09-06).** The row-level narrative below is preserved as evidence of that date. It is superseded for counts and current status by the generated block above; do not quote its totals as current.
+
+
 **Audit date:** 2026-09-06 (runtime walkthrough update)
 **Branch:** `codex/zylforge-engineering-core`
 **Baseline:** `3bee30b`  
