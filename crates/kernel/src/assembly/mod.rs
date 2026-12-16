@@ -398,6 +398,23 @@ impl ComponentPattern {
     }
 }
 
+/// One keyframed explosion step: a component translated by `offset_mm` at
+/// animation time `t` (0 = assembled, 1 = fully exploded).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExplosionStep {
+    pub component: ComponentId,
+    pub offset_mm: [f64; 3],
+    pub t: f64,
+}
+
+/// A keyframed exploded view. Steps are interpolated per component; the view
+/// is render-only and never mutates the assembly.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ExplodedView {
+    #[serde(default)]
+    pub steps: Vec<ExplosionStep>,
+}
+
 /// The complete assembly model.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssemblyModel {
@@ -648,6 +665,71 @@ impl AssemblyModel {
             let _ = self.remove_component(id);
         }
         Ok(instances.len())
+    }
+
+    /// Drags a component to `target` and re-solves the mates with the dragged
+    /// component temporarily anchored there - the standard CAD drag: the
+    /// cursor owns one part, the solver adjusts the rest. The component keeps
+    /// the target placement; its previous `fixed` flag is restored.
+    pub fn drag_component(
+        &mut self,
+        id: &ComponentId,
+        target: DVec3,
+        max_iterations: usize,
+        tolerance_mm: f64,
+    ) -> Result<SolveResult, String> {
+        let index = self
+            .components
+            .iter()
+            .position(|c| c.id == *id)
+            .ok_or_else(|| format!("component '{}' not found", id.0))?;
+        if self.components[index].suppressed {
+            return Err(format!("component '{}' is suppressed", id.0));
+        }
+        let was_fixed = self.components[index].fixed;
+        self.components[index].set_position(target);
+        self.components[index].fixed = true;
+        let result = self.solve(max_iterations, tolerance_mm);
+        self.components[index].fixed = was_fixed;
+        Ok(result)
+    }
+
+    /// Placement of every component at explosion time `t` (0 = assembled,
+    /// 1 = fully exploded), interpolating each component's keyframed steps.
+    /// Render-only: the assembly itself is never mutated.
+    pub fn exploded_positions(&self, view: &ExplodedView, t: f64) -> Vec<(ComponentId, DVec3)> {
+        let t = t.clamp(0.0, 1.0);
+        self.components
+            .iter()
+            .map(|component| {
+                let mut steps: Vec<&ExplosionStep> = view
+                    .steps
+                    .iter()
+                    .filter(|step| step.component == component.id)
+                    .collect();
+                steps.sort_by(|a, b| a.t.partial_cmp(&b.t).unwrap_or(std::cmp::Ordering::Equal));
+                let mut previous_t = 0.0;
+                let mut previous = DVec3::ZERO;
+                for step in steps {
+                    let target = DVec3::from_array(step.offset_mm);
+                    if t <= step.t {
+                        let span = step.t - previous_t;
+                        let k = if span > 1e-9 {
+                            ((t - previous_t) / span).clamp(0.0, 1.0)
+                        } else {
+                            1.0
+                        };
+                        return (
+                            component.id.clone(),
+                            component.position() + previous + (target - previous) * k,
+                        );
+                    }
+                    previous_t = step.t;
+                    previous = target;
+                }
+                (component.id.clone(), component.position() + previous)
+            })
+            .collect()
     }
 
     /// Deterministic canonical bytes for the whole assembly document.
@@ -2634,6 +2716,68 @@ mod tests {
         dangling.id = "p2".into();
         dangling.seed = ComponentId::new("missing");
         assert!(asm.add_pattern(dangling).is_err(), "unknown seed");
+    }
+
+    #[test]
+    fn drag_anchors_the_dragged_component_and_solves_the_rest() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(ComponentInstance::new("a", "A", "fa"));
+        let mut b = ComponentInstance::new("b", "B", "fb");
+        b.set_position(DVec3::new(50.0, 0.0, 0.0));
+        asm.add_component(b);
+        asm.add_constraint(mate_distance("a", "b", 10.0));
+        let result = asm
+            .drag_component(
+                &ComponentId::new("b"),
+                DVec3::new(20.0, 0.0, 0.0),
+                200,
+                0.01,
+            )
+            .expect("drag");
+        assert!(result.converged, "{result:?}");
+        let a = asm.get_component(&ComponentId::new("a")).expect("a");
+        let b = asm.get_component(&ComponentId::new("b")).expect("b");
+        assert!((b.position() - DVec3::new(20.0, 0.0, 0.0)).length() < 1e-9);
+        assert!(
+            ((b.position() - a.position()).length() - 10.0).abs() < 0.01,
+            "the distance mate is re-solved during the drag"
+        );
+        assert!(asm
+            .drag_component(&ComponentId::new("missing"), DVec3::ZERO, 10, 0.01)
+            .is_err());
+    }
+
+    #[test]
+    fn exploded_positions_interpolate_keyframes_without_mutating_the_assembly() {
+        let mut asm = AssemblyModel::new();
+        let mut c = ComponentInstance::new("c", "C", "fc");
+        c.set_position(DVec3::new(1.0, 2.0, 3.0));
+        asm.add_component(c);
+        let view = ExplodedView {
+            steps: vec![
+                ExplosionStep {
+                    component: ComponentId::new("c"),
+                    offset_mm: [10.0, 0.0, 0.0],
+                    t: 0.5,
+                },
+                ExplosionStep {
+                    component: ComponentId::new("c"),
+                    offset_mm: [10.0, 5.0, 0.0],
+                    t: 1.0,
+                },
+            ],
+        };
+        let at = |t: f64| asm.exploded_positions(&view, t)[0].1;
+        assert!((at(0.0) - DVec3::new(1.0, 2.0, 3.0)).length() < 1e-9);
+        assert!((at(0.25) - DVec3::new(6.0, 2.0, 3.0)).length() < 1e-9);
+        assert!((at(0.5) - DVec3::new(11.0, 2.0, 3.0)).length() < 1e-9);
+        assert!((at(0.75) - DVec3::new(11.0, 4.5, 3.0)).length() < 1e-9);
+        assert!((at(1.0) - DVec3::new(11.0, 7.0, 3.0)).length() < 1e-9);
+        assert_eq!(
+            asm.components[0].position(),
+            DVec3::new(1.0, 2.0, 3.0),
+            "exploding is render-only"
+        );
     }
 
     #[test]

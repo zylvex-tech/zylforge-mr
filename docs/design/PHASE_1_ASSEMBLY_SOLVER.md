@@ -83,6 +83,12 @@ can never disagree.
   suppression. `add_pattern`/`remove_pattern` own the lifecycle. Pattern
   parameters are part of the canonical document hash and are validated on
   persistence.
+- Drag-with-constraints: `drag_component` places one component at the cursor
+  target, temporarily anchors it and re-solves the mates, then restores its
+  previous `fixed` flag - the standard CAD drag semantics.
+- Exploded views: `ExplodedView` of keyframed `ExplosionStep`s;
+  `exploded_positions(view, t)` interpolates per component and is render-only
+  (the assembly is never mutated).
 
 ## Kernel / IPC / UI surfaces
 
