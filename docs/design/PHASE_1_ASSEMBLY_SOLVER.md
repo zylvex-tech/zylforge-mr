@@ -93,6 +93,11 @@ can never disagree.
   (plane origin = point on the plane, plane normal from the FaceRef). Three
   scalar rows whose seed Jacobian is the mirror matrix `I - 2nn^T`; the plane
   is a fixed reference. Persistence validates all three face refs.
+- Interference broad phase: each component STEP blob is parsed **once** (was
+  once per pair), placed in assembly space, and AABB-tested before the exact
+  OCCT boolean. The AABB can only reject - it never confirms interference - and
+  `InterferenceStats` records pairs examined / pruned / exact checks as
+  evidence.
 
 ## Kernel / IPC / UI surfaces
 

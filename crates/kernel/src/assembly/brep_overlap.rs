@@ -2,101 +2,117 @@
 
 use crate::assembly::{AssemblyModel, InterferencePair, InterferenceReport};
 use crate::geometry;
+use crate::geometry::occt_ffi::OcctShape;
 use crate::{KernelError, KernelResult};
 
+/// Broad-phase statistics from an interference check - evidence that pruning
+/// ran, not a claim that it helped.
+#[derive(Debug, Clone, Default)]
+pub struct InterferenceStats {
+    /// Unordered component pairs examined.
+    pub pairs_total: usize,
+    /// Pairs rejected by the AABB test before any exact boolean.
+    pub pairs_pruned_by_aabb: usize,
+    /// Pairs that reached the exact OCCT intersection.
+    pub exact_checks: usize,
+    /// Components whose STEP blob was parsed (each exactly once).
+    pub components_loaded: usize,
+}
+
 /// Detect interference between placed components using a real OCCT boolean
-/// intersection, replacing the bounding-box heuristic.
+/// intersection.
 ///
-/// For every unordered pair of components whose feature geometry is available:
-///
-/// 1. Import both bodies into a fresh OCCT session.
-/// 2. Build `a ∩ b` via `BRepAlgoAPI_Common` (cadrum `*`).
-/// 3. If the intersection builds a real solid with positive volume, the pair
-///    interferes; report the overlap volume as measured by the kernel.
+/// Two-phase:
+/// 1. **Broad phase** - every component's STEP blob is parsed ONCE, placed in
+///    assembly space, and its axis-aligned bounding box is tested pair-wise.
+///    Disjoint boxes cannot interfere and are pruned without a boolean.
+/// 2. **Exact phase** - for surviving candidates, `a ∩ b` via
+///    `BRepAlgoAPI_Common`; positive volume = real interference.
 ///
 /// A pair that cannot be imported, that fails to intersect, or whose
-/// intersection is empty / degenerate, does not interfere. This is the
-/// honest result from OCCT — it does not guess overlap from bounding boxes.
+/// intersection is empty / degenerate does not interfere. This is the honest
+/// OCCT result - overlap is never guessed from bounding boxes (the AABB only
+/// ever *rejects* pairs, it never confirms one).
 pub fn detect_interference_brep(
     assembly: &AssemblyModel,
     doc_bodies: &[(String, Vec<u8>)], // (feature_id, step_bytes)
 ) -> KernelResult<InterferenceReport> {
-    let mut pairs = Vec::new();
+    Ok(detect_interference_brep_with_stats(assembly, doc_bodies)?.0)
+}
+
+/// Same as [`detect_interference_brep`], also returning the broad-phase
+/// statistics (used by tests and performance evidence).
+pub fn detect_interference_brep_with_stats(
+    assembly: &AssemblyModel,
+    doc_bodies: &[(String, Vec<u8>)],
+) -> KernelResult<(InterferenceReport, InterferenceStats)> {
     let feature_index: std::collections::HashMap<String, Vec<u8>> = doc_bodies
         .iter()
         .map(|(fid, bytes)| (fid.clone(), bytes.clone()))
         .collect();
 
-    for i in 0..assembly.components.len() {
-        for j in (i + 1)..assembly.components.len() {
-            let a = &assembly.components[i];
-            let b = &assembly.components[j];
-            let a_bytes = feature_index
-                .get(&a.feature_id)
-                .ok_or_else(|| {
-                    KernelError::Geometry(format!(
-                        "interference check: feature '{}' for component {} is not in the geometry document",
-                        a.feature_id, a.id.0
-                    ))
-                })?;
-            let b_bytes = feature_index
-                .get(&b.feature_id)
-                .ok_or_else(|| {
-                    KernelError::Geometry(format!(
-                        "interference check: feature '{}' for component {} is not in the geometry document",
-                        b.feature_id, b.id.0
-                    ))
-                })?;
+    let mut stats = InterferenceStats::default();
+    // Parse each component once. Previously every pair re-parsed both blobs,
+    // which is O(n^2) parses for n components.
+    let mut placed: Vec<OcctShape> = Vec::with_capacity(assembly.components.len());
+    for component in &assembly.components {
+        let bytes = feature_index.get(&component.feature_id).ok_or_else(|| {
+            KernelError::Geometry(format!(
+                "interference check: feature '{}' for component {} is not in the geometry document",
+                component.feature_id, component.id.0
+            ))
+        })?;
+        let position = component.position();
+        let shape = geometry::occt_ffi::load_step_bytes(bytes)
+            .map_err(|e| {
+                KernelError::Geometry(format!(
+                    "interference: could not load component {}: {e}",
+                    component.id.0
+                ))
+            })?
+            .translate_by(position.x, position.y, position.z);
+        stats.components_loaded += 1;
+        placed.push(shape);
+    }
 
-            match try_brep_overlap(a_bytes, b_bytes, a.position(), b.position()) {
-                Ok(Some(overlap_volume_mm3)) => {
-                    pairs.push(InterferencePair {
-                        component_a: a.id.clone(),
-                        component_b: b.id.clone(),
-                        overlap_volume_hint_mm3: overlap_volume_mm3,
-                    });
-                }
-                Ok(None) => {
-                    // No real overlap.
-                }
-                Err(err) => {
-                    return Err(err);
-                }
+    let mut pairs = Vec::new();
+    for i in 0..placed.len() {
+        for j in (i + 1)..placed.len() {
+            stats.pairs_total += 1;
+            if !aabb_overlap(&placed[i].bounding_box_mm(), &placed[j].bounding_box_mm()) {
+                stats.pairs_pruned_by_aabb += 1;
+                continue;
+            }
+            stats.exact_checks += 1;
+            if let Some(overlap_volume_mm3) = exact_overlap(&placed[i], &placed[j])? {
+                pairs.push(InterferencePair {
+                    component_a: assembly.components[i].id.clone(),
+                    component_b: assembly.components[j].id.clone(),
+                    overlap_volume_hint_mm3: overlap_volume_mm3,
+                });
             }
         }
     }
 
-    Ok(InterferenceReport {
-        has_interference: !pairs.is_empty(),
-        pairs,
-    })
+    Ok((
+        InterferenceReport {
+            has_interference: !pairs.is_empty(),
+            pairs,
+        },
+        stats,
+    ))
 }
 
-/// Attempt a real boolean intersection between two step blobs. Returns
-/// `Some(volume_mm3)` when the intersection is a real solid with positive
-/// volume; `None` when the bodies are disjoint / intersection is empty.
-fn try_brep_overlap(
-    a_bytes: &[u8],
-    b_bytes: &[u8],
-    a_pos: cadrum::glam::DVec3,
-    b_pos: cadrum::glam::DVec3,
-) -> KernelResult<Option<f64>> {
-    // Bodies are authored in their own local frames; intersect them in assembly
-    // space by applying each component's placement translation first. Without
-    // this, two identical parts at different positions would report as
-    // interfering and the check would be blind to assembly placement.
-    let a = geometry::occt_ffi::load_step_bytes(a_bytes)
-        .map_err(|e| {
-            KernelError::Geometry(format!("interference: could not load component A: {e}"))
-        })?
-        .translate_by(a_pos.x, a_pos.y, a_pos.z);
-    let b = geometry::occt_ffi::load_step_bytes(b_bytes)
-        .map_err(|e| {
-            KernelError::Geometry(format!("interference: could not load component B: {e}"))
-        })?
-        .translate_by(b_pos.x, b_pos.y, b_pos.z);
+/// Axis-aligned bounding-box overlap for `[xmin, ymin, zmin, xmax, ymax, zmax]`
+/// boxes. Touching boxes count as overlapping so a face-contact pair still
+/// reaches the exact check; the AABB is only allowed to reject.
+fn aabb_overlap(a: &[f64; 6], b: &[f64; 6]) -> bool {
+    (0..3).all(|axis| a[axis] <= b[axis + 3] && b[axis] <= a[axis + 3])
+}
 
-    let common = match a.boolean_with(crate::geometry::occt_ffi::BooleanOp::Intersect, &b) {
+/// Exact overlap volume of two placed solids, or `None` when disjoint.
+fn exact_overlap(a: &OcctShape, b: &OcctShape) -> KernelResult<Option<f64>> {
+    let common = match a.boolean_with(crate::geometry::occt_ffi::BooleanOp::Intersect, b) {
         Ok(common) => common,
         Err(err) => {
             // OCCT has no "empty solid": an intersection with no common volume
@@ -109,9 +125,9 @@ fn try_brep_overlap(
             return Err(err);
         }
     };
-    let vol = common.volume_mm3();
-    if vol > 1e-9 {
-        Ok(Some(vol))
+    let volume = common.volume_mm3();
+    if volume > 1e-9 {
+        Ok(Some(volume))
     } else {
         Ok(None)
     }
@@ -204,5 +220,58 @@ mod tests {
             report.has_interference,
             "a small box inside a big sphere must interfere"
         );
+    }
+
+    #[test]
+    fn disjoint_pairs_are_pruned_before_the_exact_check() {
+        let mut asm = AssemblyModel::new();
+        let mut b = ComponentInstance::new("b", "box-b", "box-b");
+        b.set_position(cadrum::glam::DVec3::new(100.0, 0.0, 0.0));
+        asm.add_component(ComponentInstance::new("a", "box-a", "box-a"));
+        asm.add_component(b);
+        let bodies = [
+            ("box-a".into(), box_step_bytes(10.0, 10.0, 10.0)),
+            ("box-b".into(), box_step_bytes(10.0, 10.0, 10.0)),
+        ];
+        let (report, stats) =
+            detect_interference_brep_with_stats(&asm, &bodies).expect("check must run");
+        assert!(!report.has_interference);
+        assert_eq!(stats.pairs_total, 1);
+        assert_eq!(stats.pairs_pruned_by_aabb, 1);
+        assert_eq!(stats.exact_checks, 0, "no boolean for disjoint boxes");
+        assert_eq!(stats.components_loaded, 2, "each blob parsed exactly once");
+    }
+
+    #[test]
+    fn touching_boxes_reach_the_exact_check() {
+        let mut asm = AssemblyModel::new();
+        let mut b = ComponentInstance::new("b", "box-b", "box-b");
+        b.set_position(cadrum::glam::DVec3::new(10.0, 0.0, 0.0));
+        asm.add_component(ComponentInstance::new("a", "box-a", "box-a"));
+        asm.add_component(b);
+        let bodies = [
+            ("box-a".into(), box_step_bytes(10.0, 10.0, 10.0)),
+            ("box-b".into(), box_step_bytes(10.0, 10.0, 10.0)),
+        ];
+        let (_, stats) =
+            detect_interference_brep_with_stats(&asm, &bodies).expect("check must run");
+        assert_eq!(
+            stats.pairs_pruned_by_aabb, 0,
+            "face contact must not be pruned"
+        );
+        assert_eq!(stats.exact_checks, 1);
+    }
+
+    #[test]
+    fn aabb_overlap_is_inclusive_and_per_axis() {
+        let a = [0.0, 0.0, 0.0, 10.0, 10.0, 10.0];
+        assert!(aabb_overlap(&a, &a));
+        assert!(
+            aabb_overlap(&a, &[10.0, 0.0, 0.0, 20.0, 10.0, 10.0]),
+            "touching"
+        );
+        assert!(!aabb_overlap(&a, &[10.001, 0.0, 0.0, 20.0, 10.0, 10.0]));
+        // overlap on x and y but not z
+        assert!(!aabb_overlap(&a, &[0.0, 0.0, 10.001, 10.0, 10.0, 20.0]));
     }
 }
