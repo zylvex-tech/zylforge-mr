@@ -54,27 +54,30 @@ pub fn add_mate(plan: &OperationPlan, doc: &mut AssemblyModel) -> KernelResult<(
     // resolved or solved; refusing it at plan time keeps dangling constraints
     // out of the document instead of letting them surface as silent misses in
     // the solver.
-    let (comp_a, comp_b) = match &constraint {
+    let named: Vec<&ComponentId> = match &constraint {
         MateConstraint::Coincident { face_a, face_b }
         | MateConstraint::Parallel { face_a, face_b }
         | MateConstraint::Perpendicular { face_a, face_b }
         | MateConstraint::Distance { face_a, face_b, .. }
         | MateConstraint::Angle { face_a, face_b, .. }
         | MateConstraint::Lock { face_a, face_b, .. }
-        | MateConstraint::Concentric { face_a, face_b } => (&face_a.component, &face_b.component),
-        MateConstraint::Fixed { component } => (component, component),
+        | MateConstraint::Concentric { face_a, face_b } => {
+            vec![&face_a.component, &face_b.component]
+        }
+        MateConstraint::Symmetric {
+            face_a,
+            face_b,
+            plane,
+        } => vec![&face_a.component, &face_b.component, &plane.component],
+        MateConstraint::Fixed { component } => vec![component],
     };
-    if doc.get_component(comp_a).is_none() {
-        return Err(KernelError::Planning(format!(
-            "mate references component '{}' which is not in the assembly",
-            comp_a.0
-        )));
-    }
-    if doc.get_component(comp_b).is_none() {
-        return Err(KernelError::Planning(format!(
-            "mate references component '{}' which is not in the assembly",
-            comp_b.0
-        )));
+    for comp in named {
+        if doc.get_component(comp).is_none() {
+            return Err(KernelError::Planning(format!(
+                "mate references component '{}' which is not in the assembly",
+                comp.0
+            )));
+        }
     }
 
     doc.add_constraint(constraint);

@@ -227,6 +227,14 @@ pub enum MateConstraint {
     /// be pretending. When either normal is absent the mate is reported in
     /// `SolveResult::unsupported`.
     Concentric { face_a: FaceRef, face_b: FaceRef },
+    /// `face_b` is the mirror image of `face_a` about a plane: the plane's
+    /// component origin is a point on the plane and `plane` supplies its
+    /// normal. The plane is treated as a fixed reference.
+    Symmetric {
+        face_a: FaceRef,
+        face_b: FaceRef,
+        plane: FaceRef,
+    },
 }
 
 impl MateConstraint {
@@ -245,6 +253,11 @@ impl MateConstraint {
             | MateConstraint::Concentric { face_a, face_b } => {
                 vec![&face_a.component, &face_b.component]
             }
+            MateConstraint::Symmetric {
+                face_a,
+                face_b,
+                plane,
+            } => vec![&face_a.component, &face_b.component, &plane.component],
         }
     }
 
@@ -253,17 +266,7 @@ impl MateConstraint {
     /// Used when a component leaves the assembly: a mate that names the part
     /// just removed can never be satisfied again, so it leaves with it.
     pub fn references(&self, component: &ComponentId) -> bool {
-        let (face_a, face_b) = match self {
-            MateConstraint::Coincident { face_a, face_b }
-            | MateConstraint::Parallel { face_a, face_b }
-            | MateConstraint::Perpendicular { face_a, face_b }
-            | MateConstraint::Distance { face_a, face_b, .. }
-            | MateConstraint::Angle { face_a, face_b, .. }
-            | MateConstraint::Lock { face_a, face_b, .. }
-            | MateConstraint::Concentric { face_a, face_b } => (face_a, face_b),
-            MateConstraint::Fixed { component: fixed } => return fixed == component,
-        };
-        face_a.component == *component || face_b.component == *component
+        self.component_ids().contains(&component)
     }
 }
 
@@ -776,6 +779,7 @@ impl AssemblyModel {
                 MateConstraint::Fixed { .. } => 6,
                 MateConstraint::Lock { .. } => 7,
                 MateConstraint::Concentric { .. } => 8,
+                MateConstraint::Symmetric { .. } => 9,
             };
             bytes.push(tag);
             if let MateConstraint::Fixed { component } = k {
@@ -800,9 +804,14 @@ impl AssemblyModel {
                     angle_rad,
                 } => (face_a, face_b, Some(*angle_rad)),
                 MateConstraint::Lock { face_a, face_b, .. } => (face_a, face_b, None),
+                MateConstraint::Symmetric { face_a, face_b, .. } => (face_a, face_b, None),
                 MateConstraint::Fixed { .. } => unreachable!("handled above"),
             };
-            for fr in [fa, fb] {
+            let mut faces: Vec<&FaceRef> = vec![fa, fb];
+            if let MateConstraint::Symmetric { plane, .. } = k {
+                faces.push(plane);
+            }
+            for fr in faces {
                 bytes.extend_from_slice(fr.component.0.as_bytes());
                 bytes.push(0);
                 bytes.extend_from_slice(&fr.face_id.to_be_bytes());
@@ -1045,24 +1054,37 @@ impl AssemblyModel {
             max_rotational_residual = 0.0;
 
             for constraint in &self.constraints {
-                let (ref_a, ref_b, target_dist, target_offset) = match constraint {
+                let (ref_a, ref_b, target_dist, target_offset, mirror_plane) = match constraint {
                     MateConstraint::Coincident { face_a, face_b } => {
-                        (face_a, face_b, Some(0.0), None)
+                        (face_a, face_b, Some(0.0), None, None)
                     }
                     MateConstraint::Parallel { face_a, face_b }
                     | MateConstraint::Perpendicular { face_a, face_b }
                     | MateConstraint::Angle { face_a, face_b, .. }
-                    | MateConstraint::Concentric { face_a, face_b } => (face_a, face_b, None, None),
+                    | MateConstraint::Concentric { face_a, face_b } => {
+                        (face_a, face_b, None, None, None)
+                    }
                     MateConstraint::Distance {
                         face_a,
                         face_b,
                         distance_mm,
-                    } => (face_a, face_b, Some(*distance_mm), None),
+                    } => (face_a, face_b, Some(*distance_mm), None, None),
                     MateConstraint::Lock {
                         face_a,
                         face_b,
                         offset_mm,
-                    } => (face_a, face_b, None, Some(DVec3::from_array(*offset_mm))),
+                    } => (
+                        face_a,
+                        face_b,
+                        None,
+                        Some(DVec3::from_array(*offset_mm)),
+                        None,
+                    ),
+                    MateConstraint::Symmetric {
+                        face_a,
+                        face_b,
+                        plane,
+                    } => (face_a, face_b, None, None, Some(plane)),
                     MateConstraint::Fixed { .. } => continue,
                 };
 
@@ -1079,7 +1101,7 @@ impl AssemblyModel {
                 }
 
                 // Orientation-only mates are handled by the orientation pass.
-                if target_dist.is_none() && target_offset.is_none() {
+                if target_dist.is_none() && target_offset.is_none() && mirror_plane.is_none() {
                     continue;
                 }
 
@@ -1093,6 +1115,28 @@ impl AssemblyModel {
                     self.components[idx_b].transform[3][1],
                     self.components[idx_b].transform[3][2],
                 );
+
+                // A symmetric mate's target is the mirror of A about the
+                // plane, recomputed every iteration because A may move.
+                let target_offset = match mirror_plane {
+                    Some(plane) => {
+                        let plane_index = match id_to_idx.get(&plane.component) {
+                            Some(&i) => i,
+                            None => continue,
+                        };
+                        let plane_point = DVec3::new(
+                            self.components[plane_index].transform[3][0],
+                            self.components[plane_index].transform[3][1],
+                            self.components[plane_index].transform[3][2],
+                        );
+                        let Some(normal) = self.world_normal(plane) else {
+                            continue;
+                        };
+                        let mirrored = pos_a - normal * (2.0 * (pos_a - plane_point).dot(normal));
+                        Some(mirrored - pos_a)
+                    }
+                    None => target_offset,
+                };
 
                 let delta = pos_b - pos_a;
                 let (residual, correction) = match (target_dist, target_offset) {
@@ -1164,6 +1208,7 @@ impl AssemblyModel {
                     MateConstraint::Coincident { .. }
                     | MateConstraint::Distance { .. }
                     | MateConstraint::Lock { .. }
+                    | MateConstraint::Symmetric { .. }
                     | MateConstraint::Fixed { .. } => continue,
                 };
 
@@ -1264,6 +1309,7 @@ impl AssemblyModel {
                 MateConstraint::Coincident { .. }
                 | MateConstraint::Distance { .. }
                 | MateConstraint::Lock { .. }
+                | MateConstraint::Symmetric { .. }
                 | MateConstraint::Fixed { .. } => continue,
             };
             if !self.is_active(&face_a.component) || !self.is_active(&face_b.component) {
@@ -1476,6 +1522,17 @@ impl AssemblyModel {
                         let (a, b) = (position(&face_a.component)?, position(&face_b.component)?);
                         Some(((b - a) - DVec3::from_array(*offset_mm)).length())
                     }
+                    MateConstraint::Symmetric {
+                        face_a,
+                        face_b,
+                        plane,
+                    } => {
+                        let (a, b) = (position(&face_a.component)?, position(&face_b.component)?);
+                        let point = position(&plane.component)?;
+                        let normal = self.world_normal(plane)?;
+                        let mirrored = a - normal * (2.0 * (a - point).dot(normal));
+                        Some((b - mirrored).length())
+                    }
                     MateConstraint::Fixed { .. } => None,
                 }
             })
@@ -1559,6 +1616,49 @@ impl AssemblyModel {
                     let mut touched = false;
                     if let Some(col) = column(idx_a) {
                         row[col * 3 + axis] += 1.0;
+                        touched = true;
+                    }
+                    if let Some(col) = column(idx_b) {
+                        row[col * 3 + axis] -= 1.0;
+                        touched = true;
+                    }
+                    if touched {
+                        rows.push(row);
+                    }
+                }
+                continue;
+            }
+            // A Symmetric mate constrains B to the mirror of A about a plane:
+            // three scalar rows whose seed Jacobian is the mirror matrix
+            // (I - 2nn^T) for the plane normal n.
+            if let MateConstraint::Symmetric {
+                face_a,
+                face_b,
+                plane,
+            } = constraint
+            {
+                let Some(normal) = self.world_normal(plane) else {
+                    continue;
+                };
+                let idx_a = self
+                    .components
+                    .iter()
+                    .position(|c| c.id == face_a.component);
+                let idx_b = self
+                    .components
+                    .iter()
+                    .position(|c| c.id == face_b.component);
+                let (Some(idx_a), Some(idx_b)) = (idx_a, idx_b) else {
+                    continue;
+                };
+                for axis in 0..3 {
+                    let mut row = vec![0.0_f64; dim];
+                    let mut touched = false;
+                    if let Some(col) = column(idx_a) {
+                        for k in 0..3 {
+                            let delta = if axis == k { 1.0 } else { 0.0 };
+                            row[col * 3 + k] += delta - 2.0 * normal[axis] * normal[k];
+                        }
                         touched = true;
                     }
                     if let Some(col) = column(idx_b) {
@@ -1806,6 +1906,7 @@ impl AssemblyModel {
                 MateConstraint::Angle { face_a, face_b, .. } => ("Angle", face_a, face_b),
                 MateConstraint::Lock { face_a, face_b, .. } => ("Lock", face_a, face_b),
                 MateConstraint::Concentric { face_a, face_b } => ("Concentric", face_a, face_b),
+                MateConstraint::Symmetric { face_a, face_b, .. } => ("Symmetric", face_a, face_b),
                 MateConstraint::Fixed { .. } => unreachable!("handled above"),
             };
             for node in &mut nodes {
@@ -2777,6 +2878,33 @@ mod tests {
             asm.components[0].position(),
             DVec3::new(1.0, 2.0, 3.0),
             "exploding is render-only"
+        );
+    }
+
+    #[test]
+    fn symmetric_mate_mirrors_one_face_about_a_plane() {
+        let mut asm = AssemblyModel::new();
+        let mut plane = ComponentInstance::new("plane", "Plane", "fp");
+        plane.fixed = true;
+        asm.add_component(plane);
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        a.set_position(DVec3::new(10.0, 0.0, 5.0));
+        asm.add_component(a);
+        asm.add_component(ComponentInstance::new("b", "B", "fb"));
+        asm.add_constraint(MateConstraint::Symmetric {
+            face_a: FaceRef::transient(ComponentId::new("a"), 1),
+            face_b: FaceRef::transient(ComponentId::new("b"), 2),
+            plane: FaceRef::transient(ComponentId::new("plane"), 3).with_normal([0.0, 0.0, 1.0]),
+        });
+        let result = asm.solve(200, 0.01);
+        assert!(result.converged, "{result:?}");
+        assert_eq!(result.dof, 0, "three mirror rows pin the free component");
+        let b = asm.get_component(&ComponentId::new("b")).expect("b");
+        assert!(
+            (b.position() - DVec3::new(10.0, 0.0, -5.0)).length() < 1e-6,
+            "mirror of (10,0,5) about z=0 is (10,0,-5), got {}",
+            b.position()
         );
     }
 

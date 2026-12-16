@@ -89,6 +89,10 @@ can never disagree.
 - Exploded views: `ExplodedView` of keyframed `ExplosionStep`s;
   `exploded_positions(view, t)` interpolates per component and is render-only
   (the assembly is never mutated).
+- `Symmetric { face_a, face_b, plane }`: B is mirrored into A about the plane
+  (plane origin = point on the plane, plane normal from the FaceRef). Three
+  scalar rows whose seed Jacobian is the mirror matrix `I - 2nn^T`; the plane
+  is a fixed reference. Persistence validates all three face refs.
 
 ## Kernel / IPC / UI surfaces
 

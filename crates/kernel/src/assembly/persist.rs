@@ -100,14 +100,19 @@ pub fn validate(assembly: &AssemblyModel) -> Result<(), String> {
     }
 
     for (index, constraint) in assembly.constraints.iter().enumerate() {
-        let (face_a, face_b) = match constraint {
+        let faces: Vec<&super::FaceRef> = match constraint {
             super::MateConstraint::Coincident { face_a, face_b }
             | super::MateConstraint::Parallel { face_a, face_b }
             | super::MateConstraint::Perpendicular { face_a, face_b }
             | super::MateConstraint::Distance { face_a, face_b, .. }
             | super::MateConstraint::Angle { face_a, face_b, .. }
             | super::MateConstraint::Lock { face_a, face_b, .. }
-            | super::MateConstraint::Concentric { face_a, face_b } => (face_a, face_b),
+            | super::MateConstraint::Concentric { face_a, face_b } => vec![face_a, face_b],
+            super::MateConstraint::Symmetric {
+                face_a,
+                face_b,
+                plane,
+            } => vec![face_a, face_b, plane],
             super::MateConstraint::Fixed { component } => {
                 if !ids.contains(component) {
                     return Err(format!(
@@ -118,7 +123,9 @@ pub fn validate(assembly: &AssemblyModel) -> Result<(), String> {
                 continue;
             }
         };
-        for face in [face_a, face_b] {
+        let primary_a = faces[0];
+        let primary_b = faces[1];
+        for face in faces {
             if !ids.contains(&face.component) {
                 return Err(format!(
                     "mate {index} references component '{}' which is not in the assembly",
@@ -131,10 +138,10 @@ pub fn validate(assembly: &AssemblyModel) -> Result<(), String> {
                 }
             }
         }
-        if face_a.component == face_b.component {
+        if primary_a.component == primary_b.component {
             return Err(format!(
                 "mate {index} constrains component '{}' to itself",
-                face_a.component.0
+                primary_a.component.0
             ));
         }
         match constraint {
