@@ -129,6 +129,11 @@ pub struct ComponentInstance {
     /// absent density means the component contributes volume but no mass.
     #[serde(default)]
     pub density_kg_m3: Option<f64>,
+    /// A suppressed component keeps its record and its mates but is excluded
+    /// from solving, DOF, mass properties and the BOM - like a suppressed
+    /// feature. Defaults to false so older documents load active.
+    #[serde(default)]
+    pub suppressed: bool,
 }
 
 impl ComponentInstance {
@@ -144,6 +149,7 @@ impl ComponentInstance {
             transform: identity_matrix(),
             fixed: false,
             density_kg_m3: None,
+            suppressed: false,
         }
     }
 
@@ -159,6 +165,13 @@ impl ComponentInstance {
         self.transform[3][0] = pos.x;
         self.transform[3][1] = pos.y;
         self.transform[3][2] = pos.z;
+    }
+
+    /// Suppresses or unsuppresses this component. Returns whether the
+    /// component exists (always true on an instance).
+    pub fn set_suppressed(&mut self, suppressed: bool) -> bool {
+        self.suppressed = suppressed;
+        true
     }
 }
 
@@ -204,6 +217,24 @@ pub enum MateConstraint {
 }
 
 impl MateConstraint {
+    /// Components this mate names: one for `Fixed`, two for every face pair.
+    /// Used by the solver, the DOF rank and the persistence validation so a
+    /// new variant cannot be forgotten in one of them.
+    pub fn component_ids(&self) -> Vec<&ComponentId> {
+        match self {
+            MateConstraint::Fixed { component } => vec![component],
+            MateConstraint::Coincident { face_a, face_b }
+            | MateConstraint::Parallel { face_a, face_b }
+            | MateConstraint::Perpendicular { face_a, face_b }
+            | MateConstraint::Distance { face_a, face_b, .. }
+            | MateConstraint::Angle { face_a, face_b, .. }
+            | MateConstraint::Lock { face_a, face_b, .. }
+            | MateConstraint::Concentric { face_a, face_b } => {
+                vec![&face_a.component, &face_b.component]
+            }
+        }
+    }
+
     /// Whether this constraint refers to `component`.
     ///
     /// Used when a component leaves the assembly: a mate that names the part
@@ -353,6 +384,37 @@ impl AssemblyModel {
         self.constraints.push(constraint);
     }
 
+    /// Suppresses or unsuppresses a component by id. A suppressed component
+    /// keeps its record and its mates but leaves the solve, the DOF count, the
+    /// mass properties and the BOM. Returns false when the id is unknown.
+    pub fn set_component_suppressed(&mut self, id: &ComponentId, suppressed: bool) -> bool {
+        match self.components.iter_mut().find(|c| c.id == *id) {
+            Some(component) => component.set_suppressed(suppressed),
+            None => false,
+        }
+    }
+
+    /// Replaces a component's geometry source without changing its id,
+    /// placement or mates (mates name components, so they stay valid).
+    /// Returns false when the component is unknown.
+    pub fn replace_component_feature(
+        &mut self,
+        id: &ComponentId,
+        feature_id: impl Into<String>,
+        name: Option<String>,
+    ) -> bool {
+        match self.components.iter_mut().find(|c| c.id == *id) {
+            Some(component) => {
+                component.feature_id = feature_id.into();
+                if let Some(name) = name {
+                    component.name = name;
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Deterministic canonical bytes for the whole assembly document.
     ///
     /// Covers component identity, names, feature ids, transforms, fixed flags,
@@ -376,6 +438,7 @@ impl AssemblyModel {
                 }
             }
             bytes.push(if c.fixed { 1 } else { 0 });
+            bytes.push(if c.suppressed { 1 } else { 0 });
             match c.density_kg_m3 {
                 Some(d) => {
                     bytes.push(1);
@@ -614,6 +677,12 @@ impl AssemblyModel {
         let anchored: Vec<bool> = (0..self.components.len())
             .map(|i| self.is_anchored(i))
             .collect();
+        // Suppressed components keep their records but leave this solve.
+        let active: Vec<bool> = self
+            .components
+            .iter()
+            .map(|component| !component.suppressed)
+            .collect();
 
         for iter in 0..max_iterations {
             iterations = iter + 1;
@@ -650,6 +719,9 @@ impl AssemblyModel {
                     Some(&i) => i,
                     None => continue,
                 };
+                if !active[idx_a] || !active[idx_b] {
+                    continue;
+                }
 
                 // Orientation-only mates are handled by the orientation pass.
                 if target_dist.is_none() && target_offset.is_none() {
@@ -748,6 +820,9 @@ impl AssemblyModel {
                     Some(&i) => i,
                     None => continue,
                 };
+                if !active[idx_a] || !active[idx_b] {
+                    continue;
+                }
                 let (Some(n_a_local), Some(n_b_local)) =
                     (face_a.unit_normal(), face_b.unit_normal())
                 else {
@@ -836,6 +911,9 @@ impl AssemblyModel {
                 | MateConstraint::Lock { .. }
                 | MateConstraint::Fixed { .. } => continue,
             };
+            if !self.is_active(&face_a.component) || !self.is_active(&face_b.component) {
+                continue;
+            }
             // A normal-carrying orientation mate was enforced; only one we
             // could not impose is reported.
             let enforceable = face_a.unit_normal().is_some() && face_b.unit_normal().is_some();
@@ -970,60 +1048,69 @@ impl AssemblyModel {
         };
         self.constraints
             .iter()
-            .map(|constraint| match constraint {
-                MateConstraint::Coincident { face_a, face_b } => {
-                    let (a, b) = (position(&face_a.component)?, position(&face_b.component)?);
-                    Some((b - a).length())
+            .map(|constraint| {
+                if !constraint
+                    .component_ids()
+                    .iter()
+                    .all(|id| self.is_active(id))
+                {
+                    return None;
                 }
-                MateConstraint::Distance {
-                    face_a,
-                    face_b,
-                    distance_mm,
-                } => {
-                    let (a, b) = (position(&face_a.component)?, position(&face_b.component)?);
-                    Some(((b - a).length() - distance_mm).abs())
+                match constraint {
+                    MateConstraint::Coincident { face_a, face_b } => {
+                        let (a, b) = (position(&face_a.component)?, position(&face_b.component)?);
+                        Some((b - a).length())
+                    }
+                    MateConstraint::Distance {
+                        face_a,
+                        face_b,
+                        distance_mm,
+                    } => {
+                        let (a, b) = (position(&face_a.component)?, position(&face_b.component)?);
+                        Some(((b - a).length() - distance_mm).abs())
+                    }
+                    MateConstraint::Parallel { face_a, face_b } => {
+                        let angle = self.world_normal_angle(face_a, face_b)?;
+                        let dot = angle.cos();
+                        let target = if dot >= 0.0 {
+                            0.0
+                        } else {
+                            std::f64::consts::PI
+                        };
+                        Some(Self::short_way(angle - target).abs())
+                    }
+                    MateConstraint::Perpendicular { face_a, face_b } => {
+                        let angle = self.world_normal_angle(face_a, face_b)?;
+                        Some(Self::short_way(angle - std::f64::consts::FRAC_PI_2).abs())
+                    }
+                    MateConstraint::Angle {
+                        face_a,
+                        face_b,
+                        angle_rad,
+                    } => {
+                        let angle = self.world_normal_angle(face_a, face_b)?;
+                        Some(Self::short_way(angle - angle_rad).abs())
+                    }
+                    MateConstraint::Concentric { face_a, face_b } => {
+                        let angle = self.world_normal_angle(face_a, face_b)?;
+                        let dot = angle.cos();
+                        let target = if dot >= 0.0 {
+                            0.0
+                        } else {
+                            std::f64::consts::PI
+                        };
+                        Some(Self::short_way(angle - target).abs())
+                    }
+                    MateConstraint::Lock {
+                        face_a,
+                        face_b,
+                        offset_mm,
+                    } => {
+                        let (a, b) = (position(&face_a.component)?, position(&face_b.component)?);
+                        Some(((b - a) - DVec3::from_array(*offset_mm)).length())
+                    }
+                    MateConstraint::Fixed { .. } => None,
                 }
-                MateConstraint::Parallel { face_a, face_b } => {
-                    let angle = self.world_normal_angle(face_a, face_b)?;
-                    let dot = angle.cos();
-                    let target = if dot >= 0.0 {
-                        0.0
-                    } else {
-                        std::f64::consts::PI
-                    };
-                    Some(Self::short_way(angle - target).abs())
-                }
-                MateConstraint::Perpendicular { face_a, face_b } => {
-                    let angle = self.world_normal_angle(face_a, face_b)?;
-                    Some(Self::short_way(angle - std::f64::consts::FRAC_PI_2).abs())
-                }
-                MateConstraint::Angle {
-                    face_a,
-                    face_b,
-                    angle_rad,
-                } => {
-                    let angle = self.world_normal_angle(face_a, face_b)?;
-                    Some(Self::short_way(angle - angle_rad).abs())
-                }
-                MateConstraint::Concentric { face_a, face_b } => {
-                    let angle = self.world_normal_angle(face_a, face_b)?;
-                    let dot = angle.cos();
-                    let target = if dot >= 0.0 {
-                        0.0
-                    } else {
-                        std::f64::consts::PI
-                    };
-                    Some(Self::short_way(angle - target).abs())
-                }
-                MateConstraint::Lock {
-                    face_a,
-                    face_b,
-                    offset_mm,
-                } => {
-                    let (a, b) = (position(&face_a.component)?, position(&face_b.component)?);
-                    Some(((b - a) - DVec3::from_array(*offset_mm)).length())
-                }
-                MateConstraint::Fixed { .. } => None,
             })
             .collect()
     }
@@ -1045,6 +1132,14 @@ impl AssemblyModel {
     /// Positional constraint rows over the free components' translation
     /// columns, plus the column count. Shared by [`Self::positional_dof`] and
     /// the solve taxonomy so the DOF count and the rank evidence cannot drift.
+    /// Whether the component exists and is not suppressed.
+    fn is_active(&self, id: &ComponentId) -> bool {
+        self.components
+            .iter()
+            .find(|c| c.id == *id)
+            .is_some_and(|c| !c.suppressed)
+    }
+
     /// Whether a component is anchored: its own `fixed` flag, or a `Fixed`
     /// mate naming it. One definition shared by the solver and the DOF rank.
     fn is_anchored(&self, index: usize) -> bool {
@@ -1060,7 +1155,7 @@ impl AssemblyModel {
             .components
             .iter()
             .enumerate()
-            .filter(|(i, _)| !self.is_anchored(*i))
+            .filter(|(i, _)| !self.is_anchored(*i) && !self.components[*i].suppressed)
             .map(|(i, _)| i)
             .collect();
         if free.is_empty() {
@@ -1071,6 +1166,13 @@ impl AssemblyModel {
 
         let mut rows: Vec<Vec<f64>> = Vec::new();
         for constraint in &self.constraints {
+            if !constraint
+                .component_ids()
+                .iter()
+                .all(|id| self.is_active(id))
+            {
+                continue;
+            }
             // A Lock pins all three translation axes between the pair, so it
             // contributes three scalar rows (one per axis).
             if let MateConstraint::Lock { face_a, face_b, .. } = constraint {
@@ -1159,6 +1261,9 @@ impl AssemblyModel {
         let mut without_density = Vec::new();
 
         for component in &self.components {
+            if component.suppressed {
+                continue;
+            }
             let Some(&(volume_mm3, local_center)) = volumes.get(&component.id) else {
                 without_volume.push(component.id.clone());
                 continue;
@@ -1914,6 +2019,70 @@ mod tests {
                 "variant must survive a persistence round trip"
             );
         }
+    }
+
+    #[test]
+    fn suppressed_component_leaves_the_solve_and_the_dof() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        asm.add_component(a);
+        asm.add_component(ComponentInstance::new("b", "B", "fb"));
+        asm.add_constraint(mate_distance("a", "b", 10.0));
+        assert_eq!(
+            asm.solve(200, 0.01).state,
+            AssemblySolveState::UnderConstrained { dof: 2 }
+        );
+        assert!(asm.set_component_suppressed(&ComponentId::new("b"), true));
+        let result = asm.solve(200, 0.01);
+        assert_eq!(result.dof, 0, "a suppressed component contributes no DOF");
+        assert!(
+            result.conflicted_constraints.is_empty(),
+            "mates of a suppressed component are skipped, not failed: {result:?}"
+        );
+        assert!(!asm.set_component_suppressed(&ComponentId::new("zzz"), true));
+    }
+
+    #[test]
+    fn replace_component_feature_keeps_id_placement_and_mates() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        asm.add_component(a);
+        let mut b = ComponentInstance::new("b", "B", "fb");
+        b.set_position(DVec3::new(5.0, 0.0, 0.0));
+        asm.add_component(b);
+        asm.add_constraint(mate_distance("a", "b", 10.0));
+
+        assert!(asm.replace_component_feature(
+            &ComponentId::new("b"),
+            "fb-new",
+            Some("B2".to_string())
+        ));
+        let b = asm.get_component(&ComponentId::new("b")).expect("b");
+        assert_eq!(b.feature_id, "fb-new");
+        assert_eq!(b.name, "B2");
+        assert_eq!(
+            b.position(),
+            DVec3::new(5.0, 0.0, 0.0),
+            "placement is preserved"
+        );
+        assert!(asm.solve(200, 0.01).converged, "the mate still resolves");
+        assert!(!asm.replace_component_feature(&ComponentId::new("zzz"), "x", None));
+    }
+
+    #[test]
+    fn mass_properties_skip_suppressed_components() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(ComponentInstance::new("a", "A", "fa"));
+        asm.add_component(ComponentInstance::new("b", "B", "fb"));
+        asm.set_component_suppressed(&ComponentId::new("b"), true);
+        let mut volumes = HashMap::new();
+        volumes.insert(ComponentId::new("a"), (1000.0, [0.0, 0.0, 0.0]));
+        volumes.insert(ComponentId::new("b"), (2000.0, [0.0, 0.0, 0.0]));
+        let report = asm.mass_properties(&volumes);
+        assert_eq!(report.total_volume_mm3, 1000.0);
+        assert_eq!(report.components.len(), 1);
     }
 
     #[test]

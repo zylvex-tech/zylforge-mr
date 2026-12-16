@@ -57,6 +57,17 @@ success claim).
 the orientation pass and the DOF rank, so a `Fixed` mate and the component flag
 can never disagree.
 
+### Assembly composition in this increment
+
+- `ComponentInstance::suppressed` (serde default false) - a suppressed
+  component keeps its record and mates but is skipped by the positional and
+  orientation passes, the DOF rank, the residual list, the unsupported list and
+  the mass properties. `MateConstraint::component_ids()` is the one place that
+  knows which components a mate names, used by all of those paths.
+- `AssemblyModel::set_component_suppressed` and
+  `AssemblyModel::replace_component_feature` (keeps id, placement and mates -
+  mates name components, so they stay valid).
+
 ## Kernel / IPC / UI surfaces
 
 Kernel only in this increment. IPC and UI exposure of `state`/`conflict_set`
