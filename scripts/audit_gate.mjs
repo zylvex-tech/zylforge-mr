@@ -17,7 +17,17 @@ const allowlist = JSON.parse(
 );
 
 function run(cmd, args, cwd) {
+  // Windows: npm is a .cmd shim. Node refuses to spawn it without a shell
+  // (CVE-2024-27980) and shell:true triggers a deprecation warning, so route
+  // through cmd.exe explicitly. The arguments are fixed literals, never input.
   try {
+    if (process.platform === "win32" && cmd === "npm") {
+      return execFileSync(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `npm ${args.join(" ")}`], {
+        cwd,
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+      });
+    }
     return execFileSync(cmd, args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   } catch (error) {
     // audit tools exit non-zero when findings exist; the JSON on stdout is what we need

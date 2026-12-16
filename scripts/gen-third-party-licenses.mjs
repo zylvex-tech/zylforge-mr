@@ -16,13 +16,26 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(repoRoot, "THIRD_PARTY_LICENSES.md");
 const CHECK = process.argv.includes("--check");
 
-const cargoMeta = JSON.parse(
-  execFileSync("cargo", ["metadata", "--format-version", "1", "--locked", "--offline"], {
-    cwd: repoRoot,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  }),
-);
+function cargoMetadata() {
+  // Prefer a fully offline read; fall back to the network when a crate was
+  // locked but is not in the local cache (`--offline` would fail metadata).
+  const base = ["metadata", "--format-version", "1", "--locked"];
+  try {
+    return execFileSync("cargo", [...base, "--offline"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch {
+    return execFileSync("cargo", base, {
+      cwd: repoRoot,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  }
+}
+
+const cargoMeta = JSON.parse(cargoMetadata());
 const rustPackages = cargoMeta.packages
   .map((p) => ({
     name: p.name,

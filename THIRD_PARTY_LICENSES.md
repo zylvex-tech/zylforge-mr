@@ -83,7 +83,7 @@ machine sources; this file adds no packages of its own.
 - `chrono@0.4.45`
 - `cmake@0.1.58`
 - `colorchoice@1.0.5`
-- `cookie@0.18.2`
+- `cookie@0.18.4`
 - `core-foundation@0.10.1`
 - `core-foundation-sys@0.8.7`
 - `core-graphics@0.25.0`
@@ -190,8 +190,8 @@ machine sources; this file adds no packages of its own.
 - `proc-macro-error-attr@1.0.4`
 - `proc-macro2@1.0.107`
 - `quinn@0.11.11`
-- `quinn-proto@0.11.17`
-- `quinn-udp@0.5.15`
+- `quinn-proto@0.11.19`
+- `quinn-udp@0.5.16`
 - `quote@1.0.47`
 - `rand@0.10.2`
 - `rand_core@0.10.1`
@@ -219,7 +219,7 @@ machine sources; this file adds no packages of its own.
 - `serde_core@1.0.229`
 - `serde_derive@1.0.229`
 - `serde_derive_internals@0.29.1`
-- `serde_json@1.0.151`
+- `serde_json@1.0.157`
 - `serde_path_to_error@0.1.20`
 - `serde_repr@0.1.21`
 - `serde_spanned@0.6.9`
@@ -605,7 +605,7 @@ machine sources; this file adds no packages of its own.
 
 - `hyper-rustls@0.27.9`
 - `rustls@0.21.12`
-- `rustls@0.23.43`
+- `rustls@0.23.49`
 - `rustls-native-certs@0.8.4`
 - `sct@0.7.1`
 
@@ -615,7 +615,7 @@ machine sources; this file adds no packages of its own.
 - `libloading@0.7.4`
 - `minreq@2.14.1`
 - `rustls-webpki@0.101.7`
-- `rustls-webpki@0.103.15`
+- `rustls-webpki@0.103.17`
 - `untrusted@0.9.0`
 
 </details>
@@ -766,7 +766,7 @@ machine sources; this file adds no packages of its own.
 </details>
 <details><summary><strong>CDLA-Permissive-2.0</strong> - 1 package</summary>
 
-- `webpki-root-certs@1.0.9`
+- `webpki-root-certs@1.0.12`
 
 </details>
 <details><summary><strong>UNDECLARED</strong> - 1 package</summary>
@@ -1112,7 +1112,7 @@ machine sources; this file adds no packages of its own.
 - `tr46@7.0.0`
 - `trim-lines@3.0.1`
 - `trough@2.2.0`
-- `undici@8.12.1`
+- `undici@8.14.1`
 - `undici-types@6.21.0`
 - `undici-types@8.9.0`
 - `unified@11.0.5`
