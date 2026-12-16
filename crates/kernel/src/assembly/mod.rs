@@ -114,6 +114,14 @@ impl FaceRef {
     }
 }
 
+/// Marks a component as a materialised instance of a component pattern.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PatternInstance {
+    pub pattern_id: String,
+    /// 1-based instance index (the seed is index 0 and carries no marker).
+    pub index: u32,
+}
+
 /// A rigid body instance placed in the assembly.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComponentInstance {
@@ -134,6 +142,10 @@ pub struct ComponentInstance {
     /// feature. Defaults to false so older documents load active.
     #[serde(default)]
     pub suppressed: bool,
+    /// Set when this component is a materialised instance of a pattern;
+    /// instances are re-derived from the seed by `regenerate_patterns`.
+    #[serde(default)]
+    pub pattern_instance: Option<PatternInstance>,
 }
 
 impl ComponentInstance {
@@ -150,6 +162,7 @@ impl ComponentInstance {
             fixed: false,
             density_kg_m3: None,
             suppressed: false,
+            pattern_instance: None,
         }
     }
 
@@ -270,6 +283,121 @@ pub struct SubAssembly {
     pub component_ids: Vec<ComponentId>,
 }
 
+/// How a component pattern repeats its seed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum PatternKind {
+    /// `count` instances along `direction_mm`, `spacing_mm` apart (the seed
+    /// is instance 0).
+    Linear {
+        direction_mm: [f64; 3],
+        spacing_mm: f64,
+        count: u32,
+    },
+    /// `count` instances rotated about `axis` through `center_mm`, spanning
+    /// `total_angle_rad` (the seed is instance 0; the last instance lands on
+    /// the total angle when count > 1).
+    Circular {
+        axis: [f64; 3],
+        center_mm: [f64; 3],
+        total_angle_rad: f64,
+        count: u32,
+    },
+}
+
+impl PatternKind {
+    /// Total instances including the seed (always at least 1).
+    pub fn count(&self) -> u32 {
+        match self {
+            PatternKind::Linear { count, .. } | PatternKind::Circular { count, .. } => {
+                (*count).max(1)
+            }
+        }
+    }
+}
+
+/// A seed-driven component pattern. Instances are real components
+/// (`${seed}#${pattern}#${i}`) re-derived from the seed transform on
+/// [`AssemblyModel::regenerate_patterns`], so moving the seed moves them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComponentPattern {
+    pub id: String,
+    pub seed: ComponentId,
+    pub kind: PatternKind,
+    /// 1-based instance indices the user turned off (0 is the seed).
+    #[serde(default)]
+    pub suppressed_instances: Vec<u32>,
+}
+
+impl ComponentPattern {
+    /// Id of instance `index` (1-based; the seed keeps its own id).
+    pub fn instance_id(&self, index: u32) -> ComponentId {
+        ComponentId::new(format!("{}#{}#{}", self.seed.0, self.id, index))
+    }
+
+    /// Transform of instance `index` given the seed transform.
+    pub fn instance_transform(&self, seed: &[[f64; 4]; 4], index: u32) -> [[f64; 4]; 4] {
+        match &self.kind {
+            PatternKind::Linear {
+                direction_mm,
+                spacing_mm,
+                ..
+            } => {
+                let mut transform = *seed;
+                let direction = DVec3::from_array(*direction_mm);
+                let unit = if direction.length() > 1e-12 {
+                    direction.normalize()
+                } else {
+                    DVec3::X
+                };
+                let step = unit * *spacing_mm * f64::from(index);
+                transform[3][0] += step.x;
+                transform[3][1] += step.y;
+                transform[3][2] += step.z;
+                transform
+            }
+            PatternKind::Circular {
+                axis,
+                center_mm,
+                total_angle_rad,
+                count,
+            } => {
+                let axis = DVec3::from_array(*axis);
+                let axis = if axis.length() > 1e-12 {
+                    axis.normalize()
+                } else {
+                    DVec3::Z
+                };
+                let n = (*count).max(1);
+                let angle = if n <= 1 {
+                    0.0
+                } else {
+                    *total_angle_rad * f64::from(index) / f64::from(n - 1)
+                };
+                let rotation = DMat3::from_axis_angle(axis, angle);
+                let center = DVec3::from_array(*center_mm);
+                let mut transform = [[0.0_f64; 4]; 4];
+                let columns = [rotation.x_axis, rotation.y_axis, rotation.z_axis];
+                for r in 0..3 {
+                    for c in 0..3 {
+                        let mut value = 0.0;
+                        for k in 0..3 {
+                            value += columns[k][r] * seed[k][c];
+                        }
+                        transform[r][c] = value;
+                    }
+                }
+                let seed_position = DVec3::new(seed[3][0], seed[3][1], seed[3][2]);
+                let position = rotation * (seed_position - center) + center;
+                transform[3][0] = position.x;
+                transform[3][1] = position.y;
+                transform[3][2] = position.z;
+                transform[3][3] = 1.0;
+                transform
+            }
+        }
+    }
+}
+
 /// The complete assembly model.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssemblyModel {
@@ -278,6 +406,10 @@ pub struct AssemblyModel {
     /// Named sub-assembly groups (hierarchical organisation of components).
     #[serde(default)]
     pub sub_assemblies: Vec<SubAssembly>,
+    /// Seed-driven component patterns. Their instances are real components
+    /// marked with `pattern_instance`.
+    #[serde(default)]
+    pub patterns: Vec<ComponentPattern>,
 }
 
 impl Default for AssemblyModel {
@@ -292,6 +424,7 @@ impl AssemblyModel {
             components: Vec::new(),
             constraints: Vec::new(),
             sub_assemblies: Vec::new(),
+            patterns: Vec::new(),
         }
     }
 
@@ -415,6 +548,108 @@ impl AssemblyModel {
         }
     }
 
+    /// Adds a pattern and materialises its instances. Refuses duplicate ids and
+    /// unknown seeds. Returns the number of instances materialised.
+    pub fn add_pattern(&mut self, pattern: ComponentPattern) -> Result<usize, String> {
+        if self.patterns.iter().any(|p| p.id == pattern.id) {
+            return Err(format!("pattern '{}' already exists", pattern.id));
+        }
+        if self.get_component(&pattern.seed).is_none() {
+            return Err(format!(
+                "pattern '{}' seed '{}' is not in the assembly",
+                pattern.id, pattern.seed.0
+            ));
+        }
+        self.patterns.push(pattern);
+        self.regenerate_patterns()
+    }
+
+    /// Re-derives every pattern instance from its seed: updates transforms and
+    /// geometry source, adds missing instances and removes stale ones (with
+    /// their mates). Returns the number of instances materialised.
+    pub fn regenerate_patterns(&mut self) -> Result<usize, String> {
+        let patterns = self.patterns.clone();
+        let mut materialised = 0usize;
+        for pattern in &patterns {
+            let seed = match self.get_component(&pattern.seed) {
+                Some(seed) => seed.clone(),
+                None => {
+                    return Err(format!(
+                        "pattern '{}' seed '{}' is not in the assembly",
+                        pattern.id, pattern.seed.0
+                    ))
+                }
+            };
+            let count = pattern.kind.count();
+            for index in 1..count {
+                let id = pattern.instance_id(index);
+                let transform = pattern.instance_transform(&seed.transform, index);
+                let suppressed = seed.suppressed || pattern.suppressed_instances.contains(&index);
+                let marker = PatternInstance {
+                    pattern_id: pattern.id.clone(),
+                    index,
+                };
+                if let Some(instance) = self.get_component_mut(&id) {
+                    instance.transform = transform;
+                    instance.feature_id = seed.feature_id.clone();
+                    instance.density_kg_m3 = seed.density_kg_m3;
+                    instance.suppressed = suppressed;
+                    instance.pattern_instance = Some(marker);
+                } else {
+                    let mut instance = ComponentInstance::new(
+                        id.0.clone(),
+                        format!("{} ({} #{})", seed.name, pattern.id, index),
+                        seed.feature_id.clone(),
+                    );
+                    instance.transform = transform;
+                    instance.density_kg_m3 = seed.density_kg_m3;
+                    instance.suppressed = suppressed;
+                    instance.pattern_instance = Some(marker);
+                    self.add_component(instance);
+                }
+                materialised += 1;
+            }
+            let stale: Vec<ComponentId> = self
+                .components
+                .iter()
+                .filter(|c| {
+                    c.pattern_instance
+                        .as_ref()
+                        .is_some_and(|pi| pi.pattern_id == pattern.id && pi.index >= count)
+                })
+                .map(|c| c.id.clone())
+                .collect();
+            for id in stale {
+                let _ = self.remove_component(&id);
+            }
+        }
+        Ok(materialised)
+    }
+
+    /// Removes a pattern and every instance it materialised. Returns the
+    /// number of instances removed.
+    pub fn remove_pattern(&mut self, pattern_id: &str) -> Result<usize, String> {
+        let before = self.patterns.len();
+        self.patterns.retain(|p| p.id != pattern_id);
+        if self.patterns.len() == before {
+            return Err(format!("pattern '{pattern_id}' not found"));
+        }
+        let instances: Vec<ComponentId> = self
+            .components
+            .iter()
+            .filter(|c| {
+                c.pattern_instance
+                    .as_ref()
+                    .is_some_and(|pi| pi.pattern_id == pattern_id)
+            })
+            .map(|c| c.id.clone())
+            .collect();
+        for id in &instances {
+            let _ = self.remove_component(id);
+        }
+        Ok(instances.len())
+    }
+
     /// Deterministic canonical bytes for the whole assembly document.
     ///
     /// Covers component identity, names, feature ids, transforms, fixed flags,
@@ -536,6 +771,44 @@ impl AssemblyModel {
             for component in &group.component_ids {
                 bytes.extend_from_slice(component.0.as_bytes());
                 bytes.push(0);
+            }
+        }
+        bytes.extend_from_slice(&(self.patterns.len() as u32).to_be_bytes());
+        for pattern in &self.patterns {
+            bytes.extend_from_slice(pattern.id.as_bytes());
+            bytes.push(0);
+            bytes.extend_from_slice(pattern.seed.0.as_bytes());
+            bytes.push(0);
+            match &pattern.kind {
+                PatternKind::Linear {
+                    direction_mm,
+                    spacing_mm,
+                    count,
+                } => {
+                    bytes.push(1);
+                    for value in direction_mm {
+                        bytes.extend_from_slice(&value.to_bits().to_be_bytes());
+                    }
+                    bytes.extend_from_slice(&spacing_mm.to_bits().to_be_bytes());
+                    bytes.extend_from_slice(&count.to_be_bytes());
+                }
+                PatternKind::Circular {
+                    axis,
+                    center_mm,
+                    total_angle_rad,
+                    count,
+                } => {
+                    bytes.push(2);
+                    for value in axis.iter().chain(center_mm.iter()) {
+                        bytes.extend_from_slice(&value.to_bits().to_be_bytes());
+                    }
+                    bytes.extend_from_slice(&total_angle_rad.to_bits().to_be_bytes());
+                    bytes.extend_from_slice(&count.to_be_bytes());
+                }
+            }
+            bytes.extend_from_slice(&(pattern.suppressed_instances.len() as u32).to_be_bytes());
+            for index in &pattern.suppressed_instances {
+                bytes.extend_from_slice(&index.to_be_bytes());
             }
         }
         bytes
@@ -2218,6 +2491,149 @@ mod tests {
         let report = asm.mass_properties(&volumes);
         assert_eq!(report.total_volume_mm3, 1000.0);
         assert_eq!(report.components.len(), 1);
+    }
+
+    fn linear_pattern(count: u32) -> ComponentPattern {
+        ComponentPattern {
+            id: "p1".into(),
+            seed: ComponentId::new("seed"),
+            kind: PatternKind::Linear {
+                direction_mm: [1.0, 0.0, 0.0],
+                spacing_mm: 10.0,
+                count,
+            },
+            suppressed_instances: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn linear_pattern_materialises_seed_driven_instances() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(ComponentInstance::new("seed", "Seed", "f1"));
+        let added = asm.add_pattern(linear_pattern(3)).expect("pattern");
+        assert_eq!(added, 2);
+        assert_eq!(
+            asm.get_component(&ComponentId::new("seed#p1#1"))
+                .expect("instance 1")
+                .position(),
+            DVec3::new(10.0, 0.0, 0.0)
+        );
+        assert_eq!(
+            asm.get_component(&ComponentId::new("seed#p1#2"))
+                .expect("instance 2")
+                .position(),
+            DVec3::new(20.0, 0.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn regenerating_follows_the_seed_and_applies_suppression() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(ComponentInstance::new("seed", "Seed", "f1"));
+        let mut pattern = linear_pattern(3);
+        pattern.suppressed_instances = vec![2];
+        asm.add_pattern(pattern).expect("pattern");
+        asm.get_component_mut(&ComponentId::new("seed"))
+            .expect("seed")
+            .set_position(DVec3::new(100.0, 0.0, 0.0));
+        asm.regenerate_patterns().expect("regen");
+        assert_eq!(
+            asm.get_component(&ComponentId::new("seed#p1#1"))
+                .expect("instance 1")
+                .position(),
+            DVec3::new(110.0, 0.0, 0.0)
+        );
+        assert!(
+            !asm.get_component(&ComponentId::new("seed#p1#1"))
+                .expect("instance 1")
+                .suppressed
+        );
+        assert!(
+            asm.get_component(&ComponentId::new("seed#p1#2"))
+                .expect("instance 2")
+                .suppressed
+        );
+    }
+
+    #[test]
+    fn circular_pattern_rotates_about_the_axis() {
+        let mut asm = AssemblyModel::new();
+        let mut seed = ComponentInstance::new("seed", "Seed", "f1");
+        seed.set_position(DVec3::new(10.0, 0.0, 0.0));
+        asm.add_component(seed);
+        asm.add_pattern(ComponentPattern {
+            id: "p1".into(),
+            seed: ComponentId::new("seed"),
+            kind: PatternKind::Circular {
+                axis: [0.0, 0.0, 1.0],
+                center_mm: [0.0, 0.0, 0.0],
+                total_angle_rad: std::f64::consts::PI,
+                count: 3,
+            },
+            suppressed_instances: Vec::new(),
+        })
+        .expect("pattern");
+        let first = asm
+            .get_component(&ComponentId::new("seed#p1#1"))
+            .expect("instance 1")
+            .position();
+        let last = asm
+            .get_component(&ComponentId::new("seed#p1#2"))
+            .expect("instance 2")
+            .position();
+        assert!(
+            (first - DVec3::new(0.0, 10.0, 0.0)).length() < 1e-9,
+            "90 degrees: {first}"
+        );
+        assert!(
+            (last - DVec3::new(-10.0, 0.0, 0.0)).length() < 1e-9,
+            "180 degrees: {last}"
+        );
+    }
+
+    #[test]
+    fn reducing_the_count_removes_stale_instances_and_their_mates() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(ComponentInstance::new("seed", "Seed", "f1"));
+        asm.add_pattern(linear_pattern(3)).expect("pattern");
+        asm.add_constraint(MateConstraint::Distance {
+            face_a: FaceRef::transient(ComponentId::new("seed"), 1),
+            face_b: FaceRef::transient(ComponentId::new("seed#p1#2"), 2),
+            distance_mm: 1.0,
+        });
+        asm.patterns[0].kind = PatternKind::Linear {
+            direction_mm: [1.0, 0.0, 0.0],
+            spacing_mm: 10.0,
+            count: 2,
+        };
+        asm.regenerate_patterns().expect("regen");
+        assert!(asm.get_component(&ComponentId::new("seed#p1#2")).is_none());
+        assert!(
+            asm.constraints.is_empty(),
+            "the mate naming the removed instance leaves with it"
+        );
+    }
+
+    #[test]
+    fn remove_pattern_removes_all_its_instances() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(ComponentInstance::new("seed", "Seed", "f1"));
+        asm.add_pattern(linear_pattern(3)).expect("pattern");
+        assert_eq!(asm.remove_pattern("p1"), Ok(2));
+        assert_eq!(asm.components.len(), 1);
+        assert!(asm.remove_pattern("p1").is_err());
+    }
+
+    #[test]
+    fn add_pattern_refuses_duplicate_ids_and_unknown_seeds() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(ComponentInstance::new("seed", "Seed", "f1"));
+        asm.add_pattern(linear_pattern(2)).expect("pattern");
+        assert!(asm.add_pattern(linear_pattern(2)).is_err(), "duplicate id");
+        let mut dangling = linear_pattern(2);
+        dangling.id = "p2".into();
+        dangling.seed = ComponentId::new("missing");
+        assert!(asm.add_pattern(dangling).is_err(), "unknown seed");
     }
 
     #[test]

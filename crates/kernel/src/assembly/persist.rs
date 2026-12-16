@@ -148,6 +148,47 @@ pub fn validate(assembly: &AssemblyModel) -> Result<(), String> {
         }
     }
 
+    let mut pattern_ids = HashSet::new();
+    for (index, pattern) in assembly.patterns.iter().enumerate() {
+        if pattern.id.trim().is_empty() {
+            return Err(format!("pattern {index} has an empty id"));
+        }
+        if !pattern_ids.insert(pattern.id.clone()) {
+            return Err(format!("assembly repeats pattern id '{}'", pattern.id));
+        }
+        if !ids.contains(&pattern.seed) {
+            return Err(format!(
+                "pattern {index} ('{}') seeds component '{}' which is not in the assembly",
+                pattern.id, pattern.seed.0
+            ));
+        }
+        match &pattern.kind {
+            super::PatternKind::Linear {
+                direction_mm,
+                spacing_mm,
+                ..
+            } => {
+                if direction_mm.iter().any(|v| !v.is_finite()) || !spacing_mm.is_finite() {
+                    return Err(format!("pattern {index} has a non-finite linear parameter"));
+                }
+            }
+            super::PatternKind::Circular {
+                axis,
+                center_mm,
+                total_angle_rad,
+                ..
+            } => {
+                if axis.iter().chain(center_mm.iter()).any(|v| !v.is_finite())
+                    || !total_angle_rad.is_finite()
+                {
+                    return Err(format!(
+                        "pattern {index} has a non-finite circular parameter"
+                    ));
+                }
+            }
+        }
+    }
+
     let mut group_ids = HashSet::new();
     for group in &assembly.sub_assemblies {
         if group.id.trim().is_empty() {

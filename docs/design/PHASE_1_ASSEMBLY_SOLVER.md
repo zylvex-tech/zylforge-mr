@@ -75,6 +75,14 @@ can never disagree.
 - `AssemblyModel::set_component_suppressed` and
   `AssemblyModel::replace_component_feature` (keeps id, placement and mates -
   mates name components, so they stay valid).
+- Seed-driven component patterns: `ComponentPattern` with `Linear` and
+  `Circular` kinds. Instances are real components
+  (`${seed}#${pattern}#${i}`) marked with `PatternInstance`; `regenerate_patterns`
+  re-derives them from the seed (so moving the seed moves them), adds missing
+  ones, removes stale ones (and their mates) and applies per-instance
+  suppression. `add_pattern`/`remove_pattern` own the lifecycle. Pattern
+  parameters are part of the canonical document hash and are validated on
+  persistence.
 
 ## Kernel / IPC / UI surfaces
 
