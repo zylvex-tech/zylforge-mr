@@ -1353,6 +1353,11 @@ impl AssemblyModel {
                 }
             }
 
+            // Simultaneous refinement: resolves coupled orientation mates and
+            // the degenerate aligned-normal case the sequential pass cannot see.
+            let refined = self.refine_orientation(&anchored, &active, tolerance_rad);
+            max_rotational_residual = max_rotational_residual.max(refined);
+
             residual_history
                 .push((max_residual / tolerance_mm).max(max_rotational_residual / tolerance_rad));
 
@@ -1491,7 +1496,148 @@ impl AssemblyModel {
             MateConstraint::Parallel { .. }
                 | MateConstraint::Perpendicular { .. }
                 | MateConstraint::Angle { .. }
+                | MateConstraint::Concentric { .. }
         )
+    }
+
+    /// Signed short-way angular error per enforceable orientation mate, with
+    /// the constraint's index. `None` mates (missing normals/components) are
+    /// absent, exactly like the solver skips them.
+    fn orientation_residual_vector(&self) -> Vec<(usize, f64)> {
+        self.constraints
+            .iter()
+            .enumerate()
+            .filter_map(|(index, constraint)| {
+                let (face_a, face_b, target_from_dot) = match constraint {
+                    MateConstraint::Parallel { face_a, face_b }
+                    | MateConstraint::Concentric { face_a, face_b } => (face_a, face_b, true),
+                    MateConstraint::Perpendicular { face_a, face_b } => (face_a, face_b, false),
+                    MateConstraint::Angle { face_a, face_b, .. } => (face_a, face_b, false),
+                    _ => return None,
+                };
+                let angle = self.world_normal_angle(face_a, face_b)?;
+                let target = match constraint {
+                    MateConstraint::Perpendicular { .. } => std::f64::consts::FRAC_PI_2,
+                    MateConstraint::Angle { angle_rad, .. } => *angle_rad,
+                    _ if target_from_dot => {
+                        if angle <= std::f64::consts::FRAC_PI_2 {
+                            0.0
+                        } else {
+                            std::f64::consts::PI
+                        }
+                    }
+                    _ => 0.0,
+                };
+                Some((index, Self::short_way(angle - target)))
+            })
+            .collect()
+    }
+
+    /// Simultaneous damped least-squares refinement of the orientation rows.
+    ///
+    /// The Jacobian is numerical (forward differences of the angular error
+    /// under a small rotation about each world axis), which keeps the solver
+    /// correct at configurations where the analytic `n_a x n_b` gradient
+    /// vanishes - aligned normals are exactly the case a sequential pass
+    /// cannot see. The step comes from the damped normal equations and is
+    /// clamped to 0.5 rad per iteration.
+    fn refine_orientation(
+        &mut self,
+        anchored: &[bool],
+        active: &[bool],
+        tolerance_rad: f64,
+    ) -> f64 {
+        const EPS: f64 = 1e-5;
+        const MAX_ITERS: usize = 30;
+        let free: Vec<usize> = (0..self.components.len())
+            .filter(|&i| !anchored[i] && active[i])
+            .collect();
+        if free.is_empty() {
+            return 0.0;
+        }
+        let axes = [DVec3::X, DVec3::Y, DVec3::Z];
+        let mut best = f64::MAX;
+        let mut stalled = 0usize;
+        for _ in 0..MAX_ITERS {
+            let residuals = self.orientation_residual_vector();
+            let max_residual = residuals
+                .iter()
+                .map(|(_, r)| r.abs())
+                .fold(0.0_f64, f64::max);
+            if residuals.is_empty() || max_residual < tolerance_rad {
+                break;
+            }
+            // Stop when the least-squares step no longer improves: a
+            // conflicting set has no solution and must not spin here.
+            if max_residual > best * 0.99 {
+                stalled += 1;
+                if stalled >= 3 {
+                    break;
+                }
+            } else {
+                stalled = 0;
+                best = max_residual;
+            }
+            let columns = free.len() * 3;
+            let rows = residuals.len();
+            let mut jacobian = vec![vec![0.0_f64; columns]; rows];
+            for (col, &component) in free.iter().enumerate() {
+                for (axis, &basis) in axes.iter().enumerate() {
+                    let original = self.components[component].transform;
+                    rotate_component(
+                        &mut self.components[component],
+                        DMat3::from_axis_angle(basis, EPS),
+                    );
+                    let perturbed = self.orientation_residual_vector();
+                    self.components[component].transform = original;
+                    for (row, (index, _)) in residuals.iter().enumerate() {
+                        if let Some((_, value)) = perturbed.iter().find(|(i, _)| i == index) {
+                            jacobian[row][col * 3 + axis] = (value - residuals[row].1) / EPS;
+                        }
+                    }
+                }
+            }
+            // Damped normal equations: (J^T J + lambda I) delta = -J^T r.
+            let mut normal = vec![vec![0.0_f64; columns]; columns];
+            let mut gradient = vec![0.0_f64; columns];
+            for row in 0..rows {
+                let residual = residuals[row].1;
+                for i in 0..columns {
+                    gradient[i] -= jacobian[row][i] * residual;
+                    for j in 0..columns {
+                        normal[i][j] += jacobian[row][i] * jacobian[row][j];
+                    }
+                }
+            }
+            let trace: f64 = (0..columns).map(|i| normal[i][i]).sum();
+            let damping = 1e-6 * (1.0 + trace);
+            for (i, row) in normal.iter_mut().enumerate() {
+                row[i] += damping;
+            }
+            let Some(delta) = solve_linear_system(normal, gradient) else {
+                break;
+            };
+            let mut largest_step = 0.0_f64;
+            for (col, &component) in free.iter().enumerate() {
+                let omega = DVec3::new(delta[col * 3], delta[col * 3 + 1], delta[col * 3 + 2]);
+                let angle = omega.length();
+                if angle > 1e-12 {
+                    let clamped = angle.min(0.5);
+                    rotate_component(
+                        &mut self.components[component],
+                        DMat3::from_axis_angle(omega / angle, clamped),
+                    );
+                    largest_step = largest_step.max(clamped);
+                }
+            }
+            if largest_step < 1e-9 {
+                break;
+            }
+        }
+        self.orientation_residual_vector()
+            .iter()
+            .map(|(_, r)| r.abs())
+            .fold(0.0_f64, f64::max)
     }
 
     /// World-space unit normal of a face, or `None` when the face has no
@@ -2385,6 +2531,45 @@ fn rotate_vector(transform: &[[f64; 4]; 4], v: DVec3) -> DVec3 {
     )
 }
 
+/// Solves `A x = b` by Gaussian elimination with partial pivoting. `None`
+/// when the system is singular to working precision.
+fn solve_linear_system(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
+    let n = b.len();
+    for col in 0..n {
+        let pivot = (col..n).max_by(|&i, &j| {
+            a[i][col]
+                .abs()
+                .partial_cmp(&a[j][col].abs())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })?;
+        if a[pivot][col].abs() < 1e-12 {
+            return None;
+        }
+        a.swap(col, pivot);
+        b.swap(col, pivot);
+        let pivot_row = a[col].clone();
+        for row in (col + 1)..n {
+            let factor = a[row][col] / pivot_row[col];
+            if factor == 0.0 {
+                continue;
+            }
+            for (cell, pivot_cell) in a[row][col..].iter_mut().zip(pivot_row[col..].iter()) {
+                *cell -= factor * pivot_cell;
+            }
+            b[row] -= factor * b[col];
+        }
+    }
+    let mut x = vec![0.0_f64; n];
+    for row in (0..n).rev() {
+        let mut sum = b[row];
+        for k in (row + 1)..n {
+            sum -= a[row][k] * x[k];
+        }
+        x[row] = sum / a[row][row];
+    }
+    Some(x)
+}
+
 fn normalize(v: DVec3) -> DVec3 {
     let len = v.length();
     if len.is_finite() && len > 1e-12 {
@@ -3085,6 +3270,38 @@ mod tests {
         assert_eq!(
             result.dof, 2,
             "one row over the free component's translations"
+        );
+    }
+
+    #[test]
+    fn least_squares_refines_conflicting_orientation_mates_to_a_compromise() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        asm.add_component(a);
+        asm.add_component(ComponentInstance::new("b", "B", "fb"));
+        let face_a = FaceRef::transient(ComponentId::new("a"), 1).with_normal([0.0, 0.0, 1.0]);
+        let face_b = FaceRef::transient(ComponentId::new("b"), 2).with_normal([1.0, 0.0, 0.0]);
+        asm.add_constraint(MateConstraint::Angle {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+            angle_rad: 0.3,
+        });
+        asm.add_constraint(MateConstraint::Angle {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+            angle_rad: 1.0,
+        });
+        let result = asm.solve(50, 0.01);
+        assert!(!result.converged, "two angle targets cannot both hold");
+        let angle = asm
+            .world_normal_angle(&face_a, &face_b)
+            .expect("normals present");
+        // The sequential pass alone would end at the last mate's target (1.0);
+        // the least-squares refinement settles near the midpoint.
+        assert!(
+            (angle - 0.65).abs() < 0.15,
+            "expected a least-squares compromise near 0.65 rad, got {angle}"
         );
     }
 

@@ -46,6 +46,12 @@ grouping, mass properties, and a mate graph.
   `UnderConstrained { dof }` carries the SUM of both, and `FullyConstrained`
   requires both to be zero. A translation-only `Lock` therefore reports
   `UnderConstrained { dof: 3 }`, not a false "fully constrained".
+- Simultaneous rotational refinement: after the sequential orientation pass, a
+  damped least-squares step over all free components uses a NUMERICAL Jacobian
+  (forward differences of the angular error under a small rotation). This is
+  correct where the analytic `n_a × n_b` gradient vanishes (aligned normals),
+  and a conflicting set settles at a compromise instead of oscillating with the
+  last mate. The step is clamped to 0.5 rad and stops when it stops improving.
 
 ## Data model touched
 
