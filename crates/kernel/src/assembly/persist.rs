@@ -113,6 +113,11 @@ pub fn validate(assembly: &AssemblyModel) -> Result<(), String> {
                 face_b,
                 plane,
             } => vec![face_a, face_b, plane],
+            super::MateConstraint::Width {
+                tab_a,
+                tab_b,
+                center,
+            } => vec![tab_a, tab_b, center],
             super::MateConstraint::Fixed { component } => {
                 if !ids.contains(component) {
                     return Err(format!(

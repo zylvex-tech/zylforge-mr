@@ -1,4 +1,4 @@
-//! Assembly model — multi-body placement with mate constraints.
+//! Assembly model â€” multi-body placement with mate constraints.
 
 pub mod audit;
 pub mod brep_overlap;
@@ -26,7 +26,7 @@ impl ComponentId {
 
 /// A face reference within a component.
 ///
-/// `face_id` is the transient OCCT `TShape` pointer — it changes on every
+/// `face_id` is the transient OCCT `TShape` pointer â€” it changes on every
 /// process because of address-space layout randomisation and MUST NOT be used
 /// as a persistent identity. It is stored only for same-session convenience.
 ///
@@ -46,7 +46,7 @@ impl ComponentId {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FaceRef {
     pub component: ComponentId,
-    /// Transient TShape pointer — unstable across processes. Same-session only.
+    /// Transient TShape pointer â€” unstable across processes. Same-session only.
     pub face_id: u64,
     /// Stable geometric key (sorted quantised edge keys). Authoritative
     /// persistent identity. `None` on legacy data written before this field.
@@ -129,11 +129,11 @@ pub struct ComponentInstance {
     pub name: String,
     /// Reference to the feature that supplies this component's geometry.
     pub feature_id: String,
-    /// 4×4 transform from the component's local frame to the assembly frame.
+    /// 4Ã—4 transform from the component's local frame to the assembly frame.
     pub transform: [[f64; 4]; 4],
     /// Whether this component is fixed in place (ground).
     pub fixed: bool,
-    /// Material density in kg/m³, when known. Used for mass properties;
+    /// Material density in kg/mÂ³, when known. Used for mass properties;
     /// absent density means the component contributes volume but no mass.
     #[serde(default)]
     pub density_kg_m3: Option<f64>,
@@ -235,6 +235,13 @@ pub enum MateConstraint {
         face_b: FaceRef,
         plane: FaceRef,
     },
+    /// Centers `center` between the two tabs along the line joining them:
+    /// `(center - (tab_a + tab_b)/2) Â· normalize(tab_b - tab_a) = 0`.
+    Width {
+        tab_a: FaceRef,
+        tab_b: FaceRef,
+        center: FaceRef,
+    },
 }
 
 impl MateConstraint {
@@ -258,6 +265,11 @@ impl MateConstraint {
                 face_b,
                 plane,
             } => vec![&face_a.component, &face_b.component, &plane.component],
+            MateConstraint::Width {
+                tab_a,
+                tab_b,
+                center,
+            } => vec![&tab_a.component, &tab_b.component, &center.component],
         }
     }
 
@@ -739,7 +751,7 @@ impl AssemblyModel {
     ///
     /// Covers component identity, names, feature ids, transforms, fixed flags,
     /// and every constraint. Used for save/load round-trips, diffing and
-    /// reproducibility checks — two assemblies that describe the same state
+    /// reproducibility checks â€” two assemblies that describe the same state
     /// produce byte-identical output.
     pub fn canonical_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -780,6 +792,7 @@ impl AssemblyModel {
                 MateConstraint::Lock { .. } => 7,
                 MateConstraint::Concentric { .. } => 8,
                 MateConstraint::Symmetric { .. } => 9,
+                MateConstraint::Width { .. } => 10,
             };
             bytes.push(tag);
             if let MateConstraint::Fixed { component } = k {
@@ -805,11 +818,15 @@ impl AssemblyModel {
                 } => (face_a, face_b, Some(*angle_rad)),
                 MateConstraint::Lock { face_a, face_b, .. } => (face_a, face_b, None),
                 MateConstraint::Symmetric { face_a, face_b, .. } => (face_a, face_b, None),
+                MateConstraint::Width { tab_a, tab_b, .. } => (tab_a, tab_b, None),
                 MateConstraint::Fixed { .. } => unreachable!("handled above"),
             };
             let mut faces: Vec<&FaceRef> = vec![fa, fb];
             if let MateConstraint::Symmetric { plane, .. } = k {
                 faces.push(plane);
+            }
+            if let MateConstraint::Width { center, .. } = k {
+                faces.push(center);
             }
             for fr in faces {
                 bytes.extend_from_slice(fr.component.0.as_bytes());
@@ -1028,7 +1045,7 @@ impl AssemblyModel {
         // still-improving one (NonConverged).
         let mut residual_history: Vec<f64> = Vec::new();
 
-        // Build a lookup from ComponentId → index for fast access.
+        // Build a lookup from ComponentId â†’ index for fast access.
         let id_to_idx: HashMap<ComponentId, usize> = self
             .components
             .iter()
@@ -1054,6 +1071,57 @@ impl AssemblyModel {
             max_rotational_residual = 0.0;
 
             for constraint in &self.constraints {
+                // Width: the center's projection on the tab axis must sit at
+                // the midpoint. Handled here because it needs three components.
+                if let MateConstraint::Width {
+                    tab_a,
+                    tab_b,
+                    center,
+                } = constraint
+                {
+                    let (Some(ia), Some(ib), Some(ic)) = (
+                        id_to_idx.get(&tab_a.component),
+                        id_to_idx.get(&tab_b.component),
+                        id_to_idx.get(&center.component),
+                    ) else {
+                        continue;
+                    };
+                    let (ia, ib, ic) = (*ia, *ib, *ic);
+                    if !active[ia] || !active[ib] || !active[ic] {
+                        continue;
+                    }
+                    let pa = self.component_position(ia);
+                    let pb = self.component_position(ib);
+                    let pc = self.component_position(ic);
+                    let axis = pb - pa;
+                    if axis.length() > tolerance_mm {
+                        let direction = axis.normalize();
+                        let error = (pc - (pa + pb) * 0.5).dot(direction);
+                        max_residual = max_residual.max(error.abs());
+                        if error.abs() >= tolerance_mm {
+                            if !anchored[ic] {
+                                translate_component(&mut self.components, ic, -direction * error);
+                            } else if !anchored[ia] && !anchored[ib] {
+                                translate_component(
+                                    &mut self.components,
+                                    ia,
+                                    direction * error * 0.5,
+                                );
+                                translate_component(
+                                    &mut self.components,
+                                    ib,
+                                    direction * error * 0.5,
+                                );
+                            } else if !anchored[ia] {
+                                translate_component(&mut self.components, ia, direction * error);
+                            } else if !anchored[ib] {
+                                translate_component(&mut self.components, ib, direction * error);
+                            }
+                        }
+                    }
+                    continue;
+                }
+
                 let (ref_a, ref_b, target_dist, target_offset, mirror_plane) = match constraint {
                     MateConstraint::Coincident { face_a, face_b } => {
                         (face_a, face_b, Some(0.0), None, None)
@@ -1085,7 +1153,7 @@ impl AssemblyModel {
                         face_b,
                         plane,
                     } => (face_a, face_b, None, None, Some(plane)),
-                    MateConstraint::Fixed { .. } => continue,
+                    MateConstraint::Fixed { .. } | MateConstraint::Width { .. } => continue,
                 };
 
                 let idx_a = match id_to_idx.get(&ref_a.component) {
@@ -1193,7 +1261,7 @@ impl AssemblyModel {
                 let (face_a, face_b, target_angle) = match constraint {
                     MateConstraint::Parallel { face_a, face_b }
                     | MateConstraint::Concentric { face_a, face_b } => {
-                        // 0 means "parallel"; the closest of 0/π is chosen from
+                        // 0 means "parallel"; the closest of 0/Ï€ is chosen from
                         // the current dot product below.
                         (face_a, face_b, None)
                     }
@@ -1209,6 +1277,7 @@ impl AssemblyModel {
                     | MateConstraint::Distance { .. }
                     | MateConstraint::Lock { .. }
                     | MateConstraint::Symmetric { .. }
+                    | MateConstraint::Width { .. }
                     | MateConstraint::Fixed { .. } => continue,
                 };
 
@@ -1239,7 +1308,7 @@ impl AssemblyModel {
                 } else {
                     std::f64::consts::PI
                 });
-                // Take the short way around: an error of 350° is really -10°,
+                // Take the short way around: an error of 350Â° is really -10Â°,
                 // and applying the long arc would flip the part a full turn.
                 let error = (current - target + std::f64::consts::PI)
                     .rem_euclid(std::f64::consts::TAU)
@@ -1310,6 +1379,7 @@ impl AssemblyModel {
                 | MateConstraint::Distance { .. }
                 | MateConstraint::Lock { .. }
                 | MateConstraint::Symmetric { .. }
+                | MateConstraint::Width { .. }
                 | MateConstraint::Fixed { .. } => continue,
             };
             if !self.is_active(&face_a.component) || !self.is_active(&face_b.component) {
@@ -1533,6 +1603,23 @@ impl AssemblyModel {
                         let mirrored = a - normal * (2.0 * (a - point).dot(normal));
                         Some((b - mirrored).length())
                     }
+                    MateConstraint::Width {
+                        tab_a,
+                        tab_b,
+                        center,
+                    } => {
+                        let (a, b, c) = (
+                            position(&tab_a.component)?,
+                            position(&tab_b.component)?,
+                            position(&center.component)?,
+                        );
+                        let axis = b - a;
+                        if axis.length() <= 1e-12 {
+                            None
+                        } else {
+                            Some((c - (a + b) * 0.5).dot(axis.normalize()).abs())
+                        }
+                    }
                     MateConstraint::Fixed { .. } => None,
                 }
             })
@@ -1562,6 +1649,15 @@ impl AssemblyModel {
             .iter()
             .find(|c| c.id == *id)
             .is_some_and(|c| !c.suppressed)
+    }
+
+    /// Origin of component `index` in assembly coordinates.
+    fn component_position(&self, index: usize) -> DVec3 {
+        DVec3::new(
+            self.components[index].transform[3][0],
+            self.components[index].transform[3][1],
+            self.components[index].transform[3][2],
+        )
     }
 
     /// Whether a component is anchored: its own `fixed` flag, or a `Fixed`
@@ -1671,6 +1767,47 @@ impl AssemblyModel {
                 }
                 continue;
             }
+            // Width contributes one row: +d on the center, -d/2 on each tab.
+            if let MateConstraint::Width {
+                tab_a,
+                tab_b,
+                center,
+            } = constraint
+            {
+                let (Some(ia), Some(ib), Some(ic)) = (
+                    self.components.iter().position(|c| c.id == tab_a.component),
+                    self.components.iter().position(|c| c.id == tab_b.component),
+                    self.components
+                        .iter()
+                        .position(|c| c.id == center.component),
+                ) else {
+                    continue;
+                };
+                let axis = self.component_position(ib) - self.component_position(ia);
+                if axis.length() > 1e-12 {
+                    let direction = axis.normalize();
+                    let mut row = vec![0.0_f64; dim];
+                    let mut touched = false;
+                    if let Some(col) = column(ic) {
+                        for k in 0..3 {
+                            row[col * 3 + k] += direction[k];
+                        }
+                        touched = true;
+                    }
+                    for (idx, weight) in [(ia, -0.5), (ib, -0.5)] {
+                        if let Some(col) = column(idx) {
+                            for k in 0..3 {
+                                row[col * 3 + k] += direction[k] * weight;
+                            }
+                            touched = true;
+                        }
+                    }
+                    if touched {
+                        rows.push(row);
+                    }
+                }
+                continue;
+            }
             let (face_a, face_b) = match constraint {
                 MateConstraint::Coincident { face_a, face_b }
                 | MateConstraint::Distance { face_a, face_b, .. } => (face_a, face_b),
@@ -1712,7 +1849,7 @@ impl AssemblyModel {
     /// Orientation constraint rows over the free components' rotation columns
     /// (3 per component), plus the column count. One row per scalar angle mate
     /// at a non-singular configuration; two rows for a direction-aligned mate
-    /// (parallel/concentric, and angle targets at 0 or π) because aligning a
+    /// (parallel/concentric, and angle targets at 0 or Ï€) because aligning a
     /// direction removes two rotational DOF and leaves the spin.
     fn rotational_rows(&self) -> (Vec<Vec<f64>>, usize) {
         let free: Vec<usize> = self
@@ -1773,7 +1910,7 @@ impl AssemblyModel {
                 let v = normal_a.cross(u).normalize();
                 vec![u, v]
             } else {
-                // A singular scalar target (angle 0 or π): the first-order
+                // A singular scalar target (angle 0 or Ï€): the first-order
                 // gradient vanishes, so no row can be justified. Counting one
                 // would overstate the constraint.
                 Vec::new()
@@ -1814,7 +1951,7 @@ impl AssemblyModel {
     /// volume and local centre of mass (from the geometry kernel).
     ///
     /// Volume is always summed. Mass is only summed for components that carry a
-    /// density — no density is invented, and the caller is told which components
+    /// density â€” no density is invented, and the caller is told which components
     /// were missing one. The centre of mass is therefore only reported when at
     /// least one component has mass.
     pub fn mass_properties(
@@ -1907,6 +2044,7 @@ impl AssemblyModel {
                 MateConstraint::Lock { face_a, face_b, .. } => ("Lock", face_a, face_b),
                 MateConstraint::Concentric { face_a, face_b } => ("Concentric", face_a, face_b),
                 MateConstraint::Symmetric { face_a, face_b, .. } => ("Symmetric", face_a, face_b),
+                MateConstraint::Width { tab_a, tab_b, .. } => ("Width", tab_a, tab_b),
                 MateConstraint::Fixed { .. } => unreachable!("handled above"),
             };
             for node in &mut nodes {
@@ -2146,7 +2284,7 @@ pub struct MateGraphNode {
     pub mate_count: usize,
 }
 
-/// An edge in the mate graph — one per constraint, indexed as stored.
+/// An edge in the mate graph â€” one per constraint, indexed as stored.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MateGraphEdge {
     pub mate_index: usize,
@@ -2219,7 +2357,7 @@ fn matrix_rank(mut rows: Vec<Vec<f64>>, cols: usize) -> usize {
 pub struct InterferencePair {
     pub component_a: ComponentId,
     pub component_b: ComponentId,
-    /// Conservative overlap volume estimate in mm³.
+    /// Conservative overlap volume estimate in mmÂ³.
     pub overlap_volume_hint_mm3: f64,
 }
 
@@ -2256,7 +2394,7 @@ fn normalize(v: DVec3) -> DVec3 {
     }
 }
 
-/// Apply a row-vector 4×4 transform to a point.
+/// Apply a row-vector 4Ã—4 transform to a point.
 fn transform_point(transform: &[[f64; 4]; 4], p: [f64; 3]) -> DVec3 {
     DVec3::new(
         transform[0][0] * p[0] + transform[1][0] * p[1] + transform[2][0] * p[2] + transform[3][0],
@@ -2266,8 +2404,8 @@ fn transform_point(transform: &[[f64; 4]; 4], p: [f64; 3]) -> DVec3 {
 }
 
 /// Rotate a component about its own origin, leaving its position untouched.
-/// The 4×4 transform is row-vector convention (translation in row 3), so
-/// replacing the upper-left 3×3 block with `rot * R` rotates the basis and
+/// The 4Ã—4 transform is row-vector convention (translation in row 3), so
+/// replacing the upper-left 3Ã—3 block with `rot * R` rotates the basis and
 /// keeps the translation row.
 fn rotate_component(component: &mut ComponentInstance, rot: DMat3) {
     let t = component.transform;
@@ -2286,6 +2424,16 @@ fn rotate_component(component: &mut ComponentInstance, rot: DMat3) {
     component.transform[0][2] = next.z_axis.x;
     component.transform[1][2] = next.z_axis.y;
     component.transform[2][2] = next.z_axis.z;
+}
+
+/// Translate one component's placement by `delta`. A free function (rather than
+/// a method) so the solver can call it while iterating an immutable borrow of
+/// the constraint list - the same disjoint-field pattern the positional loop
+/// already uses.
+fn translate_component(components: &mut [ComponentInstance], index: usize, delta: DVec3) {
+    components[index].transform[3][0] += delta.x;
+    components[index].transform[3][1] += delta.y;
+    components[index].transform[3][2] += delta.z;
 }
 
 fn identity_matrix() -> [[f64; 4]; 4] {
@@ -2909,6 +3057,38 @@ mod tests {
     }
 
     #[test]
+    fn width_mate_centers_the_middle_component() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        asm.add_component(a);
+        let mut b = ComponentInstance::new("b", "B", "fb");
+        b.fixed = true;
+        b.set_position(DVec3::new(10.0, 0.0, 0.0));
+        asm.add_component(b);
+        let mut c = ComponentInstance::new("c", "C", "fc");
+        c.set_position(DVec3::new(2.0, 0.0, 0.0));
+        asm.add_component(c);
+        asm.add_constraint(MateConstraint::Width {
+            tab_a: FaceRef::transient(ComponentId::new("a"), 1),
+            tab_b: FaceRef::transient(ComponentId::new("b"), 2),
+            center: FaceRef::transient(ComponentId::new("c"), 3),
+        });
+        let result = asm.solve(200, 0.01);
+        assert!(result.converged, "{result:?}");
+        let c = asm.get_component(&ComponentId::new("c")).expect("c");
+        assert!(
+            (c.position() - DVec3::new(5.0, 0.0, 0.0)).length() < 1e-6,
+            "centered at the midpoint, got {}",
+            c.position()
+        );
+        assert_eq!(
+            result.dof, 2,
+            "one row over the free component's translations"
+        );
+    }
+
+    #[test]
     fn test_coincident_constraint_solves() {
         let mut asm = AssemblyModel::new();
 
@@ -2936,7 +3116,7 @@ mod tests {
             .position();
         assert!(
             (pos_b.x).abs() < 0.01,
-            "B should be at x≈0 (coincident with A), got {}",
+            "B should be at xâ‰ˆ0 (coincident with A), got {}",
             pos_b.x
         );
     }
@@ -2971,7 +3151,7 @@ mod tests {
         let dist = (pos_b - DVec3::ZERO).length();
         assert!(
             (dist - 50.0).abs() < 0.1,
-            "Distance should be ≈50mm, got {dist}"
+            "Distance should be â‰ˆ50mm, got {dist}"
         );
     }
 
@@ -2985,7 +3165,7 @@ mod tests {
 
         asm.add_component(comp_a);
 
-        // No constraints — fixed component should not move.
+        // No constraints â€” fixed component should not move.
         let _result = asm.solve(10, 0.01);
         let pos = asm
             .get_component(&ComponentId::new("a"))
@@ -3031,13 +3211,13 @@ mod tests {
         // Part B should be offset further along its direction from center.
     }
 
-    // ── P1-A regression: FaceRef persistence and resolution ───────────────
+    // â”€â”€ P1-A regression: FaceRef persistence and resolution â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     #[test]
     fn p1a_faceref_serialization_roundtrip_preserves_face_key() {
         let face = FaceRef::new(
             ComponentId::new("part-1"),
-            0xDEAD_BEEF, // transient TShape pointer — will change across processes
+            0xDEAD_BEEF, // transient TShape pointer â€” will change across processes
             Some("face:n=4:edges=abc|def|ghi|jkl".to_string()),
         );
 
@@ -3080,7 +3260,7 @@ mod tests {
 
         // Build a face with a known geometric key.
         let face_data = crate::geometry::FaceData {
-            id: 5000, // Transient — would differ across processes
+            id: 5000, // Transient â€” would differ across processes
             edge_ids: vec![100, 101, 102, 103],
             edge_keys: vec![
                 "0.000,0.000,0.000|10.000,0.000,0.000|10.0".to_string(),
@@ -3105,7 +3285,7 @@ mod tests {
         // FaceRef with the correct geometric key but a WRONG transient id.
         let face_ref = FaceRef::new(
             ComponentId::new("p"),
-            0x9999, // Wrong transient id — would fail without geometric key
+            0x9999, // Wrong transient id â€” would fail without geometric key
             Some(geometric_key),
         );
 
@@ -3211,7 +3391,7 @@ mod tests {
             HashMap::new();
         component_faces.insert(ComponentId::new("p"), vec![face_data]);
 
-        // Legacy FaceRef with no geometric key — falls back to transient id.
+        // Legacy FaceRef with no geometric key â€” falls back to transient id.
         let face_ref = FaceRef::transient(ComponentId::new("p"), 8000);
 
         let result = asm.resolve_face_ref(&face_ref, &component_faces);

@@ -69,6 +69,11 @@ pub fn add_mate(plan: &OperationPlan, doc: &mut AssemblyModel) -> KernelResult<(
             face_b,
             plane,
         } => vec![&face_a.component, &face_b.component, &plane.component],
+        MateConstraint::Width {
+            tab_a,
+            tab_b,
+            center,
+        } => vec![&tab_a.component, &tab_b.component, &center.component],
         MateConstraint::Fixed { component } => vec![component],
     };
     for comp in named {
