@@ -1,7 +1,7 @@
 # Phase 1 - Assembly mate solver: design note
 
 **Item:** Phase 1, work items 1-2 (mate library, solver diagnostics)
-**Status of this increment:** solve taxonomy + rank evidence + conflict-set identification implemented; the extended mate library remains open.
+**Status of this increment:** solve taxonomy + rank evidence + conflict-set identification implemented; `Fixed`, `Lock` and `Concentric` added to the mate library (extension continues).
 
 ## Goal
 
@@ -44,6 +44,18 @@ grouping, mass properties, and a mate graph.
 `MateConstraint`, `SolveResult`, new `AssemblySolveState`. Serde defaults keep
 older saved results readable (`state` defaults to `Indeterminate`, never to a
 success claim).
+
+### Mate library extension in this increment
+
+| Mate | Enforced | Not enforced (named, never pretended) |
+|---|---|---|
+| `Fixed { component }` | The component is anchored for the solver and its translations leave the DOF rank (same effect as the component flag, but as a removable mate) | - |
+| `Lock { face_a, face_b, offset_mm }` | All three translation axes (`origin_b = origin_a + offset`), three scalar rows for rank | Orientation |
+| `Concentric { face_a, face_b }` | Normal alignment (the axis-direction half) | The positional half (axes on one line): `FaceRef` carries no cylindrical axis or radius yet |
+
+`is_anchored()` is the single definition of "cannot move" shared by the solver,
+the orientation pass and the DOF rank, so a `Fixed` mate and the component flag
+can never disagree.
 
 ## Kernel / IPC / UI surfaces
 

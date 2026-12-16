@@ -105,7 +105,18 @@ pub fn validate(assembly: &AssemblyModel) -> Result<(), String> {
             | super::MateConstraint::Parallel { face_a, face_b }
             | super::MateConstraint::Perpendicular { face_a, face_b }
             | super::MateConstraint::Distance { face_a, face_b, .. }
-            | super::MateConstraint::Angle { face_a, face_b, .. } => (face_a, face_b),
+            | super::MateConstraint::Angle { face_a, face_b, .. }
+            | super::MateConstraint::Lock { face_a, face_b, .. }
+            | super::MateConstraint::Concentric { face_a, face_b } => (face_a, face_b),
+            super::MateConstraint::Fixed { component } => {
+                if !ids.contains(component) {
+                    return Err(format!(
+                        "mate {index} references component '{}' which is not in the assembly",
+                        component.0
+                    ));
+                }
+                continue;
+            }
         };
         for face in [face_a, face_b] {
             if !ids.contains(&face.component) {

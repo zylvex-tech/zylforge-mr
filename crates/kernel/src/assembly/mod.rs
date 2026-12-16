@@ -183,6 +183,24 @@ pub enum MateConstraint {
         face_b: FaceRef,
         angle_rad: f64,
     },
+    /// Grounds a component: the solver never moves it, and its translations
+    /// stop counting as DOF. Unlike `ComponentInstance::fixed` this is a mate,
+    /// so it participates in the document and can be removed again.
+    Fixed { component: ComponentId },
+    /// Locks two components at a fixed relative translation
+    /// (`face_b` origin = `face_a` origin + `offset_mm`). Orientation is not
+    /// constrained by this mate in the current solver.
+    Lock {
+        face_a: FaceRef,
+        face_b: FaceRef,
+        offset_mm: [f64; 3],
+    },
+    /// Aligns two faces' normals - the axis-direction half of a concentric
+    /// mate. The positional half (axes on one line) is NOT enforced yet:
+    /// `FaceRef` carries no cylindrical axis or radius, so claiming it would
+    /// be pretending. When either normal is absent the mate is reported in
+    /// `SolveResult::unsupported`.
+    Concentric { face_a: FaceRef, face_b: FaceRef },
 }
 
 impl MateConstraint {
@@ -196,7 +214,10 @@ impl MateConstraint {
             | MateConstraint::Parallel { face_a, face_b }
             | MateConstraint::Perpendicular { face_a, face_b }
             | MateConstraint::Distance { face_a, face_b, .. }
-            | MateConstraint::Angle { face_a, face_b, .. } => (face_a, face_b),
+            | MateConstraint::Angle { face_a, face_b, .. }
+            | MateConstraint::Lock { face_a, face_b, .. }
+            | MateConstraint::Concentric { face_a, face_b } => (face_a, face_b),
+            MateConstraint::Fixed { component: fixed } => return fixed == component,
         };
         face_a.component == *component || face_b.component == *component
     }
@@ -372,13 +393,22 @@ impl AssemblyModel {
                 MateConstraint::Perpendicular { .. } => 3,
                 MateConstraint::Distance { .. } => 4,
                 MateConstraint::Angle { .. } => 5,
+                MateConstraint::Fixed { .. } => 6,
+                MateConstraint::Lock { .. } => 7,
+                MateConstraint::Concentric { .. } => 8,
             };
             bytes.push(tag);
+            if let MateConstraint::Fixed { component } = k {
+                bytes.extend_from_slice(component.0.as_bytes());
+                bytes.push(0);
+                continue;
+            }
             // Serialize face refs via component + face_id + face_key presence.
             let (fa, fb, extra) = match k {
                 MateConstraint::Coincident { face_a, face_b }
                 | MateConstraint::Parallel { face_a, face_b }
-                | MateConstraint::Perpendicular { face_a, face_b } => (face_a, face_b, None),
+                | MateConstraint::Perpendicular { face_a, face_b }
+                | MateConstraint::Concentric { face_a, face_b } => (face_a, face_b, None),
                 MateConstraint::Distance {
                     face_a,
                     face_b,
@@ -389,6 +419,8 @@ impl AssemblyModel {
                     face_b,
                     angle_rad,
                 } => (face_a, face_b, Some(*angle_rad)),
+                MateConstraint::Lock { face_a, face_b, .. } => (face_a, face_b, None),
+                MateConstraint::Fixed { .. } => unreachable!("handled above"),
             };
             for fr in [fa, fb] {
                 bytes.extend_from_slice(fr.component.0.as_bytes());
@@ -416,6 +448,11 @@ impl AssemblyModel {
             }
             if let Some(v) = extra {
                 bytes.extend_from_slice(&v.to_bits().to_be_bytes());
+            }
+            if let MateConstraint::Lock { offset_mm, .. } = k {
+                for value in offset_mm {
+                    bytes.extend_from_slice(&value.to_bits().to_be_bytes());
+                }
             }
         }
         bytes.extend_from_slice(&(self.sub_assemblies.len() as u32).to_be_bytes());
@@ -572,35 +609,37 @@ impl AssemblyModel {
             .map(|(i, c)| (c.id.clone(), i))
             .collect();
 
+        // A component is anchored if its own flag is set or a Fixed mate names
+        // it; both forms are honoured everywhere the solver decides movement.
+        let anchored: Vec<bool> = (0..self.components.len())
+            .map(|i| self.is_anchored(i))
+            .collect();
+
         for iter in 0..max_iterations {
             iterations = iter + 1;
             max_residual = 0.0;
             max_rotational_residual = 0.0;
 
             for constraint in &self.constraints {
-                let (ref_a, ref_b, target_dist, _target_angle) = match constraint {
-                    MateConstraint::Coincident { face_a, face_b } => (face_a, face_b, 0.0, 0.0),
-                    MateConstraint::Parallel { face_a, face_b } => {
-                        // Parallel is orientation-only; skip positional correction.
-                        (face_a, face_b, -1.0, 0.0)
+                let (ref_a, ref_b, target_dist, target_offset) = match constraint {
+                    MateConstraint::Coincident { face_a, face_b } => {
+                        (face_a, face_b, Some(0.0), None)
                     }
-                    MateConstraint::Perpendicular { face_a, face_b } => {
-                        // Perpendicular is orientation-only; skip positional correction.
-                        (face_a, face_b, -1.0, 0.0)
-                    }
+                    MateConstraint::Parallel { face_a, face_b }
+                    | MateConstraint::Perpendicular { face_a, face_b }
+                    | MateConstraint::Angle { face_a, face_b, .. }
+                    | MateConstraint::Concentric { face_a, face_b } => (face_a, face_b, None, None),
                     MateConstraint::Distance {
                         face_a,
                         face_b,
                         distance_mm,
-                    } => (face_a, face_b, *distance_mm, 0.0),
-                    MateConstraint::Angle {
+                    } => (face_a, face_b, Some(*distance_mm), None),
+                    MateConstraint::Lock {
                         face_a,
                         face_b,
-                        angle_rad,
-                    } => {
-                        // Angle constraints need rotation; skip for positional solver.
-                        (face_a, face_b, -1.0, *angle_rad)
-                    }
+                        offset_mm,
+                    } => (face_a, face_b, None, Some(DVec3::from_array(*offset_mm))),
+                    MateConstraint::Fixed { .. } => continue,
                 };
 
                 let idx_a = match id_to_idx.get(&ref_a.component) {
@@ -612,8 +651,8 @@ impl AssemblyModel {
                     None => continue,
                 };
 
-                // Skip parallel and angle constraints in positional solver.
-                if target_dist < 0.0 {
+                // Orientation-only mates are handled by the orientation pass.
+                if target_dist.is_none() && target_offset.is_none() {
                     continue;
                 }
 
@@ -629,23 +668,32 @@ impl AssemblyModel {
                 );
 
                 let delta = pos_b - pos_a;
-                let current_dist = delta.length();
-                let residual = (current_dist - target_dist).abs();
+                let (residual, correction) = match (target_dist, target_offset) {
+                    (Some(target), _) => {
+                        let current_dist = delta.length();
+                        let direction = if current_dist > 1e-10 {
+                            delta.normalize()
+                        } else {
+                            DVec3::X // Arbitrary direction when coincident.
+                        };
+                        (
+                            (current_dist - target).abs(),
+                            direction * (current_dist - target) * 0.5,
+                        )
+                    }
+                    (_, Some(offset)) => {
+                        let error = delta - offset;
+                        (error.length(), error * 0.5)
+                    }
+                    _ => unreachable!("orientation-only mates were skipped above"),
+                };
                 max_residual = max_residual.max(residual);
 
                 if residual < tolerance_mm {
                     continue;
                 }
 
-                // Apply correction to the non-fixed component.
-                let direction = if current_dist > 1e-10 {
-                    delta.normalize()
-                } else {
-                    DVec3::X // Arbitrary direction when coincident.
-                };
-                let correction = direction * (current_dist - target_dist) * 0.5;
-
-                if !self.components[idx_a].fixed && !self.components[idx_b].fixed {
+                if !anchored[idx_a] && !anchored[idx_b] {
                     // Both movable: split correction.
                     self.components[idx_a].transform[3][0] += correction.x;
                     self.components[idx_a].transform[3][1] += correction.y;
@@ -653,7 +701,7 @@ impl AssemblyModel {
                     self.components[idx_b].transform[3][0] -= correction.x;
                     self.components[idx_b].transform[3][1] -= correction.y;
                     self.components[idx_b].transform[3][2] -= correction.z;
-                } else if self.components[idx_a].fixed {
+                } else if anchored[idx_a] {
                     // A is fixed: move B fully.
                     self.components[idx_b].transform[3][0] -= correction.x * 2.0;
                     self.components[idx_b].transform[3][1] -= correction.y * 2.0;
@@ -672,7 +720,8 @@ impl AssemblyModel {
             // undo an earlier one.
             for constraint in &self.constraints {
                 let (face_a, face_b, target_angle) = match constraint {
-                    MateConstraint::Parallel { face_a, face_b } => {
+                    MateConstraint::Parallel { face_a, face_b }
+                    | MateConstraint::Concentric { face_a, face_b } => {
                         // 0 means "parallel"; the closest of 0/π is chosen from
                         // the current dot product below.
                         (face_a, face_b, None)
@@ -685,7 +734,10 @@ impl AssemblyModel {
                         face_b,
                         angle_rad,
                     } => (face_a, face_b, Some(*angle_rad)),
-                    MateConstraint::Coincident { .. } | MateConstraint::Distance { .. } => continue,
+                    MateConstraint::Coincident { .. }
+                    | MateConstraint::Distance { .. }
+                    | MateConstraint::Lock { .. }
+                    | MateConstraint::Fixed { .. } => continue,
                 };
 
                 let idx_a = match id_to_idx.get(&face_a.component) {
@@ -738,14 +790,14 @@ impl AssemblyModel {
                 };
                 let rot = DMat3::from_axis_angle(axis, error);
 
-                if !self.components[idx_a].fixed && !self.components[idx_b].fixed {
+                if !anchored[idx_a] && !anchored[idx_b] {
                     let half = DMat3::from_axis_angle(axis, error * 0.5);
                     rotate_component(&mut self.components[idx_a], half);
                     rotate_component(
                         &mut self.components[idx_b],
                         DMat3::from_axis_angle(axis, -error * 0.5),
                     );
-                } else if self.components[idx_a].fixed {
+                } else if anchored[idx_a] {
                     // Turn b toward a: the negative angle closes the gap.
                     rotate_component(
                         &mut self.components[idx_b],
@@ -778,7 +830,11 @@ impl AssemblyModel {
                     ("perpendicular", face_a, face_b)
                 }
                 MateConstraint::Angle { face_a, face_b, .. } => ("angle", face_a, face_b),
-                MateConstraint::Coincident { .. } | MateConstraint::Distance { .. } => continue,
+                MateConstraint::Concentric { face_a, face_b } => ("concentric", face_a, face_b),
+                MateConstraint::Coincident { .. }
+                | MateConstraint::Distance { .. }
+                | MateConstraint::Lock { .. }
+                | MateConstraint::Fixed { .. } => continue,
             };
             // A normal-carrying orientation mate was enforced; only one we
             // could not impose is reported.
@@ -949,6 +1005,25 @@ impl AssemblyModel {
                     let angle = self.world_normal_angle(face_a, face_b)?;
                     Some(Self::short_way(angle - angle_rad).abs())
                 }
+                MateConstraint::Concentric { face_a, face_b } => {
+                    let angle = self.world_normal_angle(face_a, face_b)?;
+                    let dot = angle.cos();
+                    let target = if dot >= 0.0 {
+                        0.0
+                    } else {
+                        std::f64::consts::PI
+                    };
+                    Some(Self::short_way(angle - target).abs())
+                }
+                MateConstraint::Lock {
+                    face_a,
+                    face_b,
+                    offset_mm,
+                } => {
+                    let (a, b) = (position(&face_a.component)?, position(&face_b.component)?);
+                    Some(((b - a) - DVec3::from_array(*offset_mm)).length())
+                }
+                MateConstraint::Fixed { .. } => None,
             })
             .collect()
     }
@@ -970,12 +1045,22 @@ impl AssemblyModel {
     /// Positional constraint rows over the free components' translation
     /// columns, plus the column count. Shared by [`Self::positional_dof`] and
     /// the solve taxonomy so the DOF count and the rank evidence cannot drift.
+    /// Whether a component is anchored: its own `fixed` flag, or a `Fixed`
+    /// mate naming it. One definition shared by the solver and the DOF rank.
+    fn is_anchored(&self, index: usize) -> bool {
+        let instance = &self.components[index];
+        instance.fixed
+            || self.constraints.iter().any(|constraint| {
+                matches!(constraint, MateConstraint::Fixed { component } if *component == instance.id)
+            })
+    }
+
     fn positional_rows(&self) -> (Vec<Vec<f64>>, usize) {
         let free: Vec<usize> = self
             .components
             .iter()
             .enumerate()
-            .filter(|(_, c)| !c.fixed)
+            .filter(|(i, _)| !self.is_anchored(*i))
             .map(|(i, _)| i)
             .collect();
         if free.is_empty() {
@@ -986,6 +1071,37 @@ impl AssemblyModel {
 
         let mut rows: Vec<Vec<f64>> = Vec::new();
         for constraint in &self.constraints {
+            // A Lock pins all three translation axes between the pair, so it
+            // contributes three scalar rows (one per axis).
+            if let MateConstraint::Lock { face_a, face_b, .. } = constraint {
+                let idx_a = self
+                    .components
+                    .iter()
+                    .position(|c| c.id == face_a.component);
+                let idx_b = self
+                    .components
+                    .iter()
+                    .position(|c| c.id == face_b.component);
+                let (Some(idx_a), Some(idx_b)) = (idx_a, idx_b) else {
+                    continue;
+                };
+                for axis in 0..3 {
+                    let mut row = vec![0.0_f64; dim];
+                    let mut touched = false;
+                    if let Some(col) = column(idx_a) {
+                        row[col * 3 + axis] += 1.0;
+                        touched = true;
+                    }
+                    if let Some(col) = column(idx_b) {
+                        row[col * 3 + axis] -= 1.0;
+                        touched = true;
+                    }
+                    if touched {
+                        rows.push(row);
+                    }
+                }
+                continue;
+            }
             let (face_a, face_b) = match constraint {
                 MateConstraint::Coincident { face_a, face_b }
                 | MateConstraint::Distance { face_a, face_b, .. } => (face_a, face_b),
@@ -1100,6 +1216,13 @@ impl AssemblyModel {
             .collect();
         let mut edges = Vec::new();
         for (index, constraint) in self.constraints.iter().enumerate() {
+            // A Fixed mate grounds one component; it is not a pairwise edge.
+            if let MateConstraint::Fixed { component } = constraint {
+                if let Some(node) = nodes.iter_mut().find(|n| n.component_id == *component) {
+                    node.mate_count += 1;
+                }
+                continue;
+            }
             let (kind, face_a, face_b) = match constraint {
                 MateConstraint::Coincident { face_a, face_b } => ("Coincident", face_a, face_b),
                 MateConstraint::Parallel { face_a, face_b } => ("Parallel", face_a, face_b),
@@ -1108,6 +1231,9 @@ impl AssemblyModel {
                 }
                 MateConstraint::Distance { face_a, face_b, .. } => ("Distance", face_a, face_b),
                 MateConstraint::Angle { face_a, face_b, .. } => ("Angle", face_a, face_b),
+                MateConstraint::Lock { face_a, face_b, .. } => ("Lock", face_a, face_b),
+                MateConstraint::Concentric { face_a, face_b } => ("Concentric", face_a, face_b),
+                MateConstraint::Fixed { .. } => unreachable!("handled above"),
             };
             for node in &mut nodes {
                 if node.component_id == face_a.component || node.component_id == face_b.component {
@@ -1684,6 +1810,110 @@ mod tests {
         });
         let result = asm.solve(200, 0.01);
         assert_eq!(result.state, AssemblySolveState::Indeterminate);
+    }
+
+    #[test]
+    fn fixed_mate_grounds_a_component_and_removes_its_dof() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(ComponentInstance::new("b", "B", "fb"));
+        asm.add_constraint(MateConstraint::Fixed {
+            component: ComponentId::new("b"),
+        });
+        let result = asm.solve(10, 0.01);
+        assert!(result.converged, "{result:?}");
+        assert_eq!(result.dof, 0);
+        assert_eq!(result.state, AssemblySolveState::FullyConstrained);
+    }
+
+    #[test]
+    fn lock_mate_pins_all_three_translations_to_the_offset() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        asm.add_component(a);
+        asm.add_component(ComponentInstance::new("b", "B", "fb"));
+        asm.add_constraint(MateConstraint::Lock {
+            face_a: FaceRef::transient(ComponentId::new("a"), 1),
+            face_b: FaceRef::transient(ComponentId::new("b"), 2),
+            offset_mm: [10.0, 5.0, 2.0],
+        });
+        let result = asm.solve(200, 0.01);
+        assert!(result.converged, "{result:?}");
+        assert_eq!(result.dof, 0);
+        assert_eq!(result.state, AssemblySolveState::FullyConstrained);
+        let b = asm
+            .get_component(&ComponentId::new("b"))
+            .expect("b survives");
+        assert!(
+            (b.position() - DVec3::new(10.0, 5.0, 2.0)).length() < 1e-6,
+            "lock must place b at the offset, got {}",
+            b.position()
+        );
+    }
+
+    #[test]
+    fn concentric_mate_aligns_face_normals() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        asm.add_component(a);
+        asm.add_component(ComponentInstance::new("b", "B", "fb"));
+        asm.add_constraint(MateConstraint::Concentric {
+            face_a: FaceRef::transient(ComponentId::new("a"), 1).with_normal([0.0, 0.0, 1.0]),
+            face_b: FaceRef::transient(ComponentId::new("b"), 2).with_normal([1.0, 0.0, 0.0]),
+        });
+        let result = asm.solve(200, 0.01);
+        assert!(result.converged, "{result:?}");
+        assert!(result.unsupported.is_empty(), "{result:?}");
+        // Positional half is deliberately not enforced yet - 3 translation DOF.
+        assert_eq!(
+            result.state,
+            AssemblySolveState::UnderConstrained { dof: 3 }
+        );
+    }
+
+    #[test]
+    fn concentric_mate_without_normals_is_reported_unsupported() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        asm.add_component(a);
+        asm.add_component(ComponentInstance::new("b", "B", "fb"));
+        asm.add_constraint(MateConstraint::Concentric {
+            face_a: FaceRef::transient(ComponentId::new("a"), 1),
+            face_b: FaceRef::transient(ComponentId::new("b"), 2),
+        });
+        let result = asm.solve(200, 0.01);
+        assert_eq!(result.unsupported, vec!["concentric".to_string()]);
+        assert_eq!(result.state, AssemblySolveState::Indeterminate);
+    }
+
+    #[test]
+    fn new_mate_variants_round_trip_through_serde() {
+        let face = FaceRef::transient(ComponentId::new("a"), 1);
+        let mates = vec![
+            MateConstraint::Fixed {
+                component: ComponentId::new("a"),
+            },
+            MateConstraint::Lock {
+                face_a: face.clone(),
+                face_b: FaceRef::transient(ComponentId::new("b"), 2),
+                offset_mm: [1.0, 2.0, 3.0],
+            },
+            MateConstraint::Concentric {
+                face_a: face,
+                face_b: FaceRef::transient(ComponentId::new("b"), 2),
+            },
+        ];
+        for mate in mates {
+            let json = serde_json::to_string(&mate).expect("serializes");
+            let back: MateConstraint = serde_json::from_str(&json).expect("deserializes");
+            assert_eq!(
+                json,
+                serde_json::to_string(&back).expect("re-serializes"),
+                "variant must survive a persistence round trip"
+            );
+        }
     }
 
     #[test]

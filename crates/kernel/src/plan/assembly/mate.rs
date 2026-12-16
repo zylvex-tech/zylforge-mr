@@ -59,7 +59,10 @@ pub fn add_mate(plan: &OperationPlan, doc: &mut AssemblyModel) -> KernelResult<(
         | MateConstraint::Parallel { face_a, face_b }
         | MateConstraint::Perpendicular { face_a, face_b }
         | MateConstraint::Distance { face_a, face_b, .. }
-        | MateConstraint::Angle { face_a, face_b, .. } => (&face_a.component, &face_b.component),
+        | MateConstraint::Angle { face_a, face_b, .. }
+        | MateConstraint::Lock { face_a, face_b, .. }
+        | MateConstraint::Concentric { face_a, face_b } => (&face_a.component, &face_b.component),
+        MateConstraint::Fixed { component } => (component, component),
     };
     if doc.get_component(comp_a).is_none() {
         return Err(KernelError::Planning(format!(
