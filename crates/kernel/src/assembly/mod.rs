@@ -146,6 +146,10 @@ pub struct ComponentInstance {
     /// instances are re-derived from the seed by `regenerate_patterns`.
     #[serde(default)]
     pub pattern_instance: Option<PatternInstance>,
+    /// Set when this component is a mirrored copy; copies are re-derived from
+    /// their source by `regenerate_mirrors`.
+    #[serde(default)]
+    pub mirror_of: Option<ComponentId>,
 }
 
 impl ComponentInstance {
@@ -163,6 +167,7 @@ impl ComponentInstance {
             density_kg_m3: None,
             suppressed: false,
             pattern_instance: None,
+            mirror_of: None,
         }
     }
 
@@ -430,6 +435,54 @@ pub struct ExplodedView {
     pub steps: Vec<ExplosionStep>,
 }
 
+/// Mirrors a set of components across a plane. Mirrored copies are real
+/// components (`${source}#${mirror}#m`) re-derived from their source by
+/// [`AssemblyModel::regenerate_mirrors`], so moving the source moves them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComponentMirror {
+    pub id: String,
+    pub sources: Vec<ComponentId>,
+    /// A point on the mirror plane.
+    pub plane_point_mm: [f64; 3],
+    /// The plane normal (normalised on use; a zero vector is refused).
+    pub plane_normal: [f64; 3],
+}
+
+impl ComponentMirror {
+    pub fn instance_id(&self, source: &ComponentId) -> ComponentId {
+        ComponentId::new(format!("{}#{}#m", source.0, self.id))
+    }
+
+    /// Reflect a placement across the plane. The upper 3x3 basis is reflected
+    /// row-wise (handedness flips - that is what a mirror is), and the origin
+    /// is reflected as a point.
+    pub fn instance_transform(&self, source: &[[f64; 4]; 4]) -> [[f64; 4]; 4] {
+        let normal = DVec3::from_array(self.plane_normal);
+        let normal = if normal.length() > 1e-12 {
+            normal.normalize()
+        } else {
+            DVec3::Z
+        };
+        let point = DVec3::from_array(self.plane_point_mm);
+        let mut transform = [[0.0_f64; 4]; 4];
+        for (r, row) in source.iter().take(3).enumerate() {
+            let basis = DVec3::new(row[0], row[1], row[2]);
+            let reflected = basis - normal * (2.0 * basis.dot(normal));
+            transform[r][0] = reflected.x;
+            transform[r][1] = reflected.y;
+            transform[r][2] = reflected.z;
+            transform[r][3] = 0.0;
+        }
+        let origin = DVec3::new(source[3][0], source[3][1], source[3][2]);
+        let reflected = origin - normal * (2.0 * (origin - point).dot(normal));
+        transform[3][0] = reflected.x;
+        transform[3][1] = reflected.y;
+        transform[3][2] = reflected.z;
+        transform[3][3] = 1.0;
+        transform
+    }
+}
+
 /// The complete assembly model.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssemblyModel {
@@ -442,6 +495,10 @@ pub struct AssemblyModel {
     /// marked with `pattern_instance`.
     #[serde(default)]
     pub patterns: Vec<ComponentPattern>,
+    /// Seed-driven component mirrors. Their copies are real components marked
+    /// with `mirror_of`.
+    #[serde(default)]
+    pub mirrors: Vec<ComponentMirror>,
 }
 
 impl Default for AssemblyModel {
@@ -457,6 +514,7 @@ impl AssemblyModel {
             constraints: Vec::new(),
             sub_assemblies: Vec::new(),
             patterns: Vec::new(),
+            mirrors: Vec::new(),
         }
     }
 
@@ -680,6 +738,94 @@ impl AssemblyModel {
             let _ = self.remove_component(id);
         }
         Ok(instances.len())
+    }
+
+    /// Adds a mirror and materialises its copies. Refuses duplicate ids,
+    /// unknown sources and a degenerate plane normal.
+    pub fn add_mirror(&mut self, mirror: ComponentMirror) -> Result<usize, String> {
+        if self.mirrors.iter().any(|m| m.id == mirror.id) {
+            return Err(format!("mirror '{}' already exists", mirror.id));
+        }
+        if DVec3::from_array(mirror.plane_normal).length() <= 1e-12 {
+            return Err(format!("mirror '{}' has a zero plane normal", mirror.id));
+        }
+        for source in &mirror.sources {
+            if self.get_component(source).is_none() {
+                return Err(format!(
+                    "mirror '{}' source '{}' is not in the assembly",
+                    mirror.id, source.0
+                ));
+            }
+        }
+        self.mirrors.push(mirror);
+        self.regenerate_mirrors()
+    }
+
+    /// Re-derives every mirrored copy from its source. Returns the number of
+    /// copies materialised.
+    pub fn regenerate_mirrors(&mut self) -> Result<usize, String> {
+        let mirrors = self.mirrors.clone();
+        let mut materialised = 0usize;
+        for mirror in &mirrors {
+            let suffix = format!("#{}#m", mirror.id);
+            let mut wanted: Vec<ComponentId> = Vec::new();
+            for source_id in &mirror.sources {
+                let Some(source) = self.get_component(source_id).cloned() else {
+                    continue; // stale copies are removed below
+                };
+                let id = mirror.instance_id(source_id);
+                let transform = mirror.instance_transform(&source.transform);
+                if let Some(existing) = self.get_component_mut(&id) {
+                    existing.transform = transform;
+                    existing.feature_id = source.feature_id.clone();
+                    existing.density_kg_m3 = source.density_kg_m3;
+                    existing.suppressed = source.suppressed;
+                } else {
+                    let mut copy = ComponentInstance::new(
+                        id.0.clone(),
+                        format!("{} (mirror {})", source.name, mirror.id),
+                        source.feature_id.clone(),
+                    );
+                    copy.transform = transform;
+                    copy.density_kg_m3 = source.density_kg_m3;
+                    copy.suppressed = source.suppressed;
+                    copy.mirror_of = Some(source.id.clone());
+                    self.add_component(copy);
+                }
+                wanted.push(id);
+                materialised += 1;
+            }
+            let stale: Vec<ComponentId> = self
+                .components
+                .iter()
+                .filter(|c| c.id.0.ends_with(&suffix) && !wanted.contains(&c.id))
+                .map(|c| c.id.clone())
+                .collect();
+            for id in stale {
+                let _ = self.remove_component(&id);
+            }
+        }
+        Ok(materialised)
+    }
+
+    /// Removes a mirror and every mirrored copy it materialised.
+    pub fn remove_mirror(&mut self, mirror_id: &str) -> Result<usize, String> {
+        let before = self.mirrors.len();
+        self.mirrors.retain(|m| m.id != mirror_id);
+        if self.mirrors.len() == before {
+            return Err(format!("mirror '{mirror_id}' not found"));
+        }
+        let suffix = format!("#{mirror_id}#m");
+        let copies: Vec<ComponentId> = self
+            .components
+            .iter()
+            .filter(|c| c.id.0.ends_with(&suffix))
+            .map(|c| c.id.clone())
+            .collect();
+        for id in &copies {
+            let _ = self.remove_component(id);
+        }
+        Ok(copies.len())
     }
 
     /// Drags a component to `target` and re-solves the mates with the dragged
@@ -917,6 +1063,23 @@ impl AssemblyModel {
             bytes.extend_from_slice(&(pattern.suppressed_instances.len() as u32).to_be_bytes());
             for index in &pattern.suppressed_instances {
                 bytes.extend_from_slice(&index.to_be_bytes());
+            }
+        }
+        bytes.extend_from_slice(&(self.mirrors.len() as u32).to_be_bytes());
+        for mirror in &self.mirrors {
+            bytes.extend_from_slice(mirror.id.as_bytes());
+            bytes.push(0);
+            bytes.extend_from_slice(&(mirror.sources.len() as u32).to_be_bytes());
+            for source in &mirror.sources {
+                bytes.extend_from_slice(source.0.as_bytes());
+                bytes.push(0);
+            }
+            for value in mirror
+                .plane_point_mm
+                .iter()
+                .chain(mirror.plane_normal.iter())
+            {
+                bytes.extend_from_slice(&value.to_bits().to_be_bytes());
             }
         }
         bytes
@@ -2107,6 +2270,7 @@ impl AssemblyModel {
         let mut total_volume_mm3 = 0.0;
         let mut total_mass_kg = 0.0;
         let mut weighted = DVec3::ZERO;
+        let mut weighted_points: Vec<(f64, DVec3)> = Vec::new();
         let mut components = Vec::new();
         let mut without_volume = Vec::new();
         let mut without_density = Vec::new();
@@ -2131,6 +2295,7 @@ impl AssemblyModel {
             if let Some(mass) = mass_kg {
                 total_mass_kg += mass;
                 weighted += world_center * mass;
+                weighted_points.push((mass, world_center));
             }
             components.push(ComponentMass {
                 component_id: component.id.clone(),
@@ -2147,6 +2312,25 @@ impl AssemblyModel {
             None
         };
 
+        // Point-mass inertia about the centre of mass: m (|r|^2 I - r r^T).
+        // Documented as an underestimate - the kernel exposes no per-body
+        // second moments, so each body's own inertia is not claimed.
+        let inertia_kg_mm2 = center_of_mass_mm.map(|com| {
+            let com = DVec3::from_array(com);
+            let mut tensor = [[0.0_f64; 3]; 3];
+            for (mass, point) in &weighted_points {
+                let r = *point - com;
+                let r2 = r.length_squared();
+                for (i, row) in tensor.iter_mut().enumerate() {
+                    for (j, cell) in row.iter_mut().enumerate() {
+                        let delta = if i == j { 1.0 } else { 0.0 };
+                        *cell += mass * (delta * r2 - r[i] * r[j]);
+                    }
+                }
+            }
+            tensor
+        });
+
         MassPropertiesReport {
             total_volume_mm3,
             total_mass_kg,
@@ -2154,6 +2338,7 @@ impl AssemblyModel {
             components,
             components_without_volume: without_volume,
             components_without_density: without_density,
+            inertia_kg_mm2,
         }
     }
 
@@ -2419,6 +2604,14 @@ pub struct MassPropertiesReport {
     /// nothing to the totals, and that omission is named rather than hidden.
     pub components_without_volume: Vec<ComponentId>,
     pub components_without_density: Vec<ComponentId>,
+    /// Inertia tensor about the assembly centre of mass, in kg·mm², as a
+    /// POINT-MASS assembly: each component contributes `m (|r|² I − r rᵀ)` at
+    /// its centre of mass. Each body's own inertia about its centroid is NOT
+    /// included because the kernel exposes no second moments - so this is a
+    /// documented underestimate, never presented as the full tensor.
+    /// `None` when no component carried a density.
+    #[serde(default)]
+    pub inertia_kg_mm2: Option<[[f64; 3]; 3]>,
 }
 
 /// A node in the mate graph.
@@ -2996,6 +3189,30 @@ mod tests {
     }
 
     #[test]
+    fn mass_properties_inertia_is_point_mass_about_the_centre() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.density_kg_m3 = Some(1000.0);
+        asm.add_component(a);
+        let mut b = ComponentInstance::new("b", "B", "fb");
+        b.density_kg_m3 = Some(1000.0);
+        b.set_position(DVec3::new(10.0, 0.0, 0.0));
+        asm.add_component(b);
+        let mut volumes = HashMap::new();
+        volumes.insert(ComponentId::new("a"), (1.0e6, [0.0, 0.0, 0.0]));
+        volumes.insert(ComponentId::new("b"), (1.0e6, [0.0, 0.0, 0.0]));
+        let report = asm.mass_properties(&volumes);
+        assert!((report.total_mass_kg - 2.0).abs() < 1e-12);
+        assert_eq!(report.center_of_mass_mm, Some([5.0, 0.0, 0.0]));
+        let inertia = report.inertia_kg_mm2.expect("density is present");
+        // Two 1 kg point masses at +/-5 mm on x: Ixx = 0, Iyy = Izz = 2 * 25.
+        assert!(inertia[0][0].abs() < 1e-9);
+        assert!((inertia[1][1] - 50.0).abs() < 1e-9);
+        assert!((inertia[2][2] - 50.0).abs() < 1e-9);
+        assert!(inertia[0][1].abs() < 1e-12);
+    }
+
+    #[test]
     fn mass_properties_skip_suppressed_components() {
         let mut asm = AssemblyModel::new();
         asm.add_component(ComponentInstance::new("a", "A", "fa"));
@@ -3303,6 +3520,64 @@ mod tests {
             (angle - 0.65).abs() < 0.15,
             "expected a least-squares compromise near 0.65 rad, got {angle}"
         );
+    }
+
+    #[test]
+    fn mirror_materialises_a_reflected_copy_that_follows_its_source() {
+        let mut asm = AssemblyModel::new();
+        let mut source = ComponentInstance::new("src", "Source", "f1");
+        source.set_position(DVec3::new(2.0, 1.0, 3.0));
+        asm.add_component(source);
+        let added = asm
+            .add_mirror(ComponentMirror {
+                id: "m1".into(),
+                sources: vec![ComponentId::new("src")],
+                plane_point_mm: [0.0, 0.0, 0.0],
+                plane_normal: [0.0, 0.0, 1.0],
+            })
+            .expect("mirror");
+        assert_eq!(added, 1);
+        let copy = asm
+            .get_component(&ComponentId::new("src#m1#m"))
+            .expect("copy");
+        assert!((copy.position() - DVec3::new(2.0, 1.0, -3.0)).length() < 1e-9);
+        // Handedness flips: the z basis row is negated.
+        assert!((copy.transform[2][2] + 1.0).abs() < 1e-9);
+
+        asm.get_component_mut(&ComponentId::new("src"))
+            .expect("src")
+            .set_position(DVec3::new(4.0, 0.0, 5.0));
+        asm.regenerate_mirrors().expect("regen");
+        let copy = asm
+            .get_component(&ComponentId::new("src#m1#m"))
+            .expect("copy");
+        assert!((copy.position() - DVec3::new(4.0, 0.0, -5.0)).length() < 1e-9);
+
+        assert_eq!(asm.remove_mirror("m1"), Ok(1));
+        assert!(asm.get_component(&ComponentId::new("src#m1#m")).is_none());
+        assert!(asm.remove_mirror("m1").is_err());
+    }
+
+    #[test]
+    fn add_mirror_refuses_bad_input() {
+        let mut asm = AssemblyModel::new();
+        asm.add_component(ComponentInstance::new("src", "Source", "f1"));
+        let good = || ComponentMirror {
+            id: "m1".into(),
+            sources: vec![ComponentId::new("src")],
+            plane_point_mm: [0.0; 3],
+            plane_normal: [0.0, 0.0, 1.0],
+        };
+        asm.add_mirror(good()).expect("first mirror");
+        assert!(asm.add_mirror(good()).is_err(), "duplicate id");
+        let mut zero = good();
+        zero.id = "m2".into();
+        zero.plane_normal = [0.0, 0.0, 0.0];
+        assert!(asm.add_mirror(zero).is_err(), "zero normal");
+        let mut dangling = good();
+        dangling.id = "m3".into();
+        dangling.sources = vec![ComponentId::new("missing")];
+        assert!(asm.add_mirror(dangling).is_err(), "unknown source");
     }
 
     #[test]

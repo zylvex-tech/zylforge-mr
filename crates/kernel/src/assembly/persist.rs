@@ -201,6 +201,33 @@ pub fn validate(assembly: &AssemblyModel) -> Result<(), String> {
         }
     }
 
+    let mut mirror_ids = HashSet::new();
+    for (index, mirror) in assembly.mirrors.iter().enumerate() {
+        if mirror.id.trim().is_empty() {
+            return Err(format!("mirror {index} has an empty id"));
+        }
+        if !mirror_ids.insert(mirror.id.clone()) {
+            return Err(format!("assembly repeats mirror id '{}'", mirror.id));
+        }
+        if mirror
+            .plane_point_mm
+            .iter()
+            .chain(mirror.plane_normal.iter())
+            .any(|v| !v.is_finite())
+            || mirror.plane_normal.iter().all(|v| v.abs() <= 1e-12)
+        {
+            return Err(format!("mirror {index} has a non-finite or zero plane"));
+        }
+        for source in &mirror.sources {
+            if !ids.contains(source) {
+                return Err(format!(
+                    "mirror {index} ('{}') sources component '{}' which is not in the assembly",
+                    mirror.id, source.0
+                ));
+            }
+        }
+    }
+
     let mut group_ids = HashSet::new();
     for group in &assembly.sub_assemblies {
         if group.id.trim().is_empty() {

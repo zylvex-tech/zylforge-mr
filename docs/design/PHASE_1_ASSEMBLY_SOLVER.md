@@ -99,6 +99,17 @@ can never disagree.
   (plane origin = point on the plane, plane normal from the FaceRef). Three
   scalar rows whose seed Jacobian is the mirror matrix `I - 2nn^T`; the plane
   is a fixed reference. Persistence validates all three face refs.
+- Mass properties carry a **point-mass inertia tensor** about the centre of
+  mass (`inertia_kg_mm2`), explicitly documented as excluding each body's own
+  centroidal inertia (the kernel exposes no second moments). Volume, mass,
+  centre of mass, BOM lines and the missing-volume/missing-density lists are
+  unchanged, and suppressed components stay excluded.
+- Component mirrors: `ComponentMirror { id, sources, plane_point_mm,
+  plane_normal }` materialises reflected copies (`${source}#${mirror}#m`,
+  marked `mirror_of`). The basis rows are reflected (handedness flips) and the
+  origin is reflected as a point; `regenerate_mirrors` keeps copies following
+  their source and removes stale ones. Parameters join the canonical hash and
+  are validated on persistence.
 - `Width { tab_a, tab_b, center }`: the center's projection on the tab axis sits
   at the midpoint (one scalar row `+d` on the center and `-d/2` on each tab).
   The correction moves the center first, else splits between free tabs.
