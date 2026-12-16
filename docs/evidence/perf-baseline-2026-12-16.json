@@ -1,0 +1,61 @@
+﻿{
+    "date":  "2026-12-16",
+    "commit":  "ee4e742",
+    "machine":  {
+                    "os":  "Microsoft Windows 10.0.26300 ",
+                    "arch":  "X64",
+                    "cpus":  12
+                },
+    "kernel_ops":  [
+                       {
+                           "label":  "create_box_100x50x20 (OCCT build + measure)",
+                           "runs":  5,
+                           "min_ms":  20,
+                           "median_ms":  21,
+                           "max_ms":  28,
+                           "all_ms":  [
+                                          23,
+                                          21,
+                                          28,
+                                          21,
+                                          20
+                                      ],
+                           "peak_ws_mb":  6.9
+                       },
+                       {
+                           "label":  "step_parse_box_10x20x30",
+                           "runs":  5,
+                           "min_ms":  54,
+                           "median_ms":  54,
+                           "max_ms":  66,
+                           "all_ms":  [
+                                          54,
+                                          66,
+                                          54,
+                                          54,
+                                          57
+                                      ],
+                           "peak_ws_mb":  3.9
+                       },
+                       {
+                           "label":  "export_box_100x50x20_to_step",
+                           "runs":  5,
+                           "min_ms":  32,
+                           "median_ms":  32,
+                           "max_ms":  36,
+                           "all_ms":  [
+                                          36,
+                                          36,
+                                          32,
+                                          32,
+                                          32
+                                      ],
+                           "peak_ws_mb":  4.2
+                       }
+                   ],
+    "frontend_build_ms":  17137,
+    "static":  {
+                   "media_pack_kb":  6121,
+                   "nsis_installer_mb":  29.33
+               }
+}
