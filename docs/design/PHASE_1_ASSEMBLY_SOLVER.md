@@ -38,6 +38,14 @@ grouping, mass properties, and a mate graph.
   residual is non-finite; converged solves are Fully/Under by DOF; failed solves
   are OverConstrained when the rows are linearly dependent, Conflicting when the
   normalised residual stalled without redundancy, NonConverged otherwise.
+- Rotation-aware DOF: `rotational_dof` is 3 per free component minus the rank of
+  the orientation rows. A direction-aligned mate (parallel/concentric, or an
+  angle target at 0/π) contributes two rows at the solution because it removes
+  two rotational DOF and leaves the spin; a non-singular scalar angle mate
+  contributes one. The translational `dof` field keeps its contract, while
+  `UnderConstrained { dof }` carries the SUM of both, and `FullyConstrained`
+  requires both to be zero. A translation-only `Lock` therefore reports
+  `UnderConstrained { dof: 3 }`, not a false "fully constrained".
 
 ## Data model touched
 

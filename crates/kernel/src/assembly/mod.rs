@@ -930,6 +930,7 @@ impl AssemblyModel {
         };
         let redundant_rows = pos_rows.len().saturating_sub(rank_all);
         let dof = dim.saturating_sub(rank_all);
+        let rotational_dof = self.rotational_dof();
 
         let residuals = self.constraint_residuals();
         let conflicted_constraints: Vec<usize> = residuals
@@ -953,10 +954,12 @@ impl AssemblyModel {
         {
             AssemblySolveState::Indeterminate
         } else if converged {
-            if dof == 0 {
+            if dof == 0 && rotational_dof == 0 {
                 AssemblySolveState::FullyConstrained
             } else {
-                AssemblySolveState::UnderConstrained { dof }
+                AssemblySolveState::UnderConstrained {
+                    dof: dof + rotational_dof,
+                }
             }
         } else if redundant_rows > 0 {
             // Structurally more rows than independent equations: the failure
@@ -980,6 +983,7 @@ impl AssemblyModel {
             max_residual_mm: max_residual,
             max_rotational_residual_rad: max_rotational_residual,
             dof,
+            rotational_dof,
             unsupported,
             state,
             conflicted_constraints,
@@ -1019,13 +1023,21 @@ impl AssemblyModel {
         )
     }
 
+    /// World-space unit normal of a face, or `None` when the face has no
+    /// normal or the component is absent.
+    fn world_normal(&self, face: &FaceRef) -> Option<DVec3> {
+        let component = self.components.iter().find(|c| c.id == face.component)?;
+        Some(normalize(rotate_vector(
+            &component.transform,
+            face.unit_normal()?,
+        )))
+    }
+
     /// Angle between two faces' world normals, or `None` when either normal or
     /// component is absent.
     fn world_normal_angle(&self, a: &FaceRef, b: &FaceRef) -> Option<f64> {
-        let component_a = self.components.iter().find(|c| c.id == a.component)?;
-        let component_b = self.components.iter().find(|c| c.id == b.component)?;
-        let normal_a = normalize(rotate_vector(&component_a.transform, a.unit_normal()?));
-        let normal_b = normalize(rotate_vector(&component_b.transform, b.unit_normal()?));
+        let normal_a = self.world_normal(a)?;
+        let normal_b = self.world_normal(b)?;
         Some(normal_a.dot(normal_b).clamp(-1.0, 1.0).acos())
     }
 
@@ -1240,6 +1252,107 @@ impl AssemblyModel {
         }
 
         (rows, dim)
+    }
+
+    /// Orientation constraint rows over the free components' rotation columns
+    /// (3 per component), plus the column count. One row per scalar angle mate
+    /// at a non-singular configuration; two rows for a direction-aligned mate
+    /// (parallel/concentric, and angle targets at 0 or π) because aligning a
+    /// direction removes two rotational DOF and leaves the spin.
+    fn rotational_rows(&self) -> (Vec<Vec<f64>>, usize) {
+        let free: Vec<usize> = self
+            .components
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !self.is_anchored(*i) && !self.components[*i].suppressed)
+            .map(|(i, _)| i)
+            .collect();
+        if free.is_empty() {
+            return (Vec::new(), 0);
+        }
+        let dim = free.len() * 3;
+        let column = |idx: usize| free.iter().position(|&f| f == idx);
+        let mut rows: Vec<Vec<f64>> = Vec::new();
+        for constraint in &self.constraints {
+            if !constraint
+                .component_ids()
+                .iter()
+                .all(|id| self.is_active(id))
+            {
+                continue;
+            }
+            let (face_a, face_b, two_sided) = match constraint {
+                MateConstraint::Parallel { face_a, face_b }
+                | MateConstraint::Concentric { face_a, face_b } => (face_a, face_b, true),
+                MateConstraint::Perpendicular { face_a, face_b }
+                | MateConstraint::Angle { face_a, face_b, .. } => (face_a, face_b, false),
+                _ => continue,
+            };
+            let (Some(normal_a), Some(normal_b)) =
+                (self.world_normal(face_a), self.world_normal(face_b))
+            else {
+                continue;
+            };
+            let idx_a = self
+                .components
+                .iter()
+                .position(|c| c.id == face_a.component);
+            let idx_b = self
+                .components
+                .iter()
+                .position(|c| c.id == face_b.component);
+            let (Some(idx_a), Some(idx_b)) = (idx_a, idx_b) else {
+                continue;
+            };
+            let cross = normal_a.cross(normal_b);
+            let directions: Vec<DVec3> = if cross.length() > 1e-9 {
+                vec![cross.normalize()]
+            } else if two_sided {
+                // Aligned: the two rotational directions orthogonal to the axis.
+                let helper = if normal_a.x.abs() < 0.9 {
+                    DVec3::X
+                } else {
+                    DVec3::Y
+                };
+                let u = normal_a.cross(helper).normalize();
+                let v = normal_a.cross(u).normalize();
+                vec![u, v]
+            } else {
+                // A singular scalar target (angle 0 or π): the first-order
+                // gradient vanishes, so no row can be justified. Counting one
+                // would overstate the constraint.
+                Vec::new()
+            };
+            for direction in directions {
+                let mut row = vec![0.0_f64; dim];
+                let mut touched = false;
+                if let Some(col) = column(idx_a) {
+                    for k in 0..3 {
+                        row[col * 3 + k] += direction[k];
+                    }
+                    touched = true;
+                }
+                if let Some(col) = column(idx_b) {
+                    for k in 0..3 {
+                        row[col * 3 + k] -= direction[k];
+                    }
+                    touched = true;
+                }
+                if touched {
+                    rows.push(row);
+                }
+            }
+        }
+        (rows, dim)
+    }
+
+    /// Rotational degrees of freedom the orientation rows leave free.
+    pub fn rotational_dof(&self) -> usize {
+        let (rows, dim) = self.rotational_rows();
+        if dim == 0 {
+            return 0;
+        }
+        dim.saturating_sub(matrix_rank(rows, dim))
     }
 
     /// Mass properties for the assembly, given each component's measured
@@ -1471,10 +1584,13 @@ impl AssemblyModel {
 /// zero remaining translational DOF.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AssemblySolveState {
-    /// Converged, no translational DOF left. Redundant rows, if any, travel
-    /// as [`SolveResult::redundant_rows`] evidence rather than a worse verdict.
+    /// Converged, no translational and no rotational DOF left. Redundant rows,
+    /// if any, travel as [`SolveResult::redundant_rows`] evidence rather than a
+    /// worse verdict.
     FullyConstrained,
-    /// Converged, but the enforced rows leave DOF to move.
+    /// Converged, but rows leave DOF to move. The carried count is the SUM of
+    /// the translational (`SolveResult::dof`) and rotational
+    /// (`SolveResult::rotational_dof`) freedoms.
     UnderConstrained { dof: usize },
     /// NOT converged and the constraint rows are linearly dependent: the set
     /// is structurally overspecified (more rows than independent equations),
@@ -1517,6 +1633,14 @@ pub struct SolveResult {
     /// residual history (see [`AssemblySolveState`]).
     #[serde(default = "default_solve_state")]
     pub state: AssemblySolveState,
+    /// Rotational degrees of freedom: 3 per free component minus the rank of
+    /// the orientation rows (2 per aligned direction mate, 1 per scalar angle
+    /// mate at a non-singular configuration). The `dof` field above stays
+    /// translational; `UnderConstrained { dof }` carries the SUM of both.
+    /// Older serialized results predate this field and read as 0 - treat a
+    /// deserialized result as history, not as a fresh verdict.
+    #[serde(default)]
+    pub rotational_dof: usize,
     /// Indices into [`AssemblyModel::constraints`] whose residual still
     /// exceeds tolerance after solving - the conflict set.
     #[serde(default)]
@@ -1833,9 +1957,12 @@ mod tests {
         asm.add_constraint(mate_distance("a", "b", 10.0));
         let result = asm.solve(200, 0.01);
         assert!(result.converged, "{result:?}");
+        // 2 translational (one distance row over 3) + 3 rotational (no
+        // orientation mate): the state carries the sum, the fields stay split.
+        assert_eq!(result.rotational_dof, 3);
         assert_eq!(
             result.state,
-            AssemblySolveState::UnderConstrained { dof: 2 }
+            AssemblySolveState::UnderConstrained { dof: 5 }
         );
     }
 
@@ -1945,7 +2072,13 @@ mod tests {
         let result = asm.solve(200, 0.01);
         assert!(result.converged, "{result:?}");
         assert_eq!(result.dof, 0);
-        assert_eq!(result.state, AssemblySolveState::FullyConstrained);
+        // Lock pins translations only, so the spin stays free - and the verdict
+        // must say so instead of claiming a fully constrained pair.
+        assert_eq!(result.rotational_dof, 3);
+        assert_eq!(
+            result.state,
+            AssemblySolveState::UnderConstrained { dof: 3 }
+        );
         let b = asm
             .get_component(&ComponentId::new("b"))
             .expect("b survives");
@@ -1970,10 +2103,12 @@ mod tests {
         let result = asm.solve(200, 0.01);
         assert!(result.converged, "{result:?}");
         assert!(result.unsupported.is_empty(), "{result:?}");
-        // Positional half is deliberately not enforced yet - 3 translation DOF.
+        // The positional half is deliberately not enforced (3 translation DOF)
+        // and the aligned direction leaves only the spin (1 rotational DOF).
+        assert_eq!(result.rotational_dof, 1);
         assert_eq!(
             result.state,
-            AssemblySolveState::UnderConstrained { dof: 3 }
+            AssemblySolveState::UnderConstrained { dof: 4 }
         );
     }
 
@@ -2031,7 +2166,7 @@ mod tests {
         asm.add_constraint(mate_distance("a", "b", 10.0));
         assert_eq!(
             asm.solve(200, 0.01).state,
-            AssemblySolveState::UnderConstrained { dof: 2 }
+            AssemblySolveState::UnderConstrained { dof: 5 }
         );
         assert!(asm.set_component_suppressed(&ComponentId::new("b"), true));
         let result = asm.solve(200, 0.01);
