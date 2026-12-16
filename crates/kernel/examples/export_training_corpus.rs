@@ -95,12 +95,12 @@ fn add(
 fn samples() -> Vec<Sample> {
     let mut v: Vec<Sample> = Vec::new();
 
-
     // ── primitives.box: dx × dy × dz sweep, closed form dx·dy·dz ────────────
     for dx in [20.0, 50.0, 100.0] {
         for dy in [20.0, 60.0] {
             for dz in [10.0, 40.0] {
-                add(&mut v,
+                add(
+                    &mut v,
                     "primitives.box",
                     format!("box {dx}x{dy}x{dz}"),
                     PlannedOperation::CreateBox {
@@ -115,7 +115,8 @@ fn samples() -> Vec<Sample> {
         }
     }
     // refusal: non-positive dimension
-    add(&mut v,
+    add(
+        &mut v,
         "primitives.box",
         "box with zero dimension",
         PlannedOperation::CreateBox {
@@ -129,7 +130,8 @@ fn samples() -> Vec<Sample> {
 
     // ── primitives.cylinder: π r² h ─────────────────────────────────────────
     for (r, h) in [(5.0, 20.0), (10.0, 30.0), (25.0, 8.0), (12.5, 45.0)] {
-        add(&mut v,
+        add(
+            &mut v,
             "primitives.cylinder",
             format!("cylinder r{r} h{h}"),
             PlannedOperation::CreateCylinder { r_mm: r, h_mm: h },
@@ -140,7 +142,8 @@ fn samples() -> Vec<Sample> {
 
     // ── primitives.sphere: 4/3 π r³ ─────────────────────────────────────────
     for r in [5.0, 10.0, 20.0] {
-        add(&mut v,
+        add(
+            &mut v,
             "primitives.sphere",
             format!("sphere r{r}"),
             PlannedOperation::CreateSphere { r_mm: r },
@@ -151,7 +154,8 @@ fn samples() -> Vec<Sample> {
 
     // ── primitives.cone (frustum): π h/3 (r1² + r1 r2 + r2²) ────────────────
     for (r1, r2, h) in [(10.0, 0.0, 20.0), (10.0, 5.0, 20.0), (20.0, 10.0, 15.0)] {
-        add(&mut v,
+        add(
+            &mut v,
             "primitives.cone",
             format!("cone r1{r1} r2{r2} h{h}"),
             PlannedOperation::CreateCone {
@@ -166,7 +170,8 @@ fn samples() -> Vec<Sample> {
 
     // ── primitives.torus: 2 π² R r² ─────────────────────────────────────────
     for (r_major, r_minor) in [(20.0, 5.0), (30.0, 8.0), (15.0, 4.0)] {
-        add(&mut v,
+        add(
+            &mut v,
             "primitives.torus",
             format!("torus R{r_major} r{r_minor}"),
             PlannedOperation::CreateTorus {
@@ -180,7 +185,8 @@ fn samples() -> Vec<Sample> {
 
     // ── extrude profiles: area × depth ──────────────────────────────────────
     for (r, depth) in [(8.0, 10.0), (15.0, 25.0), (25.0, 5.0)] {
-        add(&mut v,
+        add(
+            &mut v,
             "extrude.circle",
             format!("extrude circle r{r} depth {depth}"),
             PlannedOperation::ExtrudeProfile {
@@ -193,7 +199,8 @@ fn samples() -> Vec<Sample> {
         );
     }
     for (w, h, depth) in [(50.0, 30.0, 12.0), (80.0, 60.0, 10.0), (100.0, 40.0, 15.0)] {
-        add(&mut v,
+        add(
+            &mut v,
             "extrude.rectangle",
             format!("extrude rect {w}x{h} depth {depth}"),
             PlannedOperation::ExtrudeProfile {
@@ -212,7 +219,8 @@ fn samples() -> Vec<Sample> {
             let angle = (i as f64) * PI / 3.0;
             pts.push([a * angle.cos(), a * angle.sin(), 0.0]);
         }
-        add(&mut v,
+        add(
+            &mut v,
             "extrude.polygon",
             format!("extrude hexagon a{a} depth {depth}"),
             PlannedOperation::ExtrudeProfile {
@@ -227,7 +235,8 @@ fn samples() -> Vec<Sample> {
         );
     }
     // refusal: degenerate profile (fewer than 3 points)
-    add(&mut v,
+    add(
+        &mut v,
         "extrude.rectangle",
         "extrude degenerate 2-point profile",
         PlannedOperation::ExtrudeProfile {
@@ -244,7 +253,8 @@ fn samples() -> Vec<Sample> {
     // ── revolve: Pappus V = 2π R_c A ────────────────────────────────────────
     // Rectangle x∈[15,25], y∈[0,10] revolved around +X: A=100, centroid R=20
     // → V = 2π·20·100 ≈ 12566.37.
-    add(&mut v,
+    add(
+        &mut v,
         "revolve.rectangle",
         "revolve rect around X",
         PlannedOperation::RevolveActive {
@@ -261,7 +271,8 @@ fn samples() -> Vec<Sample> {
     // Union = 48000 + 27000 − overlap(15×30×10=4500) = 70500.
     // Subtract = 48000 − 4500 = 43500. Intersect = 4500.
     for kind in ["union", "subtract", "intersect"] {
-        add(&mut v,
+        add(
+            &mut v,
             "boolean.two-boxes",
             format!("boolean {kind} box-box overlapping"),
             PlannedOperation::BooleanActive {
@@ -281,7 +292,8 @@ fn samples() -> Vec<Sample> {
         );
     }
     // refusal: subtract that removes all material
-    add(&mut v,
+    add(
+        &mut v,
         "boolean.total-removal",
         "boolean subtract enveloping tool (removes all material)",
         PlannedOperation::BooleanActive {
@@ -294,7 +306,8 @@ fn samples() -> Vec<Sample> {
 
     // ── fillet: sweep of radii; one impossible radius as refusal ────────────
     for radius in [1.0, 2.0, 4.0] {
-        add(&mut v,
+        add(
+            &mut v,
             "fillet.all-edges",
             format!("fillet all edges r{radius}"),
             PlannedOperation::FilletActive {
@@ -305,7 +318,8 @@ fn samples() -> Vec<Sample> {
             None,
         );
     }
-    add(&mut v,
+    add(
+        &mut v,
         "fillet.all-edges",
         "fillet impossible radius 999",
         PlannedOperation::FilletActive {
@@ -318,7 +332,8 @@ fn samples() -> Vec<Sample> {
 
     // ── shell: cups with open top; degenerate collapse as refusal ───────────
     for thickness in [2.0, 5.0] {
-        add(&mut v,
+        add(
+            &mut v,
             "shell.open-top",
             format!("shell open-top t-{thickness}"),
             PlannedOperation::ShellActive {
@@ -329,7 +344,8 @@ fn samples() -> Vec<Sample> {
             None,
         );
     }
-    add(&mut v,
+    add(
+        &mut v,
         "shell.open-top",
         "shell sealed void t-2.5",
         PlannedOperation::ShellActive {
@@ -342,7 +358,8 @@ fn samples() -> Vec<Sample> {
 
     // ── hole: through-all placement ─────────────────────────────────────────
     // Plate 100×60×10 with one Ø20 through hole: 60000 − π·100·10.
-    add(&mut v,
+    add(
+        &mut v,
         "hole.through-all",
         "hole through-all r10 centered",
         PlannedOperation::HoleActive {
@@ -358,7 +375,8 @@ fn samples() -> Vec<Sample> {
 
     // ── patterns ────────────────────────────────────────────────────────────
     for count in [2.0, 3.0] {
-        add(&mut v,
+        add(
+            &mut v,
             "pattern.rect",
             format!("rect pattern count {count}"),
             PlannedOperation::RectPatternActive {
@@ -375,7 +393,8 @@ fn samples() -> Vec<Sample> {
     }
 
     // ── split body: bisect + tangent refusal (D2-E) ─────────────────────────
-    add(&mut v,
+    add(
+        &mut v,
         "split.body",
         "split box at z=10 normal +Z",
         PlannedOperation::SplitBody {
@@ -386,7 +405,8 @@ fn samples() -> Vec<Sample> {
         Some(60_000.0), // piece_a volume for the 100×60×20 box
         None,
     );
-    add(&mut v,
+    add(
+        &mut v,
         "split.body",
         "split tangent plane (degenerate refusal)",
         PlannedOperation::SplitBody {
@@ -403,7 +423,8 @@ fn samples() -> Vec<Sample> {
 
     // ── helical thread: turn-by-turn real-helix ridge (the expensive rows) ──
     // Cylinder r10 h30 = 9424.78; ridge adds material within 2π r h depth.
-    add(&mut v,
+    add(
+        &mut v,
         "thread.real-helix",
         "thread r10 pitch6 height18 depth1",
         PlannedOperation::HelicalThread {
@@ -416,7 +437,8 @@ fn samples() -> Vec<Sample> {
         None,
         None,
     );
-    add(&mut v,
+    add(
+        &mut v,
         "thread.real-helix",
         "thread r10 pitch4 height24 depth1",
         PlannedOperation::HelicalThread {
@@ -429,7 +451,8 @@ fn samples() -> Vec<Sample> {
         None,
         None,
     );
-    add(&mut v,
+    add(
+        &mut v,
         "thread.real-helix",
         "thread invalid pitch refusal",
         PlannedOperation::HelicalThread {
@@ -454,8 +477,10 @@ fn execute_sample(
     doc: &mut GeometryDocument,
     feature_id: &str,
 ) -> (Outcome, String) {
-    let mut plan =
-        OperationPlan::for_operation(sample.operation.clone(), format!("corpus: {}", sample.label));
+    let mut plan = OperationPlan::for_operation(
+        sample.operation.clone(),
+        format!("corpus: {}", sample.label),
+    );
     let hash = plan.geometry_params_hash.clone();
     if let Err(e) = authorize_plan(&mut plan, authority) {
         return (
@@ -474,8 +499,7 @@ fn execute_sample(
                 // row: fail loudly so the corpus stays trustworthy.
                 panic!(
                     "corpus bug: sample '{}' expected error containing '{expected}' but built: {}",
-                    sample.label,
-                    shape.volume_mm3
+                    sample.label, shape.volume_mm3
                 );
             }
             let triangles = shape.mesh.indices.len() / 3;
@@ -619,13 +643,7 @@ fn fresh_doc(kind: &str) -> (GeometryDocument, ApprovalAuthority) {
     (doc, authority)
 }
 
-fn write_row(
-    out: &mut String,
-    index: usize,
-    sample: &Sample,
-    outcome: &Outcome,
-    hash: &str,
-) {
+fn write_row(out: &mut String, index: usize, sample: &Sample, outcome: &Outcome, hash: &str) {
     let (outcome_json, measured) = match outcome {
         Outcome::Measured {
             volume_mm3,
@@ -705,7 +723,13 @@ fn main() {
         // is re-derivable row by row.
         let stateful = matches!(
             sample.family,
-            "boolean.two-boxes" | "split.body" | "thread.real-helix" | "hole.through-all" | "fillet.all-edges" | "shell.open-top" | "pattern.rect"
+            "boolean.two-boxes"
+                | "split.body"
+                | "thread.real-helix"
+                | "hole.through-all"
+                | "fillet.all-edges"
+                | "shell.open-top"
+                | "pattern.rect"
         );
         let stateful_kind = match sample.family {
             "boolean.two-boxes" => "boolean",
@@ -746,7 +770,10 @@ fn main() {
     let jsonl_path = out_dir.join("training-v1.jsonl");
     std::fs::write(&jsonl_path, &jsonl).expect("write jsonl");
     let digest = Sha256::digest(jsonl.as_bytes());
-    let sha256 = digest.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let sha256 = digest
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
 
     let families: serde_json::Map<String, serde_json::Value> = counts
         .iter()

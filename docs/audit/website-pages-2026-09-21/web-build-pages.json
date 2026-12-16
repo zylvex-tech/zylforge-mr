@@ -1,0 +1,665 @@
+[
+  {
+    "route": "/404/",
+    "title": "This page is not on the drawing. | ZylForge",
+    "description": "The address may have changed or may not be part of this website. Use the navigation below to find a current route.",
+    "canonical": "https://www.zylforge.com/404/",
+    "h1": [
+      "This page is not on the drawing."
+    ],
+    "outline": [
+      "Find a starting point",
+      "Looking for a release?",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 305,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 8576
+  },
+  {
+    "route": "/404.html",
+    "title": "This page is not on the drawing. | ZylForge",
+    "description": "The address may have changed or may not be part of this website. Use the navigation below to find a current route.",
+    "canonical": "https://www.zylforge.com/404/",
+    "h1": [
+      "This page is not on the drawing."
+    ],
+    "outline": [
+      "Find a starting point",
+      "Looking for a release?",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 305,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 8576
+  },
+  {
+    "route": "/company/",
+    "title": "Engineering Intelligence. Proven by Evidence. | ZylForge",
+    "description": "ZylForge is the Engineering OS product direction from Zylvex Technologies Limited. Engineered in Nigeria. Built for the world.",
+    "canonical": "https://www.zylforge.com/company/",
+    "h1": [
+      "Engineering Intelligence. Proven by Evidence."
+    ],
+    "outline": [
+      "One connected direction",
+      "A product of Zylvex Technologies",
+      "How we describe progress",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 325,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9076
+  },
+  {
+    "route": "/company/zylvex-technologies/",
+    "title": "The company behind ZylForge. | ZylForge",
+    "description": "Zylvex Technologies is the parent identity behind the ZylForge Engineering OS direction.",
+    "canonical": "https://www.zylforge.com/company/zylvex-technologies/",
+    "h1": [
+      "The company behind ZylForge."
+    ],
+    "outline": [
+      "Product and company",
+      "Engineering work with context",
+      "Start a conversation",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 324,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 8995
+  },
+  {
+    "route": "/contact/",
+    "title": "Tell us what you want to build. | ZylForge",
+    "description": "Prepare a concise enquiry about a product, learning need or partnership. This local candidate does not send messages to a backend.",
+    "canonical": "https://www.zylforge.com/contact/",
+    "h1": [
+      "Tell us what you want to build."
+    ],
+    "outline": [
+      "A useful first message",
+      "What happens here",
+      "Make the next step concrete.",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 393,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 10279
+  },
+  {
+    "route": "/developers/",
+    "title": "Build on evidence you can inspect. | ZylForge",
+    "description": "Integration starts with a version, a defined contract and a reproducible result. Public developer support is still being established.",
+    "canonical": "https://www.zylforge.com/developers/",
+    "h1": [
+      "Build on evidence you can inspect."
+    ],
+    "outline": [
+      "Integration boundaries",
+      "No implied SDK release",
+      "A useful technical enquiry",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 344,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9140
+  },
+  {
+    "route": "/evidence/",
+    "title": "Show the result. State the limits. | ZylForge",
+    "description": "Source, tests and runtime observations answer different questions. A claim needs the evidence appropriate to what it promises.",
+    "canonical": "https://www.zylforge.com/evidence/",
+    "h1": [
+      "Show the result. State the limits."
+    ],
+    "outline": [
+      "Source record",
+      "Test artifact",
+      "Runtime capture",
+      "What this website establishes",
+      "Read evidence in context",
+      "Integrity is not certification",
+      "What is missing",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 417,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 10064
+  },
+  {
+    "route": "/faq/",
+    "title": "Straight answers, kept current. | ZylForge",
+    "description": "Frequently asked questions about availability, evidence and boundaries. Answers restate the public claim position; they do not upgrade it.",
+    "canonical": "https://www.zylforge.com/faq/",
+    "h1": [
+      "Straight answers, kept current."
+    ],
+    "outline": [
+      "Can I download ZylForge today?",
+      "What is actually running?",
+      "Are the images on this site real product screenshots?",
+      "Do you publish prices or service terms?",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 362,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9293
+  },
+  {
+    "route": "/gallery/",
+    "title": "Media, classified before it is shown. | ZylForge",
+    "description": "A first-class gallery is being prepared. Every image will carry its classification and provenance before it appears here.",
+    "canonical": "https://www.zylforge.com/gallery/",
+    "h1": [
+      "Media, classified before it is shown."
+    ],
+    "outline": [
+      "What the gallery will show",
+      "Why some images wait",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 315,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 8837
+  },
+  {
+    "route": "/",
+    "title": "ZylForge \u2014 Build software. Engineer the physical world.",
+    "description": "A connected direction for engineering design, software development, manufacturing preparation and technical learning\u2014with evidence at every stage.",
+    "canonical": "https://www.zylforge.com/",
+    "h1": [
+      "ZylForge.Engineering OS."
+    ],
+    "outline": [
+      "See ZylForgein action.",
+      "One principle.Three directions.",
+      "Engineering OS",
+      "Learn",
+      "Institution",
+      "Design.Simulate.Manufacture.",
+      "What we have evidence for.",
+      "A claim shouldhave a trail.",
+      "Get early access.Shape what comes next.",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 524,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 29415
+  },
+  {
+    "route": "/learn/android/",
+    "title": "Engineering concepts, in your hands. | ZylForge",
+    "description": "Explore the Android learning direction without confusing a visual demonstration with a verified engineering result.",
+    "canonical": "https://www.zylforge.com/learn/android/",
+    "h1": [
+      "Engineering concepts, in your hands."
+    ],
+    "outline": [
+      "What the source contains",
+      "Geometry is educational",
+      "AI and accounts",
+      "Distribution and next steps",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 422,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 10063
+  },
+  {
+    "route": "/learn/ios/",
+    "title": "A native learning experience, in development. | ZylForge",
+    "description": "The iOS direction brings engineering learning to Apple devices. Distribution remains pending verified signed-runtime evidence.",
+    "canonical": "https://www.zylforge.com/learn/ios/",
+    "h1": [
+      "A native learning experience, in development."
+    ],
+    "outline": [
+      "Native foundations",
+      "The acceptance path",
+      "What is not being offered",
+      "Keep learning context intact",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 388,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9979
+  },
+  {
+    "route": "/legal/eula/",
+    "title": "Product licensing follows the release. | ZylForge",
+    "description": "No product license is granted by this website. A reviewed license agreement must accompany any distributed application.",
+    "canonical": "https://www.zylforge.com/legal/eula/",
+    "h1": [
+      "Product licensing follows the release."
+    ],
+    "outline": [
+      "No agreement to accept here",
+      "Release-specific terms",
+      "Before distribution",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 331,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9019
+  },
+  {
+    "route": "/legal/privacy/",
+    "title": "Website privacy notice. | ZylForge",
+    "description": "This notice describes this website implementation. Product applications and external providers require their own reviewed privacy terms.",
+    "canonical": "https://www.zylforge.com/legal/privacy/",
+    "h1": [
+      "Website privacy notice."
+    ],
+    "outline": [
+      "What the page stores",
+      "What the form does",
+      "Before publication",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 369,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9253
+  },
+  {
+    "route": "/legal/terms/",
+    "title": "Website use and service boundaries. | ZylForge",
+    "description": "These review notes explain current website boundaries. Final public terms require approval before a public launch.",
+    "canonical": "https://www.zylforge.com/legal/terms/",
+    "h1": [
+      "Website use and service boundaries."
+    ],
+    "outline": [
+      "Information and availability",
+      "Service engagement",
+      "Engineering decisions",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 321,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9046
+  },
+  {
+    "route": "/limitations/",
+    "title": "Know what has not been established. | ZylForge",
+    "description": "These boundaries are part of the product story. Do not infer release readiness from the appearance of this website.",
+    "canonical": "https://www.zylforge.com/limitations/",
+    "h1": [
+      "Know what has not been established."
+    ],
+    "outline": [
+      "Engineering capability",
+      "Mobile and software availability",
+      "Commercial and legal scope",
+      "Visual material",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 364,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9386
+  },
+  {
+    "route": "/products/platform/",
+    "title": "One platform direction, stated honestly. | ZylForge",
+    "description": "A planned direction for connecting ZylForge surfaces to development and engineering tooling. No integration capability is offered or implied on this page.",
+    "canonical": "https://www.zylforge.com/products/platform/",
+    "h1": [
+      "One platform direction, stated honestly."
+    ],
+    "outline": [
+      "What this page is",
+      "Why a reserved page",
+      "Relationship to other products",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 350,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9554
+  },
+  {
+    "route": "/products/zylcode/",
+    "title": "Understand. Build. Verify. | ZylForge",
+    "description": "A software-development direction built around understanding the project, inspecting the result and retaining the evidence behind a change.",
+    "canonical": "https://www.zylforge.com/products/zylcode/",
+    "h1": [
+      "Understand. Build. Verify."
+    ],
+    "outline": [
+      "A workflow with a reviewable result",
+      "Verification is part of the work",
+      "Relationship to ZylForge",
+      "Release status",
+      "Make the next step concrete.",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 484,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 11494
+  },
+  {
+    "route": "/products/zylforge-engineering/",
+    "title": "Engineering, from requirement to review. | ZylForge",
+    "description": "A workbench for connecting design intent, model preparation and the information a workshop needs. Product availability follows verified release evidence.",
+    "canonical": "https://www.zylforge.com/products/zylforge-engineering/",
+    "h1": [
+      "Engineering, from requirement to review."
+    ],
+    "outline": [
+      "Start with the requirement",
+      "Keep the model connected to the job",
+      "Formats and local boundaries",
+      "Current access and limitations",
+      "Make the next step concrete.",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 502,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 11912
+  },
+  {
+    "route": "/products/zylforge-learn/",
+    "title": "Learn the concepts. Know the boundaries. | ZylForge",
+    "description": "Engineering education across mobile experiences, with a clear distinction between learning previews and validated engineering work.",
+    "canonical": "https://www.zylforge.com/products/zylforge-learn/",
+    "h1": [
+      "Learn the concepts. Know the boundaries."
+    ],
+    "outline": [
+      "Learn and Academy",
+      "Android learning previews",
+      "iOS is in development",
+      "A learning path with context",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 381,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9950
+  },
+  {
+    "route": "/releases/",
+    "title": "Availability follows evidence. | ZylForge",
+    "description": "A product name or repository entry is not a download. Distribution links will appear only with a reviewed release record.",
+    "canonical": "https://www.zylforge.com/releases/",
+    "h1": [
+      "Availability follows evidence."
+    ],
+    "outline": [
+      "Engineering and ZylCode",
+      "Android and iOS",
+      "What a release record must show",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 338,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9055
+  },
+  {
+    "route": "/request-quote/",
+    "title": "Start with the brief. | ZylForge",
+    "description": "Describe the project, available inputs and deliverables you need. Preparing a request does not place an order or reserve service capacity.",
+    "canonical": "https://www.zylforge.com/request-quote/",
+    "h1": [
+      "Start with the brief."
+    ],
+    "outline": [
+      "Bring the essentials",
+      "No payment or automatic booking",
+      "Make the next step concrete.",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 390,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 10470
+  },
+  {
+    "route": "/roadmap/",
+    "title": "Direction, with the uncertainty left visible. | ZylForge",
+    "description": "Planned work is a direction for review. It is not a delivery commitment, release date or promise of future compatibility.",
+    "canonical": "https://www.zylforge.com/roadmap/",
+    "h1": [
+      "Direction, with the uncertainty left visible."
+    ],
+    "outline": [
+      "Connect the engineering record",
+      "Connect software and learning",
+      "The next acceptance gates",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 329,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9158
+  },
+  {
+    "route": "/services/bom-cut-list/",
+    "title": "Know what to order. Know what to cut. | ZylForge",
+    "description": "Bring part quantities, stock assumptions and workshop notes into one reviewable schedule, subject to project scope and source-data checks.",
+    "canonical": "https://www.zylforge.com/services/bom-cut-list/",
+    "h1": [
+      "Know what to order. Know what to cut."
+    ],
+    "outline": [
+      "Inputs that matter",
+      "Outputs to agree",
+      "Review and revision",
+      "Request a quote",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 375,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9482
+  },
+  {
+    "route": "/services/fabrication-job-pack/",
+    "title": "The ZylForge 48-Hour Fabrication Job Pack. | ZylForge",
+    "description": "Turn an initial fabrication brief into an agreed set of project documents. Deliverables and turnaround are subject to review and acceptance.",
+    "canonical": "https://www.zylforge.com/services/fabrication-job-pack/",
+    "h1": [
+      "The ZylForge 48-Hour Fabrication Job Pack."
+    ],
+    "outline": [
+      "What a useful pack contains",
+      "How the request progresses",
+      "Your review responsibilities",
+      "Example structure, not engineering evidence",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 381,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9675
+  },
+  {
+    "route": "/services/",
+    "title": "A clearer brief. A more useful job pack. | ZylForge",
+    "description": "Describe the work you need prepared. Discuss scope, inputs, deliverables and acceptance before any service commitment.",
+    "canonical": "https://www.zylforge.com/services/",
+    "h1": [
+      "A clearer brief. A more useful job pack."
+    ],
+    "outline": [
+      "A service with an agreed scope",
+      "Possible deliverables",
+      "Before work begins",
+      "Commercial boundaries",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 404,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9686
+  },
+  {
+    "route": "/solutions/",
+    "title": "Choose the work you need to move forward. | ZylForge",
+    "description": "Different teams need different evidence. Start with your work, then review the relevant product or service boundary.",
+    "canonical": "https://www.zylforge.com/solutions/",
+    "h1": [
+      "Choose the work you need to move forward."
+    ],
+    "outline": [
+      "Engineers and fabricators",
+      "Developers and technical teams",
+      "Learners and institutions",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 338,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9122
+  },
+  {
+    "route": "/trust/",
+    "title": "Understand the boundary before you connect. | ZylForge",
+    "description": "Local workflows, optional AI providers and communication channels have different data implications. Review the specific configuration.",
+    "canonical": "https://www.zylforge.com/trust/",
+    "h1": [
+      "Understand the boundary before you connect."
+    ],
+    "outline": [
+      "Local and connected work",
+      "Human engineering responsibility",
+      "This website",
+      "From intent toengineered reality.",
+      "Products",
+      "Services",
+      "Company",
+      "Explore"
+    ],
+    "words": 395,
+    "images": 1,
+    "images_without_alt": 0,
+    "bytes": 9804
+  }
+]

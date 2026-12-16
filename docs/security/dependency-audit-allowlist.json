@@ -1,0 +1,19 @@
+{
+  "$comment": "Explicit, justified allowlist for the dependency-audit CI gates. An entry exists ONLY when the fix requires a breaking major upgrade that needs owner approval. Anything not listed here fails the gate. Rationale + follow-up IDs live in docs/security/DEPENDENCY_AUDIT.md.",
+  "cargo": {
+    "RUSTSEC-2026-0346": "DEP-001: rustls 0.21.12 via reqwest 0.11/hyper-rustls 0.24 (kernel cloud-http only). Fix = reqwest 0.12 major upgrade.",
+    "RUSTSEC-2026-0349": "DEP-001: same rustls 0.21.12 chain.",
+    "RUSTSEC-2026-0098": "DEP-001: rustls-webpki 0.101.7 via the same chain.",
+    "RUSTSEC-2026-0099": "DEP-001: same rustls-webpki 0.101.7 chain.",
+    "RUSTSEC-2026-0104": "DEP-001: same rustls-webpki 0.101.7 chain.",
+    "RUSTSEC-2026-0382": "DEP-001: same rustls-webpki 0.101.7 chain.",
+    "RUSTSEC-2026-0381": "DEP-001: webpki-roots 0.25.4 via the same chain (fix = webpki-roots 1.x).",
+    "RUSTSEC-2026-0592": "DEP-003: url 2.5.8 is pinned by a transitive exact requirement; `cargo update -p url` locks 0 packages. Locate the exact pin, then update."
+  },
+  "npm": {
+    "GHSA-wrjc-x8rr-h8h6": "DEP-002: react-router 6.x. Fix = react-router-dom 7 (breaking major, affects routing APIs and 155 test files).",
+    "GHSA-337j-9hxr-rhxg": "DEP-002: same react-router 6.x major.",
+    "GHSA-7m2v-44vx-v55w": "DEP-002: same react-router 6.x major.",
+    "GHSA-x8j4-g9rr-8j87": "DEP-002: same react-router 6.x major."
+  }
+}

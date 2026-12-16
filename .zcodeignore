@@ -1,0 +1,162 @@
+# Dependencies
+node_modules/
+target/
+
+# Build / generated output
+dist/
+build/
+.vite/
+*.log
+
+# Rust / Tauri generated artifacts
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+
+# OCCT vendor binaries / SDK artifacts
+vendor/occt-8.0.0/win64/
+vendor/occt-8.0.0/**/*.lib
+vendor/occt-8.0.0/**/*.dll
+vendor/occt-8.0.0/**/*.exe
+
+# Runtime verification binaries
+.runtime-verification/*.exe
+
+# Local certificates / verification environments
+.cert-wt2/
+.verified-install/
+
+# Temporary files
+.tmp-*
+*.tmp
+
+# Local AI / agent runtime state
+.mimosa/
+.evidence/
+
+# Local planning / audit working material
+.planning/
+
+# Agent-local files
+.agents/
+
+# iOS app is a SEPARATE repository (zylvex-tech/education-ios.git) with its own
+# history and remote. It is intentionally NOT tracked by this parent repo to
+# avoid a nested-repo double-commit. Its content is authoritative in its own
+# repo and is fully pushed there. Do not force-add it.
+/ios/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Browser automation profiles (CONTAIN COOKIES / LOGIN DATA / SESSION TOKENS —
+# must never be committed)
+.chrome-audit-profile/
+.chrome-shot-profile/
+.chrome-command-profile/
+
+# Local AI / vision tooling temp state
+.dsh-vision-toolkit/tmp/
+scripts/probe_out/
+
+# Audit / debug artifacts
+theme-audit*.png
+small_theme-*.png
+theme-command-center.png
+dom-audit.html
+
+# Runtime sidecar / compiled executables (reproducible from source — not source-controlled)
+apps/desktop/src-tauri/binaries/*.exe
+usb-demo/*.exe
+
+# Agent tool state
+.zcode/
+.claude/
+.cline/
+.opencode/
+.deck-render/
+.audit/
+.cert-worktree/
+.measurement-recon/
+.recon-worktree/
+.ruff_cache/
+.pytest_cache/
+
+# Android / Gradle — track source, exclude secrets & build artifacts
+.gradle/
+local.properties
+app/build/
+app/release/
+*.keystore
+*.jks
+*.aab
+
+# Pitch decks (binary, maintained separately)
+*.pptx
+build-pitch.js
+build-university-deck.js
+
+# Root-level screenshots / audit images
+*.png
+
+# Research / bootstrap notes
+zylforge_research.md
+ZYLFORGE_BOOTSTRAP_REPORT.md
+
+# Vendor: OCCT binaries are platform-specific and downloaded by cadrum build.rs.
+# The cadrum source vendor IS committed (contains thread-safety patches).
+
+# Tasks / agent working files
+tasks/
+
+# Media assets (generated)
+media-assets/
+
+config.toml
+
+# WorkBuddy local agent memory/state
+.workbuddy-ai/
+
+# Isolated Cargo recovery/verification targets
+/target-cxx-recovery/
+/target-r2/
+/target-r2b/
+
+# Local OCCT/IGES build tree
+/vendor/occt-build-iges/
+
+# ===== ↑ 以上同步自 .gitignore（「从 .gitignore 同步」只重写以上部分）=====
+.git/
+.hg/
+.svn/
+bower_components/
+jspm_packages/
+__pycache__/
+site-packages/
+venv/
+coverage/
+htmlcov/
+lcov-report/
+cmakefiles/
+cmake-build-*/
+bazel-*/
+pods/
+deriveddata/
+storybook-static/
+playwright-report/
+test-results/
+allure-results/
+allure-report/
+cdk.out/
+*.egg-info/
+*.dist-info/
+eggs/
+pip-wheel-metadata/
+wheels/
+# ----- ↑ 以上为 ZCode 默认排除规则（自定义规则请写在本行下方，不会被同步/恢复改动）-----
+# 自定义规则写在下方（本行提示可删除）

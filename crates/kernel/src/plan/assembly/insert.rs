@@ -82,15 +82,19 @@ pub fn rename_component(
         }
     };
     let id = crate::assembly::ComponentId::new(component_id);
-    let comp = doc
-        .get_component_mut(&id)
-        .ok_or_else(|| KernelError::Planning(format!("component '{}' is not in the assembly", id.0)))?;
+    let comp = doc.get_component_mut(&id).ok_or_else(|| {
+        KernelError::Planning(format!("component '{}' is not in the assembly", id.0))
+    })?;
     comp.name = new_name;
     Ok(())
 }
 
 /// Build a plan that renames a placed component instance.
-pub fn plan_rename_component(component_id: String, new_name: String, request: String) -> OperationPlan {
+pub fn plan_rename_component(
+    component_id: String,
+    new_name: String,
+    request: String,
+) -> OperationPlan {
     OperationPlan::for_operation(
         PlannedOperation::RenameComponentInstance {
             component_id,
@@ -137,12 +141,20 @@ mod tests {
     #[test]
     fn insert_component_adds_the_referenced_feature_as_an_instance() {
         let mut doc = AssemblyModel::new();
-        let plan = plan_insert_component("bracket-a".into(), None, false, "insert bracket-a into assembly".into());
+        let plan = plan_insert_component(
+            "bracket-a".into(),
+            None,
+            false,
+            "insert bracket-a into assembly".into(),
+        );
         insert_component(&plan, &mut doc).expect("insert must succeed");
         assert_eq!(doc.components.len(), 1);
         assert_eq!(doc.components[0].feature_id, "bracket-a");
         // Grounding policy: first instance is grounded.
-        assert!(doc.components[0].fixed, "first inserted instance must be auto-grounded");
+        assert!(
+            doc.components[0].fixed,
+            "first inserted instance must be auto-grounded"
+        );
     }
 
     #[test]
@@ -158,7 +170,8 @@ mod tests {
             [0.0, 0.0, 1.0, 0.0],
             [5.0, 6.0, 7.0, 1.0],
         ];
-        let plan = plan_insert_component("bracket-b".into(), Some(placement), true, "insert".into());
+        let plan =
+            plan_insert_component("bracket-b".into(), Some(placement), true, "insert".into());
         insert_component(&plan, &mut doc).expect("insert must succeed");
         assert_eq!(doc.components[1].transform, placement);
         assert!(doc.components[1].fixed);
@@ -177,7 +190,8 @@ mod tests {
         let mut doc = AssemblyModel::new();
         let err = insert_component(&plan, &mut doc).unwrap_err();
         assert!(
-            err.to_string().contains("insert_component requires an InsertComponent plan"),
+            err.to_string()
+                .contains("insert_component requires an InsertComponent plan"),
             "expected a typed planning error, got {err}"
         );
     }
@@ -205,10 +219,17 @@ mod tests {
         doc.add_component(ComponentInstance::new("a", "A", "fa"));
         doc.add_component(ComponentInstance::new("b", "B", "fb"));
         // seed a constraint via mate module? use doc directly
-        doc.constraints.push(crate::assembly::MateConstraint::Coincident {
-            face_a: crate::assembly::FaceRef::transient(crate::assembly::ComponentId::new("a"), 1),
-            face_b: crate::assembly::FaceRef::transient(crate::assembly::ComponentId::new("b"), 2),
-        });
+        doc.constraints
+            .push(crate::assembly::MateConstraint::Coincident {
+                face_a: crate::assembly::FaceRef::transient(
+                    crate::assembly::ComponentId::new("a"),
+                    1,
+                ),
+                face_b: crate::assembly::FaceRef::transient(
+                    crate::assembly::ComponentId::new("b"),
+                    2,
+                ),
+            });
         assert_eq!(doc.constraints.len(), 1);
         let plan = plan_remove_mate(0, "remove mate".into());
         remove_mate(&plan, &mut doc).expect("remove must succeed");

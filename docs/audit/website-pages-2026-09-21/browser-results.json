@@ -1,0 +1,910 @@
+{
+  "browser": "153.0.4234.48",
+  "sites": {
+    "zylvex": {
+      "rows": [
+        {
+          "route": "/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Autonomous Engineering.Deterministic Physical AI."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Autonomous Engineering.Deterministic Physical AI."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/contact/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Connect with our team."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Connect with our team."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/pricing/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Deterministic Software. Simple Licensing."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Deterministic Software. Simple Licensing."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/early-access/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Apply for ZylForge Early Access"
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Apply for ZylForge Early Access"
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/products/zylforge/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "ZylForge: The Engineering Operating System"
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "ZylForge: The Engineering Operating System"
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/products/zylforge/ide/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": true,
+              "h1": [
+                "ZylForge Engine v4.2"
+              ],
+              "unlabelledButtons": 1,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "ZylForge Engine v4.2"
+              ],
+              "unlabelledButtons": 1,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/docs/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "ZylForge OS Documentation"
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "ZylForge OS Documentation"
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/ai/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Engineering Command Center"
+              ],
+              "unlabelledButtons": 1,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Engineering Command Center"
+              ],
+              "unlabelledButtons": 1,
+              "brokenImages": []
+            }
+          ]
+        }
+      ],
+      "errors": []
+    },
+    "mr-web": {
+      "rows": [
+        {
+          "route": "/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "From idea to manufacture — one sovereign engineering OS."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "From idea to manufacture — one sovereign engineering OS."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        }
+      ],
+      "errors": []
+    },
+    "web-build": {
+      "rows": [
+        {
+          "route": "/404/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "This page is not on the drawing."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "This page is not on the drawing."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/404.html",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "This page is not on the drawing."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "This page is not on the drawing."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/company/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Engineering Intelligence. Proven by Evidence."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Engineering Intelligence. Proven by Evidence."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/company/zylvex-technologies/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "The company behind ZylForge."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "The company behind ZylForge."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/contact/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Tell us what you want to build."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Tell us what you want to build."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/developers/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Build on evidence you can inspect."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Build on evidence you can inspect."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/evidence/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Show the result. State the limits."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Show the result. State the limits."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/faq/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Straight answers, kept current."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Straight answers, kept current."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/gallery/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Media, classified before it is shown."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Media, classified before it is shown."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "ZylForge.Engineering OS."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "ZylForge.Engineering OS."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/learn/android/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Engineering concepts, in your hands."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Engineering concepts, in your hands."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/learn/ios/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "A native learning experience, in development."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "A native learning experience, in development."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/legal/eula/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Product licensing follows the release."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Product licensing follows the release."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/legal/privacy/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Website privacy notice."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Website privacy notice."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/legal/terms/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Website use and service boundaries."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Website use and service boundaries."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/limitations/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Know what has not been established."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Know what has not been established."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/products/platform/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "One platform direction, stated honestly."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "One platform direction, stated honestly."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/products/zylcode/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Understand. Build. Verify."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Understand. Build. Verify."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/products/zylforge-engineering/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Engineering, from requirement to review."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Engineering, from requirement to review."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/products/zylforge-learn/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Learn the concepts. Know the boundaries."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Learn the concepts. Know the boundaries."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/releases/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Availability follows evidence."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Availability follows evidence."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/request-quote/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Start with the brief."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Start with the brief."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/roadmap/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Direction, with the uncertainty left visible."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Direction, with the uncertainty left visible."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/services/bom-cut-list/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Know what to order. Know what to cut."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Know what to order. Know what to cut."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/services/fabrication-job-pack/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "The ZylForge 48-Hour Fabrication Job Pack."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "The ZylForge 48-Hour Fabrication Job Pack."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/services/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "A clearer brief. A more useful job pack."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "A clearer brief. A more useful job pack."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/solutions/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Choose the work you need to move forward."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Choose the work you need to move forward."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        },
+        {
+          "route": "/trust/",
+          "status": 200,
+          "observations": [
+            {
+              "width": 390,
+              "overflow": false,
+              "h1": [
+                "Understand the boundary before you connect."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            },
+            {
+              "width": 1440,
+              "overflow": false,
+              "h1": [
+                "Understand the boundary before you connect."
+              ],
+              "unlabelledButtons": 0,
+              "brokenImages": []
+            }
+          ]
+        }
+      ],
+      "errors": []
+    }
+  },
+  "contactConfigurationMissing": false,
+  "staticApiStatus": 404
+}

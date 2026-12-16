@@ -91,10 +91,7 @@ pub fn estimate_tokens(text: &str) -> usize {
 
 /// Estimated total tokens for a chat request (messages + system prompt).
 pub fn estimate_request_tokens(messages: &[ChatMessage]) -> usize {
-    messages
-        .iter()
-        .map(|m| estimate_tokens(&m.content))
-        .sum()
+    messages.iter().map(|m| estimate_tokens(&m.content)).sum()
 }
 
 /// A chat completion request. `provider`/`model` are optional overrides;
@@ -1536,12 +1533,12 @@ fn transcription_status_error(status: u16, snippet: &str, url: &str) -> String {
              transcription endpoint. Voice input needs an OpenAI-compatible provider with \
              POST /audio/transcriptions; chat completions on this provider are unaffected."
         ),
-        401 | 403 => format!(
-            "AI_AUTH_ERROR: transcription endpoint returned HTTP {status} — {snippet}"
-        ),
-        408 | 429 => format!(
-            "AI_RATE_LIMITED: transcription endpoint returned HTTP {status} — {snippet}"
-        ),
+        401 | 403 => {
+            format!("AI_AUTH_ERROR: transcription endpoint returned HTTP {status} — {snippet}")
+        }
+        408 | 429 => {
+            format!("AI_RATE_LIMITED: transcription endpoint returned HTTP {status} — {snippet}")
+        }
         _ => format!(
             "AI_PROVIDER_UNAVAILABLE: transcription endpoint returned HTTP {status} — {snippet}"
         ),
@@ -1635,31 +1632,22 @@ fn transcription_404_reports_a_missing_endpoint_not_a_lost_file() {
 #[test]
 fn transcription_auth_and_rate_limit_statuses_keep_their_codes() {
     let unauthorized = transcription_status_error(401, "bad key", "u");
-    assert!(
-        unauthorized
-            .starts_with("AI_AUTH_ERROR: transcription endpoint returned HTTP 401 — bad key")
-    );
+    assert!(unauthorized
+        .starts_with("AI_AUTH_ERROR: transcription endpoint returned HTTP 401 — bad key"));
     let forbidden = transcription_status_error(403, "forbidden", "u");
-    assert!(
-        forbidden.starts_with("AI_AUTH_ERROR: transcription endpoint returned HTTP 403")
-    );
+    assert!(forbidden.starts_with("AI_AUTH_ERROR: transcription endpoint returned HTTP 403"));
     let slow = transcription_status_error(408, "slow", "u");
     assert!(slow.starts_with("AI_RATE_LIMITED:"));
     let quota = transcription_status_error(429, "quota", "u");
-    assert!(
-        quota.starts_with("AI_RATE_LIMITED: transcription endpoint returned HTTP 429 — quota")
-    );
+    assert!(quota.starts_with("AI_RATE_LIMITED: transcription endpoint returned HTTP 429 — quota"));
 }
 
 #[cfg(feature = "cloud-http")]
 #[test]
 fn transcription_other_statuses_report_provider_unavailable() {
     let boom = transcription_status_error(500, "boom", "u");
-    assert!(
-        boom.starts_with(
-            "AI_PROVIDER_UNAVAILABLE: transcription endpoint returned HTTP 500 — boom"
-        )
-    );
+    assert!(boom
+        .starts_with("AI_PROVIDER_UNAVAILABLE: transcription endpoint returned HTTP 500 — boom"));
     let odd = transcription_status_error(418, "teapot", "u");
     assert!(odd.starts_with("AI_PROVIDER_UNAVAILABLE:"));
 }
@@ -1868,12 +1856,20 @@ mod image_tests {
 
     #[test]
     fn validation_rejects_unsupported_image_mime_and_empty_payloads() {
-        let bad_mime = req(vec![msg_with_images("user", "x", vec![img("image/bmp", "QUJD")])]);
+        let bad_mime = req(vec![msg_with_images(
+            "user",
+            "x",
+            vec![img("image/bmp", "QUJD")],
+        )]);
         assert!(validate_chat_request(&bad_mime)
             .unwrap_err()
             .message
             .contains("unsupported image type"));
-        let empty = req(vec![msg_with_images("user", "x", vec![img("image/png", "")])]);
+        let empty = req(vec![msg_with_images(
+            "user",
+            "x",
+            vec![img("image/png", "")],
+        )]);
         assert!(validate_chat_request(&empty)
             .unwrap_err()
             .message
@@ -1883,20 +1879,31 @@ mod image_tests {
     #[test]
     fn validation_rejects_malformed_base64_payloads() {
         let cases: &[&str] = &[
-            "QU",     // length not a multiple of 4
-            "QUJ$",   // charset violation
-            "QU=J",   // padding in the middle
-            "A===",   // more than two trailing padding chars
+            "QU",   // length not a multiple of 4
+            "QUJ$", // charset violation
+            "QU=J", // padding in the middle
+            "A===", // more than two trailing padding chars
         ];
         for payload in cases {
-            let request = req(vec![msg_with_images("user", "x", vec![img("image/png", payload)])]);
+            let request = req(vec![msg_with_images(
+                "user",
+                "x",
+                vec![img("image/png", payload)],
+            )]);
             let err = validate_chat_request(&request).unwrap_err();
             assert_eq!(err.code_str(), "AI_BAD_REQUEST", "payload {payload:?}");
         }
         // Well-formed padded payloads pass.
         for payload in ["QUJD", "QUI=", "QU==", "QUJDAA=="] {
-            let request = req(vec![msg_with_images("user", "x", vec![img("image/png", payload)])]);
-            assert!(validate_chat_request(&request).is_ok(), "payload {payload:?}");
+            let request = req(vec![msg_with_images(
+                "user",
+                "x",
+                vec![img("image/png", payload)],
+            )]);
+            assert!(
+                validate_chat_request(&request).is_ok(),
+                "payload {payload:?}"
+            );
         }
     }
 
@@ -1947,7 +1954,10 @@ mod image_tests {
                 json!({"role": "user", "content": "hello"}),
             ]
         );
-        assert_eq!(openai_messages_json(&request), ollama_messages_json(&request));
+        assert_eq!(
+            openai_messages_json(&request),
+            ollama_messages_json(&request)
+        );
         let (system, messages) = split_system_messages(&request);
         assert_eq!(system, "sys");
         assert_eq!(messages, vec![json!({"role": "user", "content": "hello"})]);
@@ -2101,7 +2111,10 @@ mod image_tests {
             "sk-test".into(),
         )]));
         let configured = cfg.openai.as_ref().unwrap().timeout_secs;
-        assert!(configured < 300, "precondition: test config below the floor");
+        assert!(
+            configured < 300,
+            "precondition: test config below the floor"
+        );
         let (_url, _body, timeout) =
             stream_request(ProviderKind::OpenAiCompatible, &cfg, &model, &request).unwrap();
         assert_eq!(

@@ -54,18 +54,31 @@ pub enum EntityRef {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum SketchEditError {
-    UnknownEntity { entity: usize },
+    UnknownEntity {
+        entity: usize,
+    },
     /// A point deletion was refused: remaining geometry references it.
-    DependentGeometry { point: usize, referenced_by_edges: Vec<usize> },
+    DependentGeometry {
+        point: usize,
+        referenced_by_edges: Vec<usize>,
+    },
     /// A line-only operation was applied to a circle or an arc.
-    NotALineEntity { edge: usize },
+    NotALineEntity {
+        edge: usize,
+    },
     /// Two lines have no finite intersection (parallel or coincident).
-    NoIntersection { detail: String },
+    NoIntersection {
+        detail: String,
+    },
     /// The geometry cannot support the operation (zero length, straight
     /// corner, …).
-    DegenerateGeometry { detail: String },
+    DegenerateGeometry {
+        detail: String,
+    },
     /// A parameter is out of range or the operation's preconditions fail.
-    InvalidParameter { detail: String },
+    InvalidParameter {
+        detail: String,
+    },
     /// A coordinate or parameter carried NaN/infinity.
     NonFiniteCoordinate,
     EmptySelection,
@@ -73,7 +86,9 @@ pub enum SketchEditError {
 
 impl SketchEditError {
     fn invalid(detail: impl Into<String>) -> Self {
-        SketchEditError::InvalidParameter { detail: detail.into() }
+        SketchEditError::InvalidParameter {
+            detail: detail.into(),
+        }
     }
 }
 
@@ -93,9 +108,23 @@ pub struct SketchDeletion {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CreatedEdge {
-    Line { edge: usize, start: usize, end: usize },
-    Circle { edge: usize, center: usize, rim: usize },
-    Arc { edge: usize, center: usize, start: usize, end: usize, ccw: bool },
+    Line {
+        edge: usize,
+        start: usize,
+        end: usize,
+    },
+    Circle {
+        edge: usize,
+        center: usize,
+        rim: usize,
+    },
+    Arc {
+        edge: usize,
+        center: usize,
+        start: usize,
+        end: usize,
+        ccw: bool,
+    },
 }
 
 /// An edge whose endpoint-point reference an operation REBOUND (a fillet or
@@ -151,7 +180,13 @@ impl SketchSolver {
     // ── id allocation ────────────────────────────────────────────────────
 
     fn next_point_id(&self) -> PointId {
-        PointId(self.points.iter().map(|p| p.id.0).max().map_or(0, |m| m + 1))
+        PointId(
+            self.points
+                .iter()
+                .map(|p| p.id.0)
+                .max()
+                .map_or(0, |m| m + 1),
+        )
     }
 
     fn next_edge_id(&self) -> EdgeId {
@@ -251,9 +286,7 @@ impl SketchSolver {
             (Some(_), None) | (None, Some(_)) => {
                 return Err(SketchEditError::UnknownEntity { entity: eid.0 })
             }
-            (None, None) => {
-                return Err(SketchEditError::UnknownEntity { entity: other.0 })
-            }
+            (None, None) => return Err(SketchEditError::UnknownEntity { entity: other.0 }),
         };
         let pt = |pid: PointId| self.points.iter().find(|p| p.id == pid).unwrap();
         let (ax, ay) = (pt(a.start).x, pt(a.start).y);
@@ -275,7 +308,11 @@ impl SketchSolver {
         // the one the extension reaches from.
         let d_start = (pt(a.start).x - ix).hypot(pt(a.start).y - iy);
         let d_end = (pt(a.end).x - ix).hypot(pt(a.end).y - iy);
-        let end = if d_start <= d_end { LineEnd::Start } else { LineEnd::End };
+        let end = if d_start <= d_end {
+            LineEnd::Start
+        } else {
+            LineEnd::End
+        };
         self.move_line_endpoint(eid, end, ix, iy)?;
         Ok((ix, iy))
     }
@@ -318,8 +355,14 @@ impl SketchSolver {
                 let mut removed_points: Vec<PointId> = Vec::new();
                 for pid in freed {
                     let still_used = self.edges.iter().any(|e| e.start == pid || e.end == pid)
-                        || self.circles.iter().any(|c| c.center == pid || c.rim_point == pid)
-                        || self.arcs.iter().any(|a| a.center == pid || a.start == pid || a.end == pid);
+                        || self
+                            .circles
+                            .iter()
+                            .any(|c| c.center == pid || c.rim_point == pid)
+                        || self
+                            .arcs
+                            .iter()
+                            .any(|a| a.center == pid || a.start == pid || a.end == pid);
                     if !still_used && self.has_point(pid) {
                         removed_points.push(pid);
                     }
@@ -576,7 +619,11 @@ impl SketchSolver {
             let src = solver.points.iter().find(|p| p.id == pid).unwrap();
             let (nx, ny) = project(src.x, src.y);
             let np = solver.next_point_id();
-            solver.points.push(SketchPoint { id: np, x: nx, y: ny });
+            solver.points.push(SketchPoint {
+                id: np,
+                x: nx,
+                y: ny,
+            });
             map.insert(pid, np);
             out.new_points.push(np.0);
             np
@@ -588,23 +635,51 @@ impl SketchSolver {
                     let s = map_point(self, &mut point_map, e.start, &shift, &mut out);
                     let en = map_point(self, &mut point_map, e.end, &shift, &mut out);
                     let id = self.next_edge_id();
-                    self.edges.push(SketchEdge { id, start: s, end: en });
-                    out.created.push(CreatedEdge::Line { edge: id.0, start: s.0, end: en.0 });
+                    self.edges.push(SketchEdge {
+                        id,
+                        start: s,
+                        end: en,
+                    });
+                    out.created.push(CreatedEdge::Line {
+                        edge: id.0,
+                        start: s.0,
+                        end: en.0,
+                    });
                 }
                 Src::Circle(c) => {
                     let ctr = map_point(self, &mut point_map, c.center, &shift, &mut out);
                     let rim = map_point(self, &mut point_map, c.rim_point, &shift, &mut out);
                     let id = self.next_edge_id();
-                    self.circles.push(SketchCircle { id, center: ctr, rim_point: rim });
-                    out.created.push(CreatedEdge::Circle { edge: id.0, center: ctr.0, rim: rim.0 });
+                    self.circles.push(SketchCircle {
+                        id,
+                        center: ctr,
+                        rim_point: rim,
+                    });
+                    out.created.push(CreatedEdge::Circle {
+                        edge: id.0,
+                        center: ctr.0,
+                        rim: rim.0,
+                    });
                 }
                 Src::Arc(a) => {
                     let ctr = map_point(self, &mut point_map, a.center, &shift, &mut out);
                     let s = map_point(self, &mut point_map, a.start, &shift, &mut out);
                     let en = map_point(self, &mut point_map, a.end, &shift, &mut out);
                     let id = self.next_edge_id();
-                    self.arcs.push(SketchArc { id, center: ctr, start: s, end: en, ccw: a.ccw });
-                    out.created.push(CreatedEdge::Arc { edge: id.0, center: ctr.0, start: s.0, end: en.0, ccw: a.ccw });
+                    self.arcs.push(SketchArc {
+                        id,
+                        center: ctr,
+                        start: s,
+                        end: en,
+                        ccw: a.ccw,
+                    });
+                    out.created.push(CreatedEdge::Arc {
+                        edge: id.0,
+                        center: ctr.0,
+                        start: s.0,
+                        end: en.0,
+                        ccw: a.ccw,
+                    });
                 }
             }
         }
@@ -637,7 +712,11 @@ impl SketchSolver {
             .find(|e| e.id == axis)
             .ok_or(SketchEditError::UnknownEntity { entity: axis.0 })?
             .clone();
-        let pa = self.points.iter().find(|p| p.id == axis_edge.start).unwrap();
+        let pa = self
+            .points
+            .iter()
+            .find(|p| p.id == axis_edge.start)
+            .unwrap();
         let pb = self.points.iter().find(|p| p.id == axis_edge.end).unwrap();
         let (ax, ay) = (pa.x, pa.y);
         let (fx, fy) = (pb.x - ax, pb.y - ay);
@@ -668,7 +747,11 @@ impl SketchSolver {
             let src = solver.points.iter().find(|p| p.id == pid).unwrap();
             let (nx, ny) = reflect(src.x, src.y);
             let np = solver.next_point_id();
-            solver.points.push(SketchPoint { id: np, x: nx, y: ny });
+            solver.points.push(SketchPoint {
+                id: np,
+                x: nx,
+                y: ny,
+            });
             map.insert(pid, np);
             out.new_points.push(np.0);
             np
@@ -696,15 +779,31 @@ impl SketchSolver {
             let s = map_point(self, &mut point_map, e.start, &mut out);
             let en = map_point(self, &mut point_map, e.end, &mut out);
             let id = self.next_edge_id();
-            self.edges.push(SketchEdge { id, start: s, end: en });
-            out.created.push(CreatedEdge::Line { edge: id.0, start: s.0, end: en.0 });
+            self.edges.push(SketchEdge {
+                id,
+                start: s,
+                end: en,
+            });
+            out.created.push(CreatedEdge::Line {
+                edge: id.0,
+                start: s.0,
+                end: en.0,
+            });
         }
         for c in &src_circles {
             let ctr = map_point(self, &mut point_map, c.center, &mut out);
             let rim = map_point(self, &mut point_map, c.rim_point, &mut out);
             let id = self.next_edge_id();
-            self.circles.push(SketchCircle { id, center: ctr, rim_point: rim });
-            out.created.push(CreatedEdge::Circle { edge: id.0, center: ctr.0, rim: rim.0 });
+            self.circles.push(SketchCircle {
+                id,
+                center: ctr,
+                rim_point: rim,
+            });
+            out.created.push(CreatedEdge::Circle {
+                edge: id.0,
+                center: ctr.0,
+                rim: rim.0,
+            });
         }
         for a in &src_arcs {
             let ctr = map_point(self, &mut point_map, a.center, &mut out);
@@ -718,7 +817,13 @@ impl SketchSolver {
                 end: en,
                 ccw: !a.ccw,
             });
-            out.created.push(CreatedEdge::Arc { edge: id.0, center: ctr.0, start: s.0, end: en.0, ccw: !a.ccw });
+            out.created.push(CreatedEdge::Arc {
+                edge: id.0,
+                center: ctr.0,
+                start: s.0,
+                end: en.0,
+                ccw: !a.ccw,
+            });
         }
         Ok(out)
     }
@@ -776,11 +881,27 @@ impl SketchSolver {
         // max+1, so allocating after the retain would hand the first half the
         // just-freed id — an identity reuse the outcome could not describe.
         let first_id = self.next_edge_id();
-        self.edges.push(SketchEdge { id: first_id, start: edge.start, end: sp });
+        self.edges.push(SketchEdge {
+            id: first_id,
+            start: edge.start,
+            end: sp,
+        });
         let second_id = self.next_edge_id();
-        self.edges.push(SketchEdge { id: second_id, start: sp, end: edge.end });
-        out.created.push(CreatedEdge::Line { edge: first_id.0, start: edge.start.0, end: sp.0 });
-        out.created.push(CreatedEdge::Line { edge: second_id.0, start: sp.0, end: edge.end.0 });
+        self.edges.push(SketchEdge {
+            id: second_id,
+            start: sp,
+            end: edge.end,
+        });
+        out.created.push(CreatedEdge::Line {
+            edge: first_id.0,
+            start: edge.start.0,
+            end: sp.0,
+        });
+        out.created.push(CreatedEdge::Line {
+            edge: second_id.0,
+            start: sp.0,
+            end: edge.end.0,
+        });
         self.edges.retain(|e| e.id != eid);
         self.remove_constraints_at(&del.removed_constraints);
         Ok((del, out))
@@ -809,7 +930,11 @@ impl SketchSolver {
                 "the edge does not reference the expected corner point",
             ));
         }
-        Ok(ReboundEdge { edge: eid.0, from_point: from.0, to_point: to.0 })
+        Ok(ReboundEdge {
+            edge: eid.0,
+            from_point: from.0,
+            to_point: to.0,
+        })
     }
 
     // ── SKETCH-017: offset ───────────────────────────────────────────────
@@ -829,9 +954,7 @@ impl SketchSolver {
             return Err(SketchEditError::NonFiniteCoordinate);
         }
         if distance.abs() < 1e-12 {
-            return Err(SketchEditError::invalid(
-                "offset distance must be non-zero",
-            ));
+            return Err(SketchEditError::invalid("offset distance must be non-zero"));
         }
         if edges.is_empty() {
             return Err(SketchEditError::EmptySelection);
@@ -876,14 +999,30 @@ impl SketchSolver {
             // Left normal of the unit direction.
             let (nx, ny) = (-fy / len * distance, fx / len * distance);
             let s = self.next_point_id();
-            self.points.push(SketchPoint { id: s, x: p1x + nx, y: p1y + ny });
+            self.points.push(SketchPoint {
+                id: s,
+                x: p1x + nx,
+                y: p1y + ny,
+            });
             let en = self.next_point_id();
-            self.points.push(SketchPoint { id: en, x: p2x + nx, y: p2y + ny });
+            self.points.push(SketchPoint {
+                id: en,
+                x: p2x + nx,
+                y: p2y + ny,
+            });
             let id = self.next_edge_id();
-            self.edges.push(SketchEdge { id, start: s, end: en });
+            self.edges.push(SketchEdge {
+                id,
+                start: s,
+                end: en,
+            });
             out.new_points.push(s.0);
             out.new_points.push(en.0);
-            out.created.push(CreatedEdge::Line { edge: id.0, start: s.0, end: en.0 });
+            out.created.push(CreatedEdge::Line {
+                edge: id.0,
+                start: s.0,
+                end: en.0,
+            });
             // Link the offset to its source so the pair stays parallel under
             // every future solve.
             let constraint = SketchConstraint::Parallel(e.id, id);
@@ -930,17 +1069,41 @@ impl SketchSolver {
         let mut out = EditCreation::default();
         // Six points: two arc centres + four tangent points.
         let c1 = self.next_point_id();
-        self.points.push(SketchPoint { id: c1, x: x1, y: y1 });
+        self.points.push(SketchPoint {
+            id: c1,
+            x: x1,
+            y: y1,
+        });
         let c2 = self.next_point_id();
-        self.points.push(SketchPoint { id: c2, x: x2, y: y2 });
+        self.points.push(SketchPoint {
+            id: c2,
+            x: x2,
+            y: y2,
+        });
         let pa = self.next_point_id(); // c1 + n  (top, left of travel)
-        self.points.push(SketchPoint { id: pa, x: x1 + nx, y: y1 + ny });
+        self.points.push(SketchPoint {
+            id: pa,
+            x: x1 + nx,
+            y: y1 + ny,
+        });
         let pb = self.next_point_id(); // c2 + n
-        self.points.push(SketchPoint { id: pb, x: x2 + nx, y: y2 + ny });
+        self.points.push(SketchPoint {
+            id: pb,
+            x: x2 + nx,
+            y: y2 + ny,
+        });
         let pc = self.next_point_id(); // c2 − n
-        self.points.push(SketchPoint { id: pc, x: x2 - nx, y: y2 - ny });
+        self.points.push(SketchPoint {
+            id: pc,
+            x: x2 - nx,
+            y: y2 - ny,
+        });
         let pd = self.next_point_id(); // c1 − n
-        self.points.push(SketchPoint { id: pd, x: x1 - nx, y: y1 - ny });
+        self.points.push(SketchPoint {
+            id: pd,
+            x: x1 - nx,
+            y: y1 - ny,
+        });
         out.new_points.extend([c1.0, c2.0, pa.0, pb.0, pc.0, pd.0]);
 
         let arc_left = self.next_edge_id();
@@ -952,7 +1115,11 @@ impl SketchSolver {
             ccw: true,
         });
         let top = self.next_edge_id();
-        self.edges.push(SketchEdge { id: top, start: pa, end: pb });
+        self.edges.push(SketchEdge {
+            id: top,
+            start: pa,
+            end: pb,
+        });
         let arc_right = self.next_edge_id();
         self.arcs.push(SketchArc {
             id: arc_right,
@@ -962,7 +1129,11 @@ impl SketchSolver {
             ccw: true,
         });
         let bottom = self.next_edge_id();
-        self.edges.push(SketchEdge { id: bottom, start: pc, end: pd });
+        self.edges.push(SketchEdge {
+            id: bottom,
+            start: pc,
+            end: pd,
+        });
         out.created.push(CreatedEdge::Arc {
             edge: arc_left.0,
             center: c1.0,
@@ -1036,7 +1207,11 @@ impl SketchSolver {
         }
         let mut out = EditCreation::default();
         let center = self.next_point_id();
-        self.points.push(SketchPoint { id: center, x: cx, y: cy });
+        self.points.push(SketchPoint {
+            id: center,
+            x: cx,
+            y: cy,
+        });
         out.new_points.push(center.0);
         // First vertex at the top (angle +90°), counter-clockwise — the same
         // starting convention as a circle's rim at (cx, cy + r).
@@ -1165,7 +1340,9 @@ impl SketchSolver {
         radius: f64,
     ) -> Result<EditCreation, SketchEditError> {
         if !radius.is_finite() || radius <= 0.0 {
-            return Err(SketchEditError::invalid("fillet radius must be finite and positive"));
+            return Err(SketchEditError::invalid(
+                "fillet radius must be finite and positive",
+            ));
         }
         let (edge_a, edge_b, corner) = self.fillet_corner_point(ea, eb)?;
         let pt = |pid: PointId| self.points.iter().find(|p| p.id == pid).unwrap();
@@ -1174,12 +1351,24 @@ impl SketchSolver {
         let dir = |from: PointId, to: PointId| -> (f64, f64) {
             let a = pt(from);
             let b = pt(to);
-            let (dx, dy) = if from == corner { (b.x - a.x, b.y - a.y) } else { (a.x - b.x, a.y - b.y) };
+            let (dx, dy) = if from == corner {
+                (b.x - a.x, b.y - a.y)
+            } else {
+                (a.x - b.x, a.y - b.y)
+            };
             let len = dx.hypot(dy);
             (dx / len, dy / len)
         };
-        let a_start = if edge_a.start == corner { edge_a.end } else { edge_a.start };
-        let b_start = if edge_b.start == corner { edge_b.end } else { edge_b.start };
+        let a_start = if edge_a.start == corner {
+            edge_a.end
+        } else {
+            edge_a.start
+        };
+        let b_start = if edge_b.start == corner {
+            edge_b.end
+        } else {
+            edge_b.start
+        };
         let (ua, ub) = (dir(corner, a_start), dir(corner, b_start));
         let dot = (ua.0 * ub.0 + ua.1 * ub.1).clamp(-1.0, 1.0);
         let theta = dot.acos();
@@ -1207,7 +1396,10 @@ impl SketchSolver {
         let (bisx, bisy) = (ua.0 + ub.0, ua.1 + ub.1);
         let bis_len = bisx.hypot(bisy);
         let centre_dist = radius / (theta / 2.0).sin();
-        let (ccx, ccy) = (cx + bisx / bis_len * centre_dist, cy + bisy / bis_len * centre_dist);
+        let (ccx, ccy) = (
+            cx + bisx / bis_len * centre_dist,
+            cy + bisy / bis_len * centre_dist,
+        );
         // Sweep sense: the fillet is the MINOR arc from TA to TB around the
         // centre — CCW when the cross product of (TA−C, TB−C) is positive.
         let cross = (tax - ccx) * (tby - ccy) - (tay - ccy) * (tbx - ccx);
@@ -1215,9 +1407,17 @@ impl SketchSolver {
         // The corner point survives as the arc's start, moved onto TA.
         self.move_point(corner, tax, tay)?;
         let tb = self.next_point_id();
-        self.points.push(SketchPoint { id: tb, x: tbx, y: tby });
+        self.points.push(SketchPoint {
+            id: tb,
+            x: tbx,
+            y: tby,
+        });
         let centre_p = self.next_point_id();
-        self.points.push(SketchPoint { id: centre_p, x: ccx, y: ccy });
+        self.points.push(SketchPoint {
+            id: centre_p,
+            x: ccx,
+            y: ccy,
+        });
         let arc_id = self.next_edge_id();
         self.arcs.push(SketchArc {
             id: arc_id,
@@ -1275,12 +1475,24 @@ impl SketchSolver {
         let dir = |from: PointId, to: PointId| -> (f64, f64) {
             let a = pt(from);
             let b = pt(to);
-            let (dx, dy) = if from == corner { (b.x - a.x, b.y - a.y) } else { (a.x - b.x, a.y - b.y) };
+            let (dx, dy) = if from == corner {
+                (b.x - a.x, b.y - a.y)
+            } else {
+                (a.x - b.x, a.y - b.y)
+            };
             let len = dx.hypot(dy);
             (dx / len, dy / len)
         };
-        let a_start = if edge_a.start == corner { edge_a.end } else { edge_a.start };
-        let b_start = if edge_b.start == corner { edge_b.end } else { edge_b.start };
+        let a_start = if edge_a.start == corner {
+            edge_a.end
+        } else {
+            edge_a.start
+        };
+        let b_start = if edge_b.start == corner {
+            edge_b.end
+        } else {
+            edge_b.start
+        };
         let (ua, ub) = (dir(corner, a_start), dir(corner, b_start));
         for (u, d, from) in [(ua, first, a_start), (ub, second, b_start)] {
             let _ = u;
@@ -1296,11 +1508,23 @@ impl SketchSolver {
         let (tbx, tby) = (cx + ub.0 * second, cy + ub.1 * second);
         self.move_point(corner, tax, tay)?;
         let tb = self.next_point_id();
-        self.points.push(SketchPoint { id: tb, x: tbx, y: tby });
+        self.points.push(SketchPoint {
+            id: tb,
+            x: tbx,
+            y: tby,
+        });
         let chamfer_id = self.next_edge_id();
-        self.edges.push(SketchEdge { id: chamfer_id, start: corner, end: tb });
+        self.edges.push(SketchEdge {
+            id: chamfer_id,
+            start: corner,
+            end: tb,
+        });
         out.new_points.push(tb.0);
-        out.created.push(CreatedEdge::Line { edge: chamfer_id.0, start: corner.0, end: tb.0 });
+        out.created.push(CreatedEdge::Line {
+            edge: chamfer_id.0,
+            start: corner.0,
+            end: tb.0,
+        });
         let rebound = self.rebind_edge_endpoint(edge_b.id, corner, tb)?;
         out.rebound_edges.push(rebound);
         Ok(out)
@@ -1319,7 +1543,9 @@ impl SketchSolver {
         dy: f64,
     ) -> Result<EditCreation, SketchEditError> {
         if count < 2 {
-            return Err(SketchEditError::invalid("a pattern needs at least 2 instances"));
+            return Err(SketchEditError::invalid(
+                "a pattern needs at least 2 instances",
+            ));
         }
         Self::validate_finite2(dx, dy)?;
         let mut out = EditCreation::default();
@@ -1361,7 +1587,9 @@ impl SketchSolver {
         angle_step_rad: f64,
     ) -> Result<EditCreation, SketchEditError> {
         if count < 2 {
-            return Err(SketchEditError::invalid("a pattern needs at least 2 instances"));
+            return Err(SketchEditError::invalid(
+                "a pattern needs at least 2 instances",
+            ));
         }
         if !angle_step_rad.is_finite() {
             return Err(SketchEditError::NonFiniteCoordinate);
@@ -1459,11 +1687,19 @@ mod tests {
     fn solver(points: Vec<(usize, f64, f64)>, edges: Vec<(usize, usize, usize)>) -> SketchSolver {
         let pts = points
             .into_iter()
-            .map(|(id, x, y)| SketchPoint { id: PointId(id), x, y })
+            .map(|(id, x, y)| SketchPoint {
+                id: PointId(id),
+                x,
+                y,
+            })
             .collect();
         let egs = edges
             .into_iter()
-            .map(|(id, s, e)| SketchEdge { id: EdgeId(id), start: PointId(s), end: PointId(e) })
+            .map(|(id, s, e)| SketchEdge {
+                id: EdgeId(id),
+                start: PointId(s),
+                end: PointId(e),
+            })
             .collect();
         SketchSolver::new(pts, egs, vec![])
     }
@@ -1494,16 +1730,24 @@ mod tests {
             vec![(0, 0, 1)],
         );
         // Point 2 is free: deletes cleanly.
-        let d = s.delete_entity(EntityRef::Point(2)).expect("free point deletes");
+        let d = s
+            .delete_entity(EntityRef::Point(2))
+            .expect("free point deletes");
         assert_eq!(d.removed_points, vec![2]);
         assert!(s.points.iter().all(|p| p.id.0 != 2));
         // Point 0 is an edge endpoint: refused, with the edge named.
         let err = s.delete_entity(EntityRef::Point(0)).unwrap_err();
         assert_eq!(
             err,
-            SketchEditError::DependentGeometry { point: 0, referenced_by_edges: vec![0] }
+            SketchEditError::DependentGeometry {
+                point: 0,
+                referenced_by_edges: vec![0]
+            }
         );
-        assert!(s.has_point(PointId(0)), "the refused deletion must not mutate");
+        assert!(
+            s.has_point(PointId(0)),
+            "the refused deletion must not mutate"
+        );
     }
 
     /// Deleting an edge removes it, drops the constraints referencing it
@@ -1511,16 +1755,17 @@ mod tests {
     /// THEIR constraints too.
     #[test]
     fn d14_deleting_an_edge_cascades_with_a_complete_typed_outcome() {
-        let mut s = solver(
-            vec![(0, 0.0, 0.0), (1, 10.0, 0.0)],
-            vec![(0, 0, 1)],
-        );
+        let mut s = solver(vec![(0, 0.0, 0.0), (1, 10.0, 0.0)], vec![(0, 0, 1)]);
         s.add_constraint(SketchConstraint::EdgeHorizontal(EdgeId(0)));
         s.add_constraint(SketchConstraint::Distance(PointId(0), PointId(1), 10.0));
         s.add_constraint(SketchConstraint::Horizontal(PointId(0)));
         let d = s.delete_entity(EntityRef::Edge(0)).expect("deletes");
         assert_eq!(d.removed_edges, vec![0]);
-        assert_eq!(d.removed_points, vec![0, 1], "both endpoints become orphans");
+        assert_eq!(
+            d.removed_points,
+            vec![0, 1],
+            "both endpoints become orphans"
+        );
         // Authored indices at call time: EdgeHorizontal(0)=0, Distance=1,
         // Horizontal(p0)=2. The edge constraint AND the point constraints go.
         assert_eq!(d.removed_constraints, vec![0, 1, 2]);
@@ -1537,7 +1782,11 @@ mod tests {
             vec![(0, 0, 1), (1, 1, 2)],
         );
         let d = s.delete_entity(EntityRef::Edge(0)).expect("deletes");
-        assert_eq!(d.removed_points, vec![0], "only the unshared endpoint is collected");
+        assert_eq!(
+            d.removed_points,
+            vec![0],
+            "only the unshared endpoint is collected"
+        );
         assert!(s.has_point(PointId(1)), "the shared corner survives");
         assert!(s.has_point(PointId(2)));
     }
@@ -1546,7 +1795,11 @@ mod tests {
     #[test]
     fn d14_deleting_a_circle_and_an_unknown_entity() {
         let mut s = solver(vec![(0, 0.0, 0.0), (1, 5.0, 0.0)], vec![]);
-        s.add_circle(SketchCircle { id: EdgeId(0), center: PointId(0), rim_point: PointId(1) });
+        s.add_circle(SketchCircle {
+            id: EdgeId(0),
+            center: PointId(0),
+            rim_point: PointId(1),
+        });
         let d = s.delete_entity(EntityRef::Edge(0)).expect("circle deletes");
         assert_eq!(d.removed_points, vec![0, 1]);
         assert!(s.circles.is_empty());
@@ -1575,11 +1828,20 @@ mod tests {
     #[test]
     fn d14_rotate_and_scale_move_the_points_mathematically() {
         let mut s = solver(vec![(0, 1.0, 0.0), (1, 2.0, 0.0)], vec![]);
-        s.rotate_points(&[PointId(0), PointId(1)], 0.0, 0.0, std::f64::consts::FRAC_PI_2)
-            .expect("rotates");
+        s.rotate_points(
+            &[PointId(0), PointId(1)],
+            0.0,
+            0.0,
+            std::f64::consts::FRAC_PI_2,
+        )
+        .expect("rotates");
         let (x, y) = coords(&s, 0);
-        assert!((x - 0.0).abs() < 1e-12 && (y - 1.0).abs() < 1e-12, "90° CCW: (1,0)→(0,1), got ({x},{y})");
-        s.scale_points(&[PointId(0)], 0.0, 0.0, 2.0).expect("scales");
+        assert!(
+            (x - 0.0).abs() < 1e-12 && (y - 1.0).abs() < 1e-12,
+            "90° CCW: (1,0)→(0,1), got ({x},{y})"
+        );
+        s.scale_points(&[PointId(0)], 0.0, 0.0, 2.0)
+            .expect("scales");
         let (x, y) = coords(&s, 0);
         assert!((x - 0.0).abs() < 1e-12 && (y - 2.0).abs() < 1e-12);
         assert!(s.scale_points(&[PointId(0)], 0.0, 0.0, -1.0).is_err());
@@ -1594,12 +1856,16 @@ mod tests {
         s.add_constraint(SketchConstraint::FixPoint(PointId(0), 0.0, 0.0));
         s.add_constraint(SketchConstraint::Distance(PointId(0), PointId(1), 5.0));
         s.add_constraint(SketchConstraint::EdgeHorizontal(EdgeId(0)));
-        s.move_point(PointId(1), 50.0, 50.0).expect("raw move applies");
+        s.move_point(PointId(1), 50.0, 50.0)
+            .expect("raw move applies");
         let r = s.solve(500, 1e-9);
         assert!(r.converged);
         // Solver-produced geometry: distance 5, horizontal — NOT the raw drag.
         let (x1, y1) = coords(&s, 1);
-        assert!((x1 - 5.0).abs() < 1e-6 && y1.abs() < 1e-6, "solver drives the drag back, got ({x1},{y1})");
+        assert!(
+            (x1 - 5.0).abs() < 1e-6 && y1.abs() < 1e-6,
+            "solver drives the drag back, got ({x1},{y1})"
+        );
     }
 
     // ── trim / extend (SKETCH-014 / 015) ─────────────────────────────────
@@ -1611,7 +1877,10 @@ mod tests {
         s.move_line_endpoint(EdgeId(0), LineEnd::End, 6.0, 0.0)
             .expect("trims");
         assert_eq!(coords(&s, 1), (6.0, 0.0));
-        assert!(s.has_edge(EdgeId(0)) && s.has_point(PointId(1)), "identity survives trim");
+        assert!(
+            s.has_edge(EdgeId(0)) && s.has_point(PointId(1)),
+            "identity survives trim"
+        );
     }
 
     #[test]
@@ -1625,7 +1894,11 @@ mod tests {
             .extend_line_to_intersection(EdgeId(0), EdgeId(1))
             .expect("extends");
         assert!((ix - 8.0).abs() < 1e-12 && iy.abs() < 1e-12);
-        assert_eq!(coords(&s, 1), (8.0, 0.0), "the near endpoint lands on the intersection");
+        assert_eq!(
+            coords(&s, 1),
+            (8.0, 0.0),
+            "the near endpoint lands on the intersection"
+        );
         // Parallel lines refuse.
         let mut p = solver(
             vec![(0, 0.0, 0.0), (1, 5.0, 0.0), (2, 0.0, 3.0), (3, 5.0, 3.0)],
@@ -1653,10 +1926,17 @@ mod tests {
             vec![0],
             "the removed original edge is named in the deletion half"
         );
-        assert_eq!(del.removed_constraints, vec![0], "the edge constraint is dropped, LISTED");
+        assert_eq!(
+            del.removed_constraints,
+            vec![0],
+            "the edge constraint is dropped, LISTED"
+        );
         assert_eq!(out.dropped_constraints, vec![0]);
         // The point constraint on the surviving endpoint is untouched.
-        assert!(matches!(s.constraints[0], SketchConstraint::FixPoint(PointId(0), _, _)));
+        assert!(matches!(
+            s.constraints[0],
+            SketchConstraint::FixPoint(PointId(0), _, _)
+        ));
         // The two halves share the split point and span the original extent.
         let e1 = s.edges.iter().find(|e| e.id.0 == edge_id(&out, 0)).unwrap();
         let e2 = s.edges.iter().find(|e| e.id.0 == edge_id(&out, 1)).unwrap();
@@ -1673,10 +1953,16 @@ mod tests {
             vec![(0, 0.0, 0.0), (1, 10.0, 0.0), (2, 10.0, 10.0)],
             vec![(0, 0, 1), (1, 1, 2)],
         );
-        let out = s.copy_entities(&[EdgeId(0), EdgeId(1)], 5.0, 0.0).expect("copies");
+        let out = s
+            .copy_entities(&[EdgeId(0), EdgeId(1)], 5.0, 0.0)
+            .expect("copies");
         assert_eq!(out.new_points.len(), 3, "the shared corner is cloned once");
         assert_eq!(out.created.len(), 2);
-        assert_eq!(s.constraints.len(), 0, "constraints are NOT copied (documented)");
+        assert_eq!(
+            s.constraints.len(),
+            0,
+            "constraints are NOT copied (documented)"
+        );
         // Originals untouched.
         assert_eq!(coords(&s, 0), (0.0, 0.0));
         let c = s.edges.iter().find(|e| e.id.0 == edge_id(&out, 0)).unwrap();
@@ -1687,23 +1973,53 @@ mod tests {
     fn d14_mirror_reflects_and_inverts_arc_sweep_sense() {
         let mut s = solver(vec![(0, 0.0, 0.0), (1, 10.0, 0.0)], vec![(0, 0, 1)]);
         // An arc to the left of the axis, CCW.
-        s.points.push(SketchPoint { id: PointId(2), x: -5.0, y: 0.0 });
-        s.points.push(SketchPoint { id: PointId(3), x: -10.0, y: 0.0 });
-        s.points.push(SketchPoint { id: PointId(4), x: -5.0, y: 5.0 });
-        s.add_arc(SketchArc { id: EdgeId(1), center: PointId(2), start: PointId(3), end: PointId(4), ccw: true });
+        s.points.push(SketchPoint {
+            id: PointId(2),
+            x: -5.0,
+            y: 0.0,
+        });
+        s.points.push(SketchPoint {
+            id: PointId(3),
+            x: -10.0,
+            y: 0.0,
+        });
+        s.points.push(SketchPoint {
+            id: PointId(4),
+            x: -5.0,
+            y: 5.0,
+        });
+        s.add_arc(SketchArc {
+            id: EdgeId(1),
+            center: PointId(2),
+            start: PointId(3),
+            end: PointId(4),
+            ccw: true,
+        });
         let out = s.mirror_entities(&[EdgeId(1)], EdgeId(0)).expect("mirrors");
         assert_eq!(out.created.len(), 1);
         let mirrored = s.arcs.iter().find(|a| a.id.0 == edge_id(&out, 0)).unwrap();
-        assert!(!mirrored.ccw, "reflection inverts sweep sense (D1.1 ccw contract)");
+        assert!(
+            !mirrored.ccw,
+            "reflection inverts sweep sense (D1.1 ccw contract)"
+        );
         // Reflected centre: (-5,0) across the y=0 axis (the axis line 0→1) →
         // the axis is HORIZONTAL (y=0), so the mirror of (x,y) is (x,−y)...
         // The axis through (0,0)-(10,0) reflects y → −y.
         let (mx, my) = coords(&s, mirrored.center.0);
-        assert!((mx - -5.0).abs() < 1e-12 && (my - 0.0).abs() < 1e-12, "centre on the axis stays");
+        assert!(
+            (mx - -5.0).abs() < 1e-12 && (my - 0.0).abs() < 1e-12,
+            "centre on the axis stays"
+        );
         let (sx, sy) = coords(&s, mirrored.start.0);
-        assert!((sy - 0.0).abs() < 1e-12 && (sx + 10.0).abs() < 1e-12, "start reflected to y=0");
+        assert!(
+            (sy - 0.0).abs() < 1e-12 && (sx + 10.0).abs() < 1e-12,
+            "start reflected to y=0"
+        );
         let (ex, ey) = coords(&s, mirrored.end.0);
-        assert!((ey + 5.0).abs() < 1e-12, "end reflected to y=−5, got ({ex},{ey})");
+        assert!(
+            (ey + 5.0).abs() < 1e-12,
+            "end reflected to y=−5, got ({ex},{ey})"
+        );
     }
 
     // ── offset (SKETCH-017) ──────────────────────────────────────────────
@@ -1713,14 +2029,22 @@ mod tests {
         let mut s = solver(vec![(0, 0.0, 0.0), (1, 10.0, 0.0)], vec![(0, 0, 1)]);
         let out = s.offset_lines(&[EdgeId(0)], 3.0).expect("offsets");
         assert_eq!(out.created.len(), 1);
-        assert_eq!(out.created_constraints.len(), 1, "the offset is LINKED by Parallel");
+        assert_eq!(
+            out.created_constraints.len(),
+            1,
+            "the offset is LINKED by Parallel"
+        );
         // Left of travel (0,0)→(10,0) is +y: offset endpoints at y=+3.
         let e = s.edges.iter().find(|e| e.id.0 == edge_id(&out, 0)).unwrap();
         assert_eq!(coords(&s, e.start.0), (0.0, 3.0));
         assert_eq!(coords(&s, e.end.0), (10.0, 3.0));
         // A circle is refused truthfully; zero distance is refused.
         let mut c = solver(vec![(0, 0.0, 0.0), (1, 5.0, 0.0)], vec![]);
-        c.add_circle(SketchCircle { id: EdgeId(0), center: PointId(0), rim_point: PointId(1) });
+        c.add_circle(SketchCircle {
+            id: EdgeId(0),
+            center: PointId(0),
+            rim_point: PointId(1),
+        });
         assert!(matches!(
             c.offset_lines(&[EdgeId(0)], 1.0),
             Err(SketchEditError::NotALineEntity { edge: 0 })
@@ -1746,10 +2070,18 @@ mod tests {
         let mut s = right_corner();
         let out = s.fillet_corner(EdgeId(0), EdgeId(1), 2.0).expect("fillets");
         assert_eq!(out.created.len(), 1, "one arc replaces the corner");
-        assert_eq!(out.created_constraints.len(), 2, "two Tangent constraints tie the arc");
+        assert_eq!(
+            out.created_constraints.len(),
+            2,
+            "two Tangent constraints tie the arc"
+        );
         assert_eq!(
             out.rebound_edges,
-            vec![ReboundEdge { edge: 1, from_point: 1, to_point: out.new_points[0] }],
+            vec![ReboundEdge {
+                edge: 1,
+                from_point: 1,
+                to_point: out.new_points[0]
+            }],
             "the second edge is rebound onto the new tangent point, explicitly"
         );
         // The arc is well-formed: |start−centre| == |end−centre| == 2.
@@ -1764,11 +2096,18 @@ mod tests {
         // The well-formedness row drives the solve to convergence with the
         // tangency constraints intact.
         let r = s.solve(800, 1e-8);
-        assert!(r.converged, "fillet geometry solves: residual={}", r.max_residual);
+        assert!(
+            r.converged,
+            "fillet geometry solves: residual={}",
+            r.max_residual
+        );
         // And the solve did not corrupt the arc's derived radius.
         let st2 = coords(&s, arc_start);
         let r_after = (st2.0 - c.0).hypot(st2.1 - c.1);
-        assert!((r_after - 2.0).abs() < 1e-5, "tangent arc keeps radius 2 after solve, got {r_after}");
+        assert!(
+            (r_after - 2.0).abs() < 1e-5,
+            "tangent arc keeps radius 2 after solve, got {r_after}"
+        );
     }
 
     #[test]
@@ -1782,7 +2121,12 @@ mod tests {
         assert!(s2.fillet_corner(EdgeId(0), EdgeId(1), 100.0).is_err());
         // Non-adjacent edges refuse.
         let mut s3 = solver(
-            vec![(0, 0.0, 0.0), (1, 10.0, 0.0), (2, 20.0, 0.0), (3, 30.0, 0.0)],
+            vec![
+                (0, 0.0, 0.0),
+                (1, 10.0, 0.0),
+                (2, 20.0, 0.0),
+                (3, 30.0, 0.0),
+            ],
             vec![(0, 0, 1), (1, 2, 3)],
         );
         assert!(s3.fillet_corner(EdgeId(0), EdgeId(1), 2.0).is_err());
@@ -1791,9 +2135,15 @@ mod tests {
     #[test]
     fn d14_chamfer_replaces_the_corner_with_a_straight_segment() {
         let mut s = right_corner();
-        let out = s.chamfer_corner(EdgeId(0), EdgeId(1), 3.0, 4.0).expect("chamfers");
+        let out = s
+            .chamfer_corner(EdgeId(0), EdgeId(1), 3.0, 4.0)
+            .expect("chamfers");
         assert_eq!(out.created.len(), 1);
-        assert_eq!(out.created_constraints.len(), 0, "a chamfer adds no tangency");
+        assert_eq!(
+            out.created_constraints.len(),
+            0,
+            "a chamfer adds no tangency"
+        );
         // Corner point moved to (7,0); new point at (10,4).
         let (cx, cy) = coords(&s, 1);
         assert!((cx - 7.0).abs() < 1e-12 && cy.abs() < 1e-12);
@@ -1807,7 +2157,9 @@ mod tests {
     #[test]
     fn d14_linear_pattern_creates_deterministic_instances_and_keeps_the_seed() {
         let mut s = solver(vec![(0, 0.0, 0.0), (1, 5.0, 0.0)], vec![(0, 0, 1)]);
-        let out = s.pattern_linear(&[EdgeId(0)], 3, 10.0, 0.0).expect("patterns");
+        let out = s
+            .pattern_linear(&[EdgeId(0)], 3, 10.0, 0.0)
+            .expect("patterns");
         assert_eq!(out.created.len(), 2, "seed + 2 instances");
         assert!(s.has_edge(EdgeId(0)), "the seed survives");
         // Instance i starts at x = 10*i.
@@ -1818,7 +2170,9 @@ mod tests {
         // Determinism: the same call on an equal fresh solver yields equal ids
         // (allocation is max+1, never random).
         let mut t = solver(vec![(0, 0.0, 0.0), (1, 5.0, 0.0)], vec![(0, 0, 1)]);
-        let out2 = t.pattern_linear(&[EdgeId(0)], 3, 10.0, 0.0).expect("patterns");
+        let out2 = t
+            .pattern_linear(&[EdgeId(0)], 3, 10.0, 0.0)
+            .expect("patterns");
         assert_eq!(out, out2);
         assert!(s.pattern_linear(&[EdgeId(0)], 1, 1.0, 0.0).is_err());
     }
@@ -1837,7 +2191,10 @@ mod tests {
             let e = s.edges.iter().find(|e| e.id.0 == eid).unwrap();
             let (x, y) = coords(&s, e.start.0);
             let r = x.hypot(y);
-            assert!((r - 5.0).abs() < 1e-9, "instance on the same radius, got {r}");
+            assert!(
+                (r - 5.0).abs() < 1e-9,
+                "instance on the same radius, got {r}"
+            );
         }
     }
 
@@ -1865,8 +2222,14 @@ mod tests {
         assert!(s.has_point(PointId(1)) && s.has_point(PointId(2)));
         let r = s.solve(500, 1e-9);
         assert!(r.converged, "the remaining system still solves");
-        assert!(matches!(r.status, super::super::SolverStatus::UnderConstrained { .. }));
-        assert!(s.probe_all().is_empty(), "no conflict evidence after deletion");
+        assert!(matches!(
+            r.status,
+            super::super::SolverStatus::UnderConstrained { .. }
+        ));
+        assert!(
+            s.probe_all().is_empty(),
+            "no conflict evidence after deletion"
+        );
     }
 
     // ── SKETCH-021 closure: instances linked to the seed ─────────────────
@@ -1879,7 +2242,9 @@ mod tests {
     #[test]
     fn d14_linear_pattern_links_every_instance_point_to_the_seed() {
         let mut s = solver(vec![(0, 0.0, 0.0), (1, 5.0, 0.0)], vec![(0, 0, 1)]);
-        let out = s.pattern_linear(&[EdgeId(0)], 3, 10.0, 0.0).expect("patterns");
+        let out = s
+            .pattern_linear(&[EdgeId(0)], 3, 10.0, 0.0)
+            .expect("patterns");
         // 2 instances × 2 points = 4 linkage constraints.
         assert_eq!(out.created_constraints.len(), 4, "one link per point pair");
         assert!(out
@@ -1890,10 +2255,15 @@ mod tests {
         // Now EDIT the seed the way a user drag would: move the seed's end
         // point and re-solve. The carry in `move_point` lands the seed where
         // it was dropped AND moves the instances rigidly; the solve confirms.
-        s.move_point(PointId(1), 7.0, 3.0).expect("seed edit applies");
+        s.move_point(PointId(1), 7.0, 3.0)
+            .expect("seed edit applies");
         let r = s.solve(500, 1e-9);
         assert!(r.converged, "the linked system solves");
-        assert_eq!(coords(&s, 1), (7.0, 3.0), "the seed lands where it was dropped");
+        assert_eq!(
+            coords(&s, 1),
+            (7.0, 3.0),
+            "the seed lands where it was dropped"
+        );
         let starts: Vec<(f64, f64)> = out
             .created
             .iter()
@@ -1947,12 +2317,16 @@ mod tests {
                 coords(&s, e.start.0)
             })
             .collect();
-        s.move_point(PointId(0), 6.0, 0.0).expect("seed edit applies");
+        s.move_point(PointId(0), 6.0, 0.0)
+            .expect("seed edit applies");
         let r = s.solve(500, 1e-9);
         assert!(r.converged, "the linked ring solves");
         let (sx, sy) = coords(&s, 0);
         let seed_radius = sx.hypot(sy);
-        for (i, angle) in [FRAC_PI_2, FRAC_PI_2 * 2.0, FRAC_PI_2 * 3.0].iter().enumerate() {
+        for (i, angle) in [FRAC_PI_2, FRAC_PI_2 * 2.0, FRAC_PI_2 * 3.0]
+            .iter()
+            .enumerate()
+        {
             let eid = edge_id(&out, i);
             let e = s.edges.iter().find(|e| e.id.0 == eid).unwrap();
             let (x, y) = coords(&s, e.start.0);
@@ -1960,8 +2334,10 @@ mod tests {
             let (cos, sin) = angle.sin_cos();
             let want_x = cos * sx - sin * sy;
             let want_y = sin * sx + cos * sy;
-            assert!((x - want_x).abs() < 1e-6 && (y - want_y).abs() < 1e-6,
-                "instance {i} start is exactly the seed start rotated 90°×{i}");
+            assert!(
+                (x - want_x).abs() < 1e-6 && (y - want_y).abs() < 1e-6,
+                "instance {i} start is exactly the seed start rotated 90°×{i}"
+            );
             assert!((x.hypot(y) - seed_radius).abs() < 1e-6, "rigid radius");
             // Propagation: the instance is NOT where it sat before the edit.
             assert!(
@@ -1980,7 +2356,9 @@ mod tests {
         let mut s = solver(vec![(0, 0.0, 0.0), (1, 5.0, 0.0)], vec![(0, 0, 1)]);
         let before = s.solve(200, 1e-9);
         assert_eq!(before.dof, 4, "a free line is 4 DOF (D1.3 contract)");
-        let _out = s.pattern_linear(&[EdgeId(0)], 3, 10.0, 0.0).expect("patterns");
+        let _out = s
+            .pattern_linear(&[EdgeId(0)], 3, 10.0, 0.0)
+            .expect("patterns");
         let after = s.solve(200, 1e-9);
         // 3 lines = 12 coordinates; 4 links × 2 rows = 8 equations → 4 DOF.
         assert_eq!(after.dof, 4, "12 free − 8 link rows = 4; got {}", after.dof);
@@ -1993,7 +2371,9 @@ mod tests {
     #[test]
     fn d14_deleting_the_seed_edge_removes_its_pattern_links_with_the_cascade() {
         let mut s = solver(vec![(0, 0.0, 0.0), (1, 5.0, 0.0)], vec![(0, 0, 1)]);
-        let out = s.pattern_linear(&[EdgeId(0)], 2, 10.0, 0.0).expect("patterns");
+        let out = s
+            .pattern_linear(&[EdgeId(0)], 2, 10.0, 0.0)
+            .expect("patterns");
         let links_before = s.constraints.len();
         assert_eq!(links_before, 2, "one instance × 2 point links");
 
@@ -2006,7 +2386,9 @@ mod tests {
         assert_eq!(s.constraints.len(), 0);
         // The instance survives: its edge and both its points are still there.
         let inst = match &out.created[0] {
-            CreatedEdge::Line { edge, start, end } => (EdgeId(*edge), PointId(*start), PointId(*end)),
+            CreatedEdge::Line { edge, start, end } => {
+                (EdgeId(*edge), PointId(*start), PointId(*end))
+            }
             _ => panic!("line expected"),
         };
         assert!(s.has_edge(inst.0));
@@ -2058,7 +2440,11 @@ mod tests {
         let ab = s.edges.iter().find(|e| e.id == EdgeId(0)).unwrap();
         let bc = s.edges.iter().find(|e| e.id == EdgeId(1)).unwrap();
         assert_eq!(ab.start, PointId(0), "A untouched");
-        assert_eq!((ab.end, bc.start), (PointId(1), PointId(1)), "B identity survives");
+        assert_eq!(
+            (ab.end, bc.start),
+            (PointId(1), PointId(1)),
+            "B identity survives"
+        );
         assert_eq!(bc.end, PointId(2), "C untouched");
         assert_eq!(coords(&s, 1), (30.0, 5.0), "B carried the window delta");
         assert_eq!(coords(&s, 0), (0.0, 0.0));
@@ -2068,7 +2454,10 @@ mod tests {
         s.solve(500, 1e-9);
         let (_, ay) = coords(&s, 0);
         let (_, by) = coords(&s, 1);
-        assert!((ay - by).abs() < 1e-6, "EdgeHorizontal survives the stretch via the solve");
+        assert!(
+            (ay - by).abs() < 1e-6,
+            "EdgeHorizontal survives the stretch via the solve"
+        );
     }
 
     // ── Wave D2 / SKETCH-008: slot ───────────────────────────────────────
@@ -2081,10 +2470,16 @@ mod tests {
     #[test]
     fn d2_create_slot_builds_a_closed_tangent_stadium() {
         let mut s = solver(vec![], vec![]);
-        let out = s.create_slot(0.0, 0.0, 20.0, 0.0, 5.0).expect("slot creates");
+        let out = s
+            .create_slot(0.0, 0.0, 20.0, 0.0, 5.0)
+            .expect("slot creates");
         assert_eq!(out.new_points.len(), 6, "two centres + four tangent points");
         assert_eq!(out.created.len(), 4, "two arcs + two lines");
-        assert_eq!(out.created_constraints.len(), 6, "four tangencies + two radii");
+        assert_eq!(
+            out.created_constraints.len(),
+            6,
+            "four tangencies + two radii"
+        );
         assert!(
             out.created_constraints.iter().all(|c| matches!(
                 c,
@@ -2100,7 +2495,9 @@ mod tests {
             .iter()
             .map(|c| match *c {
                 CreatedEdge::Line { edge, start, end } => (edge, start, end),
-                CreatedEdge::Arc { edge, start, end, .. } => (edge, start, end),
+                CreatedEdge::Arc {
+                    edge, start, end, ..
+                } => (edge, start, end),
                 CreatedEdge::Circle { .. } => unreachable!("no circle in a slot"),
             })
             .collect();
@@ -2119,11 +2516,11 @@ mod tests {
         // at ±r from the axis.
         let result = s.solve(400, 1e-10);
         assert!(result.converged, "an authored slot must solve: {result:?}");
-        for (pid, (ex, ey)) in out
-            .new_points
-            .iter()
-            .skip(2)
-            .zip([(0.0, 5.0), (20.0, 5.0), (20.0, -5.0), (0.0, -5.0)])
+        for (pid, (ex, ey)) in
+            out.new_points
+                .iter()
+                .skip(2)
+                .zip([(0.0, 5.0), (20.0, 5.0), (20.0, -5.0), (0.0, -5.0)])
         {
             let (x, y) = coords(&s, *pid);
             assert!(
@@ -2142,7 +2539,9 @@ mod tests {
     #[test]
     fn d2_dragging_with_dependent_translation_stretches_the_slot() {
         let mut s = solver(vec![], vec![]);
-        let out = s.create_slot(0.0, 0.0, 20.0, 0.0, 5.0).expect("slot creates");
+        let out = s
+            .create_slot(0.0, 0.0, 20.0, 0.0, 5.0)
+            .expect("slot creates");
         let [c1, c2, pa, pb, pc, pd] = out.new_points.try_into().expect("six ids");
         // Stretch c2 by +15 along x; its tangent points pb/pc ride along (the
         // canvas translates dependent geometry with the dragged centre).
@@ -2175,12 +2574,22 @@ mod tests {
         let (pbx, pby) = centre(pb);
         let chord = (pbx - pax, pby - pay);
         let chord_len = chord.0.hypot(chord.1);
-        assert!((chord_len - 35.0).abs() < 1e-4, "the top chord tracks the centre distance: {chord_len}");
-        let dist = |cx: f64, cy: f64| {
-            ((cx - pax) * chord.1 - (cy - pay) * chord.0).abs() / chord_len
-        };
-        assert!((dist(c1x, c1y) - 5.0).abs() < 1e-5, "left rim tangent to the top chord: {}", dist(c1x, c1y));
-        assert!((dist(c2x, c2y) - 5.0).abs() < 1e-5, "right rim tangent to the top chord: {}", dist(c2x, c2y));
+        assert!(
+            (chord_len - 35.0).abs() < 1e-4,
+            "the top chord tracks the centre distance: {chord_len}"
+        );
+        let dist =
+            |cx: f64, cy: f64| ((cx - pax) * chord.1 - (cy - pay) * chord.0).abs() / chord_len;
+        assert!(
+            (dist(c1x, c1y) - 5.0).abs() < 1e-5,
+            "left rim tangent to the top chord: {}",
+            dist(c1x, c1y)
+        );
+        assert!(
+            (dist(c2x, c2y) - 5.0).abs() < 1e-5,
+            "right rim tangent to the top chord: {}",
+            dist(c2x, c2y)
+        );
         let _ = (pc, pd);
     }
 
@@ -2193,7 +2602,9 @@ mod tests {
     #[test]
     fn d2_teleporting_a_centre_still_lands_on_a_true_stadium() {
         let mut s = solver(vec![], vec![]);
-        let out = s.create_slot(0.0, 0.0, 20.0, 0.0, 5.0).expect("slot creates");
+        let out = s
+            .create_slot(0.0, 0.0, 20.0, 0.0, 5.0)
+            .expect("slot creates");
         let [c1, c2, pa, pb, pc, pd] = out.new_points.try_into().expect("six ids");
         s.move_point(PointId(c2), 35.0, 0.0).expect("centre moves");
         let r = s.solve(800, 1e-10);
@@ -2206,7 +2617,10 @@ mod tests {
             let (px, py) = centre(p);
             let on_a_rim = ((px - c1x).hypot(py - c1y) - 5.0).abs() < 1e-5
                 || ((px - c2x).hypot(py - c2y) - 5.0).abs() < 1e-5;
-            assert!(on_a_rim, "tangent point {p} sits on SOME rim in the settled root");
+            assert!(
+                on_a_rim,
+                "tangent point {p} sits on SOME rim in the settled root"
+            );
         }
         // And the chord-to-centre distances equal the radius on BOTH ends
         // (the tangency rows hold in the settled root).
@@ -2214,10 +2628,16 @@ mod tests {
         let (pbx, pby) = centre(pb);
         let chord = (pbx - pax, pby - pay);
         let chord_len = chord.0.hypot(chord.1);
-        assert!(chord_len > 1e-9, "the top chord did not collapse to a point");
+        assert!(
+            chord_len > 1e-9,
+            "the top chord did not collapse to a point"
+        );
         for (cx, cy, name) in [(c1x, c1y, "left"), (c2x, c2y, "right")] {
             let d = ((cx - pax) * chord.1 - (cy - pay) * chord.0).abs() / chord_len;
-            assert!((d - 5.0).abs() < 1e-5, "{name} rim still tangent to the top chord: {d}");
+            assert!(
+                (d - 5.0).abs() < 1e-5,
+                "{name} rim still tangent to the top chord: {d}"
+            );
         }
     }
 
@@ -2228,7 +2648,10 @@ mod tests {
         let err = s.create_slot(0.0, 0.0, 0.0, 0.0, 5.0).unwrap_err();
         assert_eq!(
             err,
-            SketchEditError::DegenerateGeometry { detail: "slot arc centres coincide — a slot needs a centre-to-centre distance".to_string() }
+            SketchEditError::DegenerateGeometry {
+                detail: "slot arc centres coincide — a slot needs a centre-to-centre distance"
+                    .to_string()
+            }
         );
         assert!(s.points.is_empty(), "the refusal must not mutate");
         assert!(matches!(
@@ -2244,7 +2667,9 @@ mod tests {
             SketchEditError::NonFiniteCoordinate
         );
         let mut fresh = solver(vec![], vec![]);
-        let _ = fresh.create_slot(0.0, 0.0, 10.0, 0.0, 5.0).expect("valid slot still creates");
+        let _ = fresh
+            .create_slot(0.0, 0.0, 10.0, 0.0, 5.0)
+            .expect("valid slot still creates");
     }
 
     // ── Wave D2 / SKETCH-005: polygon ────────────────────────────────────
@@ -2256,38 +2681,62 @@ mod tests {
     #[test]
     fn d2_create_polygon_inscribes_a_regular_hexagon_with_three_dof() {
         let mut s = solver(vec![], vec![]);
-        let out = s.create_polygon(0.0, 0.0, 10.0, 6).expect("hexagon creates");
+        let out = s
+            .create_polygon(0.0, 0.0, 10.0, 6)
+            .expect("hexagon creates");
         assert_eq!(out.new_points.len(), 7, "centre + six vertices");
         assert_eq!(out.created.len(), 6, "six chords");
-        assert_eq!(out.created_constraints.len(), 11, "six inscriptions + five equal chords");
+        assert_eq!(
+            out.created_constraints.len(),
+            11,
+            "six inscriptions + five equal chords"
+        );
         // The authored vertices are on the circle of radius 10.
         for v in &out.new_points[1..] {
             let (x, y) = coords(&s, *v);
             let d = x.hypot(y);
-            assert!((d - 10.0).abs() < 1e-9, "vertex {v} at radius {d}, expected 10");
+            assert!(
+                (d - 10.0).abs() < 1e-9,
+                "vertex {v} at radius {d}, expected 10"
+            );
         }
         // The authored layout is already a solution, and the placement
         // freedom is exactly 3: the centre's FixPoint would remove 2, a
         // rotation pin would remove the last.
         let result = s.solve(600, 1e-10);
-        assert!(result.converged, "the authored polygon must solve: {result:?}");
+        assert!(
+            result.converged,
+            "the authored polygon must solve: {result:?}"
+        );
         assert_eq!(result.dof, 3, "translation (2) + rotation (1) remain free");
         // Chords equal after the solve, not just at authoring.
-        let lens: Vec<f64> = out.created.iter().map(|c| match *c {
-            CreatedEdge::Line { start, end, .. } => {
-                let (ax, ay) = coords(&s, start);
-                let (bx, by) = coords(&s, end);
-                (ax - bx).hypot(ay - by)
-            }
-            _ => unreachable!("polygon chords are lines"),
-        }).collect();
+        let lens: Vec<f64> = out
+            .created
+            .iter()
+            .map(|c| match *c {
+                CreatedEdge::Line { start, end, .. } => {
+                    let (ax, ay) = coords(&s, start);
+                    let (bx, by) = coords(&s, end);
+                    (ax - bx).hypot(ay - by)
+                }
+                _ => unreachable!("polygon chords are lines"),
+            })
+            .collect();
         for l in &lens {
             assert!((l - lens[0]).abs() < 1e-6, "all chords equal: {lens:?}");
         }
         // Pinning the centre and ONE vertex's x removes all three: fully
         // constrained (the rotation is gone, translation pinned by FixPoint).
-        s.add_constraint(SketchConstraint::FixPoint(PointId(out.new_points[0]), 0.0, 0.0));
-        s.add_constraint(SketchConstraint::FixPoint(PointId(out.new_points[1]), 0.0, 10.0));
+        s.add_constraint(SketchConstraint::FixPoint(
+            PointId(out.new_points[0]),
+            0.0,
+            0.0,
+        ));
+        s.add_constraint(SketchConstraint::FixPoint(
+            PointId(out.new_points[1]),
+            0.0,
+            10.0,
+        ));
         let pinned = s.solve(600, 1e-10);
         assert!(pinned.converged);
         assert_eq!(pinned.dof, 0, "centre + apex pin: fully constrained");
@@ -2311,7 +2760,9 @@ mod tests {
             SketchEditError::NonFiniteCoordinate
         );
         assert!(s.points.is_empty(), "refusals never mutate");
-        let out = s.create_polygon(5.0, 5.0, 8.0, 3).expect("triangle creates");
+        let out = s
+            .create_polygon(5.0, 5.0, 8.0, 3)
+            .expect("triangle creates");
         assert_eq!(out.created.len(), 3);
         let result = s.solve(400, 1e-10);
         assert!(result.converged);

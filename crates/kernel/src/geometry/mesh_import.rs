@@ -94,7 +94,10 @@ fn weld(tris: Vec<RawTri>) -> KernelResult<ImportMesh> {
     if degenerate > 0 {
         log::warn!("mesh intake dropped {degenerate} degenerate triangle(s)");
     }
-    Ok(ImportMesh { vertices, triangles })
+    Ok(ImportMesh {
+        vertices,
+        triangles,
+    })
 }
 
 fn verify_mesh(mesh: &ImportMesh) -> MeshVerification {
@@ -127,8 +130,7 @@ fn verify_mesh(mesh: &ImportMesh) -> MeshVerification {
     let mut max = [f64::NEG_INFINITY; 3];
     for t in &mesh.triangles {
         let [a, b, c] = t.map(|i| mesh.vertices[i as usize]);
-        vol6 += a[0] * (b[1] * c[2] - b[2] * c[1])
-            - a[1] * (b[0] * c[2] - b[2] * c[0])
+        vol6 += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
             + a[2] * (b[0] * c[1] - b[1] * c[0]);
         let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
@@ -167,8 +169,9 @@ impl ImportMesh {
         if is_binary_stl(data) {
             parse_stl_binary(data)
         } else {
-            let text = std::str::from_utf8(data)
-                .map_err(|e| KernelError::Geometry(format!("MESH_NOT_UTF8: ASCII STL expected: {e}")))?;
+            let text = std::str::from_utf8(data).map_err(|e| {
+                KernelError::Geometry(format!("MESH_NOT_UTF8: ASCII STL expected: {e}"))
+            })?;
             parse_stl_ascii(text)
         }
     }
@@ -181,7 +184,11 @@ impl ImportMesh {
         for (line_no, line) in data.lines().enumerate() {
             let line = line.trim();
             if let Some(rest) = line.strip_prefix("v ") {
-                let nums: Vec<f64> = rest.split_whitespace().take(3).filter_map(|t| t.parse().ok()).collect();
+                let nums: Vec<f64> = rest
+                    .split_whitespace()
+                    .take(3)
+                    .filter_map(|t| t.parse().ok())
+                    .collect();
                 if nums.len() != 3 {
                     return Err(KernelError::Geometry(format!(
                         "MESH_MALFORMED: OBJ line {} is not a parseable vertex: {line:?}",
@@ -193,14 +200,13 @@ impl ImportMesh {
                 let mut idx: Vec<i64> = Vec::new();
                 for tok in rest.split_whitespace() {
                     let face_tok = tok.split('/').next().unwrap_or("");
-                    let v: i64 = face_tok
-                        .parse()
-                        .map_err(|_| KernelError::Geometry(format!("MESH_MALFORMED: OBJ face index {face_tok:?} on line {}", line_no + 1)))?;
-                    let resolved = if v > 0 {
-                        v - 1
-                    } else {
-                        raw.len() as i64 + v
-                    };
+                    let v: i64 = face_tok.parse().map_err(|_| {
+                        KernelError::Geometry(format!(
+                            "MESH_MALFORMED: OBJ face index {face_tok:?} on line {}",
+                            line_no + 1
+                        ))
+                    })?;
+                    let resolved = if v > 0 { v - 1 } else { raw.len() as i64 + v };
                     if resolved < 0 || resolved >= raw.len() as i64 {
                         return Err(KernelError::Geometry(format!(
                             "MESH_MALFORMED: OBJ face index {v} out of range on line {}",
@@ -268,10 +274,29 @@ fn parse_stl_binary(data: &[u8]) -> KernelResult<ImportMesh> {
     let mut tris = Vec::with_capacity(count);
     for i in 0..count {
         let off = 84 + i * 50;
-        let read_f32 = |k: usize| f32::from_le_bytes([data[off + k], data[off + k + 1], data[off + k + 2], data[off + k + 3]]);
-        let a = [read_f32(12) as f64, read_f32(16) as f64, read_f32(20) as f64];
-        let b = [read_f32(24) as f64, read_f32(28) as f64, read_f32(32) as f64];
-        let c = [read_f32(36) as f64, read_f32(40) as f64, read_f32(44) as f64];
+        let read_f32 = |k: usize| {
+            f32::from_le_bytes([
+                data[off + k],
+                data[off + k + 1],
+                data[off + k + 2],
+                data[off + k + 3],
+            ])
+        };
+        let a = [
+            read_f32(12) as f64,
+            read_f32(16) as f64,
+            read_f32(20) as f64,
+        ];
+        let b = [
+            read_f32(24) as f64,
+            read_f32(28) as f64,
+            read_f32(32) as f64,
+        ];
+        let c = [
+            read_f32(36) as f64,
+            read_f32(40) as f64,
+            read_f32(44) as f64,
+        ];
         tris.push(RawTri { a, b, c });
     }
     weld(tris)
@@ -283,7 +308,10 @@ fn parse_stl_ascii(text: &str) -> KernelResult<ImportMesh> {
     for (line_no, line) in text.lines().enumerate() {
         let line = line.trim();
         if let Some(rest) = line.strip_prefix("vertex ") {
-            let nums: Vec<f64> = rest.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+            let nums: Vec<f64> = rest
+                .split_whitespace()
+                .filter_map(|t| t.parse().ok())
+                .collect();
             if nums.len() != 3 {
                 return Err(KernelError::Geometry(format!(
                     "MESH_MALFORMED: ASCII STL vertex on line {} is not three numbers",
@@ -334,16 +362,28 @@ mod tests {
         // 12 triangles of an axis-aligned cube [0,s]³, outward winding.
         let s = side as f32;
         let v: Vec<[f32; 3]> = vec![
-            [0., 0., 0.], [s, 0., 0.], [s, s, 0.], [0., s, 0.], // bottom z=0
-            [0., 0., s], [s, 0., s], [s, s, s], [0., s, s], // top z=s
+            [0., 0., 0.],
+            [s, 0., 0.],
+            [s, s, 0.],
+            [0., s, 0.], // bottom z=0
+            [0., 0., s],
+            [s, 0., s],
+            [s, s, s],
+            [0., s, s], // top z=s
         ];
         let f: [[usize; 3]; 12] = [
-            [0, 2, 1], [0, 3, 2], // bottom (normal -z)
-            [4, 5, 6], [4, 6, 7], // top (+z)
-            [0, 1, 5], [0, 5, 4], // front (y=0)
-            [3, 6, 2], [3, 7, 6], // back (y=s)
-            [0, 4, 7], [0, 7, 3], // left (x=0)
-            [1, 2, 6], [1, 6, 5], // right (x=s)
+            [0, 2, 1],
+            [0, 3, 2], // bottom (normal -z)
+            [4, 5, 6],
+            [4, 6, 7], // top (+z)
+            [0, 1, 5],
+            [0, 5, 4], // front (y=0)
+            [3, 6, 2],
+            [3, 7, 6], // back (y=s)
+            [0, 4, 7],
+            [0, 7, 3], // left (x=0)
+            [1, 2, 6],
+            [1, 6, 5], // right (x=s)
         ];
         f.iter().map(|t| [v[t[0]], v[t[1]], v[t[2]]]).collect()
     }
@@ -376,7 +416,10 @@ mod tests {
         assert!((v.area_mm2 - 600.0).abs() < 1e-4, "got {}", v.area_mm2);
         assert!(v.watertight);
         assert_eq!(v.triangle_count, 12);
-        assert_eq!(v.vertex_count, 8, "corner welding must merge shared corners");
+        assert_eq!(
+            v.vertex_count, 8,
+            "corner welding must merge shared corners"
+        );
         assert_eq!(v.bounds_mm, [0.0, 0.0, 0.0, 10.0, 10.0, 10.0]);
     }
 

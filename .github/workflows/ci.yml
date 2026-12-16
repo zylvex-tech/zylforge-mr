@@ -49,6 +49,24 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: python3 scripts/crlf_check.py
 
+      # ---- Phase 0 gates -------------------------------------------------
+      - name: Generated capability docs are current
+        working-directory: ${{ github.workspace }}
+        run: node scripts/gen-capability-report.mjs --check
+
+      - name: Stub scan
+        working-directory: ${{ github.workspace }}
+        run: node scripts/stub_scan.mjs
+
+      - name: Docs gate (links, alt text, orphans, undocumented IPC)
+        working-directory: ${{ github.workspace }}
+        run: node scripts/check_docs.mjs
+
+      - name: Dependency audit (npm, allowlisted)
+        working-directory: ${{ github.workspace }}
+        run: node scripts/audit_gate.mjs --npm
+      # --------------------------------------------------------------------
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22

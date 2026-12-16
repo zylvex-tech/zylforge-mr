@@ -86,10 +86,14 @@ fn try_brep_overlap(
     // this, two identical parts at different positions would report as
     // interfering and the check would be blind to assembly placement.
     let a = geometry::occt_ffi::load_step_bytes(a_bytes)
-        .map_err(|e| KernelError::Geometry(format!("interference: could not load component A: {e}")))?
+        .map_err(|e| {
+            KernelError::Geometry(format!("interference: could not load component A: {e}"))
+        })?
         .translate_by(a_pos.x, a_pos.y, a_pos.z);
     let b = geometry::occt_ffi::load_step_bytes(b_bytes)
-        .map_err(|e| KernelError::Geometry(format!("interference: could not load component B: {e}")))?
+        .map_err(|e| {
+            KernelError::Geometry(format!("interference: could not load component B: {e}"))
+        })?
         .translate_by(b_pos.x, b_pos.y, b_pos.z);
 
     let common = match a.boolean_with(crate::geometry::occt_ffi::BooleanOp::Intersect, &b) {
@@ -128,14 +132,12 @@ mod tests {
     use crate::geometry::occt_ffi::OcctShape;
 
     fn box_step_bytes(dx_mm: f64, dy_mm: f64, dz_mm: f64) -> Vec<u8> {
-        let solid = OcctShape::make_box(dx_mm, dy_mm, dz_mm)
-            .expect("box must build");
+        let solid = OcctShape::make_box(dx_mm, dy_mm, dz_mm).expect("box must build");
         solid.to_step_bytes().expect("box must export")
     }
 
     fn sphere_step_bytes(r_mm: f64) -> Vec<u8> {
-        let solid = OcctShape::make_sphere(r_mm)
-            .expect("sphere must build");
+        let solid = OcctShape::make_sphere(r_mm).expect("sphere must build");
         solid.to_step_bytes().expect("sphere must export")
     }
 
@@ -153,7 +155,10 @@ mod tests {
         ];
 
         let report = detect_interference(&asm, &bodies).expect("check must run");
-        assert!(report.has_interference, "identical 100 mm boxes must interfere");
+        assert!(
+            report.has_interference,
+            "identical 100 mm boxes must interfere"
+        );
         assert!(!report.pairs.is_empty());
     }
 
@@ -176,7 +181,8 @@ mod tests {
         let report = detect_interference(&asm, &bodies).expect("check must run");
         assert!(
             !report.has_interference,
-            "two disconnected 10 mm boxes should not interfere, got {:#?}", report.pairs
+            "two disconnected 10 mm boxes should not interfere, got {:#?}",
+            report.pairs
         );
     }
 
@@ -194,6 +200,9 @@ mod tests {
         ];
 
         let report = detect_interference(&asm, &bodies).expect("check must run");
-        assert!(report.has_interference, "a small box inside a big sphere must interfere");
+        assert!(
+            report.has_interference,
+            "a small box inside a big sphere must interfere"
+        );
     }
 }

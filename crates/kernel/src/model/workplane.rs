@@ -175,14 +175,44 @@ impl Model {
     pub fn work_plane_frame(&self, feature_id: &str) -> ModelResult<WorkPlaneFrame> {
         let feature = self.work_plane_feature(feature_id)?;
         let origin = [
-            crate::model::parameter::resolve_role(self, &feature.id, &feature.parameters, "origin_x")?,
-            crate::model::parameter::resolve_role(self, &feature.id, &feature.parameters, "origin_y")?,
-            crate::model::parameter::resolve_role(self, &feature.id, &feature.parameters, "origin_z")?,
+            crate::model::parameter::resolve_role(
+                self,
+                &feature.id,
+                &feature.parameters,
+                "origin_x",
+            )?,
+            crate::model::parameter::resolve_role(
+                self,
+                &feature.id,
+                &feature.parameters,
+                "origin_y",
+            )?,
+            crate::model::parameter::resolve_role(
+                self,
+                &feature.id,
+                &feature.parameters,
+                "origin_z",
+            )?,
         ];
         let normal = [
-            crate::model::parameter::resolve_role(self, &feature.id, &feature.parameters, "normal_x")?,
-            crate::model::parameter::resolve_role(self, &feature.id, &feature.parameters, "normal_y")?,
-            crate::model::parameter::resolve_role(self, &feature.id, &feature.parameters, "normal_z")?,
+            crate::model::parameter::resolve_role(
+                self,
+                &feature.id,
+                &feature.parameters,
+                "normal_x",
+            )?,
+            crate::model::parameter::resolve_role(
+                self,
+                &feature.id,
+                &feature.parameters,
+                "normal_y",
+            )?,
+            crate::model::parameter::resolve_role(
+                self,
+                &feature.id,
+                &feature.parameters,
+                "normal_z",
+            )?,
         ];
         WorkPlaneFrame::new(origin, normal)
     }
@@ -358,10 +388,10 @@ pub fn support_of(
     feature_id: &FeatureId,
     parameters: &std::collections::BTreeMap<String, crate::model::ParameterValue>,
 ) -> ModelResult<Option<String>> {
-    Ok(resolve_optional_feature_ref_role(
-        model, feature_id, parameters, ROLE_SUPPORT_PLANE,
-    )?
-    .map(|id| id.0))
+    Ok(
+        resolve_optional_feature_ref_role(model, feature_id, parameters, ROLE_SUPPORT_PLANE)?
+            .map(|id| id.0),
+    )
 }
 
 /// Re-verify a persisted plane during regeneration: the definition still derives
@@ -424,7 +454,9 @@ pub fn validate_profile_on_plane(
                 off_plane(*point, &format!("polygon point {index}"))?;
             }
         }
-        ProfileValue::Circle { normal, center_mm, .. }
+        ProfileValue::Circle {
+            normal, center_mm, ..
+        }
         | ProfileValue::Ellipse {
             normal, center_mm, ..
         } => {
@@ -434,8 +466,12 @@ pub fn validate_profile_on_plane(
                 return Err(ModelError::V3Schema(format!(
                     "PROFILE_NORMAL_OFF_PLANE: the profile's normal ({}, {}, {}) is not aligned \
                      with work plane {plane_id}'s normal ({}, {}, {})",
-                    normal[0], normal[1], normal[2],
-                    frame.normal[0], frame.normal[1], frame.normal[2],
+                    normal[0],
+                    normal[1],
+                    normal[2],
+                    frame.normal[0],
+                    frame.normal[1],
+                    frame.normal[2],
                 )));
             }
         }
@@ -455,8 +491,12 @@ pub fn validate_profile_on_plane(
         return Err(ModelError::V3Schema(format!(
             "VECTOR_OFF_PLANE: the extrusion vector ({}, {}, {}) is not along work plane \
              {plane_id}'s normal ({}, {}, {})",
-            vector_mm[0], vector_mm[1], vector_mm[2],
-            frame.normal[0], frame.normal[1], frame.normal[2],
+            vector_mm[0],
+            vector_mm[1],
+            vector_mm[2],
+            frame.normal[0],
+            frame.normal[1],
+            frame.normal[2],
         )));
     }
     Ok(())
@@ -591,8 +631,8 @@ pub fn verify_mirror_on_plane(
         )));
     }
     let normal_len = length(normal);
-    if normal_len < 1e-12 || dot(normal, frame.normal) / (normal_len * length(frame.normal))
-        < 1.0 - 1e-9
+    if normal_len < 1e-12
+        || dot(normal, frame.normal) / (normal_len * length(frame.normal)) < 1.0 - 1e-9
     {
         return Err(ModelError::V3Schema(format!(
             "MIRROR_NORMAL_OFF_PLANE: the mirror normal ({}, {}, {}) is not the normal of work \
@@ -626,7 +666,13 @@ pub fn resolve_plane_attachment(
             offset_mm,
             support_plane,
         } => {
-            validate_work_plane(model, *origin, *normal, *offset_mm, support_plane.as_deref())?;
+            validate_work_plane(
+                model,
+                *origin,
+                *normal,
+                *offset_mm,
+                support_plane.as_deref(),
+            )?;
             Ok(operation.clone())
         }
         PlannedOperation::ExtrudeProfile {

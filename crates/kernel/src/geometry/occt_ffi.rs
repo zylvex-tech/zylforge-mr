@@ -863,12 +863,10 @@ impl OcctShape {
         // Orientation: cadrum's own guidance — Torsion (the Frenet frame) is
         // the correct mode for helix/screw-thread spines. Up(Z) (the road/pipe
         // mode) rotates the profile flat and produces garbage geometry.
-        let solid = Solid::sweep(
-            &profile_edges,
-            &[spine],
-            cadrum::ProfileOrient::Torsion,
-        )
-        .map_err(|e| KernelError::Geometry(format!("SWEEP_HELIX_FAILED: OCCT sweep failed: {e}")))?;
+        let solid = Solid::sweep(&profile_edges, &[spine], cadrum::ProfileOrient::Torsion)
+            .map_err(|e| {
+                KernelError::Geometry(format!("SWEEP_HELIX_FAILED: OCCT sweep failed: {e}"))
+            })?;
         Self::from_verified_solid(solid, "sweep_helix")
     }
 
@@ -1036,17 +1034,17 @@ impl OcctShape {
                     .into(),
             ));
         }
-        let spine_edge =
-            Edge::bspline(&pts, cadrum::BSplineEnd::NotAKnot).map_err(|e| {
-                KernelError::Geometry(format!("SWEEP_SPINE_FAILED: spline spine: {e}"))
-            })?;
+        let spine_edge = Edge::bspline(&pts, cadrum::BSplineEnd::NotAKnot)
+            .map_err(|e| KernelError::Geometry(format!("SWEEP_SPINE_FAILED: spline spine: {e}")))?;
         let profile_edges = profile_edges_of(profile)?;
         let solid = Solid::sweep(
             &profile_edges,
             &[spine_edge],
             cadrum::ProfileOrient::Up(DVec3::new(0.0, 0.0, 1.0)),
         )
-        .map_err(|e| KernelError::Geometry(format!("SWEEP_FAILED: OCCT spline sweep failed: {e}")))?;
+        .map_err(|e| {
+            KernelError::Geometry(format!("SWEEP_FAILED: OCCT spline sweep failed: {e}"))
+        })?;
         Self::from_verified_solid(solid, "sweep_spline")
     }
 
@@ -3216,4 +3214,3 @@ mod d2g_boundary {
         );
     }
 }
-

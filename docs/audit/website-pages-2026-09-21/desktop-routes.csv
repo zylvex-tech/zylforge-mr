@@ -1,0 +1,102 @@
+﻿route,component,status,source_line,other_checkout
+/,{<Navigate to={bootTarget} replace />},PARTIAL,132,True
+/auth/signin,{<SignIn />},PARTIAL,135,True
+/auth/signup,{<SignUp />},PARTIAL,136,True
+/auth/forgot-password,{<ForgotPassword />},PARTIAL,137,True
+/auth/sso,{<SSOConfiguration />},PARTIAL,138,True
+/auth/verify-email,{<EmailVerification />},PARTIAL,139,True
+/welcome,{<AdaptiveFirstInteraction />},PARTIAL,143,True
+/help,{<ApplicationShell />},PARTIAL,149,True
+/help,{<Tutorials />},PARTIAL,150,True
+/help/tutorials,{<Tutorials />},PARTIAL,151,True
+/help/learning,{<LearningCenter />},PARTIAL,152,True
+/help/learning/:topic,{<LearningPathPage />},PARTIAL,153,True
+/help/user-guide,{<UserGuide />},PARTIAL,154,True
+/help/manuals,{<EngineeringManuals />},PARTIAL,155,True
+/help/documentation,{<Documentation />},PARTIAL,156,True
+/help/api,{<ApiDocs />},PARTIAL,157,True
+/help/shortcuts,{<KeyboardShortcuts />},PARTIAL,158,True
+/help/commands,{<CommandReference />},PARTIAL,159,True
+/help/ai-guide,{<AiGuide />},PARTIAL,160,True
+/help/concepts,{<EngineeringConcepts />},PARTIAL,161,True
+/help/education,{<EducationGuide />},PARTIAL,162,True
+/help/whats-new,{<WhatsNew />},PARTIAL,163,True
+/help/release-notes,{<ReleaseNotes />},PARTIAL,164,True
+/help/troubleshooting,{<Troubleshooting />},PARTIAL,165,True
+/help/diagnostics,{<Diagnostics />},PARTIAL,166,True
+/help/report,{<ReportProblem />},PARTIAL,167,True
+/help/about,{<About />},PARTIAL,168,True
+/help/tutorials/:topic,"{<HelpArticlePage category=""tutorials"" />}",PARTIAL,174,True
+/help/user-guide/:topic,"{<HelpArticlePage category=""user-guide"" />}",PARTIAL,175,True
+/help/manuals/:topic,"{<HelpArticlePage category=""manuals"" />}",PARTIAL,176,True
+/help/documentation/:topic,"{<HelpArticlePage category=""documentation"" />}",PARTIAL,177,True
+/help/api/:topic,"{<HelpArticlePage category=""api"" />}",PARTIAL,178,True
+/help/commands/:topic,"{<HelpArticlePage category=""commands"" />}",PARTIAL,179,True
+/help/ai-guide/:topic,"{<HelpArticlePage category=""ai-guide"" />}",PARTIAL,180,True
+/help/concepts/:topic,"{<HelpArticlePage category=""concepts"" />}",PARTIAL,181,True
+/help/constraints/:topic,"{<HelpArticlePage category=""constraints"" />}",PARTIAL,182,True
+/help/education/:topic,"{<HelpArticlePage category=""education"" />}",PARTIAL,183,True
+/help/troubleshooting/:topic,"{<HelpArticlePage category=""troubleshooting"" />}",PARTIAL,184,True
+/help/report/:topic,"{<HelpArticlePage category=""report"" />}",PARTIAL,185,True
+/app,{<ApplicationShell />},PARTIAL,189,True
+/app,"{<Navigate to=""/app/workspace"" replace />}",PARTIAL,190,True
+/app/workspace,{<WorkspaceScreen />},PARTIAL,193,True
+/app/projects,{<ProjectsScreen />},PARTIAL,194,True
+/app/engineering,{<EngineeringCommandCenter />},PARTIAL,198,True
+/app/engineering/workbench,{<StepViewer autoLoadSample />},PARTIAL,199,True
+/app/engineering/evaluation,{<ConstraintEvaluationScreen />},PARTIAL,200,True
+/app/engineering/decisions,{<DecisionWorkspaceScreen />},PARTIAL,201,True
+/app/engineering/modelling,{<ModellingScreen />},PARTIAL,202,True
+/app/engineering/sketch,{<SketchScreen />},PARTIAL,203,True
+/app/engineering/release,{<ReleaseCertificateScreen />},PARTIAL,204,True
+/app/education/lecturer/submission-review,{<SubmissionReviewScreen />},PARTIAL,205,True
+/app/engineering/cad,{<EngineeringCommandCenter />},PARTIAL,209,True
+/app/engineering/geometry,{<EngineeringCommandCenter />},PARTIAL,210,True
+/app/engineering/validation,{<EngineeringCommandCenter />},PARTIAL,211,True
+/app/engineering/analysis,{<FeaScreen />},PARTIAL,212,True
+/app/engineering/manufacturing,{<CamScreen />},PARTIAL,213,True
+/app/engineering/production,{<ManufacturingScreen />},PARTIAL,214,True
+/app/engineering/package,{<EngineeringPackageScreen />},PARTIAL,215,True
+/app/engineering/materials,{<MaterialsScreen />},PARTIAL,216,True
+/app/engineering/machines,{<MachinesScreen />},PARTIAL,217,True
+/app/engineering/standards,{<StandardsScreen />},PARTIAL,218,True
+/app/engineering/assembly,{<AssemblyScreen />},PARTIAL,219,True
+/app/engineering/viewport,{<ViewportScreen />},PARTIAL,220,True
+/app/ai,{<AiEngineerRoute />},PARTIAL,224,True
+/app/ai/assistant,{<AiEngineerRoute />},PARTIAL,225,True
+/app/ai/agents,{<AiEngineerRoute />},PARTIAL,226,True
+/app/ai/models,{<AiEngineerRoute />},PARTIAL,227,True
+/app/education,{<LearningExperience />},PARTIAL,233,True
+/app/education/modules,{<ModuleLibrary />},PARTIAL,234,True
+/app/education/modules/:moduleId,{<ModulePlayer />},PARTIAL,235,True
+/app/education/engineering,{<EducationScreen />},PARTIAL,236,True
+/app/education/student,{<EducationScreen />},PARTIAL,237,True
+/app/education/lecturer,{<EducationScreen />},PARTIAL,238,True
+/app/learn,{<LearnHome />},PARTIAL,241,False
+/app/learn/path/:pathSlug,{<LearnPathView />},PARTIAL,242,False
+/app/learn/lesson/:lessonId,{<LearnLessonView />},PARTIAL,243,False
+/app/institution,{<InstitutionScreen />},PARTIAL,254,True
+/app/collaboration,{<CollaborationScreen />},PARTIAL,261,True
+/app/collaboration/teams,{<CollaborationScreen />},PARTIAL,262,True
+/app/xr,{<XrScreen />},PARTIAL,265,True
+/app/integrations,{<IntegrationsScreen />},PARTIAL,268,True
+/app/integrations/mcp,{<IntegrationsScreen />},PARTIAL,269,True
+/app/admin,{<AdministrationScreen />},PARTIAL,272,True
+/app/settings,{<SettingsScreen />},PARTIAL,273,True
+/*,{<NotFoundPage />},PARTIAL,277,True
+/app/education,EducationScreen,PARTIAL,registry,True
+/app/education/modules,EducationScreen,PARTIAL,registry,True
+/app/education/progress,EducationScreen,PARTIAL,registry,True
+/app/education/student/workspace,EducationScreen,PARTIAL,registry,True
+/app/education/student/assignments,EducationScreen,PARTIAL,registry,True
+/app/education/student/portfolio,EducationScreen,PARTIAL,registry,True
+/app/education/lecturer/submission-review,EducationScreen,PARTIAL,registry,True
+/app/education/lecturer/course-management,EducationScreen,PARTIAL,registry,True
+/app/education/lecturer/lesson-creation,EducationScreen,PARTIAL,registry,True
+/app/education/institution/setup,InstitutionScreen,PARTIAL,registry,True
+/app/education/institution/users,InstitutionScreen,PARTIAL,registry,True
+/app/education/institution/licensing,InstitutionScreen,PARTIAL,registry,True
+/app/education/engineering/cad-fundamentals,EducationScreen,PARTIAL,registry,True
+/app/education/engineering/gdt-tolerancing,EducationScreen,PARTIAL,registry,True
+/app/education/engineering/materials-machining,EducationScreen,PARTIAL,registry,True
+/app/education/engineering/fea-validation,EducationScreen,PARTIAL,registry,True

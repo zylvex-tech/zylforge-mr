@@ -10,10 +10,7 @@ use crate::{KernelError, KernelResult};
 /// Like insert, this is a pure mutation of the assembly document — the mate
 /// is a constraint record, not geometry. Resolution and solving happen in the
 /// assembly solver; this function only records the intent the user approved.
-pub fn add_mate(
-    plan: &OperationPlan,
-    doc: &mut AssemblyModel,
-) -> KernelResult<()> {
+pub fn add_mate(plan: &OperationPlan, doc: &mut AssemblyModel) -> KernelResult<()> {
     let operation = &plan.operation;
     let constraint = match operation {
         PlannedOperation::MateCoincident { face_a, face_b } => MateConstraint::Coincident {
@@ -28,12 +25,20 @@ pub fn add_mate(
             face_a: face_a.clone(),
             face_b: face_b.clone(),
         },
-        PlannedOperation::MateDistance { face_a, face_b, distance_mm } => MateConstraint::Distance {
+        PlannedOperation::MateDistance {
+            face_a,
+            face_b,
+            distance_mm,
+        } => MateConstraint::Distance {
             face_a: face_a.clone(),
             face_b: face_b.clone(),
             distance_mm: *distance_mm,
         },
-        PlannedOperation::MateAngle { face_a, face_b, angle_rad } => MateConstraint::Angle {
+        PlannedOperation::MateAngle {
+            face_a,
+            face_b,
+            angle_rad,
+        } => MateConstraint::Angle {
             face_a: face_a.clone(),
             face_b: face_b.clone(),
             angle_rad: *angle_rad,
@@ -123,7 +128,11 @@ pub fn plan_mate_distance(
         face_key: face_b_key,
         normal: None,
     };
-    let operation = PlannedOperation::MateDistance { face_a, face_b, distance_mm };
+    let operation = PlannedOperation::MateDistance {
+        face_a,
+        face_b,
+        distance_mm,
+    };
     OperationPlan::for_operation(operation, request)
 }
 
@@ -273,7 +282,11 @@ mod tests {
     #[test]
     fn mate_rejects_a_non_mate_plan() {
         let plan = OperationPlan::for_operation(
-            PlannedOperation::CreateBox { dx_mm: 1.0, dy_mm: 1.0, dz_mm: 1.0 },
+            PlannedOperation::CreateBox {
+                dx_mm: 1.0,
+                dy_mm: 1.0,
+                dz_mm: 1.0,
+            },
             "not a mate",
         );
         let mut doc = AssemblyModel::new();

@@ -155,7 +155,9 @@ fn feature_kind_to_value(k: &FeatureKind) -> Value {
         FeatureKind::OffsetBody => json!({ "kind": "offset_body" }),
         FeatureKind::SewBody => json!({ "kind": "sew_body" }),
         FeatureKind::CleanBody => json!({ "kind": "clean_body" }),
-        FeatureKind::InsertComponent { feature_id } => json!({ "kind": "insert_component", "feature_id": feature_id }),
+        FeatureKind::InsertComponent { feature_id } => {
+            json!({ "kind": "insert_component", "feature_id": feature_id })
+        }
         FeatureKind::MateCoincident { face_a, face_b } => json!({
             "kind": "mate_coincident",
             "face_a": face_ref_to_value(face_a),
@@ -171,13 +173,21 @@ fn feature_kind_to_value(k: &FeatureKind) -> Value {
             "face_a": face_ref_to_value(face_a),
             "face_b": face_ref_to_value(face_b),
         }),
-        FeatureKind::MateDistance { face_a, face_b, distance_mm } => json!({
+        FeatureKind::MateDistance {
+            face_a,
+            face_b,
+            distance_mm,
+        } => json!({
             "kind": "mate_distance",
             "face_a": face_ref_to_value(face_a),
             "face_b": face_ref_to_value(face_b),
             "distance_mm": distance_mm,
         }),
-        FeatureKind::MateAngle { face_a, face_b, angle_rad } => json!({
+        FeatureKind::MateAngle {
+            face_a,
+            face_b,
+            angle_rad,
+        } => json!({
             "kind": "mate_angle",
             "face_a": face_ref_to_value(face_a),
             "face_b": face_ref_to_value(face_b),

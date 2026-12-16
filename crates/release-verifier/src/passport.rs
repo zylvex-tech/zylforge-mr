@@ -32,8 +32,8 @@ pub fn exit_code(verdict: PassportVerdict) -> u8 {
 /// verdict — the operator asked a real question and "cannot verify" is a
 /// real answer.
 pub fn read_passport(path: &std::path::Path) -> Result<FabricationPassport, String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| format!("could not read the passport: {e}"))?;
+    let text =
+        std::fs::read_to_string(path).map_err(|e| format!("could not read the passport: {e}"))?;
     serde_json::from_str(&text).map_err(|e| format!("the passport is not valid JSON: {e}"))
 }
 
@@ -126,10 +126,13 @@ pub fn check_license(
 pub fn print_report(passport: &FabricationPassport) {
     println!("Fabrication Passport {}", passport.passport_id);
     println!("  issued:    {}", passport.issued_at);
-    println!("  subject:   {}", match &passport.subject {
-        zylforge_kernel::proof::ProofSubject::Model => "model".to_string(),
-        zylforge_kernel::proof::ProofSubject::Feature { id } => format!("feature {id}"),
-    });
+    println!(
+        "  subject:   {}",
+        match &passport.subject {
+            zylforge_kernel::proof::ProofSubject::Model => "model".to_string(),
+            zylforge_kernel::proof::ProofSubject::Feature { id } => format!("feature {id}"),
+        }
+    );
     println!("  fingerprint: {}", passport.model_fingerprint);
     for claim in &passport.geometry_claims {
         println!(
@@ -147,7 +150,12 @@ pub fn print_report(passport: &FabricationPassport) {
         println!("  gs1:       {link}");
     }
     if let Some(a) = &passport.artifact {
-        println!("  artifact:  {} ({}, sha256 {}…)", a.name, a.kind, &a.sha256[..16]);
+        println!(
+            "  artifact:  {} ({}, sha256 {}…)",
+            a.name,
+            a.kind,
+            &a.sha256[..16]
+        );
     }
 }
 
@@ -178,10 +186,7 @@ mod tests {
     #[test]
     fn a_valid_passport_verifies_authentic() {
         let passport = sample();
-        assert_eq!(
-            verify_passport(&passport, None),
-            PassportVerdict::Authentic
-        );
+        assert_eq!(verify_passport(&passport, None), PassportVerdict::Authentic);
     }
 
     #[test]
@@ -202,10 +207,7 @@ mod tests {
     fn an_altered_passport_is_tampered() {
         let mut passport = sample();
         passport.geometry_claims[0].value = 1.0;
-        assert_eq!(
-            verify_passport(&passport, None),
-            PassportVerdict::Tampered
-        );
+        assert_eq!(verify_passport(&passport, None), PassportVerdict::Tampered);
     }
 
     #[test]

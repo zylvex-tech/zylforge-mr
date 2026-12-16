@@ -136,9 +136,7 @@ pub fn validate_operation(operation: &PlannedOperation, doc: &AssemblyModel) -> 
             component_exists(doc, component_id)?;
             if let Some(d) = density_kg_m3 {
                 if !d.is_finite() || *d <= 0.0 {
-                    return Err(format!(
-                        "density must be a positive finite number, got {d}"
-                    ));
+                    return Err(format!("density must be a positive finite number, got {d}"));
                 }
             }
         }

@@ -1,0 +1,47 @@
+{
+  "zylvex-website": {
+    "head": "8596a84bf89d77782a92b21b42cb93ff15b01dd3",
+    "status": "",
+    "remote_embedded_credentials": false,
+    "tracked_env_files": [],
+    "tracked_unzip_helpers": []
+  },
+  "zylforge-mr": {
+    "head": "49c5abebee5f5b58988e8c998eeb3cf60d507783",
+    "status": "M apps/desktop/src-tauri/Cargo.toml\n M apps/desktop/src-tauri/src/main.rs\n M apps/desktop/src/components/ApplicationMenu.test.tsx\n M apps/desktop/src/components/StepViewer.test.tsx\n M apps/desktop/src/components/StepViewer.tsx\n M apps/desktop/src/components/screens/DomainScreens.test.tsx\n M apps/desktop/src/components/screens/DomainScreens.tsx\n M apps/desktop/src/domain/productRegistry.ts\n M crates/kernel/src/model/mod.rs\n M crates/kernel/src/model/regenerate.rs\n M crates/kernel/src/model/tests.rs\n?? apps/web/public/media/manifest.json\n?? apps/web/src/components/Family.module.css\n?? apps/web/src/components/Family.tsx\n?? apps/web/src/components/FinalCTA.module.css\n?? apps/web/src/components/FinalCTA.tsx\n?? apps/web/src/components/Footer.module.css\n?? apps/web/src/components/Footer.tsx\n?? apps/web/src/components/Governance.module.css\n?? apps/web/src/components/Governance.tsx\n?? apps/web/src/components/Hero.module.css\n?? apps/web/src/components/Hero.tsx\n?? apps/web/src/components/Nav.module.css\n?? apps/web/src/components/Nav.tsx\n?? apps/web/src/components/Pillars.module.css\n?? apps/web/src/components/Pillars.tsx\n?? apps/web/src/components/Pipeline.module.css\n?? apps/web/src/components/Pipeline.tsx\n?? apps/web/src/components/TrustStrip.module.css\n?? apps/web/src/components/TrustStrip.tsx\n?? apps/web/src/components/Universities.module.css\n?? apps/web/src/components/Universities.tsx\n?? crates/kernel/src/model/persistence.rs\n?? docs/GATE3_01_REPORT.md\n?? docs/audit/AI_CONTEXT_MATRIX_2026-09-21.md\n?? docs/audit/CAD_CAPABILITY_MATRIX_2026-09-21.md\n?? docs/audit/CLAIM_EVIDENCE_MATRIX_2026-09-21.md\n?? docs/audit/COMMAND_WIRING_MATRIX_2026-09-21.md\n?? docs/audit/FORENSIC_AUDIT_EXECUTIVE_SUMMARY_2026-09-21.md\n?? docs/audit/FULL_PRODUCT_FORENSIC_AUDIT_2026-09-21.md\n?? docs/audit/HELP_MEDIA_AUDIT_2026-09-21.md\n?? docs/audit/KEYBOARD_SHORTCUT_MATRIX_2026-09-21.md\n?? docs/audit/MODELLING_TOOL_COMMISSIONING_MATRIX_2026-09-21.md\n?? docs/audit/PRODUCTION_PRIORITY_BACKLOG_2026-09-21.md\n?? docs/audit/ROUTE_SCREEN_MATRIX_2026-09-21.md\n?? docs/audit/RUNTIME_COMMISSIONING_MATRIX_2026-09-21.md\n?? docs/audit/SETTINGS_BEHAVIOR_MATRIX_2026-09-21.md\n?? docs/audit/UI_CONTROL_INVENTORY_2026-09-21.md\n?? docs/audit/website-pages-2026-09-21/\n?? docs/commissioning/\n?? media/REAL_PRODUCT/",
+    "remote_embedded_credentials": false,
+    "tracked_env_files": [],
+    "tracked_unzip_helpers": []
+  },
+  "zylforge-web-build": {
+    "head": "9ffb68db3b6330fe369318427cae4d6bf3a63796",
+    "status": "M apps/web/src/site/Home.tsx\n?? apps/web/public/media/engineering/\n?? apps/web/public/media/hero/\n?? apps/web/public/media/learn/\n?? apps/web/public/media/services/\n?? pnpm-lock.yaml",
+    "remote_embedded_credentials": false,
+    "tracked_env_files": [],
+    "tracked_unzip_helpers": []
+  },
+  "normalized_web_source_difference": {
+    "components\\Family.module.css": "mr-only",
+    "components\\Family.tsx": "mr-only",
+    "components\\FinalCTA.module.css": "mr-only",
+    "components\\FinalCTA.tsx": "mr-only",
+    "components\\Footer.module.css": "mr-only",
+    "components\\Footer.tsx": "mr-only",
+    "components\\Governance.module.css": "mr-only",
+    "components\\Governance.tsx": "mr-only",
+    "components\\Hero.module.css": "mr-only",
+    "components\\Hero.tsx": "mr-only",
+    "components\\Nav.module.css": "mr-only",
+    "components\\Nav.tsx": "mr-only",
+    "components\\Pillars.module.css": "mr-only",
+    "components\\Pillars.tsx": "mr-only",
+    "components\\Pipeline.module.css": "mr-only",
+    "components\\Pipeline.tsx": "mr-only",
+    "components\\TrustStrip.module.css": "mr-only",
+    "components\\TrustStrip.tsx": "mr-only",
+    "components\\Universities.module.css": "mr-only",
+    "components\\Universities.tsx": "mr-only",
+    "docs\\help\\getting-started.md": "mr-only",
+    "site\\Home.tsx": "different (line endings normalized)"
+  }
+}

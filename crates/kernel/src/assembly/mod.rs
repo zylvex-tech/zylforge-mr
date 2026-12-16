@@ -281,7 +281,10 @@ impl AssemblyModel {
         group_id: &str,
     ) -> Result<(), String> {
         if self.get_component(component).is_none() {
-            return Err(format!("component '{}' is not in the assembly", component.0));
+            return Err(format!(
+                "component '{}' is not in the assembly",
+                component.0
+            ));
         }
         if !self.sub_assemblies.iter().any(|g| g.id == group_id) {
             return Err(format!("sub-assembly '{group_id}' does not exist"));
@@ -700,7 +703,9 @@ impl AssemblyModel {
                 let n_b = normalize(rotate_vector(&self.components[idx_b].transform, n_b_local));
                 let dot = n_a.dot(n_b).clamp(-1.0, 1.0);
                 let current = dot.acos();
-                let target = target_angle.unwrap_or(if dot >= 0.0 { 0.0 } else {
+                let target = target_angle.unwrap_or(if dot >= 0.0 {
+                    0.0
+                } else {
                     std::f64::consts::PI
                 });
                 // Take the short way around: an error of 350° is really -10°,
@@ -720,7 +725,11 @@ impl AssemblyModel {
                 let axis = if n_a.cross(n_b).length() > 1e-9 {
                     normalize(n_a.cross(n_b))
                 } else {
-                    let candidate = if n_b.x.abs() < 0.9 { DVec3::X } else { DVec3::Y };
+                    let candidate = if n_b.x.abs() < 0.9 {
+                        DVec3::X
+                    } else {
+                        DVec3::Y
+                    };
                     normalize(n_b.cross(candidate))
                 };
                 let rot = DMat3::from_axis_angle(axis, error);
@@ -773,8 +782,7 @@ impl AssemblyModel {
         }
 
         SolveResult {
-            converged: max_residual < tolerance_mm
-                && max_rotational_residual < tolerance_rad,
+            converged: max_residual < tolerance_mm && max_rotational_residual < tolerance_rad,
             iterations,
             max_residual_mm: max_residual,
             max_rotational_residual_rad: max_rotational_residual,
@@ -810,8 +818,14 @@ impl AssemblyModel {
                 | MateConstraint::Distance { face_a, face_b, .. } => (face_a, face_b),
                 _ => continue,
             };
-            let idx_a = self.components.iter().position(|c| c.id == face_a.component);
-            let idx_b = self.components.iter().position(|c| c.id == face_b.component);
+            let idx_a = self
+                .components
+                .iter()
+                .position(|c| c.id == face_a.component);
+            let idx_b = self
+                .components
+                .iter()
+                .position(|c| c.id == face_b.component);
             let (Some(idx_a), Some(idx_b)) = (idx_a, idx_b) else {
                 continue;
             };
@@ -961,11 +975,7 @@ impl AssemblyModel {
         let kind = match driver {
             MateConstraint::Distance { .. } => "Distance".to_string(),
             MateConstraint::Angle { .. } => "Angle".to_string(),
-            _ => {
-                return Err(
-                    "motion study driver must be a Distance or Angle mate".to_string(),
-                )
-            }
+            _ => return Err("motion study driver must be a Distance or Angle mate".to_string()),
         };
         if !from.is_finite() || !to.is_finite() {
             return Err("motion-study range must be finite".into());
@@ -1144,10 +1154,7 @@ fn matrix_rank(mut rows: Vec<Vec<f64>>, cols: usize) -> usize {
     const EPS: f64 = 1e-9;
     let mut rank = 0;
     for col in 0..cols {
-        let Some(offset) = rows[rank..]
-            .iter()
-            .position(|row| row[col].abs() > EPS)
-        else {
+        let Some(offset) = rows[rank..].iter().position(|row| row[col].abs() > EPS) else {
             continue;
         };
         rows.swap(rank, rank + offset);
@@ -1217,18 +1224,9 @@ fn normalize(v: DVec3) -> DVec3 {
 /// Apply a row-vector 4×4 transform to a point.
 fn transform_point(transform: &[[f64; 4]; 4], p: [f64; 3]) -> DVec3 {
     DVec3::new(
-        transform[0][0] * p[0]
-            + transform[1][0] * p[1]
-            + transform[2][0] * p[2]
-            + transform[3][0],
-        transform[0][1] * p[0]
-            + transform[1][1] * p[1]
-            + transform[2][1] * p[2]
-            + transform[3][1],
-        transform[0][2] * p[0]
-            + transform[1][2] * p[1]
-            + transform[2][2] * p[2]
-            + transform[3][2],
+        transform[0][0] * p[0] + transform[1][0] * p[1] + transform[2][0] * p[2] + transform[3][0],
+        transform[0][1] * p[0] + transform[1][1] * p[1] + transform[2][1] * p[2] + transform[3][1],
+        transform[0][2] * p[0] + transform[1][2] * p[1] + transform[2][2] * p[2] + transform[3][2],
     )
 }
 
@@ -1707,8 +1705,7 @@ mod tests {
         asm.add_component(placed("slider", [0.0, 10.0, 0.0], false));
         asm.add_constraint(MateConstraint::Parallel {
             face_a: FaceRef::transient(ComponentId::new("base"), 1).with_normal([1.0, 0.0, 0.0]),
-            face_b: FaceRef::transient(ComponentId::new("slider"), 2)
-                .with_normal([0.0, 1.0, 0.0]),
+            face_b: FaceRef::transient(ComponentId::new("slider"), 2).with_normal([0.0, 1.0, 0.0]),
         });
 
         let result = asm.solve(100, 1e-9);
@@ -1743,7 +1740,10 @@ mod tests {
         let b = asm.get_component(&ComponentId::new("post")).unwrap();
         let a = asm.get_component(&ComponentId::new("base")).unwrap();
         let dot = world_normal(a, [1.0, 0.0, 0.0]).dot(world_normal(b, [1.0, 1.0, 0.0]));
-        assert!(dot.abs() < 1e-6, "world faces must be perpendicular, dot = {dot}");
+        assert!(
+            dot.abs() < 1e-6,
+            "world faces must be perpendicular, dot = {dot}"
+        );
     }
 
     #[test]
@@ -1775,7 +1775,10 @@ mod tests {
         assert_eq!(report.total_volume_mm3, 0.0);
         assert_eq!(report.total_mass_kg, 0.0);
         assert!(report.center_of_mass_mm.is_none());
-        assert_eq!(report.components_without_volume, vec![ComponentId::new("a")]);
+        assert_eq!(
+            report.components_without_volume,
+            vec![ComponentId::new("a")]
+        );
     }
 
     #[test]
@@ -1797,9 +1800,17 @@ mod tests {
         let graph = asm.mate_graph();
         assert_eq!(graph.nodes.len(), 3);
         assert_eq!(graph.edges.len(), 2);
-        let b = graph.nodes.iter().find(|n| n.component_id.0 == "b").unwrap();
+        let b = graph
+            .nodes
+            .iter()
+            .find(|n| n.component_id.0 == "b")
+            .unwrap();
         assert_eq!(b.mate_count, 2);
-        let c = graph.nodes.iter().find(|n| n.component_id.0 == "c").unwrap();
+        let c = graph
+            .nodes
+            .iter()
+            .find(|n| n.component_id.0 == "c")
+            .unwrap();
         assert_eq!(c.mate_count, 1);
         assert_eq!(graph.edges[1].kind, "Distance");
     }
@@ -1834,7 +1845,9 @@ mod tests {
             );
         }
         assert_eq!(
-            asm.get_component(&ComponentId::new("slider")).unwrap().position(),
+            asm.get_component(&ComponentId::new("slider"))
+                .unwrap()
+                .position(),
             DVec3::new(50.0, 0.0, 0.0),
             "the study runs on a clone"
         );

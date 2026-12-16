@@ -569,7 +569,6 @@ fn append_profile(bytes: &mut Vec<u8>, profile: &crate::model::ProfileValue) {
             }
         }
     }
-
 }
 
 /// Canonical bytes for an authored edge selection.
@@ -657,7 +656,7 @@ impl PlannedOperation {
                 }
                 bytes.extend_from_slice(&points_per_surface.to_be_bytes());
             }
-                        PlannedOperation::CreateNaca5DigitAirfoil {
+            PlannedOperation::CreateNaca5DigitAirfoil {
                 design_lift_coefficient,
                 camber_position_pct,
                 thickness_pct,
@@ -701,7 +700,7 @@ impl PlannedOperation {
                     }
                 }
                 bytes.push(if *fixed { 1 } else { 0 });
-            },
+            }
             PlannedOperation::RenameComponentInstance {
                 component_id,
                 new_name,
@@ -709,11 +708,11 @@ impl PlannedOperation {
                 bytes.push(58);
                 append_len_prefixed(&mut bytes, component_id.as_bytes());
                 append_len_prefixed(&mut bytes, new_name.as_bytes());
-            },
+            }
             PlannedOperation::RemoveMate { mate_index } => {
                 bytes.push(59);
                 bytes.extend_from_slice(&(*mate_index as u64).to_be_bytes());
-            },
+            }
             PlannedOperation::ReplaceComponent {
                 component_id,
                 feature_id,
@@ -721,7 +720,7 @@ impl PlannedOperation {
                 bytes.push(60);
                 append_len_prefixed(&mut bytes, component_id.as_bytes());
                 append_len_prefixed(&mut bytes, feature_id.as_bytes());
-            },
+            }
             PlannedOperation::CreateSubAssembly { id, name, parent } => {
                 bytes.push(61);
                 append_len_prefixed(&mut bytes, id.as_bytes());
@@ -733,7 +732,7 @@ impl PlannedOperation {
                     }
                     None => bytes.push(0),
                 }
-            },
+            }
             PlannedOperation::AssignComponentToSubAssembly {
                 component_id,
                 group_id,
@@ -741,7 +740,7 @@ impl PlannedOperation {
                 bytes.push(62);
                 append_len_prefixed(&mut bytes, component_id.as_bytes());
                 append_len_prefixed(&mut bytes, group_id.as_bytes());
-            },
+            }
             PlannedOperation::SetComponentDensity {
                 component_id,
                 density_kg_m3,
@@ -755,42 +754,50 @@ impl PlannedOperation {
                     }
                     None => bytes.push(0),
                 }
-            },
+            }
             PlannedOperation::MateCoincident { face_a, face_b } => {
                 bytes.push(52);
                 append_face_ref(&mut bytes, face_a);
                 append_face_ref(&mut bytes, face_b);
-            },
+            }
             PlannedOperation::MateParallel { face_a, face_b } => {
                 bytes.push(53);
                 append_face_ref(&mut bytes, face_a);
                 append_face_ref(&mut bytes, face_b);
-            },
+            }
             PlannedOperation::MatePerpendicular { face_a, face_b } => {
                 bytes.push(54);
                 append_face_ref(&mut bytes, face_a);
                 append_face_ref(&mut bytes, face_b);
-            },
-            PlannedOperation::MateDistance { face_a, face_b, distance_mm } => {
+            }
+            PlannedOperation::MateDistance {
+                face_a,
+                face_b,
+                distance_mm,
+            } => {
                 bytes.push(55);
                 append_face_ref(&mut bytes, face_a);
                 append_face_ref(&mut bytes, face_b);
                 // Full f64 bits, not a decimal rendering: an approval whose
                 // digest rounds the distance approves a range, not a value.
                 append_f64(&mut bytes, *distance_mm);
-            },
-            PlannedOperation::MateAngle { face_a, face_b, angle_rad } => {
+            }
+            PlannedOperation::MateAngle {
+                face_a,
+                face_b,
+                angle_rad,
+            } => {
                 bytes.push(56);
                 append_face_ref(&mut bytes, face_a);
                 append_face_ref(&mut bytes, face_b);
                 // Radians, full precision. `{:.1}` on radians discarded ~2.9°
                 // of authorising power on a value the user approved exactly.
                 append_f64(&mut bytes, *angle_rad);
-            },
+            }
             PlannedOperation::RemoveComponent { component_id } => {
                 bytes.push(57);
                 append_len_prefixed(&mut bytes, component_id.as_bytes());
-            },
+            }
             PlannedOperation::CreateWing {
                 root_thickness_pct,
                 root_camber_pct,
@@ -2713,7 +2720,7 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
         PlannedOperation::CleanActive => "CleanActive",
         PlannedOperation::DraftAngle { .. } => "DraftAngle",
         PlannedOperation::SplitBody { .. } => "SplitBody",
-                PlannedOperation::PathPatternActive { .. } => "PathPatternActive",
+        PlannedOperation::PathPatternActive { .. } => "PathPatternActive",
         PlannedOperation::InsertComponent { .. } => "InsertComponent",
         PlannedOperation::MateCoincident { .. } => "MateCoincident",
         PlannedOperation::MateParallel { .. } => "MateParallel",
@@ -2725,11 +2732,8 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
         PlannedOperation::RemoveMate { .. } => "RemoveMate",
         PlannedOperation::ReplaceComponent { .. } => "ReplaceComponent",
         PlannedOperation::CreateSubAssembly { .. } => "CreateSubAssembly",
-        PlannedOperation::AssignComponentToSubAssembly { .. } => {
-            "AssignComponentToSubAssembly"
-        }
+        PlannedOperation::AssignComponentToSubAssembly { .. } => "AssignComponentToSubAssembly",
         PlannedOperation::SetComponentDensity { .. } => "SetComponentDensity",
-
     }
 }
 
@@ -2797,9 +2801,7 @@ fn replay_modelling_operation(
     let result = (|| -> KernelResult<isolated_parser::ShapeData> {
         match operation {
             PlannedOperation::ExtrudeProfile {
-                profile,
-                vector_mm,
-                ..
+                profile, vector_mm, ..
             } => {
                 // Stateless: no existing body participates.
                 session.extrude(&to_session_profile(profile), *vector_mm)
@@ -2814,11 +2816,7 @@ fn replay_modelling_operation(
                 // 3-point triangle (legs dx along X, dy along Y) extruded
                 // dz along Z. Stateless: no existing body participates.
                 let triangle = crate::model::ProfileValue::Polygon {
-                    points_mm: vec![
-                        [0.0, 0.0, 0.0],
-                        [*dx_mm, 0.0, 0.0],
-                        [0.0, *dy_mm, 0.0],
-                    ],
+                    points_mm: vec![[0.0, 0.0, 0.0], [*dx_mm, 0.0, 0.0], [0.0, *dy_mm, 0.0]],
                 };
                 session.extrude(&to_session_profile(&triangle), [0.0, 0.0, *dz_mm])
             }
@@ -2935,7 +2933,10 @@ fn replay_modelling_operation(
                 let mut lookup = doc.clone();
                 normalize_body_keys(&mut lookup);
                 let target = resolve_named_body(&lookup, target_feature)?.clone();
-                if !path_points_mm.iter().all(|p| p.iter().all(|v| v.is_finite())) {
+                if !path_points_mm
+                    .iter()
+                    .all(|p| p.iter().all(|v| v.is_finite()))
+                {
                     return Err(KernelError::Planning(
                         "PATH_PATTERN_INVALID: every path point must be finite".into(),
                     ));
@@ -3018,8 +3019,7 @@ fn replay_modelling_operation(
                 let target_path = scratch.stage("loft-cut-target.step", &target.step_bytes)?;
                 session.import_step(&target_path)?;
                 let target_slot = require_slot(&session, "loft-cut target")?;
-                let session_sections: Vec<_> =
-                    sections.iter().map(to_session_profile).collect();
+                let session_sections: Vec<_> = sections.iter().map(to_session_profile).collect();
                 session.loft(&session_sections, *ruled)?;
                 let tool_slot = require_slot(&session, "loft cutting tool")?;
                 session.boolean(
@@ -3158,8 +3158,7 @@ fn replay_modelling_operation(
                 let full_turns = (*height_mm / *pitch_mm).floor();
                 if !full_turns.is_finite() || !(0.0..=500.0).contains(&full_turns) {
                     return Err(KernelError::Planning(
-                        "THREAD_INVALID_EXTENT: height/pitch imply an impossible turn count"
-                            .into(),
+                        "THREAD_INVALID_EXTENT: height/pitch imply an impossible turn count".into(),
                     ));
                 }
                 let rem = *height_mm - full_turns * *pitch_mm;
@@ -3599,10 +3598,7 @@ fn require_active_body<'a>(
 pub fn normalize_body_keys(doc: &mut GeometryDocument) {
     for body in &mut doc.bodies {
         if body.body_key.is_empty() {
-            body.body_key = body
-                .feature_id
-                .clone()
-                .unwrap_or_else(|| body.id.clone());
+            body.body_key = body.feature_id.clone().unwrap_or_else(|| body.id.clone());
         }
     }
 }
@@ -3657,9 +3653,7 @@ fn execute_split_body(
     plane_origin: [f64; 3],
     plane_normal: [f64; 3],
 ) -> KernelResult<isolated_parser::ShapeData> {
-    if !plane_origin.iter().all(|v| v.is_finite())
-        || !plane_normal.iter().all(|v| v.is_finite())
-    {
+    if !plane_origin.iter().all(|v| v.is_finite()) || !plane_normal.iter().all(|v| v.is_finite()) {
         return Err(KernelError::Planning(
             "SPLIT_PLANE_INVALID: the plane origin and normal must be finite numbers".into(),
         ));
@@ -7247,7 +7241,10 @@ mod tests {
             };
         }
 
-        record!("create_sphere", PlannedOperation::CreateSphere { r_mm: 10.0 });
+        record!(
+            "create_sphere",
+            PlannedOperation::CreateSphere { r_mm: 10.0 }
+        );
         record!(
             "create_cone",
             PlannedOperation::CreateCone {
@@ -7263,7 +7260,10 @@ mod tests {
                 r_minor_mm: 5.0
             }
         );
-        record!("scale_active", PlannedOperation::ScaleActive { factor: 2.0 });
+        record!(
+            "scale_active",
+            PlannedOperation::ScaleActive { factor: 2.0 }
+        );
         record!(
             "rotate_active",
             PlannedOperation::RotateActive {
@@ -7375,11 +7375,7 @@ mod tests {
             "path_pattern_active",
             PlannedOperation::PathPatternActive {
                 target_feature: "f-box".into(),
-                path_points_mm: vec![
-                    [0.0, 0.0, 0.0],
-                    [100.0, 0.0, 0.0],
-                    [200.0, 0.0, 0.0],
-                ],
+                path_points_mm: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [200.0, 0.0, 0.0],],
             }
         );
 
@@ -7387,23 +7383,74 @@ mod tests {
         // TypeScript canonical encoder produced. A mismatch means the two
         // encoders have diverged and the approval binding is broken.
         let expected: Vec<(&str, &str)> = vec![
-            ("create_sphere", "9d0020b03f42487720e4fb14e251ae118f704d930be06a5287f230c5fc24f648"),
-            ("create_cone", "cd7a7de0c869ae06528943a4d0c7334d425a090bfd6169ddea8f9a3d1359a094"),
-            ("create_torus", "8dab51ece1e8e8bcde1f62b3412689cdbc038283518ce931554b02e49497d051"),
-            ("scale_active", "606262c10925eb11f60858518ea027c89b849158970ab3e09ac0e70b5912c1bb"),
-            ("rotate_active", "37fe8d2392ce6e9d3f1676a063bad802d934e6839364cb180bc631ad4afeb474"),
-            ("offset_active", "419650203983f0724270096387bc8ad50a9fb1675a1a9d117ed5301ae063945f"),
-            ("sew_active", "1408955df6d55b56e30e562990b477c8506adb04fbd33ab0ef3b7b42dfe07bcb"),
-            ("clean_active", "f14e32c71a10cef0482291d2b82558ca925262ff5991933fe64e572f417a6048"),
-            ("draft_angle", "2513507f5b415b0d82b1755adf96dbd5f3d8af64067cd90595e1d2594ebad790"),
-            ("create_wedge", "30b1d7a3dd08d00206ec526d0e021fdb1d544d5e30596ad48c67c85de5feac07"),
-            ("sweep_cut", "6c603e09e38166e1eadb939b85a17ec3a70c105f839aea430ccbd97d83f45257"),
-            ("loft_cut", "c88d55b8152f59a003ce0875109cafc22c542adc7d8229a66981e258c788fdf1"),
-            ("rib_active", "d96f93009656b0c9dd72b8bfe20c6cddd453b350dccfe258dceb38cf64ecfaf1"),
-            ("web_active", "9884643827780fe4e16d1981d280b554c57ff3475e34e44ba6aca6946ab851b1"),
-            ("helical_thread", "eee866a9c8f03377a362b99fc7e11570a57ffd90c598f2d235a22fc354f64ea2"),
-            ("split_body", "e7b503b5e1e69fad8296390ddaa7d0a5265b5dd42422c53ccdd7404eb23b488e"),
-            ("path_pattern_active", "19bd0d9f97bdb8ddea289165888b4a5339e0043c7113bb68ab29b8ef1fd333af"),
+            (
+                "create_sphere",
+                "9d0020b03f42487720e4fb14e251ae118f704d930be06a5287f230c5fc24f648",
+            ),
+            (
+                "create_cone",
+                "cd7a7de0c869ae06528943a4d0c7334d425a090bfd6169ddea8f9a3d1359a094",
+            ),
+            (
+                "create_torus",
+                "8dab51ece1e8e8bcde1f62b3412689cdbc038283518ce931554b02e49497d051",
+            ),
+            (
+                "scale_active",
+                "606262c10925eb11f60858518ea027c89b849158970ab3e09ac0e70b5912c1bb",
+            ),
+            (
+                "rotate_active",
+                "37fe8d2392ce6e9d3f1676a063bad802d934e6839364cb180bc631ad4afeb474",
+            ),
+            (
+                "offset_active",
+                "419650203983f0724270096387bc8ad50a9fb1675a1a9d117ed5301ae063945f",
+            ),
+            (
+                "sew_active",
+                "1408955df6d55b56e30e562990b477c8506adb04fbd33ab0ef3b7b42dfe07bcb",
+            ),
+            (
+                "clean_active",
+                "f14e32c71a10cef0482291d2b82558ca925262ff5991933fe64e572f417a6048",
+            ),
+            (
+                "draft_angle",
+                "2513507f5b415b0d82b1755adf96dbd5f3d8af64067cd90595e1d2594ebad790",
+            ),
+            (
+                "create_wedge",
+                "30b1d7a3dd08d00206ec526d0e021fdb1d544d5e30596ad48c67c85de5feac07",
+            ),
+            (
+                "sweep_cut",
+                "6c603e09e38166e1eadb939b85a17ec3a70c105f839aea430ccbd97d83f45257",
+            ),
+            (
+                "loft_cut",
+                "c88d55b8152f59a003ce0875109cafc22c542adc7d8229a66981e258c788fdf1",
+            ),
+            (
+                "rib_active",
+                "d96f93009656b0c9dd72b8bfe20c6cddd453b350dccfe258dceb38cf64ecfaf1",
+            ),
+            (
+                "web_active",
+                "9884643827780fe4e16d1981d280b554c57ff3475e34e44ba6aca6946ab851b1",
+            ),
+            (
+                "helical_thread",
+                "eee866a9c8f03377a362b99fc7e11570a57ffd90c598f2d235a22fc354f64ea2",
+            ),
+            (
+                "split_body",
+                "e7b503b5e1e69fad8296390ddaa7d0a5265b5dd42422c53ccdd7404eb23b488e",
+            ),
+            (
+                "path_pattern_active",
+                "19bd0d9f97bdb8ddea289165888b4a5339e0043c7113bb68ab29b8ef1fd333af",
+            ),
         ];
         for (name, expected_hash) in expected {
             let actual = vectors
@@ -7607,7 +7654,10 @@ mod tests {
         assert_eq!(tb[21], 42u8, "BsplineSolid discriminant must be 42");
         assert_eq!(ob, offset.canonical_bytes(), "bytes must be deterministic");
         assert_eq!(tb, tube.canonical_bytes(), "bytes must be deterministic");
-        assert_ne!(ob, tb, "the two operations must never share canonical bytes");
+        assert_ne!(
+            ob, tb,
+            "the two operations must never share canonical bytes"
+        );
 
         let json = serde_json::to_string(&offset).unwrap();
         let back: PlannedOperation = serde_json::from_str(&json).unwrap();
@@ -7634,8 +7684,9 @@ mod tests {
             "base box",
         );
         authorize_plan(&mut base_plan, &authority).unwrap();
-        let base = execute_with_document(&ApprovedOperation::from(&base_plan), &authority, &mut doc)
-            .expect("box creation must succeed");
+        let base =
+            execute_with_document(&ApprovedOperation::from(&base_plan), &authority, &mut doc)
+                .expect("box creation must succeed");
         assert!(
             (base.volume_mm3 - 64_000.0).abs() < 1.0,
             "expected 64,000 mm^3, got {}",
@@ -7653,12 +7704,9 @@ mod tests {
             "push top face",
         );
         authorize_plan(&mut push_plan, &authority).unwrap();
-        let pushed = execute_with_document(
-            &ApprovedOperation::from(&push_plan),
-            &authority,
-            &mut doc,
-        )
-        .expect("offset face must succeed");
+        let pushed =
+            execute_with_document(&ApprovedOperation::from(&push_plan), &authority, &mut doc)
+                .expect("offset face must succeed");
 
         assert!(
             (pushed.volume_mm3 - 80_000.0).abs() < 1.0,
@@ -7685,10 +7733,7 @@ mod tests {
                 })
                 .collect::<Vec<[f64; 3]>>()
         };
-        let points: Vec<[f64; 3]> = [0.0, 10.0, 20.0, 30.0]
-            .into_iter()
-            .flat_map(ring)
-            .collect();
+        let points: Vec<[f64; 3]> = [0.0, 10.0, 20.0, 30.0].into_iter().flat_map(ring).collect();
 
         let mut plan = OperationPlan::for_operation(
             PlannedOperation::BsplineSolid {
@@ -7776,7 +7821,10 @@ mod tests {
             *thickness_pct = 15.0;
         }
         assert_ne!(twelve.canonical_bytes(), fifteen.canonical_bytes());
-        assert_ne!(twelve.geometry_params_hash(), fifteen.geometry_params_hash());
+        assert_ne!(
+            twelve.geometry_params_hash(),
+            fifteen.geometry_params_hash()
+        );
     }
 
     #[test]
@@ -7806,7 +7854,10 @@ mod tests {
         let authority = ApprovalAuthority::generate();
         let mut doc = GeometryDocument::default();
         let mut bad = naca_0012_section();
-        if let PlannedOperation::CreateNacaAirfoil { points_per_surface, .. } = &mut bad {
+        if let PlannedOperation::CreateNacaAirfoil {
+            points_per_surface, ..
+        } = &mut bad
+        {
             *points_per_surface = 3;
         }
         // Planning records the intent; the kernel refuses to BUILD a section it
@@ -7847,7 +7898,11 @@ mod tests {
         let authority = ApprovalAuthority::generate();
         let mut doc = GeometryDocument::default();
         let mut plan = OperationPlan::for_operation(naca5_23012_section(), "NACA 23012");
-        assert!(plan.summary.contains("NACA 23012"), "summary: {}", plan.summary);
+        assert!(
+            plan.summary.contains("NACA 23012"),
+            "summary: {}",
+            plan.summary
+        );
         authorize_plan(&mut plan, &authority).unwrap();
         let shape = execute_with_document(&ApprovedOperation::from(&plan), &authority, &mut doc)
             .expect("the five-digit section must build");

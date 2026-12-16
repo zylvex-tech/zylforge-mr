@@ -166,7 +166,12 @@ impl ProofOfGeometryRecord {
             }
         };
         append_field(&mut bytes, &subject_tag);
-        append_field(&mut bytes, serde_json::to_string(&self.claim.kind).unwrap_or_default().as_bytes());
+        append_field(
+            &mut bytes,
+            serde_json::to_string(&self.claim.kind)
+                .unwrap_or_default()
+                .as_bytes(),
+        );
         append_f64(&mut bytes, self.claim.value);
         append_f64(&mut bytes, self.claim.tolerance);
         append_field(&mut bytes, self.model_fingerprint.as_bytes());
@@ -199,7 +204,8 @@ pub fn issue_proof_of_geometry(
         recorded_at,
         signature: String::new(),
     };
-    let pair = Ed25519KeyPair::from_pkcs8(&keypair.private_pkcs8).map_err(|_| "key parse failed")?;
+    let pair =
+        Ed25519KeyPair::from_pkcs8(&keypair.private_pkcs8).map_err(|_| "key parse failed")?;
     let signature = pair.sign(&record.signing_payload());
     record.signature = hex(signature.as_ref());
     Ok(record)
@@ -423,7 +429,10 @@ mod tests {
             "t".into(),
         )
         .unwrap();
-        assert_ne!(model_record.signing_payload(), feature_record.signing_payload());
+        assert_ne!(
+            model_record.signing_payload(),
+            feature_record.signing_payload()
+        );
     }
 
     #[test]

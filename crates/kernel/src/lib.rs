@@ -1,8 +1,8 @@
 //! ZylForge Engineering Kernel
 //! Physics-first, deterministic core for engineering intelligence.
 
-pub mod ai;
 pub mod aero;
+pub mod ai;
 pub mod approval;
 pub mod as_built;
 pub mod assembly;

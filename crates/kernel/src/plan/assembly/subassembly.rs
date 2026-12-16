@@ -85,18 +85,11 @@ mod tests {
         let mut doc = AssemblyModel::new();
         doc.add_component(ComponentInstance::new("a", "A", "fa"));
 
-        let create = plan_create_sub_assembly(
-            "drive".into(),
-            "Drive Train".into(),
-            None,
-            "group".into(),
-        );
+        let create =
+            plan_create_sub_assembly("drive".into(), "Drive Train".into(), None, "group".into());
         create_sub_assembly(&create, &mut doc).expect("create");
-        let assign = plan_assign_component_to_sub_assembly(
-            "a".into(),
-            "drive".into(),
-            "assign".into(),
-        );
+        let assign =
+            plan_assign_component_to_sub_assembly("a".into(), "drive".into(), "assign".into());
         assign_component_to_sub_assembly(&assign, &mut doc).expect("assign");
 
         assert_eq!(doc.sub_assemblies.len(), 1);

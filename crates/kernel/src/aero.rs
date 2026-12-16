@@ -94,9 +94,7 @@ impl NacaAirfoil {
         if self.camber_pct > 0.0 {
             // A cambered section needs its maximum strictly inside the chord:
             // p = 0 or p = 1 divides by zero in the camber-line expression.
-            if self.camber_position_pct <= 0.0
-                || self.camber_position_pct >= 100.0
-            {
+            if self.camber_position_pct <= 0.0 || self.camber_position_pct >= 100.0 {
                 return fail(
                     "NACA_AIRFOIL_CAMBER_POSITION: a cambered section needs its maximum \
                      camber position strictly between 0 and 100 percent of chord",
@@ -401,10 +399,11 @@ impl NacaAirfoil {
         // from the polygon's short closing segment.
         let t = self.thickness_pct / 100.0;
         let te = 2.0 * thickness_distribution(1.0, t) * self.chord_mm;
-        let (min_y, max_y) = points.iter().fold(
-            (f64::INFINITY, f64::NEG_INFINITY),
-            |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])),
-        );
+        let (min_y, max_y) = points
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+                (lo.min(p[1]), hi.max(p[1]))
+            });
         let max_thickness_mm = (max_y - min_y).max(0.0);
         let mut warnings = Vec::new();
         if te < min_te_mm - 1e-12 {
@@ -445,10 +444,11 @@ pub fn section_checks(
             "AIRFOIL_PROFILE_TOO_SHORT: a section needs at least 3 points".into(),
         ));
     }
-    let (min_y, max_y) = points.iter().fold(
-        (f64::INFINITY, f64::NEG_INFINITY),
-        |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])),
-    );
+    let (min_y, max_y) = points
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+            (lo.min(p[1]), hi.max(p[1]))
+        });
     let max_thickness_mm = (max_y - min_y).max(0.0);
     let te = trailing_edge_gap_mm(points);
     let mut warnings = Vec::new();
@@ -682,9 +682,7 @@ impl Naca5DigitAirfoil {
             }
         }
         if self.design_lift_coefficient <= 0.0 || self.design_lift_coefficient > 0.9 {
-            return fail(
-                "NACA5_AIRFOIL_LIFT: design lift coefficient must be in (0, 0.9]",
-            );
+            return fail("NACA5_AIRFOIL_LIFT: design lift coefficient must be in (0, 0.9]");
         }
         if !NACA5_MEAN_LINES
             .iter()
@@ -733,8 +731,9 @@ impl Naca5DigitAirfoil {
 
     /// The NACA five-digit designation, e.g. `NACA 23012`.
     pub fn designation(&self) -> String {
-        let l = (self.design_lift_coefficient * 10.0 * 2.0 / 3.0).round().clamp(0.0, 9.0)
-            as u32;
+        let l = (self.design_lift_coefficient * 10.0 * 2.0 / 3.0)
+            .round()
+            .clamp(0.0, 9.0) as u32;
         let p = (self.camber_position_pct / 5.0).round().clamp(1.0, 5.0) as u32;
         let t = self.thickness_pct.round().clamp(0.0, 40.0) as u32;
         format!("NACA {l}{p}0{t:02}")
@@ -750,10 +749,8 @@ impl Naca5DigitAirfoil {
         let line = |x: f64| -> (f64, f64) {
             let x = x.clamp(0.0, 1.0);
             if x < r {
-                let yc = (k1 / 6.0)
-                    * (x * x * x - 3.0 * r * x * x + r * r * (3.0 - r) * x);
-                let slope = (k1 / 6.0)
-                    * (3.0 * x * x - 6.0 * r * x + r * r * (3.0 - r));
+                let yc = (k1 / 6.0) * (x * x * x - 3.0 * r * x * x + r * r * (3.0 - r) * x);
+                let slope = (k1 / 6.0) * (3.0 * x * x - 6.0 * r * x + r * r * (3.0 - r));
                 (yc, slope)
             } else {
                 let yc = (k1 / 6.0) * r * r * r * (1.0 - x);
@@ -945,7 +942,10 @@ mod tests {
         // the leading edge (the normal offset has a chordwise component), so the
         // extreme point sits within a hair of the origin rather than exactly on
         // it. The section still spans one chord.
-        assert!(le > -0.001 * foil.chord_mm && le < 1e-6 * foil.chord_mm, "le = {le}");
+        assert!(
+            le > -0.001 * foil.chord_mm && le < 1e-6 * foil.chord_mm,
+            "le = {le}"
+        );
     }
 
     #[test]
@@ -965,7 +965,10 @@ mod tests {
         }
         // And the built polygon is symmetric top-to-bottom overall.
         let points = foil.closed_profile_mm().unwrap();
-        let max_y = points.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+        let max_y = points
+            .iter()
+            .map(|p| p[1])
+            .fold(f64::NEG_INFINITY, f64::max);
         let min_y = points.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
         assert!((max_y + min_y).abs() < 1e-6 * foil.chord_mm);
     }
@@ -1056,7 +1059,10 @@ mod tests {
         let foil = airfoil(12.0, 0.0, 0.0);
         let checks = foil.manufacturing_checks(0.2, 1.0).unwrap();
         assert!(checks.trailing_edge_gap_mm.abs() < 1e-9);
-        assert!(!checks.warnings.is_empty(), "a closed TE is a thin-TE warning");
+        assert!(
+            !checks.warnings.is_empty(),
+            "a closed TE is a thin-TE warning"
+        );
         assert!(checks.max_thickness_mm > 100.0);
         // A generous limit acknowledges the closed TE without warning.
         let relaxed = foil.manufacturing_checks(0.0, 0.0).unwrap();

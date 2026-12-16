@@ -165,10 +165,7 @@ fn an_offset_plane_that_does_not_follow_its_support_is_refused() {
         Some("f-base"),
     );
     let moved = moved.expect_err("an offset that does not sit at its offset is not that offset");
-    assert!(
-        moved.contains("WORK_PLANE_OFFSET_ORIGIN"),
-        "got: {moved}"
-    );
+    assert!(moved.contains("WORK_PLANE_OFFSET_ORIGIN"), "got: {moved}");
 
     // Rotated away from the support: an offset plane is a translation, never a
     // different orientation.
@@ -273,24 +270,43 @@ fn d15_owner_journey_extrude_on_datum_plane_authors_and_regenerates() {
     let mut model = new_model();
     // The owner journey: rectangle 100x60 on the XY datum plane, depth 10.
     let rect = ProfileValue::Polygon {
-        points_mm: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [100.0, 60.0, 0.0], [0.0, 60.0, 0.0]],
+        points_mm: vec![
+            [0.0, 0.0, 0.0],
+            [100.0, 0.0, 0.0],
+            [100.0, 60.0, 0.0],
+            [0.0, 60.0, 0.0],
+        ],
     };
-    let _feature_id = author_extrude(&mut model, "extrude-1", rect, [0.0, 0.0, 10.0], Some("datum-plane-xy"))
-        .expect("an extrude on the XY datum plane must author");
+    let _feature_id = author_extrude(
+        &mut model,
+        "extrude-1",
+        rect,
+        [0.0, 0.0, 10.0],
+        Some("datum-plane-xy"),
+    )
+    .expect("an extrude on the XY datum plane must author");
     // The feature is persisted with its datum support role...
-    let feature = model.features.iter().find(|f| f.id.0 == "extrude-1").unwrap();
+    let feature = model
+        .features
+        .iter()
+        .find(|f| f.id.0 == "extrude-1")
+        .unwrap();
     assert!(
-        feature
-            .parameters
-            .values()
-            .any(|v| matches!(v, ParameterValue::FeatureRef { feature } if feature.0 == "datum-plane-xy")),
+        feature.parameters.values().any(
+            |v| matches!(v, ParameterValue::FeatureRef { feature } if feature.0 == "datum-plane-xy")
+        ),
         "the datum support role is persisted"
     );
     // ...the model regenerates from it...
-    crate::model::regenerate::regenerate_model(&model, &crate::approval::ApprovalAuthority::generate())
-        .expect("regeneration resolves the datum plane support");
+    crate::model::regenerate::regenerate_model(
+        &model,
+        &crate::approval::ApprovalAuthority::generate(),
+    )
+    .expect("regeneration resolves the datum plane support");
     // ...and the plane role still resolves through the dispatcher.
-    let frame = model.plane_frame_of("datum-plane-xy").expect("datum plane resolves");
+    let frame = model
+        .plane_frame_of("datum-plane-xy")
+        .expect("datum plane resolves");
     assert_eq!(frame.normal, [0.0, 0.0, 1.0]);
 }
 
@@ -298,13 +314,28 @@ fn d15_owner_journey_extrude_on_datum_plane_authors_and_regenerates() {
 fn d15_validate_profile_on_plane_accepts_the_xy_datum_and_refuses_off_plane() {
     let model = new_model();
     let on = ProfileValue::Polygon {
-        points_mm: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [100.0, 60.0, 0.0], [0.0, 60.0, 0.0]],
+        points_mm: vec![
+            [0.0, 0.0, 0.0],
+            [100.0, 0.0, 0.0],
+            [100.0, 60.0, 0.0],
+            [0.0, 60.0, 0.0],
+        ],
     };
-    crate::model::workplane::validate_profile_on_plane(&model, &on, &[0.0, 0.0, 10.0], "datum-plane-xy")
-        .expect("an on-plane profile validates against the XY datum");
+    crate::model::workplane::validate_profile_on_plane(
+        &model,
+        &on,
+        &[0.0, 0.0, 10.0],
+        "datum-plane-xy",
+    )
+    .expect("an on-plane profile validates against the XY datum");
 
     let off = ProfileValue::Polygon {
-        points_mm: vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [100.0, 60.0, 0.0], [0.0, 60.0, 0.0]],
+        points_mm: vec![
+            [0.0, 0.0, 0.0],
+            [100.0, 0.0, 0.0],
+            [100.0, 60.0, 0.0],
+            [0.0, 60.0, 0.0],
+        ],
     };
     // The same profile lifted +5 in z is OFF the XY datum: truthful refusal
     // naming the datum plane.
@@ -353,7 +384,11 @@ fn d15_an_extrude_attached_to_the_xy_datum_bakes_unchanged() {
     };
     let resolved = resolve_plane_attachment(&op, &model).expect("the datum plane exists");
     match &resolved {
-        PlannedOperation::ExtrudeProfile { profile, plane_feature, .. } => {
+        PlannedOperation::ExtrudeProfile {
+            profile,
+            plane_feature,
+            ..
+        } => {
             let baked = points(profile);
             assert!(
                 baked.iter().all(|p| (p[2] - 0.0).abs() < 1e-9),
@@ -375,7 +410,9 @@ fn d15_an_extrude_attached_to_the_xz_datum_bakes_onto_the_xz_frame() {
     };
     let resolved = resolve_plane_attachment(&op, &model).expect("the datum plane exists");
     match &resolved {
-        PlannedOperation::ExtrudeProfile { profile, vector_mm, .. } => {
+        PlannedOperation::ExtrudeProfile {
+            profile, vector_mm, ..
+        } => {
             let baked = points(profile);
             // XZ datum frame: u = +X, v = +Z, n = -Y. Local (10,10) maps to
             // model (10, 0, 10); local (50,30) maps to (50, 0, 30).
@@ -441,7 +478,10 @@ fn d15_an_offset_plane_can_hang_from_the_xy_datum_plane() {
         Some("datum-plane-xy"),
     )
     .expect_err("the normal must match the support");
-    assert!(err.to_string().contains("WORK_PLANE_OFFSET_NORMAL"), "got: {err}");
+    assert!(
+        err.to_string().contains("WORK_PLANE_OFFSET_NORMAL"),
+        "got: {err}"
+    );
 }
 
 #[test]
@@ -465,7 +505,10 @@ fn d15_an_offset_plane_from_the_xz_datum_carries_the_xz_normal() {
         Some("datum-plane-xz"),
     )
     .expect_err("normal must equal the support's");
-    assert!(err.to_string().contains("WORK_PLANE_OFFSET_NORMAL"), "got: {err}");
+    assert!(
+        err.to_string().contains("WORK_PLANE_OFFSET_NORMAL"),
+        "got: {err}"
+    );
 }
 
 // ── Attachment: baking at plan time ─────────────────────────────────────────
@@ -590,8 +633,14 @@ fn an_attachment_to_a_missing_plane_is_refused_rather_than_silently_ignored() {
 fn authoring_refuses_a_profile_that_is_not_on_its_declared_plane() {
     let mut model = new_model();
     author_free_plane(&mut model, "f-plane", [0.0, 0.0, 10.0], [0.0, 0.0, 1.0]);
-    let error = author_extrude(&mut model, "f-cut", local_rect(), [0.0, 0.0, 10.0], Some("f-plane"))
-        .expect_err("a local profile on a plane at z=10 is 10 mm off it");
+    let error = author_extrude(
+        &mut model,
+        "f-cut",
+        local_rect(),
+        [0.0, 0.0, 10.0],
+        Some("f-plane"),
+    )
+    .expect_err("a local profile on a plane at z=10 is 10 mm off it");
     assert!(error.contains("PROFILE_OFF_PLANE"), "got: {error}");
 }
 
@@ -605,8 +654,14 @@ fn authoring_accepts_a_profile_that_lands_on_its_declared_plane() {
             point[2] = 10.0;
         }
     }
-    let id = author_extrude(&mut model, "f-plate", baked, [0.0, 0.0, 10.0], Some("f-plane"))
-        .expect("a baked profile really is on its plane");
+    let id = author_extrude(
+        &mut model,
+        "f-plate",
+        baked,
+        [0.0, 0.0, 10.0],
+        Some("f-plane"),
+    )
+    .expect("a baked profile really is on its plane");
     let feature = model.features.iter().find(|f| f.id == id).unwrap();
     assert_eq!(
         feature.parameters.get(ROLE_PLANE_FEATURE),
@@ -643,8 +698,7 @@ fn regeneration_re_checks_a_tampered_offset_plane() {
     plane
         .parameters
         .insert("origin_z".into(), ParameterValue::literal(20.0));
-    let error = build_plan(&model)
-        .expect_err("an edited plane must not regenerate into geometry");
+    let error = build_plan(&model).expect_err("an edited plane must not regenerate into geometry");
     assert!(
         error.to_string().contains("WORK_PLANE_OFFSET_ORIGIN"),
         "got: {error}"
@@ -661,7 +715,14 @@ fn regeneration_re_checks_a_tampered_attachment() {
             point[2] = 10.0;
         }
     }
-    author_extrude(&mut model, "f-plate", baked, [0.0, 0.0, 10.0], Some("f-plane")).unwrap();
+    author_extrude(
+        &mut model,
+        "f-plate",
+        baked,
+        [0.0, 0.0, 10.0],
+        Some("f-plane"),
+    )
+    .unwrap();
     build_plan(&model).expect("a consistent document plans");
 
     let feature = model
@@ -692,10 +753,7 @@ fn regeneration_re_checks_a_tampered_attachment() {
 #[test]
 fn a_work_plane_without_derivation_roles_still_plans() {
     let mut model = new_model();
-    let mut legacy = Feature::new(
-        FeatureId::from_string("f-legacy"),
-        FeatureKind::WorkPlane,
-    );
+    let mut legacy = Feature::new(FeatureId::from_string("f-legacy"), FeatureKind::WorkPlane);
     for (role, value) in [
         ("origin_x", 0.0),
         ("origin_y", 0.0),
@@ -720,7 +778,10 @@ fn a_work_plane_without_derivation_roles_still_plans() {
         }) => {
             assert_eq!(*origin, [0.0, 0.0, 3.0]);
             assert_eq!(*normal, [0.0, 0.0, 1.0]);
-            assert_eq!(*offset_mm, None, "no derivation means no offset to re-check");
+            assert_eq!(
+                *offset_mm, None,
+                "no derivation means no offset to re-check"
+            );
             assert_eq!(*support_plane, None);
         }
         other => panic!("expected a work-plane intent, got {other:?}"),
@@ -747,7 +808,14 @@ fn a_plane_and_its_attachment_survive_the_saved_document() {
             point[2] = 10.0;
         }
     }
-    author_extrude(&mut model, "f-plate", baked, [0.0, 0.0, 10.0], Some("f-plane")).unwrap();
+    author_extrude(
+        &mut model,
+        "f-plate",
+        baked,
+        [0.0, 0.0, 10.0],
+        Some("f-plane"),
+    )
+    .unwrap();
 
     let document = to_v3_document(&ProjectId::from_string("p-cad013"), &model);
     let reopened = from_v3_document(&document).expect("the document must reopen");
@@ -760,9 +828,7 @@ fn a_plane_and_its_attachment_survive_the_saved_document() {
         .map(|(_, intent)| intent.clone())
         .expect("the plane is in the plan");
     match plane_intent {
-        ExecutionIntent::Operation(PlannedOperation::CreateWorkPlane {
-            offset_mm, ..
-        }) => {
+        ExecutionIntent::Operation(PlannedOperation::CreateWorkPlane { offset_mm, .. }) => {
             assert_eq!(offset_mm, Some(10.0), "the offset survives the round trip")
         }
         other => panic!("expected a work-plane intent, got {other:?}"),
@@ -924,7 +990,11 @@ fn a_mirror_bound_to_a_plane_resolves_the_planes_frame() {
             plane_normal,
             plane_feature,
         } => {
-            assert_eq!(plane_origin, [0.0, 0.0, 10.0], "the frame origin is baked in");
+            assert_eq!(
+                plane_origin,
+                [0.0, 0.0, 10.0],
+                "the frame origin is baked in"
+            );
             assert_eq!(plane_normal, [0.0, 0.0, 1.0]);
             assert_eq!(plane_feature, Some("f-plane".to_string()));
         }
@@ -953,9 +1023,11 @@ fn a_mirror_bound_to_a_missing_plane_is_refused() {
         plane_normal: [0.0, 0.0, 1.0],
         plane_feature: Some("f-ghost".into()),
     };
-    let error = resolve_mirror_plane(&op, &model)
-        .expect_err("a missing mirror plane must fail");
-    assert!(error.to_string().contains("REFERENCE_INVALIDATED"), "got: {error}");
+    let error = resolve_mirror_plane(&op, &model).expect_err("a missing mirror plane must fail");
+    assert!(
+        error.to_string().contains("REFERENCE_INVALIDATED"),
+        "got: {error}"
+    );
 }
 
 /// A persisted mirror whose plane coordinates were hand-edited away from the
@@ -987,9 +1059,11 @@ fn regeneration_re_checks_a_tampered_mirror_plane() {
     mirror
         .parameters
         .insert("origin_z".into(), ParameterValue::literal(0.0));
-    let error = build_plan(&model)
-        .expect_err("a mirror off its plane must not regenerate");
-    assert!(error.to_string().contains("MIRROR_OFF_PLANE"), "got: {error}");
+    let error = build_plan(&model).expect_err("a mirror off its plane must not regenerate");
+    assert!(
+        error.to_string().contains("MIRROR_OFF_PLANE"),
+        "got: {error}"
+    );
 }
 
 /// The frame check itself distinguishes a moved origin from a rotated normal.

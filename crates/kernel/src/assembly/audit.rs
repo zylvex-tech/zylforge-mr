@@ -125,7 +125,10 @@ mod tests {
 
         assert_eq!(entry.seq, 1);
         assert_ne!(entry.before_hash, entry.after_hash);
-        assert_eq!(entry.before_hash, format!("{:016x}", hash_assembly(&before)));
+        assert_eq!(
+            entry.before_hash,
+            format!("{:016x}", hash_assembly(&before))
+        );
         assert_eq!(entry.after_hash, format!("{:016x}", hash_assembly(&after)));
     }
 
