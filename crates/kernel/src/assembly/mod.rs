@@ -559,6 +559,10 @@ impl AssemblyModel {
         let mut iterations = 0;
         let mut max_residual = f64::MAX;
         let mut max_rotational_residual = f64::MAX;
+        // Normalised residual per iteration (both unit systems on one scale).
+        // Used only by the taxonomy to tell a stalled solve (Conflicting from a
+        // still-improving one (NonConverged).
+        let mut residual_history: Vec<f64> = Vec::new();
 
         // Build a lookup from ComponentId → index for fast access.
         let id_to_idx: HashMap<ComponentId, usize> = self
@@ -753,6 +757,9 @@ impl AssemblyModel {
                 }
             }
 
+            residual_history
+                .push((max_residual / tolerance_mm).max(max_rotational_residual / tolerance_rad));
+
             if max_residual < tolerance_mm && max_rotational_residual < tolerance_rad {
                 break;
             }
@@ -781,14 +788,169 @@ impl AssemblyModel {
             }
         }
 
+        let (pos_rows, dim) = self.positional_rows();
+        let rank_all = if dim == 0 {
+            0
+        } else {
+            matrix_rank(pos_rows.clone(), dim)
+        };
+        let redundant_rows = pos_rows.len().saturating_sub(rank_all);
+        let dof = dim.saturating_sub(rank_all);
+
+        let residuals = self.constraint_residuals();
+        let conflicted_constraints: Vec<usize> = residuals
+            .iter()
+            .enumerate()
+            .filter_map(|(index, residual)| {
+                let residual = (*residual)?;
+                let tolerance = if Self::is_orientation(&self.constraints[index]) {
+                    tolerance_rad
+                } else {
+                    tolerance_mm
+                };
+                (residual > tolerance).then_some(index)
+            })
+            .collect();
+
+        let converged = max_residual < tolerance_mm && max_rotational_residual < tolerance_rad;
+        let state = if !unsupported.is_empty()
+            || !max_residual.is_finite()
+            || !max_rotational_residual.is_finite()
+        {
+            AssemblySolveState::Indeterminate
+        } else if converged {
+            if dof == 0 {
+                AssemblySolveState::FullyConstrained
+            } else {
+                AssemblySolveState::UnderConstrained { dof }
+            }
+        } else if redundant_rows > 0 {
+            // Structurally more rows than independent equations: the failure
+            // has an overspecification cause (duplicate or dependent mates).
+            AssemblySolveState::OverConstrained
+        } else {
+            let stalled = residual_history.len() >= 3 && {
+                let n = residual_history.len();
+                residual_history[n - 1] >= 0.95 * residual_history[n - 3]
+            };
+            if stalled {
+                AssemblySolveState::Conflicting
+            } else {
+                AssemblySolveState::NonConverged
+            }
+        };
+
         SolveResult {
-            converged: max_residual < tolerance_mm && max_rotational_residual < tolerance_rad,
+            converged,
             iterations,
             max_residual_mm: max_residual,
             max_rotational_residual_rad: max_rotational_residual,
-            dof: self.positional_dof(),
+            dof,
             unsupported,
+            state,
+            conflicted_constraints,
+            redundant_rows,
         }
+    }
+
+    /// First-order conflict set for a failed solve: every constraint whose
+    /// removal lets the rest of the assembly converge. Empty when the assembly
+    /// converges as-is. This is a diagnostic (one trial solve per constraint),
+    /// not part of the hot solve path, and it complements
+    /// [`SolveResult::conflicted_constraints`], which only lists what is
+    /// violated at the final placement - a Gauss-Seidel pass always satisfies
+    /// the mate it applied last, so that list alone can miss a conflicting pair.
+    pub fn conflict_set(&self, max_iterations: usize, tolerance_mm: f64) -> Vec<usize> {
+        let mut probe = self.clone();
+        if probe.solve(max_iterations, tolerance_mm).converged {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for index in 0..self.constraints.len() {
+            let mut trial = self.clone();
+            trial.constraints.remove(index);
+            if trial.solve(max_iterations, tolerance_mm).converged {
+                out.push(index);
+            }
+        }
+        out
+    }
+
+    fn is_orientation(constraint: &MateConstraint) -> bool {
+        matches!(
+            constraint,
+            MateConstraint::Parallel { .. }
+                | MateConstraint::Perpendicular { .. }
+                | MateConstraint::Angle { .. }
+        )
+    }
+
+    /// Angle between two faces' world normals, or `None` when either normal or
+    /// component is absent.
+    fn world_normal_angle(&self, a: &FaceRef, b: &FaceRef) -> Option<f64> {
+        let component_a = self.components.iter().find(|c| c.id == a.component)?;
+        let component_b = self.components.iter().find(|c| c.id == b.component)?;
+        let normal_a = normalize(rotate_vector(&component_a.transform, a.unit_normal()?));
+        let normal_b = normalize(rotate_vector(&component_b.transform, b.unit_normal()?));
+        Some(normal_a.dot(normal_b).clamp(-1.0, 1.0).acos())
+    }
+
+    /// Shortest signed angular difference, matching the solver's own
+    /// short-way correction.
+    fn short_way(error: f64) -> f64 {
+        (error + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI
+    }
+
+    /// Residual of every constraint at the final placement, in its own unit
+    /// (mm for positional mates, rad for orientation mates). `None` when the
+    /// constraint cannot be evaluated (missing component or face normal) -
+    /// exactly the conditions under which the solver skips it.
+    fn constraint_residuals(&self) -> Vec<Option<f64>> {
+        let position = |id: &ComponentId| {
+            self.components
+                .iter()
+                .find(|c| c.id == *id)
+                .map(|c| DVec3::new(c.transform[3][0], c.transform[3][1], c.transform[3][2]))
+        };
+        self.constraints
+            .iter()
+            .map(|constraint| match constraint {
+                MateConstraint::Coincident { face_a, face_b } => {
+                    let (a, b) = (position(&face_a.component)?, position(&face_b.component)?);
+                    Some((b - a).length())
+                }
+                MateConstraint::Distance {
+                    face_a,
+                    face_b,
+                    distance_mm,
+                } => {
+                    let (a, b) = (position(&face_a.component)?, position(&face_b.component)?);
+                    Some(((b - a).length() - distance_mm).abs())
+                }
+                MateConstraint::Parallel { face_a, face_b } => {
+                    let angle = self.world_normal_angle(face_a, face_b)?;
+                    let dot = angle.cos();
+                    let target = if dot >= 0.0 {
+                        0.0
+                    } else {
+                        std::f64::consts::PI
+                    };
+                    Some(Self::short_way(angle - target).abs())
+                }
+                MateConstraint::Perpendicular { face_a, face_b } => {
+                    let angle = self.world_normal_angle(face_a, face_b)?;
+                    Some(Self::short_way(angle - std::f64::consts::FRAC_PI_2).abs())
+                }
+                MateConstraint::Angle {
+                    face_a,
+                    face_b,
+                    angle_rad,
+                } => {
+                    let angle = self.world_normal_angle(face_a, face_b)?;
+                    Some(Self::short_way(angle - angle_rad).abs())
+                }
+            })
+            .collect()
     }
 
     /// Translational degrees of freedom the positional solver can still move.
@@ -798,6 +960,17 @@ impl AssemblyModel {
     /// `Distance` contribute rows here; orientation mates appear in
     /// [`SolveResult::unsupported`] instead of being counted as pinned.
     pub fn positional_dof(&self) -> usize {
+        let (rows, dim) = self.positional_rows();
+        if dim == 0 {
+            return 0;
+        }
+        dim.saturating_sub(matrix_rank(rows, dim))
+    }
+
+    /// Positional constraint rows over the free components' translation
+    /// columns, plus the column count. Shared by [`Self::positional_dof`] and
+    /// the solve taxonomy so the DOF count and the rank evidence cannot drift.
+    fn positional_rows(&self) -> (Vec<Vec<f64>>, usize) {
         let free: Vec<usize> = self
             .components
             .iter()
@@ -806,7 +979,7 @@ impl AssemblyModel {
             .map(|(i, _)| i)
             .collect();
         if free.is_empty() {
-            return 0;
+            return (Vec::new(), 0);
         }
         let dim = free.len() * 3;
         let column = |idx: usize| free.iter().position(|&f| f == idx);
@@ -848,7 +1021,7 @@ impl AssemblyModel {
             }
         }
 
-        dim.saturating_sub(matrix_rank(rows, dim))
+        (rows, dim)
     }
 
     /// Mass properties for the assembly, given each component's measured
@@ -1055,6 +1228,41 @@ impl AssemblyModel {
     }
 }
 
+/// Six-state solve verdict for an assembly - the same taxonomy the sketcher
+/// uses (`FullyConstrained` / `UnderConstrained` / `OverConstrained` /
+/// `Conflicting` / `NonConverged` / `Indeterminate`), applied to the assembly
+/// solver's own formulation (translation rows + orientation rows over rigid
+/// component placements).
+///
+/// The verdict never upgrades a failure: an assembly this solver cannot judge
+/// is `Indeterminate`, one it could not reconcile is `Conflicting` or
+/// `OverConstrained`, and `FullyConstrained` requires a converged solve with
+/// zero remaining translational DOF.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AssemblySolveState {
+    /// Converged, no translational DOF left. Redundant rows, if any, travel
+    /// as [`SolveResult::redundant_rows`] evidence rather than a worse verdict.
+    FullyConstrained,
+    /// Converged, but the enforced rows leave DOF to move.
+    UnderConstrained { dof: usize },
+    /// NOT converged and the constraint rows are linearly dependent: the set
+    /// is structurally overspecified (more rows than independent equations),
+    /// so the failure has an overspecification cause, not a target clash.
+    OverConstrained,
+    /// NOT converged, no redundant rows, and the residual had stalled: the
+    /// mate targets themselves cannot all be satisfied (e.g. a triangle
+    /// inequality violation).
+    Conflicting,
+    /// Iterations were exhausted while the residual was still improving. This
+    /// is a property of the run, not of the mates - retrying with more
+    /// iterations is meaningful.
+    NonConverged,
+    /// No mathematical verdict is possible: an orientation mate this solver
+    /// cannot enforce was present (missing face normals), or a residual was
+    /// non-finite. NO EVIDENCE is never FULLY CONSTRAINED.
+    Indeterminate,
+}
+
 /// Result of solving an assembly.
 ///
 /// `dof` and `unsupported` exist so a caller can distinguish "the mates are
@@ -1072,8 +1280,24 @@ pub struct SolveResult {
     /// the rank of the enforced positional rows).
     pub dof: usize,
     /// Constraint kinds present on the assembly that this solver does not
-    /// enforce — e.g. `"angle"`. Empty means every constraint was applied.
+    /// enforce - e.g. `"angle"`. Empty means every constraint was applied.
     pub unsupported: Vec<String>,
+    /// Six-state verdict derived from the residuals, the rank evidence and the
+    /// residual history (see [`AssemblySolveState`]).
+    #[serde(default = "default_solve_state")]
+    pub state: AssemblySolveState,
+    /// Indices into [`AssemblyModel::constraints`] whose residual still
+    /// exceeds tolerance after solving - the conflict set.
+    #[serde(default)]
+    pub conflicted_constraints: Vec<usize>,
+    /// Linearly dependent positional rows (rows minus rank). Evidence of
+    /// overspecification, not by itself a failure.
+    #[serde(default)]
+    pub redundant_rows: usize,
+}
+
+fn default_solve_state() -> AssemblySolveState {
+    AssemblySolveState::Indeterminate
 }
 
 /// Per-component mass properties, with the density-derived mass optional.
@@ -1344,6 +1568,122 @@ mod tests {
         let result = asm.solve(10, 0.01);
         assert_eq!(result.dof, 0);
         assert!(result.unsupported.is_empty());
+    }
+
+    fn mate_distance(a: &str, b: &str, distance_mm: f64) -> MateConstraint {
+        MateConstraint::Distance {
+            face_a: FaceRef::transient(ComponentId::new(a), 1),
+            face_b: FaceRef::transient(ComponentId::new(b), 2),
+            distance_mm,
+        }
+    }
+
+    #[test]
+    fn solve_taxonomy_fully_constrained_when_nothing_can_move() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        asm.add_component(a);
+        let result = asm.solve(10, 0.01);
+        assert!(result.converged, "{result:?}");
+        assert_eq!(result.state, AssemblySolveState::FullyConstrained);
+        assert!(result.conflicted_constraints.is_empty());
+    }
+
+    #[test]
+    fn solve_taxonomy_under_constrained_reports_the_remaining_dof() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        asm.add_component(a);
+        let mut b = ComponentInstance::new("b", "B", "fb");
+        b.set_position(DVec3::new(50.0, 0.0, 0.0));
+        asm.add_component(b);
+        asm.add_constraint(mate_distance("a", "b", 10.0));
+        let result = asm.solve(200, 0.01);
+        assert!(result.converged, "{result:?}");
+        assert_eq!(
+            result.state,
+            AssemblySolveState::UnderConstrained { dof: 2 }
+        );
+    }
+
+    #[test]
+    fn solve_taxonomy_over_constrained_when_the_failed_set_is_redundant() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        asm.add_component(a);
+        let mut b = ComponentInstance::new("b", "B", "fb");
+        b.set_position(DVec3::new(50.0, 0.0, 0.0));
+        asm.add_component(b);
+        asm.add_constraint(mate_distance("a", "b", 10.0));
+        asm.add_constraint(mate_distance("a", "b", 20.0));
+        let result = asm.solve(200, 0.01);
+        assert!(!result.converged, "{result:?}");
+        assert_eq!(result.redundant_rows, 1);
+        assert_eq!(result.state, AssemblySolveState::OverConstrained);
+        // The final placement satisfies the mate applied last, so the residual
+        // list alone names one side; the removal-based diagnostic names both.
+        assert!(!result.conflicted_constraints.is_empty());
+        assert_eq!(asm.conflict_set(200, 0.01), vec![0, 1]);
+    }
+
+    #[test]
+    fn solve_taxonomy_conflicting_when_independent_targets_fight() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        asm.add_component(a);
+        asm.add_component(ComponentInstance::new("b", "B", "fb"));
+        let face_a = FaceRef::transient(ComponentId::new("a"), 1).with_normal([0.0, 0.0, 1.0]);
+        let face_b = FaceRef::transient(ComponentId::new("b"), 2).with_normal([0.0, 0.0, 1.0]);
+        asm.add_constraint(MateConstraint::Angle {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+            angle_rad: 0.3,
+        });
+        asm.add_constraint(MateConstraint::Angle {
+            face_a,
+            face_b,
+            angle_rad: 1.0,
+        });
+        let result = asm.solve(200, 0.01);
+        assert!(!result.converged, "{result:?}");
+        assert_eq!(result.redundant_rows, 0);
+        assert_eq!(result.state, AssemblySolveState::Conflicting);
+        assert!(!result.conflicted_constraints.is_empty());
+        assert_eq!(asm.conflict_set(200, 0.01), vec![0, 1]);
+    }
+
+    #[test]
+    fn solve_taxonomy_non_converged_when_iterations_run_out_while_improving() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        asm.add_component(a);
+        asm.add_component(ComponentInstance::new("b", "B", "fb"));
+        asm.add_constraint(mate_distance("a", "b", 1000.0));
+        let result = asm.solve(1, 0.01);
+        assert!(!result.converged, "{result:?}");
+        assert_eq!(result.state, AssemblySolveState::NonConverged);
+    }
+
+    #[test]
+    fn solve_taxonomy_indeterminate_when_a_mate_cannot_be_enforced() {
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        asm.add_component(a);
+        asm.add_component(ComponentInstance::new("b", "B", "fb"));
+        asm.add_constraint(mate_distance("a", "b", 10.0));
+        asm.add_constraint(MateConstraint::Angle {
+            face_a: FaceRef::transient(ComponentId::new("a"), 1),
+            face_b: FaceRef::transient(ComponentId::new("b"), 2),
+            angle_rad: std::f64::consts::FRAC_PI_2,
+        });
+        let result = asm.solve(200, 0.01);
+        assert_eq!(result.state, AssemblySolveState::Indeterminate);
     }
 
     #[test]

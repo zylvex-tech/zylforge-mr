@@ -1,0 +1,68 @@
+# Phase 1 - Assembly mate solver: design note
+
+**Item:** Phase 1, work items 1-2 (mate library, solver diagnostics)
+**Status of this increment:** solve taxonomy + rank evidence + conflict-set identification implemented; the extended mate library remains open.
+
+## Goal
+
+Turn the existing assembly data model and simple iterative solver into a real
+solver-driven assembly product path: a mate library over faces/edges/points/axes/
+planes, a 3D rigid-body constraint solver with rank analysis and the six-state
+taxonomy, flexible sub-assemblies, large-assembly performance, interference and
+clearance, exploded views, extended BOM/mass properties, standard-part libraries,
+persistence/undo/approvals/authorship, and STEP AP242 round trip.
+
+## What exists today (measured)
+
+`crates/kernel/src/assembly/mod.rs` (~103 KB with audit, B-rep overlap, history,
+persistence): 5 mates (`Coincident`, `Parallel`, `Perpendicular`, `Distance`,
+`Angle`), a Gauss-Seidel-style iterative solver (translation corrections plus a
+normal-alignment pass), `positional_dof()` from the rank of translation rows, a
+`unsupported` list for orientation mates without face normals, sub-assembly
+grouping, mass properties, and a mate graph.
+
+## This increment - diagnostics
+
+- `AssemblySolveState`: the same six-state vocabulary as the sketcher
+  (`FullyConstrained`, `UnderConstrained { dof }`, `OverConstrained`,
+  `Conflicting`, `NonConverged`, `Indeterminate`) with assembly-specific
+  semantics documented on each variant.
+- `SolveResult` gains `state`, `conflicted_constraints` (mates still violated at
+  the final placement) and `redundant_rows` (rows minus rank).
+- `positional_dof()` and the taxonomy share one `positional_rows()` source, so a
+  DOF count and its rank evidence cannot drift.
+- `conflict_set()`: removal-based first-order conflict set (a mate whose removal
+  lets the rest converge). This complements the residual list, because a
+  sequential pass always satisfies the mate it applied last.
+- Classification: `Indeterminate` when a mate could not be enforced or a
+  residual is non-finite; converged solves are Fully/Under by DOF; failed solves
+  are OverConstrained when the rows are linearly dependent, Conflicting when the
+  normalised residual stalled without redundancy, NonConverged otherwise.
+
+## Data model touched
+
+`MateConstraint`, `SolveResult`, new `AssemblySolveState`. Serde defaults keep
+older saved results readable (`state` defaults to `Indeterminate`, never to a
+success claim).
+
+## Kernel / IPC / UI surfaces
+
+Kernel only in this increment. IPC and UI exposure of `state`/`conflict_set`
+belong to a later Phase 1 item, together with the mate library extension.
+
+## Risks
+
+- Rank-based OverConstrained cannot by itself distinguish a duplicate mate from
+  a geometrically impossible closed loop; the verdict states the structural
+  cause, and the conflict set names the mates involved.
+- The solver enforces one scalar row per positional mate on component origins,
+  so rotational DOF are not counted; `dof` is documented as translational.
+- Removal-based diagnosis is O(n) trial solves - acceptable for typical
+  assemblies, not for the 10,000-part target; it stays out of the solve path.
+
+## Test plan
+
+Taxonomy tests (one per state, each reachable by a real scenario), conflict-set
+test for duplicate and independent-target conflicts, plus the existing assembly
+suite as regression. `cargo test -p zylforge-kernel --lib assembly::` must stay
+green.
