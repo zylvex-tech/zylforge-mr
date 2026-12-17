@@ -89,6 +89,13 @@ can never disagree.
   suppression. `add_pattern`/`remove_pattern` own the lifecycle. Pattern
   parameters are part of the canonical document hash and are validated on
   persistence.
+- Standard-parts library (`assembly::standard_parts`): ISO 261 coarse metric
+  table (M3..M20), ISO 4014/4017 hex bolts, ISO 4032 hex nuts and ISO 7089
+  plain washers. Geometry is BUILT by the kernel (hex = intersection of three
+  strips centred before rotation; washer = bored cylinder; bolt = hex + shank),
+  exported to STEP and re-loadable, with density from the real materials DB.
+  Threads are represented by nominal diameter + pitch in the BOM, explicitly
+  NOT modelled as helices. Unknown sizes/materials fail closed.
 - Drag-with-constraints: `drag_component` places one component at the cursor
   target, temporarily anchors it and re-solves the mates, then restores its
   previous `fixed` flag - the standard CAD drag semantics.
