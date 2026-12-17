@@ -479,6 +479,21 @@ export async function exportMotionCsv(
   return JSON.parse(json);
 }
 
+/** Sample the exploded view into a CSV animation (one row per frame, one
+ * x/y/z triple per component). Frames are clamped to 2..1000 by the kernel. */
+export async function exportExplodedCsv(
+  path: string,
+  frames: number,
+  scaleFactor: number,
+): Promise<{ path: string; frames: number; components: number }> {
+  const json = await invoke<string>("assembly_export_exploded_csv", {
+    path,
+    frames,
+    scaleFactor,
+  });
+  return JSON.parse(json);
+}
+
 export async function exportAssemblyDocument(
   path: string,
 ): Promise<{ path: string; components: number }> {

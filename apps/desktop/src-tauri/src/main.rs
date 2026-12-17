@@ -3089,6 +3089,92 @@ fn assembly_export_motion_csv(
     .map_err(|e| e.to_string())
 }
 
+/// CSV of an explosion animation: one row per sampled frame (t, then x/y/z per
+/// component). Pure so it is testable without a Tauri handle; the command only
+/// adds the file write.
+fn exploded_csv(
+    assembly: &zylforge_kernel::assembly::AssemblyModel,
+    scale_factor: f64,
+    frames: usize,
+) -> (String, usize) {
+    use zylforge_kernel::assembly::{ExplodedView, ExplosionStep};
+    let positions = assembly.generate_exploded_view(scale_factor);
+    // One keyframe per component at t=1: the animation is the kernel's own
+    // linear interpolation from assembled to exploded - the same function the
+    // panel preview samples.
+    let view = ExplodedView {
+        steps: positions
+            .iter()
+            .map(|p| ExplosionStep {
+                component: p.component_id.clone(),
+                offset_mm: [
+                    p.exploded_position[0] - p.original_position[0],
+                    p.exploded_position[1] - p.original_position[1],
+                    p.exploded_position[2] - p.original_position[2],
+                ],
+                t: 1.0,
+            })
+            .collect(),
+    };
+    let sampled = assembly.exploded_frames(&view, frames);
+    let ids: Vec<String> = sampled
+        .first()
+        .map(|(_, frame)| frame.iter().map(|(id, _)| id.0.clone()).collect())
+        .unwrap_or_default();
+    let mut csv = String::from("t");
+    for id in &ids {
+        let x = csv_field(&format!("{id}_x_mm"));
+        let y = csv_field(&format!("{id}_y_mm"));
+        let z = csv_field(&format!("{id}_z_mm"));
+        csv.push_str(&format!(",{x},{y},{z}"));
+    }
+    csv.push('\n');
+    // No components: a row of bare t values would carry no information.
+    if ids.is_empty() {
+        return (csv, 0);
+    }
+    for (t, frame) in &sampled {
+        let mut row = format!("{t}");
+        for id in &ids {
+            let position = frame
+                .iter()
+                .find(|(component, _)| &component.0 == id)
+                .map(|(_, p)| [p.x, p.y, p.z])
+                .unwrap_or([f64::NAN; 3]);
+            row.push_str(&format!(",{},{},{}", position[0], position[1], position[2]));
+        }
+        row.push('\n');
+        csv.push_str(&row);
+    }
+    (csv, ids.len())
+}
+
+/// Export an explosion animation as CSV: one row per sampled frame, one x/y/z
+/// triple per component. The explosion offsets come from the same kernel call
+/// the panel preview shows, so the written file cannot disagree with it.
+#[tauri::command]
+fn assembly_export_exploded_csv(
+    state: State<'_, AppState>,
+    path: String,
+    frames: usize,
+    scale_factor: f64,
+) -> Result<String, String> {
+    let target = std::path::Path::new(&path);
+    if target.extension().and_then(|e| e.to_str()) != Some("csv") {
+        return Err("explosion export path must end with .csv".into());
+    }
+    let frames = frames.clamp(2, 1000);
+    let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    let (csv, components) = exploded_csv(&assembly, scale_factor, frames);
+    std::fs::write(target, csv).map_err(|e| format!("could not write explosion export: {e}"))?;
+    serde_json::to_string(&serde_json::json!({
+        "path": path,
+        "frames": frames,
+        "components": components,
+    }))
+    .map_err(|e| e.to_string())
+}
+
 /// Quote a CSV field when it contains a delimiter, quote or newline.
 fn csv_field(value: &str) -> String {
     if value.chars().any(|c| matches!(c, ',' | '"' | '\n' | '\r')) {
@@ -3743,6 +3829,7 @@ fn main() {
             manufacturing_fabrication_plan,
             assembly_detect_interference,
             assembly_generate_exploded_view,
+            assembly_export_exploded_csv,
             assembly_insert_component,
             assembly_remove_component,
             assembly_rename_component,
@@ -3941,7 +4028,7 @@ mod tests {
         ai_capability_report, airfoil_export_dat_text, airfoil_import_dat_json,
         airfoil_preview_json, author_model_feature_state, build_provenance,
         decision_context_from_session, edit_feature_parameters_state,
-        execute_geometry_operation_gated, execute_geometry_operation_inner,
+        execute_geometry_operation_gated, execute_geometry_operation_inner, exploded_csv,
         export_geometry_operation_inner, get_feature_history_state,
         get_session_model_fingerprint_inner, get_session_project_status_state, materialize_sample,
         parse_approved_operation, regenerate_native_model_state, reset_engineering_session_state,
@@ -4116,6 +4203,42 @@ mod tests {
         assert_eq!(csv_field("bracket_a_x_mm"), "bracket_a_x_mm");
         assert_eq!(csv_field("a,b_x_mm"), "\"a,b_x_mm\"");
         assert_eq!(csv_field("say \"hi\"_x_mm"), "\"say \"\"hi\"\"_x_mm\"");
+    }
+
+    /// The explosion CSV samples the kernel's own interpolation: frame 0 is
+    /// assembled, the last frame is the generated explosion, and every frame
+    /// row carries one triple per component.
+    #[test]
+    fn exploded_csv_samples_frames_from_the_kernel_interpolation() {
+        use zylforge_kernel::assembly::{AssemblyModel, ComponentInstance};
+
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.transform[3][0] = 0.0;
+        asm.add_component(a);
+        let mut b = ComponentInstance::new("b", "B", "fb");
+        b.transform[3][0] = 10.0;
+        asm.add_component(b);
+
+        // Centroid (5,0,0); scale 2 puts a at -5 and b at 15.
+        let (csv, components) = exploded_csv(&asm, 2.0, 3);
+        assert_eq!(components, 2);
+        let lines: Vec<&str> = csv.lines().collect();
+        assert_eq!(lines.len(), 4, "header + 3 frames: {csv}");
+        assert_eq!(lines[0], "t,a_x_mm,a_y_mm,a_z_mm,b_x_mm,b_y_mm,b_z_mm");
+        assert_eq!(lines[1], "0,0,0,0,10,0,0", "frame 0 is assembled");
+        assert_eq!(
+            lines[3], "1,-5,0,0,15,0,0",
+            "the last frame is the explosion"
+        );
+
+        // Degenerate inputs stay total: an empty assembly is a header only,
+        // and one frame is clamped to two (a still is not an animation).
+        let (empty, components) = exploded_csv(&AssemblyModel::new(), 2.0, 5);
+        assert_eq!(empty, "t\n");
+        assert_eq!(components, 0);
+        let (two, _) = exploded_csv(&asm, 2.0, 1);
+        assert_eq!(two.lines().count(), 3);
     }
 
     #[test]

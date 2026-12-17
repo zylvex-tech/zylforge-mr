@@ -891,6 +891,24 @@ impl AssemblyModel {
         Ok(result)
     }
 
+    /// Sampled frames of an exploded view: `frames` even samples of t in
+    /// [0, 1], each with every component's position. Render-only like the view
+    /// itself - the assembly is never mutated. The preview and any exported
+    /// file are sampled through this one function, so they cannot disagree.
+    pub fn exploded_frames(
+        &self,
+        view: &ExplodedView,
+        frames: usize,
+    ) -> Vec<(f64, Vec<(ComponentId, DVec3)>)> {
+        let frames = frames.max(2);
+        (0..frames)
+            .map(|i| {
+                let t = i as f64 / (frames - 1) as f64;
+                (t, self.exploded_positions(view, t))
+            })
+            .collect()
+    }
+
     /// Placement of every component at explosion time `t` (0 = assembled,
     /// 1 = fully exploded), interpolating each component's keyframed steps.
     /// Render-only: the assembly itself is never mutated.
@@ -4081,6 +4099,37 @@ mod tests {
             DVec3::new(1.0, 2.0, 3.0),
             "exploding is render-only"
         );
+    }
+
+    /// The sampled animation is the same interpolation the preview shows:
+    /// frame 0 is assembled, the last frame is fully exploded, the middle frame
+    /// is exactly halfway, and the sample count is honoured (min 2).
+    #[test]
+    fn exploded_frames_sample_the_same_interpolation_as_the_preview() {
+        let mut asm = AssemblyModel::new();
+        let mut c = ComponentInstance::new("c", "C", "fc");
+        c.set_position(DVec3::new(1.0, 2.0, 3.0));
+        asm.add_component(c);
+        let view = ExplodedView {
+            steps: vec![ExplosionStep {
+                component: ComponentId::new("c"),
+                offset_mm: [10.0, 0.0, 0.0],
+                t: 1.0,
+            }],
+        };
+        let frames = asm.exploded_frames(&view, 5);
+        assert_eq!(frames.len(), 5);
+        assert_eq!(frames[0].0, 0.0);
+        assert_eq!(frames[4].0, 1.0);
+        assert!((frames[0].1[0].1 - DVec3::new(1.0, 2.0, 3.0)).length() < 1e-9);
+        assert!((frames[4].1[0].1 - DVec3::new(11.0, 2.0, 3.0)).length() < 1e-9);
+        assert!((frames[2].1[0].1 - DVec3::new(6.0, 2.0, 3.0)).length() < 1e-9);
+        // A one-frame "animation" would be a still: it is clamped to 2.
+        assert_eq!(asm.exploded_frames(&view, 1).len(), 2);
+        // Every frame samples the preview function, never a second formula.
+        for (t, positions) in asm.exploded_frames(&view, 5) {
+            assert_eq!(positions, asm.exploded_positions(&view, t));
+        }
     }
 
     #[test]

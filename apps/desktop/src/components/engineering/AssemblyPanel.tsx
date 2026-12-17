@@ -5,6 +5,7 @@ import {
   assemblyMateGraph,
   detectInterference,
   exportAssemblyDocument,
+  exportExplodedCsv,
   exportMotionCsv,
   generateExplodedView,
   runMotionStudy,
@@ -42,6 +43,7 @@ export function AssemblyPanel({ model }: Props) {
   const [motion, setMotion] = useState<MotionStudyResult | null>(null);
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
   const [scaleFactor, setScaleFactor] = useState(2.0);
+  const [explodeFrames, setExplodeFrames] = useState("24");
   const [driverIndex, setDriverIndex] = useState<number | null>(null);
   const [from, setFrom] = useState("0");
   const [to, setTo] = useState("50");
@@ -114,6 +116,26 @@ export function AssemblyPanel({ model }: Props) {
 
   const runExploded = () =>
     run(async () => setExploded(await generateExplodedView(scaleFactor)), "Exploded view failed");
+
+  const saveExplodedCsv = () => {
+    const path = csvPath.trim();
+    if (!path) {
+      setError("Enter a .csv path (in the motion study section) for the explosion export.");
+      return;
+    }
+    const frames = Number(explodeFrames);
+    if (!Number.isInteger(frames) || frames < 2 || frames > 1000) {
+      setError("Frames must be a whole number between 2 and 1000.");
+      return;
+    }
+    void run(async () => {
+      const result = await exportExplodedCsv(path, frames, scaleFactor);
+      setExportNotice(
+        `Wrote ${result.frames} explosion frame${result.frames !== 1 ? "s" : ""} for ` +
+          `${result.components} component(s) to ${result.path}.`,
+      );
+    }, "Explosion export failed");
+  };
 
   const runMass = () =>
     run(async () => setMass(await assemblyMassProperties()), "Mass properties failed");
@@ -442,6 +464,28 @@ export function AssemblyPanel({ model }: Props) {
         <button onClick={runExploded} disabled={loading || componentCount === 0} style={{ marginTop: 8 }}>
           {loading ? "Generating…" : "Generate Exploded View"}
         </button>
+
+        <div
+          style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 13 }}
+        >
+          <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            Frames:
+            <input
+              type="number"
+              min={2}
+              max={1000}
+              value={explodeFrames}
+              onChange={(e) => setExplodeFrames(e.target.value)}
+              style={{ width: 70 }}
+            />
+          </label>
+          <button onClick={saveExplodedCsv} disabled={loading || componentCount === 0}>
+            Export Explosion CSV
+          </button>
+        </div>
+        <p style={{ margin: "4px 0 0", fontSize: 12, opacity: 0.6 }}>
+          Writes the sampled animation to the .csv path set in the motion study section.
+        </p>
 
         {exploded && (
           <div style={{ marginTop: 8, fontSize: 13 }}>

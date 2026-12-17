@@ -101,7 +101,11 @@ can never disagree.
   previous `fixed` flag - the standard CAD drag semantics.
 - Exploded views: `ExplodedView` of keyframed `ExplosionStep`s;
   `exploded_positions(view, t)` interpolates per component and is render-only
-  (the assembly is never mutated).
+  (the assembly is never mutated). `exploded_frames(view, frames)` samples the
+  SAME interpolation at even t values, and `assembly_export_exploded_csv`
+  writes those samples as CSV (one row per frame, one x/y/z triple per
+  component; frames clamped to 2..1000). The preview and the file cannot
+  disagree because both go through `exploded_positions`.
 - `Symmetric { face_a, face_b, plane }`: B is mirrored into A about the plane
   (plane origin = point on the plane, plane normal from the FaceRef). Three
   scalar rows whose seed Jacobian is the mirror matrix `I - 2nn^T`; the plane
