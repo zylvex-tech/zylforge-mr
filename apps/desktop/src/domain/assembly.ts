@@ -41,7 +41,12 @@ export type MateType =
   | "Parallel"
   | "Perpendicular"
   | "Distance"
-  | "Angle";
+  | "Angle"
+  | "Fixed"
+  | "Lock"
+  | "Concentric"
+  | "Symmetric"
+  | "Width";
 
 export type MateFacePair = { face_a: FaceRef; face_b: FaceRef };
 
@@ -58,7 +63,12 @@ export type MateConstraint =
   | { Parallel: MateFacePair }
   | { Perpendicular: MateFacePair }
   | { Distance: MateFacePair & { distance_mm: number } }
-  | { Angle: MateFacePair & { angle_rad: number } };
+  | { Angle: MateFacePair & { angle_rad: number } }
+  | { Fixed: { component: string } }
+  | { Lock: MateFacePair & { offset_mm: [number, number, number] } }
+  | { Concentric: MateFacePair }
+  | { Symmetric: { face_a: FaceRef; face_b: FaceRef; plane: FaceRef } }
+  | { Width: { tab_a: FaceRef; tab_b: FaceRef; center: FaceRef } };
 
 export type InterferencePair = {
   component_a: ComponentId;

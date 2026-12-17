@@ -193,6 +193,45 @@ fn feature_kind_to_value(k: &FeatureKind) -> Value {
             "face_b": face_ref_to_value(face_b),
             "angle_rad": angle_rad,
         }),
+        FeatureKind::MateFixed { component } => json!({
+            "kind": "mate_fixed",
+            "component": component,
+        }),
+        FeatureKind::MateLock {
+            face_a,
+            face_b,
+            offset_mm,
+        } => json!({
+            "kind": "mate_lock",
+            "face_a": face_ref_to_value(face_a),
+            "face_b": face_ref_to_value(face_b),
+            "offset_mm": offset_mm,
+        }),
+        FeatureKind::MateConcentric { face_a, face_b } => json!({
+            "kind": "mate_concentric",
+            "face_a": face_ref_to_value(face_a),
+            "face_b": face_ref_to_value(face_b),
+        }),
+        FeatureKind::MateSymmetric {
+            face_a,
+            face_b,
+            plane,
+        } => json!({
+            "kind": "mate_symmetric",
+            "face_a": face_ref_to_value(face_a),
+            "face_b": face_ref_to_value(face_b),
+            "plane": face_ref_to_value(plane),
+        }),
+        FeatureKind::MateWidth {
+            tab_a,
+            tab_b,
+            center,
+        } => json!({
+            "kind": "mate_width",
+            "tab_a": face_ref_to_value(tab_a),
+            "tab_b": face_ref_to_value(tab_b),
+            "center": face_ref_to_value(center),
+        }),
     }
 }
 
@@ -739,6 +778,77 @@ fn feature_kind_from_value(v: &Value) -> ModelResult<FeatureKind> {
                 .get("angle_rad")
                 .and_then(|x| x.as_f64())
                 .ok_or_else(|| ModelError::V3Schema("mate_angle missing angle_rad".into()))?,
+        },
+        "mate_fixed" => FeatureKind::MateFixed {
+            component: v
+                .get("component")
+                .and_then(|x| x.as_str())
+                .ok_or_else(|| ModelError::V3Schema("mate_fixed missing component".into()))?
+                .to_string(),
+        },
+        "mate_lock" => FeatureKind::MateLock {
+            face_a: face_ref_from_value(
+                v.get("face_a")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_a".into()))?,
+            )?,
+            face_b: face_ref_from_value(
+                v.get("face_b")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_b".into()))?,
+            )?,
+            offset_mm: {
+                let arr = v
+                    .get("offset_mm")
+                    .and_then(|x| x.as_array())
+                    .ok_or_else(|| ModelError::V3Schema("mate_lock missing offset_mm".into()))?;
+                let vals: Option<Vec<f64>> = arr.iter().map(|x| x.as_f64()).collect();
+                let vals = vals.ok_or_else(|| {
+                    ModelError::V3Schema("mate_lock offset_mm must be three numbers".into())
+                })?;
+                if vals.len() != 3 {
+                    return Err(ModelError::V3Schema(
+                        "mate_lock offset_mm must have exactly 3 elements".into(),
+                    ));
+                }
+                [vals[0], vals[1], vals[2]]
+            },
+        },
+        "mate_concentric" => FeatureKind::MateConcentric {
+            face_a: face_ref_from_value(
+                v.get("face_a")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_a".into()))?,
+            )?,
+            face_b: face_ref_from_value(
+                v.get("face_b")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_b".into()))?,
+            )?,
+        },
+        "mate_symmetric" => FeatureKind::MateSymmetric {
+            face_a: face_ref_from_value(
+                v.get("face_a")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_a".into()))?,
+            )?,
+            face_b: face_ref_from_value(
+                v.get("face_b")
+                    .ok_or_else(|| ModelError::V3Schema("mate missing face_b".into()))?,
+            )?,
+            plane: face_ref_from_value(
+                v.get("plane")
+                    .ok_or_else(|| ModelError::V3Schema("mate_symmetric missing plane".into()))?,
+            )?,
+        },
+        "mate_width" => FeatureKind::MateWidth {
+            tab_a: face_ref_from_value(
+                v.get("tab_a")
+                    .ok_or_else(|| ModelError::V3Schema("mate_width missing tab_a".into()))?,
+            )?,
+            tab_b: face_ref_from_value(
+                v.get("tab_b")
+                    .ok_or_else(|| ModelError::V3Schema("mate_width missing tab_b".into()))?,
+            )?,
+            center: face_ref_from_value(
+                v.get("center")
+                    .ok_or_else(|| ModelError::V3Schema("mate_width missing center".into()))?,
+            )?,
         },
         other => {
             return Err(ModelError::V3Schema(format!(

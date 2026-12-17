@@ -952,9 +952,10 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
-        Op::MateCoincident { .. } | Op::MateParallel { .. } | Op::MatePerpendicular { .. } => {
-            Ok(())
-        }
+        Op::MateCoincident { .. }
+        | Op::MateParallel { .. }
+        | Op::MatePerpendicular { .. }
+        | Op::MateConcentric { .. } => Ok(()),
         Op::MateDistance { distance_mm, .. } => {
             if !distance_mm.is_finite() {
                 return Err(
@@ -969,6 +970,28 @@ pub fn validate_modelling_operation(
             }
             Ok(())
         }
+        // Phase 1 mates. Fixed names a component; Lock carries three offsets
+        // that would poison the approval digest if non-finite. Symmetric and
+        // Width carry no renderer numerics - their face refs are validated
+        // against the assembly document by the kernel's plan-time check.
+        Op::MateFixed { component } => {
+            if component.trim().is_empty() {
+                return Err(
+                    "MATE_FIXED_COMPONENT_MISSING: a fixed mate must name the component it grounds"
+                        .into(),
+                );
+            }
+            Ok(())
+        }
+        Op::MateLock { offset_mm, .. } => {
+            if offset_mm.iter().any(|v| !v.is_finite()) {
+                return Err(
+                    "MATE_LOCK_OFFSET_NOT_FINITE: lock offsets must be three finite numbers".into(),
+                );
+            }
+            Ok(())
+        }
+        Op::MateSymmetric { .. } | Op::MateWidth { .. } => Ok(()),
         Op::RemoveComponent { component_id } => {
             if component_id.trim().is_empty() {
                 return Err(

@@ -3124,8 +3124,22 @@ mod tests {
                 offset_mm: [1.0, 2.0, 3.0],
             },
             MateConstraint::Concentric {
-                face_a: face,
+                face_a: face.clone(),
                 face_b: FaceRef::transient(ComponentId::new("b"), 2),
+            },
+            // Phase 1 additions: a plane-referencing mate (Symmetric) and a
+            // three-face mate (Width) must survive persistence exactly like
+            // the earlier variants - a lost plane or center would silently
+            // re-solve the assembly differently after reopen.
+            MateConstraint::Symmetric {
+                face_a: face.clone(),
+                face_b: FaceRef::transient(ComponentId::new("b"), 2),
+                plane: FaceRef::transient(ComponentId::new("a"), 9),
+            },
+            MateConstraint::Width {
+                tab_a: face,
+                tab_b: FaceRef::transient(ComponentId::new("b"), 2),
+                center: FaceRef::transient(ComponentId::new("b"), 3),
             },
         ];
         for mate in mates {

@@ -1,7 +1,7 @@
 # Phase 1 - Assembly mate solver: design note
 
 **Item:** Phase 1, work items 1-2 (mate library, solver diagnostics)
-**Status of this increment:** solve taxonomy + rank evidence + conflict-set identification implemented; `Fixed`, `Lock` and `Concentric` added to the mate library (extension continues).
+**Status of this increment:** all ten mate kinds now run the full plan → validate → approve → execute → persist → regenerate loop with UI authoring, and the MCP provenance encoder covers every operation in the union (22 arms were silently hashing to a prefix-only digest). Read-only diagnostics exposure (Tauri command + MCP tool) is next.
 
 ## Goal
 
@@ -126,10 +126,55 @@ can never disagree.
   `InterferenceStats` records pairs examined / pruned / exact checks as
   evidence.
 
+## This increment - plan / approval / IPC / UI exposure
+
+The five Phase 1 mate kinds (`Fixed`, `Lock`, `Concentric`, `Symmetric`,
+`Width`) are no longer kernel-only: each runs the same loop as the original
+five mates.
+
+- **Plan**: `PlannedOperation` variants `MateFixed`…`MateWidth` with canonical
+  tags 64-68 (continuing past every tag in use; payloads are full-precision -
+  `MateLock` offsets and every face ref hash exactly as approved).
+- **Validate**: plan-time refusal before the approval dialog is drawn -
+  component must exist, the two face refs must name different components, and
+  every numeric payload must be finite (Symmetric's plane component may live on
+  either of the two parts; Width checks its center the same way).
+- **Feature model**: `FeatureKind` + `AuthoredParameters` variants; face refs
+  live on the kind (regeneration reads them from there - parameters alone
+  re-mated the wrong parts when ids shifted), while parameters carry the
+  numeric payload the panel edits (`offset_x/y/z` for `Lock`). A `session_op`
+  mapping returns `None` for mates: a mate is a real feature, not a transient
+  session state.
+- **Persistence**: `serde_v3` writes and schema-validates all five kinds; a
+  saved-and-reopened mate replans to the SAME approval hash (test:
+  `phase1_mates_round_trip_through_the_parameter_bridge_and_v3_document`).
+- **Regeneration**: `feature_intent` maps each kind back to its operation;
+  `MateLock` re-reads its offsets from the `offset_x/y/z` roles like
+  `MateDistance` does for `distance_mm`.
+- **Daemon + MCP registries**: `KNOWN_OPERATION_TAGS` and
+  `PLANNED_OPERATION_TAGS` are 60/60/60 with the kernel (drift check green).
+- **UI**: `AssemblyScreen` authors all ten types - Fixed grounds one component,
+  Lock parses the offset, Symmetric picks plane component + face + normal
+  (with the symmetric-normal warning), Width picks the center; the plan goes
+  through the shared approve flow.
+- **Provenance encoder fix (found while exposing mates)**: the MCP's
+  `canonicalBytes` had NO arm for 22 union members - every assembly op plus
+  `cut_extrude`, `sweep_spline`, `offset_face` and `bspline_solid` fell
+  through the switch and hashed to the bare version prefix, so all of them
+  shared ONE digest that matched no kernel plan. All 60 union members now have
+  field-for-field arms, `AssemblyFaceRef` gained the `normal` the kernel
+  binds into the hash, and 42 cross-language vectors are pinned in
+  `plan::tests::mcp_canonical_hash_vectors_match{,_new_arms}` - update BOTH
+  encoders together, never one.
+
 ## Kernel / IPC / UI surfaces
 
-Kernel only in this increment. IPC and UI exposure of `state`/`conflict_set`
-belong to a later Phase 1 item, together with the mate library extension.
+Mate authoring is fully exposed (kernel plan/validate → daemon gate → MCP
+types → desktop UI, one tag list checked by `capability_drift_check.py`).
+Remaining in this work item: read-only diagnostics exposure - a Tauri
+`assembly_diagnostics` command (solve on a clone, plus `conflict_set()`,
+interference and mass in one call) and a matching read-only MCP tool, so the
+six-state verdict the solver computes is visible outside the kernel tests.
 
 ## Risks
 
@@ -147,3 +192,11 @@ Taxonomy tests (one per state, each reachable by a real scenario), conflict-set
 test for duplicate and independent-target conflicts, plus the existing assembly
 suite as regression. `cargo test -p zylforge-kernel --lib assembly::` must stay
 green.
+
+Exposure increment: plan/validate/serde/regen tests per new mate kind
+(`phase1_mates_record_their_constraints`, `phase1_mates_reject_unknown_components`,
+`phase1_mate_plans_survive_json_round_trip`,
+`phase1_mates_validate_like_the_original_five`,
+`phase1_mates_round_trip_through_the_parameter_bridge_and_v3_document`,
+`new_mate_variants_round_trip_through_serde` with Symmetric + Width), the
+60-tag drift check, and the 42 pinned cross-language provenance vectors.

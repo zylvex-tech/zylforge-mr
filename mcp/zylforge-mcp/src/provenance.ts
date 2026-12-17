@@ -52,6 +52,32 @@ function vec3(parts: Buffer[], v: Vec3): void {
   parts.push(f64be(v[0]), f64be(v[1]), f64be(v[2]));
 }
 
+/**
+ * Canonical face reference (`append_face_ref`). Component id and stable
+ * geometric key are both part of a face's identity, and the normal decides
+ * whether an orientation mate is enforceable at all - so an approval that
+ * omits it approves a different solve. Presence tags mirror the kernel's
+ * `Option` encoding exactly.
+ */
+function appendFaceRef(
+  parts: Buffer[],
+  face: { component: string; face_id: number; face_key?: string | null; normal?: Vec3 | null },
+): void {
+  parts.push(lenPrefixed(Buffer.from(face.component, "utf8")));
+  parts.push(u64be(face.face_id));
+  if (face.face_key == null) {
+    parts.push(u8(0));
+  } else {
+    parts.push(u8(1), lenPrefixed(Buffer.from(face.face_key, "utf8")));
+  }
+  if (face.normal == null) {
+    parts.push(u8(0));
+  } else {
+    parts.push(u8(1));
+    vec3(parts, face.normal);
+  }
+}
+
 /** Canonical bytes for a profile (`append_profile`). */
 function appendProfile(parts: Buffer[], profile: ProfileValue): void {
   if (profile.profile === "polygon") {
@@ -361,6 +387,157 @@ export function canonicalBytes(op: PlannedOperation): Buffer {
       for (const p of op.path_points_mm) {
         vec3(parts, p);
       }
+      break;
+    // ---- Geometry ops whose arms were missing. Without an arm the switch
+    // falls through and the operation hashes to the bare prefix, so every
+    // uncovered op shared ONE provenance hash that matched no kernel plan.
+    // Tag numbers mirror `PlannedOperation::canonical_bytes`. ----
+    case "cut_extrude":
+      // Tag 30: target feature, profile, cut vector, optional plane feature.
+      parts.push(u8(30), lenPrefixed(Buffer.from(op.target_feature, "utf8")));
+      appendProfile(parts, op.profile);
+      vec3(parts, op.vector_mm);
+      optionalStr(parts, op.plane_feature);
+      break;
+    case "sweep_spline":
+      // Tag 40: profile, then a u32 point count and the spine points.
+      parts.push(u8(40));
+      appendProfile(parts, op.profile);
+      parts.push(u32be(op.spine_points_mm.length));
+      for (const p of op.spine_points_mm) {
+        vec3(parts, p);
+      }
+      break;
+    case "offset_face":
+      // Tag 41: plane point + normal (6 f64), tolerance, signed distance.
+      parts.push(u8(41));
+      vec3(parts, op.plane_point_mm);
+      vec3(parts, op.plane_normal_mm);
+      parts.push(f64be(op.tol_mm), f64be(op.distance_mm));
+      break;
+    case "bspline_solid":
+      // Tag 42: u, v (u32 each), periodic flag, u32 point count, points.
+      parts.push(u8(42), u32be(op.u), u32be(op.v), u8(op.u_periodic ? 1 : 0));
+      parts.push(u32be(op.points_mm.length));
+      for (const p of op.points_mm) {
+        vec3(parts, p);
+      }
+      break;
+    // ---- Assembly operations (tags 51-68), field-for-field with the kernel. ----
+    case "insert_component":
+      // Tag 51: feature id, presence-tagged placement (values flat, no
+      // counts - the matrix is always 4x4), then the fixed flag.
+      parts.push(u8(51), lenPrefixed(Buffer.from(op.feature_id, "utf8")));
+      if (op.placement == null) {
+        parts.push(u8(0));
+      } else {
+        parts.push(u8(1));
+        for (const row of op.placement) {
+          for (const v of row) {
+            parts.push(f64be(v));
+          }
+        }
+      }
+      parts.push(u8(op.fixed ? 1 : 0));
+      break;
+    case "mate_coincident":
+      parts.push(u8(52));
+      appendFaceRef(parts, op.face_a);
+      appendFaceRef(parts, op.face_b);
+      break;
+    case "mate_parallel":
+      parts.push(u8(53));
+      appendFaceRef(parts, op.face_a);
+      appendFaceRef(parts, op.face_b);
+      break;
+    case "mate_perpendicular":
+      parts.push(u8(54));
+      appendFaceRef(parts, op.face_a);
+      appendFaceRef(parts, op.face_b);
+      break;
+    case "mate_distance":
+      // Full f64 bits, not a decimal rendering: an approval whose digest
+      // rounds the distance approves a range, not a value.
+      parts.push(u8(55));
+      appendFaceRef(parts, op.face_a);
+      appendFaceRef(parts, op.face_b);
+      parts.push(f64be(op.distance_mm));
+      break;
+    case "mate_angle":
+      // Radians, full precision, exactly like the kernel.
+      parts.push(u8(56));
+      appendFaceRef(parts, op.face_a);
+      appendFaceRef(parts, op.face_b);
+      parts.push(f64be(op.angle_rad));
+      break;
+    case "remove_component":
+      parts.push(u8(57), lenPrefixed(Buffer.from(op.component_id, "utf8")));
+      break;
+    case "rename_component_instance":
+      parts.push(
+        u8(58),
+        lenPrefixed(Buffer.from(op.component_id, "utf8")),
+        lenPrefixed(Buffer.from(op.new_name, "utf8")),
+      );
+      break;
+    case "remove_mate":
+      parts.push(u8(59), u64be(op.mate_index));
+      break;
+    case "replace_component":
+      parts.push(
+        u8(60),
+        lenPrefixed(Buffer.from(op.component_id, "utf8")),
+        lenPrefixed(Buffer.from(op.feature_id, "utf8")),
+      );
+      break;
+    case "create_sub_assembly":
+      parts.push(
+        u8(61),
+        lenPrefixed(Buffer.from(op.id, "utf8")),
+        lenPrefixed(Buffer.from(op.name, "utf8")),
+      );
+      optionalStr(parts, op.parent);
+      break;
+    case "assign_component_to_sub_assembly":
+      parts.push(
+        u8(62),
+        lenPrefixed(Buffer.from(op.component_id, "utf8")),
+        lenPrefixed(Buffer.from(op.group_id, "utf8")),
+      );
+      break;
+    case "set_component_density":
+      parts.push(u8(63), lenPrefixed(Buffer.from(op.component_id, "utf8")));
+      optionalF64(parts, op.density_kg_m3);
+      break;
+    // Phase 1 mate kinds. Tags 64-68 continue past every tag in use; each
+    // payload is the full-precision fields the user approved.
+    case "mate_fixed":
+      parts.push(u8(64), lenPrefixed(Buffer.from(op.component, "utf8")));
+      break;
+    case "mate_lock":
+      parts.push(u8(65));
+      appendFaceRef(parts, op.face_a);
+      appendFaceRef(parts, op.face_b);
+      for (const v of op.offset_mm) {
+        parts.push(f64be(v));
+      }
+      break;
+    case "mate_concentric":
+      parts.push(u8(66));
+      appendFaceRef(parts, op.face_a);
+      appendFaceRef(parts, op.face_b);
+      break;
+    case "mate_symmetric":
+      parts.push(u8(67));
+      appendFaceRef(parts, op.face_a);
+      appendFaceRef(parts, op.face_b);
+      appendFaceRef(parts, op.plane);
+      break;
+    case "mate_width":
+      parts.push(u8(68));
+      appendFaceRef(parts, op.tab_a);
+      appendFaceRef(parts, op.tab_b);
+      appendFaceRef(parts, op.center);
       break;
   }
   return Buffer.concat(parts);

@@ -379,6 +379,39 @@ pub enum PlannedOperation {
         face_b: crate::assembly::FaceRef,
         angle_rad: f64,
     },
+    /// Ground a component: the solver never moves it. The Phase 1 `Fixed`
+    /// mate as an approved, removable document entry (unlike the component's
+    /// `fixed` flag, which is set at insert time).
+    MateFixed { component: String },
+    /// Lock two components at a fixed relative translation: `face_b` origin =
+    /// `face_a` origin + `offset_mm`. Orientation is not constrained by this
+    /// mate in the current solver - the approval says so in its summary.
+    MateLock {
+        face_a: crate::assembly::FaceRef,
+        face_b: crate::assembly::FaceRef,
+        offset_mm: [f64; 3],
+    },
+    /// Align two face normals - the enforceable half of a concentric mate.
+    /// The positional half (axes on one line) needs surface geometry this
+    /// solver does not have; it is reported in `SolveResult::unsupported`
+    /// rather than pretended.
+    MateConcentric {
+        face_a: crate::assembly::FaceRef,
+        face_b: crate::assembly::FaceRef,
+    },
+    /// `face_b` is the mirror image of `face_a` about a plane whose point is
+    /// `plane` and whose normal `plane` supplies.
+    MateSymmetric {
+        face_a: crate::assembly::FaceRef,
+        face_b: crate::assembly::FaceRef,
+        plane: crate::assembly::FaceRef,
+    },
+    /// Center `center` between the two tabs along the line joining them.
+    MateWidth {
+        tab_a: crate::assembly::FaceRef,
+        tab_b: crate::assembly::FaceRef,
+        center: crate::assembly::FaceRef,
+    },
     /// Take a placed component out of the assembly, dropping the mates that
     /// named it (see [`crate::assembly::AssemblyModel::remove_component`]).
     RemoveComponent { component_id: String },
@@ -793,6 +826,49 @@ impl PlannedOperation {
                 // Radians, full precision. `{:.1}` on radians discarded ~2.9°
                 // of authorising power on a value the user approved exactly.
                 append_f64(&mut bytes, *angle_rad);
+            }
+            // Phase 1 mate kinds. Tags 64-68 continue past every tag in use;
+            // each payload is the full-precision fields the user approved.
+            PlannedOperation::MateFixed { component } => {
+                bytes.push(64);
+                append_len_prefixed(&mut bytes, component.as_bytes());
+            }
+            PlannedOperation::MateLock {
+                face_a,
+                face_b,
+                offset_mm,
+            } => {
+                bytes.push(65);
+                append_face_ref(&mut bytes, face_a);
+                append_face_ref(&mut bytes, face_b);
+                for v in offset_mm {
+                    append_f64(&mut bytes, *v);
+                }
+            }
+            PlannedOperation::MateConcentric { face_a, face_b } => {
+                bytes.push(66);
+                append_face_ref(&mut bytes, face_a);
+                append_face_ref(&mut bytes, face_b);
+            }
+            PlannedOperation::MateSymmetric {
+                face_a,
+                face_b,
+                plane,
+            } => {
+                bytes.push(67);
+                append_face_ref(&mut bytes, face_a);
+                append_face_ref(&mut bytes, face_b);
+                append_face_ref(&mut bytes, plane);
+            }
+            PlannedOperation::MateWidth {
+                tab_a,
+                tab_b,
+                center,
+            } => {
+                bytes.push(68);
+                append_face_ref(&mut bytes, tab_a);
+                append_face_ref(&mut bytes, tab_b);
+                append_face_ref(&mut bytes, center);
             }
             PlannedOperation::RemoveComponent { component_id } => {
                 bytes.push(57);
@@ -1925,6 +2001,53 @@ impl PlannedOperation {
                 face_b.face_id,
                 face_b.component.0
             ),
+            PlannedOperation::MateFixed { component } => {
+                format!("Mate fixed: ground component '{component}' (solver never moves it)")
+            }
+            PlannedOperation::MateLock {
+                face_a,
+                face_b,
+                offset_mm,
+            } => format!(
+                "Mate lock: face {} on '{}' fixed at offset ({:.3}, {:.3}, {:.3}) mm from face {} on '{}' (orientation not constrained)",
+                face_a.face_id,
+                face_a.component.0,
+                offset_mm[0],
+                offset_mm[1],
+                offset_mm[2],
+                face_b.face_id,
+                face_b.component.0
+            ),
+            PlannedOperation::MateConcentric { face_a, face_b } => format!(
+                "Mate concentric: face {} on '{}' normal-aligned with face {} on '{}' (positional half needs surface geometry; reported, not enforced)",
+                face_a.face_id, face_a.component.0, face_b.face_id, face_b.component.0
+            ),
+            PlannedOperation::MateSymmetric {
+                face_a,
+                face_b,
+                plane,
+            } => format!(
+                "Mate symmetric: face {} on '{}' mirrors face {} on '{}' about the plane of '{}' on '{}'",
+                face_a.face_id,
+                face_a.component.0,
+                face_b.face_id,
+                face_b.component.0,
+                plane.face_id,
+                plane.component.0
+            ),
+            PlannedOperation::MateWidth {
+                tab_a,
+                tab_b,
+                center,
+            } => format!(
+                "Mate width: center face {} on '{}' centered between tabs {} on '{}' and {} on '{}'",
+                center.face_id,
+                center.component.0,
+                tab_a.face_id,
+                tab_a.component.0,
+                tab_b.face_id,
+                tab_b.component.0
+            ),
             PlannedOperation::RemoveComponent { component_id } => {
                 format!("Remove component '{component_id}' from the assembly")
             }
@@ -2646,6 +2769,11 @@ pub fn plan_facts(plan: &OperationPlan) -> Vec<EngineeringFact> {
         | PlannedOperation::MatePerpendicular { .. }
         | PlannedOperation::MateDistance { .. }
         | PlannedOperation::MateAngle { .. }
+        | PlannedOperation::MateFixed { .. }
+        | PlannedOperation::MateLock { .. }
+        | PlannedOperation::MateConcentric { .. }
+        | PlannedOperation::MateSymmetric { .. }
+        | PlannedOperation::MateWidth { .. }
         | PlannedOperation::RemoveComponent { .. }
         | PlannedOperation::RenameComponentInstance { .. }
         | PlannedOperation::RemoveMate { .. }
@@ -2727,6 +2855,11 @@ fn modelling_operation_name(operation: &PlannedOperation) -> &'static str {
         PlannedOperation::MatePerpendicular { .. } => "MatePerpendicular",
         PlannedOperation::MateDistance { .. } => "MateDistance",
         PlannedOperation::MateAngle { .. } => "MateAngle",
+        PlannedOperation::MateFixed { .. } => "MateFixed",
+        PlannedOperation::MateLock { .. } => "MateLock",
+        PlannedOperation::MateConcentric { .. } => "MateConcentric",
+        PlannedOperation::MateSymmetric { .. } => "MateSymmetric",
+        PlannedOperation::MateWidth { .. } => "MateWidth",
         PlannedOperation::RemoveComponent { .. } => "RemoveComponent",
         PlannedOperation::RenameComponentInstance { .. } => "RenameComponentInstance",
         PlannedOperation::RemoveMate { .. } => "RemoveMate",
@@ -4102,7 +4235,12 @@ pub fn execute_isolated(
         | PlannedOperation::CreateSubAssembly { .. }
         | PlannedOperation::AssignComponentToSubAssembly { .. }
         | PlannedOperation::SetComponentDensity { .. }
-        | PlannedOperation::MateAngle { .. }) => {
+        | PlannedOperation::MateAngle { .. }
+        | PlannedOperation::MateFixed { .. }
+        | PlannedOperation::MateLock { .. }
+        | PlannedOperation::MateConcentric { .. }
+        | PlannedOperation::MateSymmetric { .. }
+        | PlannedOperation::MateWidth { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         // Work planes and axes are metadata — no geometry produced.
@@ -4372,6 +4510,11 @@ pub fn execute_with_document(
         | PlannedOperation::MatePerpendicular { .. }
         | PlannedOperation::MateDistance { .. }
         | PlannedOperation::MateAngle { .. }
+        | PlannedOperation::MateFixed { .. }
+        | PlannedOperation::MateLock { .. }
+        | PlannedOperation::MateConcentric { .. }
+        | PlannedOperation::MateSymmetric { .. }
+        | PlannedOperation::MateWidth { .. }
         | PlannedOperation::RemoveComponent { .. }
         | PlannedOperation::RenameComponentInstance { .. }
         | PlannedOperation::RemoveMate { .. }
@@ -4505,7 +4648,12 @@ fn execute_verified(operation: &PlannedOperation) -> KernelResult<ShapeHandle> {
         | PlannedOperation::CreateSubAssembly { .. }
         | PlannedOperation::AssignComponentToSubAssembly { .. }
         | PlannedOperation::SetComponentDensity { .. }
-        | PlannedOperation::MateAngle { .. }) => {
+        | PlannedOperation::MateAngle { .. }
+        | PlannedOperation::MateFixed { .. }
+        | PlannedOperation::MateLock { .. }
+        | PlannedOperation::MateConcentric { .. }
+        | PlannedOperation::MateSymmetric { .. }
+        | PlannedOperation::MateWidth { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
@@ -4655,7 +4803,12 @@ pub fn export_step_bytes_to_path(
         | PlannedOperation::CreateSubAssembly { .. }
         | PlannedOperation::AssignComponentToSubAssembly { .. }
         | PlannedOperation::SetComponentDensity { .. }
-        | PlannedOperation::MateAngle { .. }) => {
+        | PlannedOperation::MateAngle { .. }
+        | PlannedOperation::MateFixed { .. }
+        | PlannedOperation::MateLock { .. }
+        | PlannedOperation::MateConcentric { .. }
+        | PlannedOperation::MateSymmetric { .. }
+        | PlannedOperation::MateWidth { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         PlannedOperation::CreateWorkPlane { .. } | PlannedOperation::CreateWorkAxis { .. } => {
@@ -4754,7 +4907,12 @@ fn export_step_bytes_verified(operation: &PlannedOperation) -> KernelResult<Vec<
         | PlannedOperation::CreateSubAssembly { .. }
         | PlannedOperation::AssignComponentToSubAssembly { .. }
         | PlannedOperation::SetComponentDensity { .. }
-        | PlannedOperation::MateAngle { .. }) => {
+        | PlannedOperation::MateAngle { .. }
+        | PlannedOperation::MateFixed { .. }
+        | PlannedOperation::MateLock { .. }
+        | PlannedOperation::MateConcentric { .. }
+        | PlannedOperation::MateSymmetric { .. }
+        | PlannedOperation::MateWidth { .. }) => {
             Err(modelling_needs_session(modelling_operation_name(other)))
         }
         // Metadata-only: no geometry to export.
@@ -7452,6 +7610,374 @@ mod tests {
                 "19bd0d9f97bdb8ddea289165888b4a5339e0043c7113bb68ab29b8ef1fd333af",
             ),
         ];
+        for (name, expected_hash) in expected {
+            let actual = vectors
+                .get(name)
+                .unwrap_or_else(|| panic!("vector {name} was not computed"));
+            assert_eq!(
+                actual, expected_hash,
+                "MCP/kernel hash divergence for {name}: the two canonical encoders no longer agree"
+            );
+        }
+    }
+
+    /// Cross-language trust anchor for the encoder arms that were MISSING from
+    /// the MCP's `provenance.ts` `canonicalBytes` until the Phase 1 mate
+    /// increment: every assembly operation (tags 51-68) plus cut_extrude,
+    /// sweep_spline, offset_face and bspline_solid fell through the switch and
+    /// hashed to the bare version prefix - so all of them shared ONE
+    /// provenance hash that matched no kernel plan. The TS encoder now covers
+    /// all 60 union members; these vectors were generated by that encoder and
+    /// must equal the kernel's `geometry_params_hash()` byte-for-byte. Update
+    /// BOTH sides together, never one.
+    #[test]
+    fn mcp_canonical_hash_vectors_match_new_arms() {
+        use std::collections::BTreeMap;
+
+        let mut vectors: BTreeMap<&'static str, String> = BTreeMap::new();
+
+        macro_rules! record {
+            ($name:literal, $op:expr) => {
+                vectors.insert($name, $op.geometry_params_hash());
+            };
+        }
+
+        let face = |component: &str, face_id: u64| crate::assembly::FaceRef {
+            component: crate::assembly::ComponentId::new(component),
+            face_id,
+            face_key: None,
+            normal: None,
+        };
+
+        record!(
+            "cut_extrude",
+            PlannedOperation::CutExtrude {
+                target_feature: "f-plate".into(),
+                profile: crate::model::ProfileValue::Polygon {
+                    points_mm: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [5.0, 5.0, 0.0]],
+                },
+                vector_mm: [0.0, 0.0, 5.0],
+                plane_feature: None,
+            }
+        );
+        record!(
+            "sweep_spline",
+            PlannedOperation::SweepSpline {
+                profile: crate::model::ProfileValue::Circle {
+                    r_mm: 5.0,
+                    normal: [0.0, 0.0, 1.0],
+                    center_mm: [0.0, 0.0, 0.0],
+                },
+                spine_points_mm: vec![[0.0, 0.0, 0.0], [0.0, 0.0, 20.0]],
+            }
+        );
+        record!(
+            "offset_face",
+            PlannedOperation::OffsetFace {
+                plane_point_mm: [0.0, 0.0, 40.0],
+                plane_normal_mm: [0.0, 0.0, 1.0],
+                tol_mm: 0.01,
+                distance_mm: 10.0,
+            }
+        );
+        record!(
+            "bspline_solid",
+            PlannedOperation::BsplineSolid {
+                u: 2,
+                v: 3,
+                u_periodic: false,
+                points_mm: vec![
+                    [10.0, 0.0, 0.0],
+                    [0.0, 10.0, 0.0],
+                    [-10.0, 0.0, 0.0],
+                    [10.0, 0.0, 10.0],
+                    [0.0, 10.0, 10.0],
+                    [-10.0, 0.0, 10.0],
+                ],
+            }
+        );
+        record!(
+            "insert_component",
+            PlannedOperation::InsertComponent {
+                feature_id: "f-base".into(),
+                placement: None,
+                fixed: true,
+            }
+        );
+        record!(
+            "insert_component_placed",
+            PlannedOperation::InsertComponent {
+                feature_id: "f-plate".into(),
+                placement: Some([
+                    [1.0, 0.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0, 0.0],
+                    [0.0, 0.0, 1.0, 0.0],
+                    [0.0, 0.0, 0.0, 1.0],
+                ]),
+                fixed: false,
+            }
+        );
+        record!(
+            "mate_coincident",
+            PlannedOperation::MateCoincident {
+                face_a: face("a", 1),
+                face_b: face("b", 2),
+            }
+        );
+        record!(
+            "mate_parallel",
+            PlannedOperation::MateParallel {
+                face_a: face("a", 1),
+                face_b: face("b", 2),
+            }
+        );
+        record!(
+            "mate_perpendicular",
+            PlannedOperation::MatePerpendicular {
+                face_a: face("a", 1),
+                face_b: face("b", 2),
+            }
+        );
+        // The one face-carrying vector: face_a binds its normal (Some branch),
+        // face_b binds its stable geometric key (Some branch) - the two Option
+        // payloads an approval must not silently drop.
+        record!(
+            "mate_distance",
+            PlannedOperation::MateDistance {
+                face_a: crate::assembly::FaceRef {
+                    component: crate::assembly::ComponentId::new("a"),
+                    face_id: 1,
+                    face_key: None,
+                    normal: Some([0.0, 0.0, 1.0]),
+                },
+                face_b: crate::assembly::FaceRef {
+                    component: crate::assembly::ComponentId::new("b"),
+                    face_id: 2,
+                    face_key: Some("sk:xyz".into()),
+                    normal: None,
+                },
+                distance_mm: 12.5,
+            }
+        );
+        record!(
+            "mate_angle",
+            PlannedOperation::MateAngle {
+                face_a: face("a", 1),
+                face_b: face("b", 2),
+                angle_rad: std::f64::consts::FRAC_PI_2,
+            }
+        );
+        record!(
+            "remove_component",
+            PlannedOperation::RemoveComponent {
+                component_id: "b".into(),
+            }
+        );
+        record!(
+            "rename_component_instance",
+            PlannedOperation::RenameComponentInstance {
+                component_id: "b".into(),
+                new_name: "Bracket".into(),
+            }
+        );
+        record!(
+            "remove_mate",
+            PlannedOperation::RemoveMate { mate_index: 2 }
+        );
+        record!(
+            "replace_component",
+            PlannedOperation::ReplaceComponent {
+                component_id: "b".into(),
+                feature_id: "f-bracket-v2".into(),
+            }
+        );
+        record!(
+            "create_sub_assembly",
+            PlannedOperation::CreateSubAssembly {
+                id: "grp".into(),
+                name: "Group".into(),
+                parent: None,
+            }
+        );
+        record!(
+            "create_sub_assembly_nested",
+            PlannedOperation::CreateSubAssembly {
+                id: "sub".into(),
+                name: "Sub".into(),
+                parent: Some("grp".into()),
+            }
+        );
+        record!(
+            "assign_component_to_sub_assembly",
+            PlannedOperation::AssignComponentToSubAssembly {
+                component_id: "b".into(),
+                group_id: "grp".into(),
+            }
+        );
+        record!(
+            "set_component_density",
+            PlannedOperation::SetComponentDensity {
+                component_id: "a".into(),
+                density_kg_m3: Some(7850.0),
+            }
+        );
+        record!(
+            "set_component_density_default",
+            PlannedOperation::SetComponentDensity {
+                component_id: "a".into(),
+                density_kg_m3: None,
+            }
+        );
+        // The five Phase 1 mate kinds: the ops this increment added to the
+        // kernel enum, the daemon gate, the MCP union and the approval UI.
+        record!(
+            "mate_fixed",
+            PlannedOperation::MateFixed {
+                component: "base".into(),
+            }
+        );
+        record!(
+            "mate_lock",
+            PlannedOperation::MateLock {
+                face_a: face("a", 1),
+                face_b: face("b", 2),
+                offset_mm: [10.0, -5.0, 2.5],
+            }
+        );
+        record!(
+            "mate_concentric",
+            PlannedOperation::MateConcentric {
+                face_a: face("a", 1),
+                face_b: face("b", 2),
+            }
+        );
+        record!(
+            "mate_symmetric",
+            PlannedOperation::MateSymmetric {
+                face_a: face("a", 1),
+                face_b: face("b", 2),
+                plane: face("a", 9),
+            }
+        );
+        record!(
+            "mate_width",
+            PlannedOperation::MateWidth {
+                tab_a: face("a", 1),
+                tab_b: face("b", 2),
+                center: face("b", 3),
+            }
+        );
+
+        // Constants produced by the TypeScript encoder (gen-vectors run of
+        // provenance.ts). A mismatch means the two canonical encoders have
+        // diverged and the approval binding is broken.
+        let expected: Vec<(&str, &str)> = vec![
+            (
+                "cut_extrude",
+                "5f1b7d8329b4af7b7a1c7089d502d756cd3875c4ab5e809d03a717d37bb21e51",
+            ),
+            (
+                "sweep_spline",
+                "33b555f9087f994207479f8fc0491509ebcf16ead880f6425882724d75c28dc1",
+            ),
+            (
+                "offset_face",
+                "0cf78279ac431791f2d089e45ecbf2a7cf556154ec06aabed4de60d5815b77bf",
+            ),
+            (
+                "bspline_solid",
+                "04028434f282e655429887e81961cdee42420adf2bc5a14d4c1ce6b8faf780bc",
+            ),
+            (
+                "insert_component",
+                "51376bc4c5494b880d78872ac8015bc6b9f7c4d8c339a68540b3cda79b2a2b09",
+            ),
+            (
+                "insert_component_placed",
+                "e902265ac5abb55a190f8736da7839f6ab63bb41928d23f1e9b6f9a20225e27d",
+            ),
+            (
+                "mate_coincident",
+                "256268fbe28335b0f22d2ce4a2a1373a9eab716f34940bc7d1bd16c83b1d6934",
+            ),
+            (
+                "mate_parallel",
+                "f6860f4881d249ff32b009e5a4cbe1ae1fdaa6f6b0ab026e4bb1365175415c08",
+            ),
+            (
+                "mate_perpendicular",
+                "a0f574ad347e75dacf438a9b5d1bf8c198f71d60bd4ea71a124d5a529eae9655",
+            ),
+            (
+                "mate_distance",
+                "7effad1b76a2e4bb4fc08860603fd351440d9ceb23ab7e4eabf0eb0aa74de06a",
+            ),
+            (
+                "mate_angle",
+                "105cab923bef084519e9236218b53dc9acc49ad5899f68e0c48d69a7a700be39",
+            ),
+            (
+                "remove_component",
+                "3dac7ffa3a85610cf853e6bf90db1551e49fd86375258ed7dc40aaa12825ef3e",
+            ),
+            (
+                "rename_component_instance",
+                "01c4601982318c4c6c162ee18e3de4a3803f092cf5287780bf40321eca7869cd",
+            ),
+            (
+                "remove_mate",
+                "4ea331e021cf4a13a7201903831c0cdf65f17ef60e1c2c141528bd4052f6a143",
+            ),
+            (
+                "replace_component",
+                "28b8f5757509f10f8c779814adcb102e6f8e453fd0e810adeecb8cb77027215a",
+            ),
+            (
+                "create_sub_assembly",
+                "3a56a2794415f6a22be5a4113120000fa99a8f92ca80ebcb46a0fa71abf29ae7",
+            ),
+            (
+                "create_sub_assembly_nested",
+                "010b7bee0a819ba3bf2daf4390c5bd6a2b86b28f1fbd8c6d83d74663d7043365",
+            ),
+            (
+                "assign_component_to_sub_assembly",
+                "7a09f34b7805d72b49e1d3f55746a5e9b60228bc3b1273550557d4c00edbf7e7",
+            ),
+            (
+                "set_component_density",
+                "ac9e650fa5b4a0c8d1da2c6578b33fc67d3b2c1c1a1b805fb4f28cd8cf84a6a4",
+            ),
+            (
+                "set_component_density_default",
+                "32589fbd2a4a0fe043723a46ffa3d2b9a8ecf5cc4a9bba9888cf37c7a07c63ab",
+            ),
+            (
+                "mate_fixed",
+                "33b2ebc0a6dc7e2bc772a2f5ec60ebffa4194907c116b05c0d8f814b700de55e",
+            ),
+            (
+                "mate_lock",
+                "d14a5380124300512922d3dd68c2f0f19ceb93dd275f25eecb322ef513cc0b0b",
+            ),
+            (
+                "mate_concentric",
+                "40e3c9fd4d0ad958449004027748da5fbd22dc43fd7c34dd10251aa625bd66f9",
+            ),
+            (
+                "mate_symmetric",
+                "cc426bfd7c85124ba0315a698a81bf5f33820448e655febd25ce7f8d49d5af38",
+            ),
+            (
+                "mate_width",
+                "58863bc7df64c27f9b6020ae4746411d0a44fed6bcf5130cf02c5707b1516188",
+            ),
+        ];
+        assert_eq!(
+            vectors.len(),
+            expected.len(),
+            "every recorded vector must have a pinned constant"
+        );
         for (name, expected_hash) in expected {
             let actual = vectors
                 .get(name)

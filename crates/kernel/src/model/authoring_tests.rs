@@ -1376,3 +1376,80 @@ fn d2f_path_pattern_round_trips_through_the_v3_document() {
         "the indexed path roles must survive save/reopen"
     );
 }
+
+/// The five Phase 1 mate kinds must survive the WHOLE authoring loop, not just
+/// compile: operation -> AuthoredParameters -> feature -> v3 document ->
+/// reopen -> regeneration plan -> the SAME operation (same approval hash).
+/// MateLock additionally proves the offset payload rides the offset_x/y/z
+/// parameter roles: a lock whose offsets silently reset to zero on reopen
+/// would replay a different operation than the one the user approved.
+#[test]
+fn phase1_mates_round_trip_through_the_parameter_bridge_and_v3_document() {
+    let face = |c: &str, id: u64| {
+        crate::assembly::FaceRef::transient(crate::assembly::ComponentId::new(c), id)
+    };
+    let operations: Vec<PlannedOperation> = vec![
+        PlannedOperation::MateFixed {
+            component: "base".into(),
+        },
+        PlannedOperation::MateLock {
+            face_a: face("a", 1),
+            face_b: face("b", 2),
+            offset_mm: [10.0, -5.0, 2.5],
+        },
+        PlannedOperation::MateConcentric {
+            face_a: face("a", 1),
+            face_b: face("b", 2),
+        },
+        PlannedOperation::MateSymmetric {
+            face_a: face("a", 1),
+            face_b: face("b", 2),
+            plane: face("a", 9),
+        },
+        PlannedOperation::MateWidth {
+            tab_a: face("a", 1),
+            tab_b: face("b", 2),
+            center: face("b", 3),
+        },
+    ];
+
+    let mut model = new_model();
+    for (i, op) in operations.iter().enumerate() {
+        let parameters =
+            parameters_of_operation(op).expect("every Phase 1 mate has authored parameters");
+        assert!(
+            !parameters.label().is_empty(),
+            "every mate needs a model-tree label"
+        );
+        author_feature(
+            &mut model,
+            format!("f-mate-{i}"),
+            parameters,
+            OriginWitness::HumanAuthored,
+        )
+        .expect("a mate feature must author");
+    }
+
+    // The production persistence path: save to the v3 document and reopen.
+    let doc =
+        crate::model::serde_v3::to_v3_document(&crate::model::ProjectId::from_string("p1"), &model);
+    let reopened =
+        crate::model::serde_v3::from_v3_document(&doc).expect("v3 must reopen the mate features");
+
+    let plan = crate::model::regenerate::build_plan(&reopened).expect("must re-plan");
+    assert_eq!(
+        plan.intents.len(),
+        operations.len(),
+        "every authored mate must replan"
+    );
+    for ((_, intent), original) in plan.intents.iter().zip(&operations) {
+        match intent {
+            crate::model::ExecutionIntent::Operation(replanned) => assert_eq!(
+                replanned.geometry_params_hash(),
+                original.geometry_params_hash(),
+                "a mate reopened from disk must replan to the exact approved parameters"
+            ),
+            other => panic!("expected an operation intent, got {other:?}"),
+        }
+    }
+}

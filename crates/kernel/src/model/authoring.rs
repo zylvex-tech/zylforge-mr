@@ -344,6 +344,28 @@ pub enum AuthoredParameters {
         face_b: FaceRef,
         angle_rad: f64,
     },
+    MateFixed {
+        component: String,
+    },
+    MateLock {
+        face_a: FaceRef,
+        face_b: FaceRef,
+        offset_mm: [f64; 3],
+    },
+    MateConcentric {
+        face_a: FaceRef,
+        face_b: FaceRef,
+    },
+    MateSymmetric {
+        face_a: FaceRef,
+        face_b: FaceRef,
+        plane: FaceRef,
+    },
+    MateWidth {
+        tab_a: FaceRef,
+        tab_b: FaceRef,
+        center: FaceRef,
+    },
     DraftAngle {
         face_ids: Vec<u64>,
         angle_rad: f64,
@@ -428,6 +450,40 @@ impl AuthoredParameters {
                 face_a: face_a.clone(),
                 face_b: face_b.clone(),
                 angle_rad: *angle_rad,
+            },
+            AuthoredParameters::MateFixed { component } => FeatureKind::MateFixed {
+                component: component.clone(),
+            },
+            AuthoredParameters::MateLock {
+                face_a,
+                face_b,
+                offset_mm,
+            } => FeatureKind::MateLock {
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
+                offset_mm: *offset_mm,
+            },
+            AuthoredParameters::MateConcentric { face_a, face_b } => FeatureKind::MateConcentric {
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
+            },
+            AuthoredParameters::MateSymmetric {
+                face_a,
+                face_b,
+                plane,
+            } => FeatureKind::MateSymmetric {
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
+                plane: plane.clone(),
+            },
+            AuthoredParameters::MateWidth {
+                tab_a,
+                tab_b,
+                center,
+            } => FeatureKind::MateWidth {
+                tab_a: tab_a.clone(),
+                tab_b: tab_b.clone(),
+                center: center.clone(),
             },
             AuthoredParameters::DraftAngle { .. } => FeatureKind::DraftAngle,
         }
@@ -1000,6 +1056,73 @@ impl AuthoredParameters {
                 ),
                 ("angle_rad".into(), ParameterValue::literal(angle_rad)),
             ],
+            // Phase 1 mates. The grounded component / face refs live on the
+            // KIND (that is what regeneration reads, see feature_intent);
+            // parameters carry the numeric payload the panel edits.
+            AuthoredParameters::MateFixed { .. } => vec![],
+            AuthoredParameters::MateLock {
+                face_a,
+                face_b,
+                offset_mm,
+            } => vec![
+                (
+                    "face_a".into(),
+                    ParameterValue::literal(face_a.face_id as f64),
+                ),
+                (
+                    "face_b".into(),
+                    ParameterValue::literal(face_b.face_id as f64),
+                ),
+                ("offset_x".into(), lit(offset_mm[0])),
+                ("offset_y".into(), lit(offset_mm[1])),
+                ("offset_z".into(), lit(offset_mm[2])),
+            ],
+            AuthoredParameters::MateConcentric { face_a, face_b } => vec![
+                (
+                    "face_a".into(),
+                    ParameterValue::literal(face_a.face_id as f64),
+                ),
+                (
+                    "face_b".into(),
+                    ParameterValue::literal(face_b.face_id as f64),
+                ),
+            ],
+            AuthoredParameters::MateSymmetric {
+                face_a,
+                face_b,
+                plane,
+            } => vec![
+                (
+                    "face_a".into(),
+                    ParameterValue::literal(face_a.face_id as f64),
+                ),
+                (
+                    "face_b".into(),
+                    ParameterValue::literal(face_b.face_id as f64),
+                ),
+                (
+                    "plane".into(),
+                    ParameterValue::literal(plane.face_id as f64),
+                ),
+            ],
+            AuthoredParameters::MateWidth {
+                tab_a,
+                tab_b,
+                center,
+            } => vec![
+                (
+                    "tab_a".into(),
+                    ParameterValue::literal(tab_a.face_id as f64),
+                ),
+                (
+                    "tab_b".into(),
+                    ParameterValue::literal(tab_b.face_id as f64),
+                ),
+                (
+                    "center".into(),
+                    ParameterValue::literal(center.face_id as f64),
+                ),
+            ],
             AuthoredParameters::DraftAngle {
                 face_ids,
                 angle_rad,
@@ -1334,6 +1457,11 @@ impl AuthoredParameters {
             AuthoredParameters::MatePerpendicular { .. } => "Mate Perpendicular".to_string(),
             AuthoredParameters::MateDistance { .. } => "Mate Distance".to_string(),
             AuthoredParameters::MateAngle { .. } => "Mate Angle".to_string(),
+            AuthoredParameters::MateFixed { component } => format!("Mate Fixed ({component})"),
+            AuthoredParameters::MateLock { .. } => "Mate Lock".to_string(),
+            AuthoredParameters::MateConcentric { .. } => "Mate Concentric".to_string(),
+            AuthoredParameters::MateSymmetric { .. } => "Mate Symmetric".to_string(),
+            AuthoredParameters::MateWidth { .. } => "Mate Width".to_string(),
             AuthoredParameters::DraftAngle {
                 face_ids,
                 angle_rad,
@@ -2146,6 +2274,42 @@ pub fn parameters_of_operation(operation: &PlannedOperation) -> Option<AuthoredP
             face_a: face_a.clone(),
             face_b: face_b.clone(),
             angle_rad: *angle_rad,
+        }),
+        PlannedOperation::MateFixed { component } => Some(AuthoredParameters::MateFixed {
+            component: component.clone(),
+        }),
+        PlannedOperation::MateLock {
+            face_a,
+            face_b,
+            offset_mm,
+        } => Some(AuthoredParameters::MateLock {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+            offset_mm: *offset_mm,
+        }),
+        PlannedOperation::MateConcentric { face_a, face_b } => {
+            Some(AuthoredParameters::MateConcentric {
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
+            })
+        }
+        PlannedOperation::MateSymmetric {
+            face_a,
+            face_b,
+            plane,
+        } => Some(AuthoredParameters::MateSymmetric {
+            face_a: face_a.clone(),
+            face_b: face_b.clone(),
+            plane: plane.clone(),
+        }),
+        PlannedOperation::MateWidth {
+            tab_a,
+            tab_b,
+            center,
+        } => Some(AuthoredParameters::MateWidth {
+            tab_a: tab_a.clone(),
+            tab_b: tab_b.clone(),
+            center: center.clone(),
         }),
         // A removal changes the ASSEMBLY document, not the model's geometry: it
         // authors no regenerable feature, and the assembly document is the

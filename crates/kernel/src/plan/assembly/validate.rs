@@ -91,7 +91,8 @@ pub fn validate_operation(operation: &PlannedOperation, doc: &AssemblyModel) -> 
         | PlannedOperation::MateParallel { face_a, face_b }
         | PlannedOperation::MatePerpendicular { face_a, face_b }
         | PlannedOperation::MateDistance { face_a, face_b, .. }
-        | PlannedOperation::MateAngle { face_a, face_b, .. } => {
+        | PlannedOperation::MateAngle { face_a, face_b, .. }
+        | PlannedOperation::MateConcentric { face_a, face_b } => {
             check_faces(doc, face_a, face_b)?;
             if let PlannedOperation::MateDistance { distance_mm, .. } = operation {
                 if !distance_mm.is_finite() || *distance_mm < 0.0 {
@@ -103,6 +104,38 @@ pub fn validate_operation(operation: &PlannedOperation, doc: &AssemblyModel) -> 
                     return Err("mate angle must be finite".into());
                 }
             }
+        }
+        PlannedOperation::MateLock {
+            face_a,
+            face_b,
+            offset_mm,
+        } => {
+            check_faces(doc, face_a, face_b)?;
+            if offset_mm.iter().any(|v| !v.is_finite()) {
+                return Err("mate lock offset must be three finite numbers".into());
+            }
+        }
+        PlannedOperation::MateFixed { component } => {
+            if component.trim().is_empty() {
+                return Err("mate fixed requires a component id".into());
+            }
+            component_exists(doc, component)?;
+        }
+        PlannedOperation::MateSymmetric {
+            face_a,
+            face_b,
+            plane,
+        } => {
+            check_faces(doc, face_a, face_b)?;
+            component_exists(doc, &plane.component.0)?;
+        }
+        PlannedOperation::MateWidth {
+            tab_a,
+            tab_b,
+            center,
+        } => {
+            check_faces(doc, tab_a, tab_b)?;
+            component_exists(doc, &center.component.0)?;
         }
         PlannedOperation::CreateSubAssembly { id, name, parent } => {
             if id.trim().is_empty() {
@@ -243,6 +276,130 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("does not exist"));
+    }
+
+    /// The five Phase 1 mate kinds validate exactly like the original five:
+    /// the components must exist, the two face refs must name different
+    /// components, and every numeric payload must be finite. A kind that
+    /// skipped these checks would let the approval dialog describe a mate the
+    /// execute path refuses.
+    #[test]
+    fn phase1_mates_validate_like_the_original_five() {
+        let d = doc();
+        let face = |c: &str, id: u64| FaceRef::transient(ComponentId::new(c), id);
+
+        // Grounding needs an existing component.
+        assert!(validate_operation(
+            &plan(PlannedOperation::MateFixed {
+                component: "a".into()
+            }),
+            &d
+        )
+        .is_ok());
+        assert!(validate_operation(
+            &plan(PlannedOperation::MateFixed {
+                component: "ghost".into()
+            }),
+            &d
+        )
+        .is_err());
+        assert!(validate_operation(
+            &plan(PlannedOperation::MateFixed {
+                component: "  ".into()
+            }),
+            &d
+        )
+        .is_err());
+
+        // Lock: faces must exist and be different components; the offset must
+        // be three finite numbers.
+        assert!(validate_operation(
+            &plan(PlannedOperation::MateLock {
+                face_a: face("a", 1),
+                face_b: face("b", 2),
+                offset_mm: [1.0, -2.0, 3.5],
+            }),
+            &d
+        )
+        .is_ok());
+        assert!(validate_operation(
+            &plan(PlannedOperation::MateLock {
+                face_a: face("a", 1),
+                face_b: face("b", 2),
+                offset_mm: [f64::NAN, 0.0, 0.0],
+            }),
+            &d
+        )
+        .is_err());
+        assert!(validate_operation(
+            &plan(PlannedOperation::MateLock {
+                face_a: face("a", 1),
+                face_b: face("ghost", 2),
+                offset_mm: [0.0; 3],
+            }),
+            &d
+        )
+        .is_err());
+
+        // Concentric rides the same face-pair rules as Coincident.
+        assert!(validate_operation(
+            &plan(PlannedOperation::MateConcentric {
+                face_a: face("a", 1),
+                face_b: face("b", 2),
+            }),
+            &d
+        )
+        .is_ok());
+        assert!(validate_operation(
+            &plan(PlannedOperation::MateConcentric {
+                face_a: face("a", 1),
+                face_b: face("a", 2),
+            }),
+            &d
+        )
+        .is_err());
+
+        // Symmetric: the mirrored pair must differ AND the plane component
+        // must exist (the plane may live on either of the two parts - a
+        // mid-plane on component A is the normal way to author this).
+        assert!(validate_operation(
+            &plan(PlannedOperation::MateSymmetric {
+                face_a: face("a", 1),
+                face_b: face("b", 2),
+                plane: face("a", 9),
+            }),
+            &d
+        )
+        .is_ok());
+        assert!(validate_operation(
+            &plan(PlannedOperation::MateSymmetric {
+                face_a: face("a", 1),
+                face_b: face("b", 2),
+                plane: face("ghost", 9),
+            }),
+            &d
+        )
+        .is_err());
+
+        // Width: same rules for the tab pair and the center component.
+        assert!(validate_operation(
+            &plan(PlannedOperation::MateWidth {
+                tab_a: face("a", 1),
+                tab_b: face("b", 2),
+                center: face("b", 3),
+            }),
+            &d
+        )
+        .is_ok());
+        assert!(validate_operation(
+            &plan(PlannedOperation::MateWidth {
+                tab_a: face("a", 1),
+                tab_b: face("ghost", 2),
+                center: face("a", 3),
+            }),
+            &d
+        )
+        .is_err());
     }
 
     #[test]

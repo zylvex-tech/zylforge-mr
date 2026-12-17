@@ -38,6 +38,11 @@ use std::collections::HashSet;
 use std::path::Path;
 
 /// What a regeneration step should do for one feature.
+// `Operation` carries a full `PlannedOperation` (three-FaceRef mates made the
+// gap large enough for clippy to notice). Boxing it would ripple through every
+// construction site for an enum that only lives on the stack during a
+// regeneration plan, so the size is accepted deliberately.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExecutionIntent {
     /// Execute a kernel operation (box / cylinder / translate).
@@ -649,6 +654,53 @@ fn feature_intent(model: &Model, feature: &Feature) -> ModelResult<ExecutionInte
                 angle_rad,
             }))
         }
+        // Phase 1 mates. Face refs (and the plane/tabs/center) live on the
+        // kind, exactly like the original five - resolving them from
+        // parameters once mated the wrong parts when ids shifted.
+        FeatureKind::MateFixed { component } => {
+            Ok(ExecutionIntent::Operation(PlannedOperation::MateFixed {
+                component: component.clone(),
+            }))
+        }
+        FeatureKind::MateLock { face_a, face_b, .. } => {
+            // The offset is re-read from the parameter roles, exactly like
+            // MateDistance re-reads distance_mm: the role binding is what a
+            // user edit changes, so regeneration follows it.
+            let x = resolve_role(model, &feature.id, &feature.parameters, "offset_x")?;
+            let y = resolve_role(model, &feature.id, &feature.parameters, "offset_y")?;
+            let z = resolve_role(model, &feature.id, &feature.parameters, "offset_z")?;
+            Ok(ExecutionIntent::Operation(PlannedOperation::MateLock {
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
+                offset_mm: [x, y, z],
+            }))
+        }
+        FeatureKind::MateConcentric { face_a, face_b } => Ok(ExecutionIntent::Operation(
+            PlannedOperation::MateConcentric {
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
+            },
+        )),
+        FeatureKind::MateSymmetric {
+            face_a,
+            face_b,
+            plane,
+        } => Ok(ExecutionIntent::Operation(
+            PlannedOperation::MateSymmetric {
+                face_a: face_a.clone(),
+                face_b: face_b.clone(),
+                plane: plane.clone(),
+            },
+        )),
+        FeatureKind::MateWidth {
+            tab_a,
+            tab_b,
+            center,
+        } => Ok(ExecutionIntent::Operation(PlannedOperation::MateWidth {
+            tab_a: tab_a.clone(),
+            tab_b: tab_b.clone(),
+            center: center.clone(),
+        })),
         FeatureKind::HoleBody => {
             let px = resolve_role(model, &feature.id, &feature.parameters, "pos_x")?;
             let py = resolve_role(model, &feature.id, &feature.parameters, "pos_y")?;

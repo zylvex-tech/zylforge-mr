@@ -5636,6 +5636,79 @@ mod tests {
         }
     }
 
+    /// Phase 1 mates ride the same guard as the original five: a blank
+    /// grounded component or a poisoned Lock offset is refused BEFORE it can
+    /// be bound into an approval digest, and the three face-only kinds are
+    /// accepted here (their refs are validated against the assembly document
+    /// by the kernel's plan-time check).
+    #[test]
+    fn validate_modelling_operation_checks_the_phase1_mates() {
+        use zylforge_kernel::plan::PlannedOperation as Op;
+        let face = |c: &str, id: u64| serde_json::json!({ "component": c, "face_id": id });
+
+        for value in [
+            serde_json::json!({ "op": "mate_fixed", "component": "base" }),
+            serde_json::json!({
+                "op": "mate_lock",
+                "face_a": face("a", 1),
+                "face_b": face("b", 2),
+                "offset_mm": [10.0, -5.0, 2.5]
+            }),
+            serde_json::json!({
+                "op": "mate_concentric",
+                "face_a": face("a", 1),
+                "face_b": face("b", 2)
+            }),
+            serde_json::json!({
+                "op": "mate_symmetric",
+                "face_a": face("a", 1),
+                "face_b": face("b", 2),
+                "plane": face("a", 9)
+            }),
+            serde_json::json!({
+                "op": "mate_width",
+                "tab_a": face("a", 1),
+                "tab_b": face("b", 2),
+                "center": face("b", 3)
+            }),
+        ] {
+            let op: Op = serde_json::from_value(value.clone()).expect("must deserialize");
+            validate_modelling_operation(&op)
+                .unwrap_or_else(|e| panic!("{value} should be valid, got: {e}"));
+        }
+
+        let blank: Op = serde_json::from_value(serde_json::json!({
+            "op": "mate_fixed",
+            "component": "   "
+        }))
+        .expect("must deserialize");
+        let error = validate_modelling_operation(&blank).expect_err("a nameless grounded part");
+        assert!(
+            error.contains("MATE_FIXED_COMPONENT_MISSING"),
+            "got: {error}"
+        );
+
+        // JSON cannot carry NaN, so build the poisoned offset directly: it is
+        // exactly the value a hostile or buggy renderer could sign.
+        let poisoned = Op::MateLock {
+            face_a: zylforge_kernel::assembly::FaceRef::transient(
+                zylforge_kernel::assembly::ComponentId::new("a"),
+                1,
+            ),
+            face_b: zylforge_kernel::assembly::FaceRef::transient(
+                zylforge_kernel::assembly::ComponentId::new("b"),
+                2,
+            ),
+            offset_mm: [0.0, f64::NAN, 0.0],
+        };
+        let error = validate_modelling_operation(&poisoned)
+            .expect_err("a non-finite lock offset must never reach the digest");
+        assert!(
+            error.contains("MATE_LOCK_OFFSET_NOT_FINITE"),
+            "got: {error}"
+        );
+    }
+
     #[test]
     fn validate_modelling_operation_accepts_direct002_and_d3_operations() {
         for value in [

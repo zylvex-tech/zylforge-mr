@@ -153,6 +153,11 @@ pub fn operation_name(kind: &FeatureKind) -> &'static str {
             face_b: _,
             angle_rad: _,
         } => "Mate Angle",
+        FeatureKind::MateFixed { .. } => "Mate Fixed",
+        FeatureKind::MateLock { .. } => "Mate Lock",
+        FeatureKind::MateConcentric { .. } => "Mate Concentric",
+        FeatureKind::MateSymmetric { .. } => "Mate Symmetric",
+        FeatureKind::MateWidth { .. } => "Mate Width",
     }
 }
 

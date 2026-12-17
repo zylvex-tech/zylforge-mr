@@ -357,6 +357,33 @@ pub enum FeatureKind {
         face_b: crate::assembly::FaceRef,
         angle_rad: f64,
     },
+    /// Mate fixed: ground a component so the solver never moves it (Phase 1).
+    MateFixed { component: String },
+    /// Mate lock: two faces held at a fixed relative translation. Orientation
+    /// is not constrained by this mate in the current solver.
+    MateLock {
+        face_a: crate::assembly::FaceRef,
+        face_b: crate::assembly::FaceRef,
+        offset_mm: [f64; 3],
+    },
+    /// Mate concentric: face-normal alignment (the enforceable half; the
+    /// positional half needs surface geometry the solver does not have).
+    MateConcentric {
+        face_a: crate::assembly::FaceRef,
+        face_b: crate::assembly::FaceRef,
+    },
+    /// Mate symmetric: one face is the mirror image of another about a plane.
+    MateSymmetric {
+        face_a: crate::assembly::FaceRef,
+        face_b: crate::assembly::FaceRef,
+        plane: crate::assembly::FaceRef,
+    },
+    /// Mate width: a center face sits at the midpoint between two tabs.
+    MateWidth {
+        tab_a: crate::assembly::FaceRef,
+        tab_b: crate::assembly::FaceRef,
+        center: crate::assembly::FaceRef,
+    },
 }
 
 impl FeatureKind {
@@ -430,6 +457,11 @@ impl FeatureKind {
             FeatureKind::MatePerpendicular { .. } => None,
             FeatureKind::MateDistance { .. } => None,
             FeatureKind::MateAngle { .. } => None,
+            FeatureKind::MateFixed { .. } => None,
+            FeatureKind::MateLock { .. } => None,
+            FeatureKind::MateConcentric { .. } => None,
+            FeatureKind::MateSymmetric { .. } => None,
+            FeatureKind::MateWidth { .. } => None,
         }
     }
 
@@ -495,6 +527,28 @@ impl FeatureKind {
                 face_a: FaceRef::transient(ComponentId::new(String::new()), 1),
                 face_b: FaceRef::transient(ComponentId::new(String::new()), 2),
                 angle_rad: 0.0,
+            },
+            FeatureKind::MateFixed {
+                component: String::new(),
+            },
+            FeatureKind::MateLock {
+                face_a: FaceRef::transient(ComponentId::new(String::new()), 1),
+                face_b: FaceRef::transient(ComponentId::new(String::new()), 2),
+                offset_mm: [0.0; 3],
+            },
+            FeatureKind::MateConcentric {
+                face_a: FaceRef::transient(ComponentId::new(String::new()), 1),
+                face_b: FaceRef::transient(ComponentId::new(String::new()), 2),
+            },
+            FeatureKind::MateSymmetric {
+                face_a: FaceRef::transient(ComponentId::new(String::new()), 1),
+                face_b: FaceRef::transient(ComponentId::new(String::new()), 2),
+                plane: FaceRef::transient(ComponentId::new(String::new()), 3),
+            },
+            FeatureKind::MateWidth {
+                tab_a: FaceRef::transient(ComponentId::new(String::new()), 1),
+                tab_b: FaceRef::transient(ComponentId::new(String::new()), 2),
+                center: FaceRef::transient(ComponentId::new(String::new()), 3),
             },
         ]
     }

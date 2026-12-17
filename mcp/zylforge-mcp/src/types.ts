@@ -68,6 +68,13 @@ export interface AssemblyFaceRef {
   component: string;
   face_id: number;
   face_key?: string | null;
+  /**
+   * Unit face normal in the component's local frame, when known. The kernel
+   * binds it into the approval hash (an orientation mate without a normal
+   * solves differently from one with it), so the canonical encoder must see
+   * the same value the kernel will.
+   */
+  normal?: Vec3 | null;
 }
 
 export type PlannedOperation =
@@ -238,6 +245,26 @@ export type PlannedOperation =
       face_b: AssemblyFaceRef;
       angle_rad: number;
     }
+  | { op: "mate_fixed"; component: string }
+  | {
+      op: "mate_lock";
+      face_a: AssemblyFaceRef;
+      face_b: AssemblyFaceRef;
+      offset_mm: [number, number, number];
+    }
+  | { op: "mate_concentric"; face_a: AssemblyFaceRef; face_b: AssemblyFaceRef }
+  | {
+      op: "mate_symmetric";
+      face_a: AssemblyFaceRef;
+      face_b: AssemblyFaceRef;
+      plane: AssemblyFaceRef;
+    }
+  | {
+      op: "mate_width";
+      tab_a: AssemblyFaceRef;
+      tab_b: AssemblyFaceRef;
+      center: AssemblyFaceRef;
+    }
   | { op: "remove_component"; component_id: string };
 
 /** Every kernel-executable `op` tag, in kernel order. */
@@ -298,6 +325,11 @@ export const PLANNED_OPERATION_TAGS: readonly PlannedOperation["op"][] = [
   "mate_perpendicular",
   "mate_distance",
   "mate_angle",
+  "mate_fixed",
+  "mate_lock",
+  "mate_concentric",
+  "mate_symmetric",
+  "mate_width",
   "remove_component",
 ] as const;
 
@@ -698,6 +730,16 @@ export function summarizeOperation(op: PlannedOperation): string {
       return `Mate face ${op.face_a.face_id} on "${op.face_a.component}" ${n(op.distance_mm)} mm from face ${op.face_b.face_id} on "${op.face_b.component}".`;
     case "mate_angle":
       return `Mate face ${op.face_a.face_id} on "${op.face_a.component}" at ${(op.angle_rad * 180) / Math.PI} deg to face ${op.face_b.face_id} on "${op.face_b.component}".`;
+    case "mate_fixed":
+      return `Ground component "${op.component}" - the solver never moves it.`;
+    case "mate_lock":
+      return `Lock face ${op.face_a.face_id} on "${op.face_a.component}" to face ${op.face_b.face_id} on "${op.face_b.component}" at offset (${op.offset_mm.join(", ")}) mm (orientation not constrained).`;
+    case "mate_concentric":
+      return `Align the normals of face ${op.face_a.face_id} on "${op.face_a.component}" and face ${op.face_b.face_id} on "${op.face_b.component}" concentrically (positional half needs surface geometry; reported, not enforced).`;
+    case "mate_symmetric":
+      return `Mirror face ${op.face_b.face_id} on "${op.face_b.component}" as the image of face ${op.face_a.face_id} on "${op.face_a.component}" about the plane of face ${op.plane.face_id} on "${op.plane.component}".`;
+    case "mate_width":
+      return `Center face ${op.center.face_id} on "${op.center.component}" between tabs ${op.tab_a.face_id} on "${op.tab_a.component}" and ${op.tab_b.face_id} on "${op.tab_b.component}".`;
     case "remove_component":
       return `Remove component "${op.component_id}" from the assembly (its mates are dropped with it).`;
     case "sweep_cut":

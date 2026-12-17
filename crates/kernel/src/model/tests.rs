@@ -454,6 +454,11 @@ fn every_feature_kind_maps_to_an_advertised_worker_operation() {
                         | FeatureKind::MatePerpendicular { .. }
                         | FeatureKind::MateDistance { .. }
                         | FeatureKind::MateAngle { .. }
+                        | FeatureKind::MateFixed { .. }
+                        | FeatureKind::MateLock { .. }
+                        | FeatureKind::MateConcentric { .. }
+                        | FeatureKind::MateSymmetric { .. }
+                        | FeatureKind::MateWidth { .. }
                 ),
                 "only import_step, draft_angle, work_plane, work_axis, cut_extrude, \
                  revolve_cut_path, and the assembly kinds may have no session \

@@ -105,6 +105,12 @@ export default function AssemblyScreen() {
   const [normalB, setNormalB] = useState("");
   const [distance, setDistance] = useState("10");
   const [angleDeg, setAngleDeg] = useState("90");
+  const [lockOffset, setLockOffset] = useState("0, 0, 0");
+  const [planeComp, setPlaneComp] = useState("");
+  const [planeFaceId, setPlaneFaceId] = useState("1");
+  const [planeNormal, setPlaneNormal] = useState("");
+  const [centerComp, setCenterComp] = useState("");
+  const [centerFaceId, setCenterFaceId] = useState("1");
 
   const components = model?.components ?? [];
   const constraints = model?.constraints ?? [];
@@ -290,6 +296,20 @@ export default function AssemblyScreen() {
   };
 
   const planMate = () => {
+    // Grounding names ONE component; every other mate relates two (plus a
+    // plane or a center for the three-face kinds).
+    if (mateType === "Fixed") {
+      if (!mateA) {
+        setError("Grounding needs one component.");
+        return;
+      }
+      void queue(
+        "Add mate",
+        { op: "mate_fixed", component: mateA },
+        async (approved) => setModel(await addMate(approved)),
+      );
+      return;
+    }
     if (!mateA || !mateB) {
       setError("A mate needs two components.");
       return;
@@ -353,6 +373,66 @@ export default function AssemblyScreen() {
         };
         break;
       }
+      case "Concentric":
+        operation = { op: "mate_concentric", face_a: fa, face_b: fb };
+        break;
+      case "Lock": {
+        const parts = lockOffset.split(",").map((p) => Number(p.trim()));
+        if (parts.length !== 3 || parts.some((v) => !Number.isFinite(v))) {
+          setError("Lock offset must be three comma-separated finite numbers (x, y, z) in mm.");
+          return;
+        }
+        operation = {
+          op: "mate_lock",
+          face_a: fa,
+          face_b: fb,
+          offset_mm: [parts[0], parts[1], parts[2]],
+        };
+        break;
+      }
+      case "Symmetric": {
+        if (!planeComp) {
+          setError("A symmetric mate needs a mirror-plane component.");
+          return;
+        }
+        const p = Number(planeFaceId);
+        if (!Number.isInteger(p) || p < 0) {
+          setError("Plane face id must be a non-negative integer.");
+          return;
+        }
+        const planeNormalResult = parseNormal(planeNormal);
+        if (planeNormalResult.invalid) {
+          setError(
+            "The plane normal must be three finite numbers that are not all zero (leave blank if unknown).",
+          );
+          return;
+        }
+        operation = {
+          op: "mate_symmetric",
+          face_a: fa,
+          face_b: fb,
+          plane: faceRef(planeComp, p, planeNormalResult.value),
+        };
+        break;
+      }
+      case "Width": {
+        if (!centerComp) {
+          setError("A width mate needs a center component.");
+          return;
+        }
+        const c = Number(centerFaceId);
+        if (!Number.isInteger(c) || c < 0) {
+          setError("Center face id must be a non-negative integer.");
+          return;
+        }
+        operation = {
+          op: "mate_width",
+          tab_a: fa,
+          tab_b: fb,
+          center: faceRef(centerComp, c, null),
+        };
+        break;
+      }
     }
     void queue("Add mate", operation, async (approved) => {
       setModel(await addMate(approved));
@@ -360,7 +440,10 @@ export default function AssemblyScreen() {
   };
 
   const orientationMate =
-    mateType === "Parallel" || mateType === "Perpendicular" || mateType === "Angle";
+    mateType === "Parallel" ||
+    mateType === "Perpendicular" ||
+    mateType === "Angle" ||
+    mateType === "Concentric";
 
   return (
     <div style={{ display: "flex", height: "100%", overflow: "hidden" }}>
@@ -586,7 +669,18 @@ export default function AssemblyScreen() {
               style={inputStyle}
             >
               {(
-                ["Coincident", "Parallel", "Perpendicular", "Distance", "Angle"] as MateType[]
+                [
+                  "Coincident",
+                  "Parallel",
+                  "Perpendicular",
+                  "Distance",
+                  "Angle",
+                  "Fixed",
+                  "Lock",
+                  "Concentric",
+                  "Symmetric",
+                  "Width",
+                ] as MateType[]
               ).map((t) => (
                 <option key={t} value={t}>
                   {t}
@@ -637,6 +731,58 @@ export default function AssemblyScreen() {
                 style={{ ...inputStyle, width: 70 }}
               />
             )}
+            {mateType === "Lock" && (
+              <input
+                value={lockOffset}
+                onChange={(e) => setLockOffset(e.target.value)}
+                title="Lock offset x, y, z (mm)"
+                style={{ ...inputStyle, width: 110 }}
+              />
+            )}
+            {mateType === "Symmetric" && (
+              <>
+                <select
+                  value={planeComp}
+                  onChange={(e) => setPlaneComp(e.target.value)}
+                  style={inputStyle}
+                >
+                  <option value="">Plane component…</option>
+                  {components.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={planeFaceId}
+                  onChange={(e) => setPlaneFaceId(e.target.value)}
+                  title="Plane face id"
+                  style={{ ...inputStyle, width: 42 }}
+                />
+              </>
+            )}
+            {mateType === "Width" && (
+              <>
+                <select
+                  value={centerComp}
+                  onChange={(e) => setCenterComp(e.target.value)}
+                  style={inputStyle}
+                >
+                  <option value="">Center component…</option>
+                  {components.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={centerFaceId}
+                  onChange={(e) => setCenterFaceId(e.target.value)}
+                  title="Center face id"
+                  style={{ ...inputStyle, width: 42 }}
+                />
+              </>
+            )}
           </div>
           {orientationMate && (
             <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap", fontSize: 12 }}>
@@ -661,7 +807,27 @@ export default function AssemblyScreen() {
               unsupported rather than claim it was satisfied.
             </div>
           )}
-          <button onClick={planMate} disabled={busy || !mateA || !mateB} style={{ fontSize: 12, marginTop: 8 }}>
+          {mateType === "Symmetric" && (
+            <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap", fontSize: 12 }}>
+              <input
+                placeholder="Plane normal x,y,z (required to enforce)"
+                value={planeNormal}
+                onChange={(e) => setPlaneNormal(e.target.value)}
+                style={{ ...inputStyle, flex: 1 }}
+              />
+            </div>
+          )}
+          {mateType === "Symmetric" && parseNormal(planeNormal).value === null && (
+            <div style={{ color: "#fa3", fontSize: 11, marginTop: 4 }}>
+              Without the plane normal the solver will report this symmetric mate as
+              unsupported rather than claim it was satisfied.
+            </div>
+          )}
+          <button
+            onClick={planMate}
+            disabled={busy || !mateA || (mateType !== "Fixed" && !mateB)}
+            style={{ fontSize: 12, marginTop: 8 }}
+          >
             Review Mate
           </button>
           <div style={{ opacity: 0.5, fontSize: 11, marginTop: 4 }}>
