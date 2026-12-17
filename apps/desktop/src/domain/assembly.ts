@@ -33,6 +33,8 @@ export type SubAssembly = {
   name: string;
   parent?: string | null;
   component_ids: ComponentId[];
+  /** Solve the group's components as one rigid body (default false). */
+  rigid?: boolean;
 };
 
 /** The variant names of the Rust `MateConstraint` enum. */

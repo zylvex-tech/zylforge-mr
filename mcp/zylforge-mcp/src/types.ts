@@ -297,7 +297,7 @@ export type PlannedOperation =
     }
   | { op: "insert_component"; feature_id: string; placement?: number[][]; fixed?: boolean }
   | { op: "replace_component"; component_id: string; feature_id: string }
-  | { op: "create_sub_assembly"; id: string; name: string; parent?: string | null }
+  | { op: "create_sub_assembly"; id: string; name: string; parent?: string | null; rigid?: boolean }
   | { op: "assign_component_to_sub_assembly"; component_id: string; group_id: string }
   | { op: "set_component_density"; component_id: string; density_kg_m3?: number | null }
   | { op: "rename_component_instance"; component_id: string; new_name: string }
@@ -781,7 +781,7 @@ export function summarizeOperation(op: PlannedOperation): string {
     case "replace_component":
       return `Replace the geometry of component "${op.component_id}" with feature "${op.feature_id}" (placement and mates kept).`;
     case "create_sub_assembly":
-      return `Create sub-assembly "${op.id}" (${op.name})${op.parent ? ` under "${op.parent}"` : ""}.`;
+      return `Create ${op.rigid ? "rigid" : "flexible"} sub-assembly "${op.id}" (${op.name})${op.parent ? ` under "${op.parent}"` : ""}.`;
     case "assign_component_to_sub_assembly":
       return `Place component "${op.component_id}" in sub-assembly "${op.group_id}".`;
     case "set_component_density":

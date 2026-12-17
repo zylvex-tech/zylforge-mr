@@ -94,6 +94,7 @@ export default function AssemblyScreen() {
   const [subId, setSubId] = useState("");
   const [subName, setSubName] = useState("");
   const [subParent, setSubParent] = useState("");
+  const [subRigid, setSubRigid] = useState(false);
   const [assignGroup, setAssignGroup] = useState("");
 
   const [mateType, setMateType] = useState<MateType>("Coincident");
@@ -272,12 +273,14 @@ export default function AssemblyScreen() {
         id,
         name,
         parent: subParent || null,
+        rigid: subRigid,
       },
       async (approved) => {
         setModel(await createSubAssembly(approved));
         setSubId("");
         setSubName("");
         setSubParent("");
+        setSubRigid(false);
       },
     );
   };
@@ -637,6 +640,17 @@ export default function AssemblyScreen() {
                 </option>
               ))}
             </select>
+            <label
+              style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}
+              title="A rigid group's parts keep their relative placement and move as one body when solving."
+            >
+              <input
+                type="checkbox"
+                checked={subRigid}
+                onChange={(e) => setSubRigid(e.target.checked)}
+              />
+              Rigid (solve as one body)
+            </label>
             <button
               onClick={planCreateGroup}
               disabled={busy || !subId.trim() || !subName.trim()}
@@ -650,6 +664,7 @@ export default function AssemblyScreen() {
               {groups.map((g) => (
                 <li key={g.id}>
                   {g.name} <span style={{ opacity: 0.5 }}>({g.component_ids.length})</span>
+                  {g.rigid ? " · rigid" : ""}
                   {g.parent ? ` under ${g.parent}` : ""}
                 </li>
               ))}

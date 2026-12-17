@@ -295,6 +295,11 @@ impl MateConstraint {
 /// This is hierarchical *organisation*, not a second geometry copy: the
 /// components stay at the top level and each belongs to at most one group, so
 /// solving, interference and mass properties keep operating on one flat set.
+///
+/// A `rigid` group is different in one way: its components solve as ONE rigid
+/// body. They keep their relative placement while the group as a whole takes
+/// the corrections of external mates (a flexible group - the default, and what
+/// every pre-existing document is - lets its members move independently).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SubAssembly {
     pub id: String,
@@ -304,6 +309,12 @@ pub struct SubAssembly {
     pub parent: Option<String>,
     #[serde(default)]
     pub component_ids: Vec<ComponentId>,
+    /// Move the group's components as one rigid body when solving. Default
+    /// false: older documents (and new groups) solve flexibly, exactly as the
+    /// solver always did, so adding this field changes no saved document's
+    /// behavior.
+    #[serde(default)]
+    pub rigid: bool,
 }
 
 /// How a component pattern repeats its seed.
@@ -546,8 +557,25 @@ impl AssemblyModel {
             name: name.into(),
             parent,
             component_ids: Vec::new(),
+            rigid: false,
         });
         Ok(())
+    }
+
+    /// Mark a sub-assembly rigid (its components solve as one body) or
+    /// flexible. Returns false when the group does not exist.
+    ///
+    /// Membership of nested groups follows the tree: a component inside a
+    /// group nested under a rigid one is rigid too - a rigid body cannot
+    /// contain a part that moves independently.
+    pub fn set_sub_assembly_rigid(&mut self, id: &str, rigid: bool) -> bool {
+        match self.sub_assemblies.iter_mut().find(|g| g.id == id) {
+            Some(group) => {
+                group.rigid = rigid;
+                true
+            }
+            None => false,
+        }
     }
 
     /// Place a component in a sub-assembly group. A component belongs to at
@@ -851,7 +879,12 @@ impl AssemblyModel {
             return Err(format!("component '{}' is suppressed", id.0));
         }
         let was_fixed = self.components[index].fixed;
-        self.components[index].set_position(target);
+        // A member of a rigid body drags its whole body: moving one member
+        // alone would tear the body apart. The body moves by the delta the
+        // cursor asked for, so the dragged part still lands on the target.
+        let bodies = RigidBodies::of(self);
+        let delta = target - self.component_position(index);
+        translate_body(&mut self.components, &bodies, index, delta);
         self.components[index].fixed = true;
         let result = self.solve(max_iterations, tolerance_mm);
         self.components[index].fixed = was_fixed;
@@ -1221,9 +1254,9 @@ impl AssemblyModel {
 
         // A component is anchored if its own flag is set or a Fixed mate names
         // it; both forms are honoured everywhere the solver decides movement.
-        let anchored: Vec<bool> = (0..self.components.len())
-            .map(|i| self.is_anchored(i))
-            .collect();
+        // A rigid body is anchored when ANY member is: the body cannot half-move.
+        let bodies = RigidBodies::of(self);
+        let anchored = self.anchored_flags(&bodies);
         // Suppressed components keep their records but leave this solve.
         let active: Vec<bool> = self
             .components
@@ -1266,22 +1299,39 @@ impl AssemblyModel {
                         max_residual = max_residual.max(error.abs());
                         if error.abs() >= tolerance_mm {
                             if !anchored[ic] {
-                                translate_component(&mut self.components, ic, -direction * error);
-                            } else if !anchored[ia] && !anchored[ib] {
-                                translate_component(
+                                translate_body(
                                     &mut self.components,
+                                    &bodies,
+                                    ic,
+                                    -direction * error,
+                                );
+                            } else if !anchored[ia] && !anchored[ib] {
+                                translate_body(
+                                    &mut self.components,
+                                    &bodies,
                                     ia,
                                     direction * error * 0.5,
                                 );
-                                translate_component(
+                                translate_body(
                                     &mut self.components,
+                                    &bodies,
                                     ib,
                                     direction * error * 0.5,
                                 );
                             } else if !anchored[ia] {
-                                translate_component(&mut self.components, ia, direction * error);
+                                translate_body(
+                                    &mut self.components,
+                                    &bodies,
+                                    ia,
+                                    direction * error,
+                                );
                             } else if !anchored[ib] {
-                                translate_component(&mut self.components, ib, direction * error);
+                                translate_body(
+                                    &mut self.components,
+                                    &bodies,
+                                    ib,
+                                    direction * error,
+                                );
                             }
                         }
                     }
@@ -1399,23 +1449,17 @@ impl AssemblyModel {
                 }
 
                 if !anchored[idx_a] && !anchored[idx_b] {
-                    // Both movable: split correction.
-                    self.components[idx_a].transform[3][0] += correction.x;
-                    self.components[idx_a].transform[3][1] += correction.y;
-                    self.components[idx_a].transform[3][2] += correction.z;
-                    self.components[idx_b].transform[3][0] -= correction.x;
-                    self.components[idx_b].transform[3][1] -= correction.y;
-                    self.components[idx_b].transform[3][2] -= correction.z;
+                    // Both movable: split correction. Members of one rigid
+                    // body receive both halves and cancel - the mate is
+                    // impossible and stays reported, never faked.
+                    translate_body(&mut self.components, &bodies, idx_a, correction);
+                    translate_body(&mut self.components, &bodies, idx_b, -correction);
                 } else if anchored[idx_a] {
                     // A is fixed: move B fully.
-                    self.components[idx_b].transform[3][0] -= correction.x * 2.0;
-                    self.components[idx_b].transform[3][1] -= correction.y * 2.0;
-                    self.components[idx_b].transform[3][2] -= correction.z * 2.0;
+                    translate_body(&mut self.components, &bodies, idx_b, -correction * 2.0);
                 } else {
                     // B is fixed: move A fully.
-                    self.components[idx_a].transform[3][0] += correction.x * 2.0;
-                    self.components[idx_a].transform[3][1] += correction.y * 2.0;
-                    self.components[idx_a].transform[3][2] += correction.z * 2.0;
+                    translate_body(&mut self.components, &bodies, idx_a, correction * 2.0);
                 }
             }
 
@@ -1502,26 +1546,30 @@ impl AssemblyModel {
 
                 if !anchored[idx_a] && !anchored[idx_b] {
                     let half = DMat3::from_axis_angle(axis, error * 0.5);
-                    rotate_component(&mut self.components[idx_a], half);
-                    rotate_component(
-                        &mut self.components[idx_b],
+                    rotate_body(&mut self.components, &bodies, idx_a, half);
+                    rotate_body(
+                        &mut self.components,
+                        &bodies,
+                        idx_b,
                         DMat3::from_axis_angle(axis, -error * 0.5),
                     );
                 } else if anchored[idx_a] {
                     // Turn b toward a: the negative angle closes the gap.
-                    rotate_component(
-                        &mut self.components[idx_b],
+                    rotate_body(
+                        &mut self.components,
+                        &bodies,
+                        idx_b,
                         DMat3::from_axis_angle(axis, -error),
                     );
                 } else {
                     // Turn a toward b (the positive direction of `axis`).
-                    rotate_component(&mut self.components[idx_a], rot);
+                    rotate_body(&mut self.components, &bodies, idx_a, rot);
                 }
             }
 
             // Simultaneous refinement: resolves coupled orientation mates and
             // the degenerate aligned-normal case the sequential pass cannot see.
-            let refined = self.refine_orientation(&anchored, &active, tolerance_rad);
+            let refined = self.refine_orientation(&bodies, &anchored, &active, tolerance_rad);
             max_rotational_residual = max_rotational_residual.max(refined);
 
             residual_history
@@ -1709,14 +1757,17 @@ impl AssemblyModel {
     /// clamped to 0.5 rad per iteration.
     fn refine_orientation(
         &mut self,
+        bodies: &RigidBodies,
         anchored: &[bool],
         active: &[bool],
         tolerance_rad: f64,
     ) -> f64 {
         const EPS: f64 = 1e-5;
         const MAX_ITERS: usize = 30;
+        // One column set per free RIGID BODY: a body rotates as one unit, so
+        // giving each member its own columns would double-count its freedom.
         let free: Vec<usize> = (0..self.components.len())
-            .filter(|&i| !anchored[i] && active[i])
+            .filter(|&i| !anchored[i] && active[i] && bodies.representative(i) == i)
             .collect();
         if free.is_empty() {
             return 0.0;
@@ -1749,13 +1800,21 @@ impl AssemblyModel {
             let mut jacobian = vec![vec![0.0_f64; columns]; rows];
             for (col, &component) in free.iter().enumerate() {
                 for (axis, &basis) in axes.iter().enumerate() {
-                    let original = self.components[component].transform;
-                    rotate_component(
-                        &mut self.components[component],
+                    let members = bodies.members(component);
+                    let saved: Vec<[[f64; 4]; 4]> = members
+                        .iter()
+                        .map(|&m| self.components[m].transform)
+                        .collect();
+                    rotate_body(
+                        &mut self.components,
+                        bodies,
+                        component,
                         DMat3::from_axis_angle(basis, EPS),
                     );
                     let perturbed = self.orientation_residual_vector();
-                    self.components[component].transform = original;
+                    for (k, &m) in members.iter().enumerate() {
+                        self.components[m].transform = saved[k];
+                    }
                     for (row, (index, _)) in residuals.iter().enumerate() {
                         if let Some((_, value)) = perturbed.iter().find(|(i, _)| i == index) {
                             jacobian[row][col * 3 + axis] = (value - residuals[row].1) / EPS;
@@ -1789,8 +1848,10 @@ impl AssemblyModel {
                 let angle = omega.length();
                 if angle > 1e-12 {
                     let clamped = angle.min(0.5);
-                    rotate_component(
-                        &mut self.components[component],
+                    rotate_body(
+                        &mut self.components,
+                        bodies,
+                        component,
                         DMat3::from_axis_angle(omega / angle, clamped),
                     );
                     largest_step = largest_step.max(clamped);
@@ -1982,19 +2043,76 @@ impl AssemblyModel {
             })
     }
 
-    fn positional_rows(&self) -> (Vec<Vec<f64>>, usize) {
-        let free: Vec<usize> = self
-            .components
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !self.is_anchored(*i) && !self.components[*i].suppressed)
-            .map(|(i, _)| i)
+    /// Anchored flags with rigid-body propagation: one fixed member anchors its
+    /// whole body (a rigid body cannot half-move), so every downstream check
+    /// keeps reading a single per-component array.
+    fn anchored_flags(&self, bodies: &RigidBodies) -> Vec<bool> {
+        let mut anchored: Vec<bool> = (0..self.components.len())
+            .map(|i| self.is_anchored(i))
             .collect();
-        if free.is_empty() {
+        for group in &bodies.groups {
+            let group_anchored = group
+                .iter()
+                .any(|&m| anchored[m] && !self.components[m].suppressed);
+            if group_anchored {
+                for &m in group {
+                    if !self.components[m].suppressed {
+                        anchored[m] = true;
+                    }
+                }
+            }
+        }
+        anchored
+    }
+
+    /// Free DOF columns: one 3-column block per free RIGID BODY (members of a
+    /// rigid group share their motion), and a component -> column map.
+    ///
+    /// Returns the column count and the map. A component that is anchored,
+    /// suppressed, or a non-representative member of a body maps to the same
+    /// column as its body.
+    fn free_body_columns(
+        &self,
+        bodies: &RigidBodies,
+        anchored: &[bool],
+    ) -> (usize, Vec<Option<usize>>) {
+        let mut col_of = vec![None; self.components.len()];
+        let mut count = 0;
+        for body in &bodies.groups {
+            // Singleton groups are lone components - handled below, once.
+            if body.len() < 2 {
+                continue;
+            }
+            let movable: Vec<usize> = body
+                .iter()
+                .copied()
+                .filter(|&m| !anchored[m] && !self.components[m].suppressed)
+                .collect();
+            if movable.is_empty() {
+                continue;
+            }
+            for m in movable {
+                col_of[m] = Some(count);
+            }
+            count += 1;
+        }
+        for i in 0..self.components.len() {
+            if bodies.body_of[i].is_none() && !anchored[i] && !self.components[i].suppressed {
+                col_of[i] = Some(count);
+                count += 1;
+            }
+        }
+        (count * 3, col_of)
+    }
+
+    fn positional_rows(&self) -> (Vec<Vec<f64>>, usize) {
+        let bodies = RigidBodies::of(self);
+        let anchored = self.anchored_flags(&bodies);
+        let (dim, col_of) = self.free_body_columns(&bodies, &anchored);
+        if dim == 0 {
             return (Vec::new(), 0);
         }
-        let dim = free.len() * 3;
-        let column = |idx: usize| free.iter().position(|&f| f == idx);
+        let column = |idx: usize| col_of[idx];
 
         let mut rows: Vec<Vec<f64>> = Vec::new();
         for constraint in &self.constraints {
@@ -2019,6 +2137,11 @@ impl AssemblyModel {
                 let (Some(idx_a), Some(idx_b)) = (idx_a, idx_b) else {
                     continue;
                 };
+                // Members of one rigid body cannot move relative to each other:
+                // the mate is frozen, not an overspecification.
+                if bodies.same_body(idx_a, idx_b) {
+                    continue;
+                }
                 for axis in 0..3 {
                     let mut row = vec![0.0_f64; dim];
                     let mut touched = false;
@@ -2059,6 +2182,9 @@ impl AssemblyModel {
                 let (Some(idx_a), Some(idx_b)) = (idx_a, idx_b) else {
                     continue;
                 };
+                if bodies.same_body(idx_a, idx_b) {
+                    continue;
+                }
                 for axis in 0..3 {
                     let mut row = vec![0.0_f64; dim];
                     let mut touched = false;
@@ -2095,6 +2221,12 @@ impl AssemblyModel {
                 ) else {
                     continue;
                 };
+                // All three in one rigid body: the row cancels to zero, and a
+                // zero row would read as overspecification instead of a frozen
+                // internal mate.
+                if bodies.same_body(ia, ib) && bodies.same_body(ib, ic) {
+                    continue;
+                }
                 let axis = self.component_position(ib) - self.component_position(ia);
                 if axis.length() > 1e-12 {
                     let direction = axis.normalize();
@@ -2136,6 +2268,9 @@ impl AssemblyModel {
             let (Some(idx_a), Some(idx_b)) = (idx_a, idx_b) else {
                 continue;
             };
+            if bodies.same_body(idx_a, idx_b) {
+                continue;
+            }
             let mut row = vec![0.0_f64; dim];
             let mut touched = false;
             if let Some(col) = column(idx_a) {
@@ -2164,18 +2299,13 @@ impl AssemblyModel {
     /// (parallel/concentric, and angle targets at 0 or Ï€) because aligning a
     /// direction removes two rotational DOF and leaves the spin.
     fn rotational_rows(&self) -> (Vec<Vec<f64>>, usize) {
-        let free: Vec<usize> = self
-            .components
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !self.is_anchored(*i) && !self.components[*i].suppressed)
-            .map(|(i, _)| i)
-            .collect();
-        if free.is_empty() {
+        let bodies = RigidBodies::of(self);
+        let anchored = self.anchored_flags(&bodies);
+        let (dim, col_of) = self.free_body_columns(&bodies, &anchored);
+        if dim == 0 {
             return (Vec::new(), 0);
         }
-        let dim = free.len() * 3;
-        let column = |idx: usize| free.iter().position(|&f| f == idx);
+        let column = |idx: usize| col_of[idx];
         let mut rows: Vec<Vec<f64>> = Vec::new();
         for constraint in &self.constraints {
             if !constraint
@@ -2208,6 +2338,10 @@ impl AssemblyModel {
             let (Some(idx_a), Some(idx_b)) = (idx_a, idx_b) else {
                 continue;
             };
+            // A rigid body cannot rotate relative to itself: frozen, not counted.
+            if bodies.same_body(idx_a, idx_b) {
+                continue;
+            }
             let cross = normal_a.cross(normal_b);
             let directions: Vec<DVec3> = if cross.length() > 1e-9 {
                 vec![cross.normalize()]
@@ -2817,6 +2951,169 @@ fn translate_component(components: &mut [ComponentInstance], index: usize, delta
     components[index].transform[3][2] += delta.z;
 }
 
+/// Origin of a component in assembly coordinates (free-function form for the
+/// rigid-body helpers, which cannot borrow the whole model).
+fn component_origin(components: &[ComponentInstance], index: usize) -> DVec3 {
+    DVec3::new(
+        components[index].transform[3][0],
+        components[index].transform[3][1],
+        components[index].transform[3][2],
+    )
+}
+
+/// The rigid-body partition of an assembly for one solve: which components
+/// must move as one unit, and which body each component belongs to.
+///
+/// Membership follows the sub-assembly tree: a component under a rigid group
+/// (at any depth, nested groups included) is part of that body. Flexible
+/// groups contribute nothing, so an assembly with no rigid group behaves
+/// exactly as before this type existed.
+struct RigidBodies {
+    /// Member indices of each rigid body (only bodies with 2+ members).
+    groups: Vec<Vec<usize>>,
+    /// Body index per component, `None` when the component moves alone.
+    body_of: Vec<Option<usize>>,
+}
+
+impl RigidBodies {
+    fn of(assembly: &AssemblyModel) -> Self {
+        let n = assembly.components.len();
+        let mut parent: Vec<usize> = (0..n).collect();
+        fn find(parent: &mut [usize], x: usize) -> usize {
+            let mut root = x;
+            while parent[root] != root {
+                root = parent[root];
+            }
+            let mut current = x;
+            while parent[current] != current {
+                let next = parent[current];
+                parent[current] = root;
+                current = next;
+            }
+            root
+        }
+        // Every component under a group, nested groups included.
+        fn subtree(groups: &[SubAssembly], id: &str, out: &mut Vec<ComponentId>) {
+            for group in groups.iter().filter(|g| g.id == id) {
+                out.extend(group.component_ids.iter().cloned());
+                let children: Vec<String> = groups
+                    .iter()
+                    .filter(|child| child.parent.as_deref() == Some(id))
+                    .map(|child| child.id.clone())
+                    .collect();
+                for child in children {
+                    subtree(groups, &child, out);
+                }
+            }
+        }
+        for group in assembly.sub_assemblies.iter().filter(|g| g.rigid) {
+            let mut members = Vec::new();
+            subtree(&assembly.sub_assemblies, &group.id, &mut members);
+            let indices: Vec<usize> = members
+                .iter()
+                .filter_map(|id| assembly.components.iter().position(|c| c.id == *id))
+                .collect();
+            if let Some((&first, rest)) = indices.split_first() {
+                for &i in rest {
+                    let (ra, rb) = (find(&mut parent, first), find(&mut parent, i));
+                    if ra != rb {
+                        parent[ra.max(rb)] = ra.min(rb);
+                    }
+                }
+            }
+        }
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        let mut roots: Vec<usize> = Vec::new();
+        let mut body_of = vec![None; n];
+        for i in 0..n {
+            let root = find(&mut parent, i);
+            match roots.iter().position(|&r| r == root) {
+                Some(body) => groups[body].push(i),
+                None => {
+                    roots.push(root);
+                    groups.push(vec![i]);
+                }
+            }
+        }
+        // A single-member group is no body: it moves exactly like before.
+        for (body, members) in groups.iter().enumerate() {
+            if members.len() > 1 {
+                for &m in members {
+                    body_of[m] = Some(body);
+                }
+            }
+        }
+        RigidBodies { groups, body_of }
+    }
+
+    /// The component that stands for `index`'s body in the DOF columns.
+    fn representative(&self, index: usize) -> usize {
+        match self.body_of[index] {
+            Some(body) => self.groups[body][0],
+            None => index,
+        }
+    }
+
+    /// Whether two components are welded into the same rigid body - a mate
+    /// between them is internal and cannot be satisfied by moving either.
+    fn same_body(&self, a: usize, b: usize) -> bool {
+        self.body_of[a].is_some() && self.body_of[a] == self.body_of[b]
+    }
+
+    /// Every component that moves when `index` moves (its body, or itself).
+    fn members(&self, index: usize) -> Vec<usize> {
+        match self.body_of[index] {
+            Some(body) => self.groups[body].clone(),
+            None => vec![index],
+        }
+    }
+}
+
+/// Translate a component - or, for a member of a rigid body, the whole body -
+/// by `delta`. Every member moves by the same delta, so the body's internal
+/// placement is preserved exactly.
+fn translate_body(
+    components: &mut [ComponentInstance],
+    bodies: &RigidBodies,
+    index: usize,
+    delta: DVec3,
+) {
+    for member in bodies.members(index) {
+        translate_component(components, member, delta);
+    }
+}
+
+/// Rotate a component - or its whole rigid body - by `rot`.
+///
+/// A body rotates about its origin centroid: every member's basis is rotated
+/// by `rot` AND its origin orbits the pivot, which is what keeps the body
+/// rigid. Rotating each member about its own origin (the single-component
+/// behavior) would tear the body apart.
+fn rotate_body(
+    components: &mut [ComponentInstance],
+    bodies: &RigidBodies,
+    index: usize,
+    rot: DMat3,
+) {
+    let Some(body) = bodies.body_of[index] else {
+        rotate_component(&mut components[index], rot);
+        return;
+    };
+    let members = &bodies.groups[body];
+    let pivot = members
+        .iter()
+        .fold(DVec3::ZERO, |acc, &m| acc + component_origin(components, m))
+        / members.len() as f64;
+    for &m in members {
+        let position = component_origin(components, m);
+        rotate_component(&mut components[m], rot);
+        let moved = pivot + rot * (position - pivot);
+        components[m].transform[3][0] = moved.x;
+        components[m].transform[3][1] = moved.y;
+        components[m].transform[3][2] = moved.z;
+    }
+}
+
 fn identity_matrix() -> [[f64; 4]; 4] {
     [
         [1.0, 0.0, 0.0, 0.0],
@@ -3153,6 +3450,204 @@ mod tests {
                 "variant must survive a persistence round trip"
             );
         }
+    }
+
+    /// A rigid sub-assembly is ONE body: a mate to one member translates every
+    /// member by the same delta (the internal offset survives exactly), and the
+    /// DOF count is that of one body, not of its members.
+    #[test]
+    fn rigid_group_translates_as_one_body() {
+        let mut asm = AssemblyModel::new();
+        let mut base = ComponentInstance::new("base", "Base", "f0");
+        base.fixed = true;
+        asm.add_component(base);
+        let mut b = ComponentInstance::new("b", "B", "f1");
+        b.set_position(DVec3::new(5.0, 0.0, 0.0));
+        asm.add_component(b);
+        let mut c = ComponentInstance::new("c", "C", "f2");
+        c.set_position(DVec3::new(15.0, 0.0, 0.0));
+        asm.add_component(c);
+        asm.add_sub_assembly("group", "Group", None).unwrap();
+        asm.assign_component_to_group(&ComponentId::new("b"), "group")
+            .unwrap();
+        asm.assign_component_to_group(&ComponentId::new("c"), "group")
+            .unwrap();
+        assert!(asm.set_sub_assembly_rigid("group", true));
+        asm.add_constraint(MateConstraint::Distance {
+            face_a: FaceRef::transient(ComponentId::new("base"), 1),
+            face_b: FaceRef::transient(ComponentId::new("b"), 2),
+            distance_mm: 30.0,
+        });
+
+        let result = asm.solve(200, 0.01);
+        assert!(result.converged, "{result:?}");
+        let pb = asm
+            .get_component(&ComponentId::new("b"))
+            .unwrap()
+            .position();
+        let pc = asm
+            .get_component(&ComponentId::new("c"))
+            .unwrap()
+            .position();
+        assert!(
+            (pb.length() - 30.0).abs() < 0.01,
+            "the mated member must land 30 mm from the base, got {pb}"
+        );
+        assert!(
+            ((pc - pb) - DVec3::new(10.0, 0.0, 0.0)).length() < 1e-9,
+            "the group's internal offset must survive the solve exactly: b={pb}, c={pc}"
+        );
+        // ONE free body with one scalar row enforced: 3 - 1 = 2 DOF.
+        assert_eq!(result.dof, 2, "{result:?}");
+    }
+
+    /// A mate between two members of the same rigid body cannot be satisfied by
+    /// moving either - the body is welded. The solver must report it (failed
+    /// solve, named in the conflict list) instead of claiming success, and it
+    /// must not tear the body apart trying.
+    #[test]
+    fn rigid_group_internal_mate_is_reported_not_faked() {
+        let mut asm = AssemblyModel::new();
+        let mut b = ComponentInstance::new("b", "B", "f1");
+        b.set_position(DVec3::ZERO);
+        asm.add_component(b);
+        let mut c = ComponentInstance::new("c", "C", "f2");
+        c.set_position(DVec3::new(10.0, 0.0, 0.0));
+        asm.add_component(c);
+        asm.add_sub_assembly("group", "Group", None).unwrap();
+        asm.assign_component_to_group(&ComponentId::new("b"), "group")
+            .unwrap();
+        asm.assign_component_to_group(&ComponentId::new("c"), "group")
+            .unwrap();
+        asm.set_sub_assembly_rigid("group", true);
+        asm.add_constraint(MateConstraint::Distance {
+            face_a: FaceRef::transient(ComponentId::new("b"), 1),
+            face_b: FaceRef::transient(ComponentId::new("c"), 2),
+            distance_mm: 5.0,
+        });
+
+        let result = asm.solve(200, 0.01);
+        assert!(!result.converged, "{result:?}");
+        assert!(
+            result.conflicted_constraints.contains(&0),
+            "the unsatisfiable internal mate must be named: {result:?}"
+        );
+        let pb = asm
+            .get_component(&ComponentId::new("b"))
+            .unwrap()
+            .position();
+        let pc = asm
+            .get_component(&ComponentId::new("c"))
+            .unwrap()
+            .position();
+        assert!(
+            ((pc - pb).length() - 10.0).abs() < 1e-9,
+            "the body must stay rigid: b={pb}, c={pc}"
+        );
+    }
+
+    /// Rotating one member of a rigid body rotates the whole body about its
+    /// centroid - every member keeps its internal placement (a per-member
+    /// rotation about each own origin would distort it).
+    #[test]
+    fn rigid_body_rotation_keeps_members_together() {
+        let mut asm = AssemblyModel::new();
+        let mut base = ComponentInstance::new("base", "Base", "f0");
+        base.fixed = true;
+        asm.add_component(base);
+        let mut b = ComponentInstance::new("b", "B", "f1");
+        b.set_position(DVec3::new(10.0, 0.0, 0.0));
+        asm.add_component(b);
+        let mut c = ComponentInstance::new("c", "C", "f2");
+        c.set_position(DVec3::new(10.0, 10.0, 0.0));
+        asm.add_component(c);
+        asm.add_sub_assembly("group", "Group", None).unwrap();
+        asm.assign_component_to_group(&ComponentId::new("b"), "group")
+            .unwrap();
+        asm.assign_component_to_group(&ComponentId::new("c"), "group")
+            .unwrap();
+        asm.set_sub_assembly_rigid("group", true);
+        asm.add_constraint(MateConstraint::Parallel {
+            face_a: FaceRef::transient(ComponentId::new("base"), 1).with_normal([0.0, 0.0, 1.0]),
+            face_b: FaceRef::transient(ComponentId::new("b"), 2).with_normal([1.0, 0.0, 0.0]),
+        });
+
+        let result = asm.solve(200, 0.01);
+        assert!(result.converged, "{result:?}");
+        let pb = asm
+            .get_component(&ComponentId::new("b"))
+            .unwrap()
+            .position();
+        let pc = asm
+            .get_component(&ComponentId::new("c"))
+            .unwrap()
+            .position();
+        assert!(
+            ((pc - pb) - DVec3::new(0.0, 10.0, 0.0)).length() < 1e-9,
+            "the pair's separation must stay exactly 10 mm: b={pb}, c={pc}"
+        );
+    }
+
+    /// The default (flexible) group changes nothing: members still solve
+    /// individually, so a rigid-body feature never silently welds a group the
+    /// user did not ask to weld.
+    #[test]
+    fn flexible_group_members_move_independently() {
+        let mut asm = AssemblyModel::new();
+        let mut base = ComponentInstance::new("base", "Base", "f0");
+        base.fixed = true;
+        asm.add_component(base);
+        asm.add_component(ComponentInstance::new("b", "B", "f1"));
+        asm.add_component(ComponentInstance::new("c", "C", "f2"));
+        asm.add_sub_assembly("group", "Group", None).unwrap();
+        asm.assign_component_to_group(&ComponentId::new("b"), "group")
+            .unwrap();
+        asm.assign_component_to_group(&ComponentId::new("c"), "group")
+            .unwrap();
+        // rigid stays false (the default).
+        for (part, distance_mm) in [("b", 30.0), ("c", 40.0)] {
+            asm.add_constraint(MateConstraint::Distance {
+                face_a: FaceRef::transient(ComponentId::new("base"), 1),
+                face_b: FaceRef::transient(ComponentId::new(part), 2),
+                distance_mm,
+            });
+        }
+        let result = asm.solve(200, 0.01);
+        assert!(result.converged, "{result:?}");
+        let pb = asm
+            .get_component(&ComponentId::new("b"))
+            .unwrap()
+            .position();
+        let pc = asm
+            .get_component(&ComponentId::new("c"))
+            .unwrap()
+            .position();
+        assert!((pb.length() - 30.0).abs() < 0.01, "{pb}");
+        assert!(
+            (pc.length() - 40.0).abs() < 0.01,
+            "flexible members keep their own mates: {pc}"
+        );
+    }
+
+    /// The rigid flag persists with the document and defaults to flexible for
+    /// every older saved assembly (absent field = false, never a behavior change).
+    #[test]
+    fn rigid_flag_round_trips_and_defaults_to_flexible() {
+        let mut asm = AssemblyModel::new();
+        asm.add_sub_assembly("g", "G", None).unwrap();
+        asm.set_sub_assembly_rigid("g", true);
+        let json = serde_json::to_string(&asm).unwrap();
+        let back: AssemblyModel = serde_json::from_str(&json).unwrap();
+        assert!(back.sub_assemblies[0].rigid);
+
+        let legacy: AssemblyModel = serde_json::from_str(
+            r#"{"components":[],"constraints":[],"sub_assemblies":[{"id":"g","name":"G","component_ids":[]}]}"#,
+        )
+        .unwrap();
+        assert!(!legacy.sub_assemblies[0].rigid);
+        // And the setter refuses an unknown group rather than creating one.
+        let mut asm = AssemblyModel::new();
+        assert!(!asm.set_sub_assembly_rigid("missing", true));
     }
 
     #[test]

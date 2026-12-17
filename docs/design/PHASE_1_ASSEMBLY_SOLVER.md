@@ -117,6 +117,17 @@ can never disagree.
   origin is reflected as a point; `regenerate_mirrors` keeps copies following
   their source and removes stale ones. Parameters join the canonical hash and
   are validated on persistence.
+- Rigid / flexible sub-assemblies: `SubAssembly.rigid` (serde default false -
+  every older document keeps solving flexibly). A rigid group's components
+  solve as ONE body: translations apply to every member, rotations orbit the
+  body's origin centroid (a per-member rotation would tear it apart), the DOF
+  columns are counted per body, and a fixed member anchors the whole body.
+  Membership follows the tree (nested groups under a rigid one are rigid).
+  Mates between two members of one body are frozen: they still contribute
+  their residual so an unsatisfiable internal mate is reported (failed solve,
+  named in `conflicted_constraints`) instead of silently "satisfied".
+  `create_sub_assembly` carries `rigid` (canonical tag 61 appends one byte;
+  the cross-language vectors were regenerated with both encoders updated).
 - `Width { tab_a, tab_b, center }`: the center's projection on the tab axis sits
   at the midpoint (one scalar row `+d` on the center and `-d/2` on each tab).
   The correction moves the center first, else splits between free tabs.

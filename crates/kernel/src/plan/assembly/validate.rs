@@ -137,7 +137,9 @@ pub fn validate_operation(operation: &PlannedOperation, doc: &AssemblyModel) -> 
             check_faces(doc, tab_a, tab_b)?;
             component_exists(doc, &center.component.0)?;
         }
-        PlannedOperation::CreateSubAssembly { id, name, parent } => {
+        PlannedOperation::CreateSubAssembly {
+            id, name, parent, ..
+        } => {
             if id.trim().is_empty() {
                 return Err("sub-assembly id must not be empty".into());
             }
@@ -261,6 +263,7 @@ mod tests {
                 id: "g".into(),
                 name: "G2".into(),
                 parent: None,
+                rigid: false,
             }),
             &d,
         )

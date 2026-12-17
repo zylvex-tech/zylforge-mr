@@ -337,6 +337,10 @@ pub enum PlannedOperation {
         name: String,
         #[serde(default)]
         parent: Option<String>,
+        /// Solve the group's components as one rigid body. Default false
+        /// keeps every older plan and document flexible.
+        #[serde(default)]
+        rigid: bool,
     },
     /// Place a component in a sub-assembly group (moving it if it was already
     /// grouped elsewhere).
@@ -754,7 +758,12 @@ impl PlannedOperation {
                 append_len_prefixed(&mut bytes, component_id.as_bytes());
                 append_len_prefixed(&mut bytes, feature_id.as_bytes());
             }
-            PlannedOperation::CreateSubAssembly { id, name, parent } => {
+            PlannedOperation::CreateSubAssembly {
+                id,
+                name,
+                parent,
+                rigid,
+            } => {
                 bytes.push(61);
                 append_len_prefixed(&mut bytes, id.as_bytes());
                 append_len_prefixed(&mut bytes, name.as_bytes());
@@ -765,6 +774,7 @@ impl PlannedOperation {
                     }
                     None => bytes.push(0),
                 }
+                bytes.push(u8::from(*rigid));
             }
             PlannedOperation::AssignComponentToSubAssembly {
                 component_id,
@@ -1946,12 +1956,25 @@ impl PlannedOperation {
                 "Replace the geometry of component '{}' with feature '{}' (placement and mates kept)",
                 component_id, feature_id
             ),
-            PlannedOperation::CreateSubAssembly { id, name, parent } => match parent {
+            PlannedOperation::CreateSubAssembly {
+                id,
+                name,
+                parent,
+                rigid,
+            } => match parent {
                 Some(parent) => format!(
-                    "Create sub-assembly '{}' ({}) under '{}'",
-                    id, name, parent
+                    "Create {} sub-assembly '{}' ({}) under '{}'",
+                    if *rigid { "rigid" } else { "flexible" },
+                    id,
+                    name,
+                    parent
                 ),
-                None => format!("Create sub-assembly '{}' ({})", id, name),
+                None => format!(
+                    "Create {} sub-assembly '{}' ({})",
+                    if *rigid { "rigid" } else { "flexible" },
+                    id,
+                    name
+                ),
             },
             PlannedOperation::AssignComponentToSubAssembly {
                 component_id,
@@ -6362,6 +6385,7 @@ mod tests {
                 id: "g".into(),
                 name: "Group".into(),
                 parent: None,
+                rigid: true,
             },
             PlannedOperation::AssignComponentToSubAssembly {
                 component_id: "c".into(),
@@ -7797,6 +7821,7 @@ mod tests {
                 id: "grp".into(),
                 name: "Group".into(),
                 parent: None,
+                rigid: false,
             }
         );
         record!(
@@ -7805,6 +7830,7 @@ mod tests {
                 id: "sub".into(),
                 name: "Sub".into(),
                 parent: Some("grp".into()),
+                rigid: true,
             }
         );
         record!(
@@ -7934,11 +7960,11 @@ mod tests {
             ),
             (
                 "create_sub_assembly",
-                "3a56a2794415f6a22be5a4113120000fa99a8f92ca80ebcb46a0fa71abf29ae7",
+                "446496befb12d27a1e60ce5b87aac169bf01edd1e5d7a38bd4471a8a0ccd9aeb",
             ),
             (
                 "create_sub_assembly_nested",
-                "010b7bee0a819ba3bf2daf4390c5bd6a2b86b28f1fbd8c6d83d74663d7043365",
+                "829840d9d59fb4f43bbf50b2e18203070890ffa391d9845393d98283c92cf754",
             ),
             (
                 "assign_component_to_sub_assembly",

@@ -497,6 +497,8 @@ export function canonicalBytes(op: PlannedOperation): Buffer {
         lenPrefixed(Buffer.from(op.name, "utf8")),
       );
       optionalStr(parts, op.parent);
+      // Always one byte, even when absent (the kernel's serde default is false).
+      parts.push(u8(op.rigid ? 1 : 0));
       break;
     case "assign_component_to_sub_assembly":
       parts.push(

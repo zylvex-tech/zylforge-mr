@@ -12,18 +12,27 @@ use crate::{KernelError, KernelResult};
 
 /// Create a named sub-assembly group from an approved plan.
 pub fn create_sub_assembly(plan: &OperationPlan, doc: &mut AssemblyModel) -> KernelResult<()> {
-    let (id, name, parent) = match &plan.operation {
-        PlannedOperation::CreateSubAssembly { id, name, parent } => {
-            (id.clone(), name.clone(), parent.clone())
-        }
+    let (id, name, parent, rigid) = match &plan.operation {
+        PlannedOperation::CreateSubAssembly {
+            id,
+            name,
+            parent,
+            rigid,
+        } => (id.clone(), name.clone(), parent.clone(), *rigid),
         other => {
             return Err(KernelError::Planning(format!(
                 "create_sub_assembly requires a CreateSubAssembly plan, got {other:?}"
             )))
         }
     };
-    doc.add_sub_assembly(id, name, parent)
-        .map_err(KernelError::Planning)
+    doc.add_sub_assembly(id.clone(), name, parent)
+        .map_err(KernelError::Planning)?;
+    if rigid {
+        // The group was just created, so the id exists; a false return here
+        // would be a bug, not a user error.
+        doc.set_sub_assembly_rigid(&id, true);
+    }
+    Ok(())
 }
 
 /// Build a plan that creates a sub-assembly group.
@@ -31,10 +40,16 @@ pub fn plan_create_sub_assembly(
     id: String,
     name: String,
     parent: Option<String>,
+    rigid: bool,
     request: String,
 ) -> OperationPlan {
     OperationPlan::for_operation(
-        PlannedOperation::CreateSubAssembly { id, name, parent },
+        PlannedOperation::CreateSubAssembly {
+            id,
+            name,
+            parent,
+            rigid,
+        },
         request,
     )
 }
@@ -85,8 +100,13 @@ mod tests {
         let mut doc = AssemblyModel::new();
         doc.add_component(ComponentInstance::new("a", "A", "fa"));
 
-        let create =
-            plan_create_sub_assembly("drive".into(), "Drive Train".into(), None, "group".into());
+        let create = plan_create_sub_assembly(
+            "drive".into(),
+            "Drive Train".into(),
+            None,
+            false,
+            "group".into(),
+        );
         create_sub_assembly(&create, &mut doc).expect("create");
         let assign =
             plan_assign_component_to_sub_assembly("a".into(), "drive".into(), "assign".into());
@@ -100,7 +120,7 @@ mod tests {
     #[test]
     fn create_refuses_duplicate_id() {
         let mut doc = AssemblyModel::new();
-        let create = plan_create_sub_assembly("g".into(), "G".into(), None, "group".into());
+        let create = plan_create_sub_assembly("g".into(), "G".into(), None, false, "group".into());
         create_sub_assembly(&create, &mut doc).expect("first");
         let err = create_sub_assembly(&create, &mut doc).unwrap_err();
         assert!(err.to_string().contains("already exists"));
@@ -114,6 +134,28 @@ mod tests {
             plan_assign_component_to_sub_assembly("a".into(), "missing".into(), "assign".into());
         let err = assign_component_to_sub_assembly(&assign, &mut doc).unwrap_err();
         assert!(err.to_string().contains("does not exist"));
+    }
+
+    #[test]
+    fn rigid_creation_marks_the_group() {
+        let mut doc = AssemblyModel::new();
+        let create = plan_create_sub_assembly("g".into(), "G".into(), None, true, "group".into());
+        create_sub_assembly(&create, &mut doc).expect("create");
+        assert!(doc.sub_assemblies[0].rigid);
+
+        // A flexible creation leaves the flag off - and a plan JSON without the
+        // field (older plans) still deserializes to a flexible group.
+        let flexible =
+            plan_create_sub_assembly("h".into(), "H".into(), None, false, "group".into());
+        create_sub_assembly(&flexible, &mut doc).expect("create");
+        assert!(!doc.sub_assemblies[1].rigid);
+
+        let legacy: PlannedOperation =
+            serde_json::from_str(r#"{"op":"create_sub_assembly","id":"k","name":"K"}"#).unwrap();
+        assert!(matches!(
+            legacy,
+            PlannedOperation::CreateSubAssembly { rigid: false, .. }
+        ));
     }
 
     #[test]
