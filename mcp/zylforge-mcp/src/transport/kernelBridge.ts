@@ -21,6 +21,8 @@ import { geometryParamsHash } from "../provenance.js";
 import { PLANNED_OPERATION_TAGS, summarizeOperation } from "../types.js";
 import type {
   ApprovalRequired,
+  AssemblyDiagnostics,
+  AssemblyDiagnosticsRequest,
   BridgeKind,
   CamResults,
   CamSetup,
@@ -71,6 +73,10 @@ export interface KernelBridge {
   measureLoadedSolid(): Promise<MeasurementResult>;
   measurePointDistance(a: Vec3, b: Vec3): Promise<MeasurementResult>;
   measureEdgeAngle(edgeA: string, edgeB: string): Promise<MeasurementResult>;
+
+  // -- Assembly (read) ----------------------------------------------------
+  /** One read-only diagnostic snapshot of an assembly document. Never mutates. */
+  assemblyDiagnose(input: AssemblyDiagnosticsRequest): Promise<AssemblyDiagnostics>;
 
   // -- Release ------------------------------------------------------------
   /** Read-only: verify a certificate against a STEP file. */
@@ -331,6 +337,45 @@ export class MockKernelBridge implements KernelBridge {
     };
   }
 
+  async assemblyDiagnose(input: AssemblyDiagnosticsRequest): Promise<AssemblyDiagnostics> {
+    // No kernel here, so there is NO solve to report: the verdict is
+    // Indeterminate with zero evidence, never a mock "FullyConstrained". The
+    // component ids are echoed so a caller can see the report is about the
+    // document it sent, and every component is named as missing its volume.
+    return {
+      solve: {
+        converged: false,
+        iterations: 0,
+        max_residual_mm: 0,
+        max_rotational_residual_rad: 0,
+        dof: 0,
+        unsupported: [],
+        state: "Indeterminate",
+        rotational_dof: 0,
+        conflicted_constraints: [],
+        redundant_rows: 0,
+      },
+      conflict_set: [],
+      interference: null,
+      interference_error:
+        "mock bridge - interference was not run (no geometry document in this process)",
+      mass_properties: {
+        total_volume_mm3: 0,
+        total_mass_kg: 0,
+        center_of_mass_mm: null,
+        components: [],
+        components_without_volume: input.assembly.components.map((c) => c.id),
+        components_without_density: [],
+        inertia_kg_mm2: null,
+      },
+      mate_graph: { nodes: [], edges: [] },
+      note:
+        "MOCK BRIDGE - no solve ran and nothing was measured. The verdict is " +
+        "Indeterminate by construction. Connect the ZylForge daemon " +
+        "(ZYLFORGE_DAEMON_URL) for a real kernel diagnostic.",
+    };
+  }
+
   async releaseVerifyCertificate(certificate: string, stepPath: string): Promise<ReleaseVerifyResult> {
     let parseable = true;
     try {
@@ -500,6 +545,12 @@ export class HttpDaemonKernelBridge implements KernelBridge {
 
   async measureEdgeAngle(edgeA: string, edgeB: string): Promise<MeasurementResult> {
     return this.request<MeasurementResult>("POST", "/v1/measure/edge-angle", { edge_a: edgeA, edge_b: edgeB });
+  }
+
+  async assemblyDiagnose(input: AssemblyDiagnosticsRequest): Promise<AssemblyDiagnostics> {
+    // Pure read-only function on the daemon: the document travels in the body
+    // and nothing is mutated. No approval token exists for a read.
+    return this.request<AssemblyDiagnostics>("POST", "/v1/assembly/diagnostics", input);
   }
 
   async releaseVerifyCertificate(certificate: string, stepPath: string): Promise<ReleaseVerifyResult> {

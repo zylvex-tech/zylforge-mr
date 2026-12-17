@@ -82,8 +82,8 @@ The server exposes **53 tools** across two categories (full schemas:
 
 | Category | Count | Examples |
 |----------|-------|----------|
-| Propose (return an `approval_required` envelope) | 40 | `zylforge_model_create_box`, `zylforge_model_boolean`, `zylforge_model_fillet`, `zylforge_model_cut_extrude`, `zylforge_model_offset_face`, `zylforge_release_issue_certificate` |
-| Read (return results directly) | 13 | `zylforge_model_list_operations`, `zylforge_model_get_document`, `zylforge_measure_loaded_solid`, `zylforge_cam_generate_toolpath`, `zylforge_release_verify_certificate` |
+| Propose (return an `approval_required` envelope) | 43 | `zylforge_model_create_box`, `zylforge_model_boolean`, `zylforge_model_fillet`, `zylforge_model_cut_extrude`, `zylforge_model_offset_face`, `zylforge_release_issue_certificate` |
+| Read (return results directly) | 14 | `zylforge_model_list_operations`, `zylforge_model_get_document`, `zylforge_assembly_diagnostics`, `zylforge_measure_loaded_solid`, `zylforge_cam_generate_toolpath`, `zylforge_release_verify_certificate` |
 
 There is **no MCP export tool** — exports are produced by the app's Export Center.
 

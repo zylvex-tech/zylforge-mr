@@ -77,6 +77,78 @@ export interface AssemblyFaceRef {
   normal?: Vec3 | null;
 }
 
+/**
+ * `zylforge_kernel::assembly::AssemblyModel` - the assembly document exactly as
+ * the desktop app persists it.
+ *
+ * Typed loosely on purpose: the KERNEL is the authority on the assembly schema
+ * (it deserializes strictly and refuses what it does not know), so this client
+ * validates the envelope and passes the rest through instead of re-implementing
+ * every mate variant as a schema that could drift.
+ */
+export interface AssemblyDocument {
+  components: Array<{
+    id: string;
+    name: string;
+    feature_id: string;
+    transform: number[][];
+    fixed: boolean;
+    [key: string]: unknown;
+  }>;
+  constraints: Array<Record<string, unknown>>;
+  sub_assemblies?: Array<Record<string, unknown>>;
+  [key: string]: unknown;
+}
+
+/** Mirrors `zylforge_kernel::assembly::AssemblySolveState` (externally tagged,
+ * like every Rust enum: a bare string or a one-key object). */
+export type AssemblySolveState =
+  | "FullyConstrained"
+  | { UnderConstrained: { dof: number } }
+  | "OverConstrained"
+  | "Conflicting"
+  | "NonConverged"
+  | "Indeterminate";
+
+/** Mirrors `zylforge_kernel::assembly::SolveResult`. */
+export interface AssemblySolveResult {
+  converged: boolean;
+  iterations: number;
+  max_residual_mm: number;
+  max_rotational_residual_rad: number;
+  dof: number;
+  unsupported: string[];
+  state: AssemblySolveState;
+  rotational_dof: number;
+  conflicted_constraints: number[];
+  redundant_rows: number;
+}
+
+/**
+ * Mirrors `zylforge_kernel::assembly::AssemblyDiagnostics` - one read-only
+ * snapshot. `interference: null` always comes with an `interference_error`
+ * reason; it is never a silent "no interference".
+ */
+export interface AssemblyDiagnostics {
+  solve: AssemblySolveResult;
+  conflict_set: number[];
+  interference: { has_interference: boolean; pairs: Array<Record<string, unknown>> } | null;
+  interference_error: string | null;
+  mass_properties: Record<string, unknown>;
+  mate_graph: Record<string, unknown>;
+  /** Present only on the offline mock bridge - never on a kernel answer. */
+  note?: string;
+}
+
+/** Request body for the daemon's read-only diagnostics endpoint. */
+export interface AssemblyDiagnosticsRequest {
+  assembly: AssemblyDocument;
+  /** Measured volumes: component id -> [volume_mm3, local centroid]. */
+  volumes?: Record<string, [number, Vec3]>;
+  max_iterations?: number;
+  tolerance_mm?: number;
+}
+
 export type PlannedOperation =
   | { op: "create_box"; dx_mm: number; dy_mm: number; dz_mm: number }
   | { op: "create_cylinder"; r_mm: number; h_mm: number }

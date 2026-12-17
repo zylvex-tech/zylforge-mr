@@ -65,7 +65,7 @@ catalog):
 
 ### Exposed Tools
 
-**53 tools**, all prefixed `zylforge_`:
+**57 tools**, all prefixed `zylforge_`:
 
 - **Propose** (mutating; return `approval_required`, human approves in-app):
   `zylforge_model_create_box`, `zylforge_model_create_cylinder`,
@@ -88,7 +88,8 @@ catalog):
   `zylforge_model_split_body`, `zylforge_model_work_plane`,
   `zylforge_model_work_axis`, `zylforge_release_issue_certificate`.
 - **Read** (safe; return results directly): `zylforge_model_list_operations`,
-  `zylforge_model_get_document`, `zylforge_fea_supported_check`,
+  `zylforge_model_get_document`, `zylforge_assembly_diagnostics`,
+  `zylforge_fea_supported_check`,
   `zylforge_fea_mesh_generate`, `zylforge_fea_run_analysis`,
   `zylforge_cam_feeds_speeds_lookup`, `zylforge_cam_generate_toolpath`,
   `zylforge_materials_list`, `zylforge_materials_get`,

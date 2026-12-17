@@ -241,6 +241,22 @@ struct PlanRequestBody {
     operation: serde_json::Value,
 }
 
+/// POST /v1/assembly/diagnostics body.
+///
+/// The daemon holds no assembly session, so the assembly document travels in
+/// the request together with any caller-measured component volumes. STEP
+/// bodies for interference are not accepted: the daemon has no geometry
+/// document to check them against, and a diagnostic must not pretend it ran
+/// one - the response carries the explicit "could not run" reason instead.
+#[derive(Debug, Clone, Deserialize)]
+struct AssemblyDiagnosticsRequest {
+    assembly: zylforge_kernel::assembly::AssemblyModel,
+    #[serde(default)]
+    volumes: std::collections::HashMap<zylforge_kernel::assembly::ComponentId, (f64, [f64; 3])>,
+    max_iterations: Option<usize>,
+    tolerance_mm: Option<f64>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 struct FeaMeshRequest {
     geometry_type: String,
@@ -323,11 +339,35 @@ async fn model_get_document() -> impl IntoResponse {
     })
 }
 
-/// GET /v1/materials — full 68-material database from the kernel.
+/// GET /v1/materials - full 68-material database from the kernel.
 async fn materials_list() -> impl IntoResponse {
     // Delegate to the kernel's material module for the full database.
     let materials = zylforge_kernel::materials::all_materials();
     Json(serde_json::json!(materials))
+}
+
+/// POST /v1/assembly/diagnostics - one read-only assembly diagnostic snapshot.
+///
+/// The composition is the kernel's [`AssemblyModel::diagnose`] (shared with
+/// the desktop shell): solve on a clone, conflict set for a failed solve,
+/// interference, mass properties and mate graph. Nothing is mutated and no
+/// geometry is executed - this is a pure function of the posted document.
+async fn assembly_diagnostics(
+    State(state): State<Arc<DaemonState>>,
+    headers: HeaderMap,
+    Json(body): Json<AssemblyDiagnosticsRequest>,
+) -> Result<Json<zylforge_kernel::assembly::AssemblyDiagnostics>, StatusCode> {
+    if let Err(e) = gate_request(&state, &headers, None).await {
+        return Err(e.0);
+    }
+    let report = body.assembly.diagnose(
+        // No STEP bodies are accepted: the daemon has no geometry document.
+        &[],
+        &body.volumes,
+        body.max_iterations.unwrap_or(200),
+        body.tolerance_mm.unwrap_or(0.01),
+    );
+    Ok(Json(report))
 }
 
 // ---------------------------------------------------------------------------
@@ -811,6 +851,8 @@ async fn main() {
         .route("/v1/measure/point-distance", post(measure_point_distance))
         .route("/v1/measure/edge-angle", post(measure_edge_angle))
         .route("/v1/measure/solid", get(measure_solid))
+        // Assembly (read-only: the document travels in the request body)
+        .route("/v1/assembly/diagnostics", post(assembly_diagnostics))
         .layer(CorsLayer::permissive())
         .with_state(state);
 
@@ -868,6 +910,79 @@ mod tests {
             KNOWN_OPERATION_TAGS.contains(&"cut_extrude"),
             "cut_extrude is a real kernel op and must be accepted by the gate"
         );
+    }
+
+    /// The diagnostics request is the wire contract the MCP bridge posts
+    /// against: the assembly document deserializes from the same JSON the
+    /// desktop persists, volumes map component id -> (volume, centroid) with
+    /// string keys, and both tuning numbers are optional.
+    #[test]
+    fn assembly_diagnostics_request_round_trips_the_wire_shape() {
+        let body = serde_json::json!({
+            "assembly": {
+                "components": [
+                    {
+                        "id": "a", "name": "Base", "feature_id": "fa",
+                        "transform": [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],
+                        "fixed": true
+                    },
+                    {
+                        "id": "b", "name": "Plate", "feature_id": "fb",
+                        "transform": [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],
+                        "fixed": false
+                    }
+                ],
+                "constraints": [
+                    {
+                        "Distance": {
+                            "face_a": { "component": "a", "face_id": 1 },
+                            "face_b": { "component": "b", "face_id": 2 },
+                            "distance_mm": 10.0
+                        }
+                    }
+                ],
+                "sub_assemblies": []
+            },
+            "volumes": { "a": [1000.0, [5.0, 5.0, 5.0]] },
+            "max_iterations": 50,
+            "tolerance_mm": 0.001
+        });
+        let parsed: AssemblyDiagnosticsRequest =
+            serde_json::from_value(body).expect("the wire shape must deserialize");
+        assert_eq!(parsed.assembly.components.len(), 2);
+        assert_eq!(
+            parsed
+                .volumes
+                .get(&zylforge_kernel::assembly::ComponentId::new("a")),
+            Some(&(1000.0, [5.0, 5.0, 5.0]))
+        );
+        assert_eq!(parsed.max_iterations, Some(50));
+        assert_eq!(parsed.tolerance_mm, Some(0.001));
+
+        // The composition the handler runs: one distance mate is solvable, and
+        // with no STEP bodies interference reports its explicit reason instead
+        // of a fake pass.
+        let report = parsed.assembly.diagnose(
+            &[],
+            &parsed.volumes,
+            parsed.max_iterations.unwrap_or(200),
+            parsed.tolerance_mm.unwrap_or(0.01),
+        );
+        assert!(report.solve.converged);
+        assert!(report.conflict_set.is_empty());
+        assert!(report.interference.is_none());
+        assert!(report.interference_error.is_some());
+        assert_eq!(report.mass_properties.total_volume_mm3, 1000.0);
+
+        // Defaults: an assembly-only body is accepted (volumes empty, tuning
+        // numbers at their documented defaults).
+        let minimal: AssemblyDiagnosticsRequest = serde_json::from_value(serde_json::json!({
+            "assembly": { "components": [], "constraints": [], "sub_assemblies": [] }
+        }))
+        .expect("assembly is the only required field");
+        assert!(minimal.volumes.is_empty());
+        assert_eq!(minimal.max_iterations, None);
+        assert_eq!(minimal.tolerance_mm, None);
     }
 
     #[test]

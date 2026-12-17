@@ -31,6 +31,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
 import { SERVER_NAME, SERVER_VERSION } from "./constants.js";
+import { registerAssemblyTools } from "./tools/assembly.js";
 import { registerCamTools } from "./tools/cam.js";
 import { registerFeaTools } from "./tools/fea.js";
 import { registerMaterialsTools } from "./tools/materials.js";
@@ -44,6 +45,7 @@ import type { KernelBridge } from "./transport/kernelBridge.js";
 export function buildServer(bridge: KernelBridge): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
   registerModellingTools(server, bridge);
+  registerAssemblyTools(server, bridge);
   registerFeaTools(server, bridge);
   registerCamTools(server, bridge);
   registerMaterialsTools(server, bridge);
@@ -84,8 +86,11 @@ async function selftest(): Promise<void> {
   checks.push(`modelling propose → ${box.status}, hash ${box.provenance_hash.slice(0, 12)}…`);
 
   const ops = await bridge.modelListOperations();
-  if (ops.length !== 39) {
-    throw new Error(`expected 39 kernel operations, got ${ops.length}`);
+  // Do not pin the count: the tag list grows with every kernel operation and
+  // a hardcoded number here silently goes stale (it said 39 while the list
+  // was already 60). The real invariants are non-emptiness and a known tag.
+  if (ops.length === 0 || !ops.includes("create_box")) {
+    throw new Error(`expected a non-empty kernel operation list containing create_box, got ${ops.length}`);
   }
   checks.push(`list_operations → ${ops.length} ops`);
 

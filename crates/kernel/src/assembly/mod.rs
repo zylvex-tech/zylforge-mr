@@ -2,12 +2,14 @@
 
 pub mod audit;
 pub mod brep_overlap;
+pub mod diagnostics;
 pub mod history;
 pub mod persist;
 pub mod standard_parts;
 
 pub use audit::{hash_assembly, AssemblyAudit, AuditEntry};
 pub use brep_overlap::{detect_interference, detect_interference_brep};
+pub use diagnostics::AssemblyDiagnostics;
 pub use history::AssemblyHistory;
 pub use persist::{to_document as assembly_to_document, AssemblyDocument};
 

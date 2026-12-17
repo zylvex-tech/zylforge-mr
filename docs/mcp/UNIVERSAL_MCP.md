@@ -121,7 +121,8 @@ Contract rules:
   `GET /v1/model/operations`, `GET /v1/model/document`, `GET /v1/fea/supported`,
   `POST /v1/fea/mesh`, `POST /v1/fea/analysis`, `GET /v1/cam/feeds-speeds`,
   `POST /v1/cam/toolpath`, `GET /v1/materials`, `GET|POST /v1/measure/*`,
-  `POST /v1/release/verify`, `POST /v1/release/issue-proposal`.
+  `POST /v1/assembly/diagnostics`, `POST /v1/release/verify`,
+  `POST /v1/release/issue-proposal`.
 
 ## 5. Propose → approve → prove flow (modelling)
 
@@ -152,7 +153,7 @@ tool) can confirm the proposal in-app is byte-identical to what the AI proposed.
 
 ## 6. Full tool catalog
 
-53 tools. **R** = read-only (returns results). **P** = propose-only (returns
+57 tools. **R** = read-only (returns results). **P** = propose-only (returns
 `approval_required`).
 
 ### Modelling (`zylforge_model_*`)
@@ -166,6 +167,11 @@ tool) can confirm the proposal in-app is byte-identical to what the AI proposed.
 `helical_thread` (P), `hole` (P), `shell` (P), `rect_pattern` (P),
 `circ_pattern` (P), `mirror` (P), `path_pattern` (P), `split_body` (P),
 `work_plane` (P), `work_axis` (P), `list_operations` (R), `get_document` (R).
+
+### Assembly (`zylforge_assembly_*`)
+`diagnostics` (R - one read-only report: six-state solve verdict, conflict set,
+interference, mass properties, mate graph; the solve runs on a clone so the
+posted document is never mutated).
 
 ### FEA (`zylforge_fea_*`)
 `supported_check` (R), `mesh_generate` (R), `run_analysis` (R — von Mises, safety factor).

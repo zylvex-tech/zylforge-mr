@@ -172,15 +172,20 @@ five mates.
 Mate authoring is fully exposed (kernel plan/validate → daemon gate → MCP
 types → desktop UI, one tag list checked by `capability_drift_check.py`).
 
-Read-only diagnostics exposure is in place too: the Tauri
-`assembly_diagnostics` command returns ONE report - the six-state solve
-verdict (solved on a **clone**, so the session assembly is never moved), the
-first-order conflict set (only computed for a failed solve), interference
-(absent with an explicit reason when a component's body is missing, never a
-fake "no interference"), mass properties and the mate graph. Its composition
-is a pure function (`assembly_diagnostics_report`) tested without a Tauri app
-handle: a conflicting assembly reports the failure state and names both
-conflicting mates, and the input document is byte-identical afterwards.
+Read-only diagnostics exposure is in place across all three surfaces: the
+Tauri `assembly_diagnostics` command, the daemon's `POST
+/v1/assembly/diagnostics` (the daemon holds no assembly session, so the
+document travels in the request body - a pure read-only function), and the MCP
+tool `zylforge_assembly_diagnostics` (read-only; the offline mock bridge
+answers `Indeterminate` with a note, never a fake solve). Each returns ONE
+report - the six-state solve verdict (solved on a **clone**, so the session
+assembly is never moved), the first-order conflict set (only computed for a
+failed solve), interference (absent with an explicit reason when a component's
+body is missing, never a fake "no interference"), mass properties and the mate
+graph. The composition is the kernel's `AssemblyModel::diagnose`, tested
+without any app handle: a conflicting assembly reports the failure state and
+names both conflicting mates, and the input document is byte-identical
+afterwards.
 
 ## Risks
 

@@ -10,11 +10,11 @@ see [SDK](#sdk).
   `generate_handler!` list in `apps/desktop/src-tauri/src/main.rs`. Renderer code
   calls them through the app's `invokeCommand` wrapper
   (`apps/desktop/src/domain/ai/runtime.ts`).
-- **Local HTTP API**: the `zylforge-daemon` crate (axum) serves **16 `/v1/*` routes**
+- **Local HTTP API**: the `zylforge-daemon` crate (axum) serves **17 `/v1/*` routes**
   on `127.0.0.1:8787` (`cargo run -p zylforge-daemon`; port override:
   `ZYLFORGE_DAEMON_PORT` or `--port`). Optional bearer auth via
   `ZYLFORGE_DAEMON_API_KEY`.
-- **MCP Server**: **31 `zylforge_*` tools** for external MCP clients — see
+- **MCP Server**: **57 `zylforge_*` tools** for external MCP clients - see
   [MCP Interfaces](/help/api/mcp-interfaces).
 - **CLI**: one shipped binary, `zylforge-verify` (shop-floor release verification).
 - **SDK**: not published. In-app code uses `invokeCommand`; external automation uses
@@ -151,14 +151,15 @@ future "export mesh here" action.)
   `/v1/fea/supported`, `/v1/cam/feeds-speeds`, `/v1/measure/solid`
 - **POST** `/v1/model/plan`, `/v1/release/issue-proposal`, `/v1/release/verify`,
   `/v1/fea/mesh`, `/v1/fea/analysis`, `/v1/cam/toolpath`, `/v1/cam/gcode`,
-  `/v1/measure/point-distance`, `/v1/measure/edge-angle`
+  `/v1/measure/point-distance`, `/v1/measure/edge-angle`,
+  `/v1/assembly/diagnostics`
 
 Mutating endpoints return propose-only envelopes (the desktop app issues approval
 tokens; the daemon never does).
 
 ## MCP Server
 
-The MCP server is a separate Node package with 53 tools. Build and run it with:
+The MCP server is a separate Node package with 57 tools. Build and run it with:
 
 ```bash
 cd mcp/zylforge-mcp

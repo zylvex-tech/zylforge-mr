@@ -81,18 +81,19 @@ registered-but-uncalled commands — is listed in
 
 ## HTTP API (local daemon)
 
-The `zylforge-daemon` crate serves 16 `/v1/*` routes on `127.0.0.1:8787`
+The `zylforge-daemon` crate serves 17 `/v1/*` routes on `127.0.0.1:8787`
 (`cargo run -p zylforge-daemon`): GET `/v1/health`, `/v1/model/operations`,
 `/v1/model/document`, `/v1/materials`, `/v1/fea/supported`, `/v1/cam/feeds-speeds`,
 `/v1/measure/solid`; POST `/v1/model/plan`, `/v1/release/issue-proposal`,
 `/v1/release/verify`, `/v1/fea/mesh`, `/v1/fea/analysis`, `/v1/cam/toolpath`,
-`/v1/cam/gcode`, `/v1/measure/point-distance`, `/v1/measure/edge-angle`.
+`/v1/cam/gcode`, `/v1/measure/point-distance`, `/v1/measure/edge-angle`,
+`/v1/assembly/diagnostics`.
 Mutating endpoints return propose-only envelopes — approval tokens are issued by the
 desktop app only.
 
 ## MCP Interface
 
-ZylForge exposes an MCP server with **31 `zylforge_*` tools** (Node package in
+ZylForge exposes an MCP server with **57 `zylforge_*` tools** (Node package in
 `mcp/zylforge-mcp`, run with `node dist/index.js`). See
 [MCP Documentation](/help/documentation/mcp).
 

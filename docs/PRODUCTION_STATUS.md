@@ -29,10 +29,10 @@ The capability-by-capability production matrix is maintained in
   carbide as first-class groups; more aluminum/titanium/copper/tool-steel/plastic/
   composite grades). Every entry carries ASTM/ISO/SAE/MIL designations and passes
   physical sanity-range checks.
-- **Universal MCP** — a real Model Context Protocol server at
-  `mcp/zylforge-mcp/` (53 tools: 40 propose-only — 39 modelling plus release
-  issuance — and 13 read/executable) exposing modelling,
-  FEA, CAM, materials, measurement, and release. Preserves the governance
+- **Universal MCP** - a real Model Context Protocol server at
+  `mcp/zylforge-mcp/` (57 tools: 43 propose-only - 42 modelling plus release
+  issuance - and 14 read/executable) exposing modelling,
+  assembly diagnostics, FEA, CAM, materials, measurement, and release. Preserves the governance
   invariant structurally: MCP clients can only PROPOSE — mutating tools return an
   `approval_required` envelope with a provenance hash; execution and Ed25519
   signing stay in-app behind human approval. Provenance hashing is a byte-exact

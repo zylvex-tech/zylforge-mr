@@ -20,7 +20,7 @@ Build a world-class engineering software platform useful to all engineers, with 
 - **Rust** + **OCCT 8.0.0** kernel (geometric modeling, constraint solver, STEP parsing/export)
 - **Tauri** desktop app (React + Rust IPC) - shipped client
 - **Vite + React** frontend (desktop app + web marketing site)
-- **MCP** (Model Context Protocol) server at `mcp/zylforge-mcp/` - 53 tools (40 propose-only modelling + 13 read/executable)
+- **MCP** (Model Context Protocol) server at `mcp/zylforge-mcp/` - 57 tools (43 propose-only + 14 read/executable)
 - **Ed25519** release certificates for manufacturing governance
 - **D1** database consideration for persistence (planned)
 - **R2** storage consideration for assets (planned)

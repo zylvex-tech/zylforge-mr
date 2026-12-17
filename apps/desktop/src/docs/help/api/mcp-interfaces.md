@@ -73,7 +73,7 @@ always return `approval_required` envelopes.
 
 ## ZylForge's Exposed Tools
 
-**53 tools.** **Read** = safe, returns results directly. **Propose** = mutating,
+**57 tools.** **Read** = safe, returns results directly. **Propose** = mutating,
 returns `approval_required` (human approves in-app).
 
 | Tool | Mode |
@@ -119,6 +119,7 @@ returns `approval_required` (human approves in-app).
 | `zylforge_model_work_axis` | Propose |
 | `zylforge_model_list_operations` | Read |
 | `zylforge_model_get_document` | Read |
+| `zylforge_assembly_diagnostics` | Read |
 | `zylforge_fea_supported_check` | Read |
 | `zylforge_fea_mesh_generate` | Read |
 | `zylforge_fea_run_analysis` | Read |

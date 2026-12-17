@@ -278,7 +278,7 @@ There is no plugin system, marketplace, or external integration framework.
 
 ### 7.2 MCP bridge
 
-`mcp/zylforge-mcp/` provides 53 tools (13 read/executable, 40 propose-only) via stdio
+`mcp/zylforge-mcp/` provides 57 tools (14 read/executable, 43 propose-only) via stdio
 JSON-RPC. The `approval_required` envelope ensures all mutating operations go
 through the in-app approval gate. The bridge auto-probes the bundled local daemon
 (`crates/daemon`, `127.0.0.1:8787`, auto-started by the desktop app) and falls back
