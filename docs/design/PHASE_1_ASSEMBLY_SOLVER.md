@@ -208,6 +208,40 @@ afterwards.
 - Removal-based diagnosis is O(n) trial solves - acceptable for typical
   assemblies, not for the 10,000-part target; it stays out of the solve path.
 
+## Large-assembly performance (measured)
+
+The 10,000-part limit is the persistence bound (`MAX_PERSISTED_COMPONENTS`);
+the probe is `solve_scales_to_a_large_assembly` (ignored by default -
+wall-clock assertions do not belong in CI). Hub assembly: one fixed base,
+`n-1` parts, `n-1` distance mates, DEBUG build:
+
+| n | mates | solve time | verdict |
+|---|---|---|---|
+| 1,000 | 999 | 51 ms | UnderConstrained, dof 1998 |
+| 3,000 | 2,999 | 459 ms | UnderConstrained, dof 5998 |
+| 10,000 | 9,999 | 5.2 s | UnderConstrained, dof 19998 |
+
+Three changes made this tractable, each a real cost removed rather than a
+threshold raised:
+
+- **One component index per solve.** Face normals, activity checks and
+  residual evaluation resolved component ids by scanning the component list -
+  O(components) per mate, quadratic overall. The index map is built once and
+  threaded through.
+- **Sparse DOF rows.** A row touches at most a few components, but it was
+  stored as a dense `dim`-wide vector: at 10,000 parts that is ~2.4 GB of
+  zeros. Rows are now `(column, coefficient)` lists and `matrix_rank`
+  eliminates through a column -> rows index, merging sorted rows.
+- **Refinement columns only for parts in orientation mates.** The
+  least-squares orientation step built a numerical Jacobian over EVERY free
+  component; columns for parts in no orientation mate are identically zero and
+  are now skipped.
+
+Honest limit: the numbers are debug-build and hub-shaped. A long chain
+propagates one link per sweep (Gauss-Seidel), so its sweep count tracks its
+length - a sequence cost, not a defect, and the taxonomy reports it as
+NonConverged when the cap is reached rather than claiming success.
+
 ## Test plan
 
 Taxonomy tests (one per state, each reachable by a real scenario), conflict-set

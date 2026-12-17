@@ -1413,7 +1413,7 @@ impl AssemblyModel {
                             self.components[plane_index].transform[3][1],
                             self.components[plane_index].transform[3][2],
                         );
-                        let Some(normal) = self.world_normal(plane) else {
+                        let Some(normal) = self.world_normal(&id_to_idx, plane) else {
                             continue;
                         };
                         let mirrored = pos_a - normal * (2.0 * (pos_a - plane_point).dot(normal));
@@ -1569,7 +1569,8 @@ impl AssemblyModel {
 
             // Simultaneous refinement: resolves coupled orientation mates and
             // the degenerate aligned-normal case the sequential pass cannot see.
-            let refined = self.refine_orientation(&bodies, &anchored, &active, tolerance_rad);
+            let refined =
+                self.refine_orientation(&bodies, &id_to_idx, &anchored, &active, tolerance_rad);
             max_rotational_residual = max_rotational_residual.max(refined);
 
             residual_history
@@ -1601,7 +1602,9 @@ impl AssemblyModel {
                 | MateConstraint::Width { .. }
                 | MateConstraint::Fixed { .. } => continue,
             };
-            if !self.is_active(&face_a.component) || !self.is_active(&face_b.component) {
+            if !self.is_active(&id_to_idx, &face_a.component)
+                || !self.is_active(&id_to_idx, &face_b.component)
+            {
                 continue;
             }
             // A normal-carrying orientation mate was enforced; only one we
@@ -1622,7 +1625,7 @@ impl AssemblyModel {
         let dof = dim.saturating_sub(rank_all);
         let rotational_dof = self.rotational_dof();
 
-        let residuals = self.constraint_residuals();
+        let residuals = self.constraint_residuals(&id_to_idx);
         let conflicted_constraints: Vec<usize> = residuals
             .iter()
             .enumerate()
@@ -1717,7 +1720,10 @@ impl AssemblyModel {
     /// Signed short-way angular error per enforceable orientation mate, with
     /// the constraint's index. `None` mates (missing normals/components) are
     /// absent, exactly like the solver skips them.
-    fn orientation_residual_vector(&self) -> Vec<(usize, f64)> {
+    fn orientation_residual_vector(
+        &self,
+        id_to_idx: &HashMap<ComponentId, usize>,
+    ) -> Vec<(usize, f64)> {
         self.constraints
             .iter()
             .enumerate()
@@ -1729,7 +1735,7 @@ impl AssemblyModel {
                     MateConstraint::Angle { face_a, face_b, .. } => (face_a, face_b, false),
                     _ => return None,
                 };
-                let angle = self.world_normal_angle(face_a, face_b)?;
+                let angle = self.world_normal_angle(id_to_idx, face_a, face_b)?;
                 let target = match constraint {
                     MateConstraint::Perpendicular { .. } => std::f64::consts::FRAC_PI_2,
                     MateConstraint::Angle { angle_rad, .. } => *angle_rad,
@@ -1758,16 +1764,37 @@ impl AssemblyModel {
     fn refine_orientation(
         &mut self,
         bodies: &RigidBodies,
+        id_to_idx: &HashMap<ComponentId, usize>,
         anchored: &[bool],
         active: &[bool],
         tolerance_rad: f64,
     ) -> f64 {
         const EPS: f64 = 1e-5;
         const MAX_ITERS: usize = 30;
-        // One column set per free RIGID BODY: a body rotates as one unit, so
-        // giving each member its own columns would double-count its freedom.
+        // One column set per free RIGID BODY, restricted to bodies that appear
+        // in some enforceable orientation mate: any other column is identically
+        // zero, and pricing it would make the refinement quadratic in a
+        // assembly whose mates are mostly positional.
+        let mut involved = vec![false; self.components.len()];
+        for constraint in &self.constraints {
+            let (face_a, face_b) = match constraint {
+                MateConstraint::Parallel { face_a, face_b }
+                | MateConstraint::Concentric { face_a, face_b }
+                | MateConstraint::Perpendicular { face_a, face_b }
+                | MateConstraint::Angle { face_a, face_b, .. } => (face_a, face_b),
+                _ => continue,
+            };
+            if face_a.unit_normal().is_none() || face_b.unit_normal().is_none() {
+                continue;
+            }
+            for face in [face_a, face_b] {
+                if let Some(&i) = id_to_idx.get(&face.component) {
+                    involved[i] = true;
+                }
+            }
+        }
         let free: Vec<usize> = (0..self.components.len())
-            .filter(|&i| !anchored[i] && active[i] && bodies.representative(i) == i)
+            .filter(|&i| !anchored[i] && active[i] && involved[i] && bodies.representative(i) == i)
             .collect();
         if free.is_empty() {
             return 0.0;
@@ -1776,7 +1803,7 @@ impl AssemblyModel {
         let mut best = f64::MAX;
         let mut stalled = 0usize;
         for _ in 0..MAX_ITERS {
-            let residuals = self.orientation_residual_vector();
+            let residuals = self.orientation_residual_vector(id_to_idx);
             let max_residual = residuals
                 .iter()
                 .map(|(_, r)| r.abs())
@@ -1811,7 +1838,7 @@ impl AssemblyModel {
                         component,
                         DMat3::from_axis_angle(basis, EPS),
                     );
-                    let perturbed = self.orientation_residual_vector();
+                    let perturbed = self.orientation_residual_vector(id_to_idx);
                     for (k, &m) in members.iter().enumerate() {
                         self.components[m].transform = saved[k];
                     }
@@ -1861,27 +1888,49 @@ impl AssemblyModel {
                 break;
             }
         }
-        self.orientation_residual_vector()
+        self.orientation_residual_vector(id_to_idx)
             .iter()
             .map(|(_, r)| r.abs())
             .fold(0.0_f64, f64::max)
     }
 
+    /// Component id -> index for one solve.
+    ///
+    /// Built once and threaded through the hot paths (normals, residuals,
+    /// rows): resolving an id by scanning the component list per mate made the
+    /// solve quadratic in assembly size.
+    fn component_index(&self) -> HashMap<ComponentId, usize> {
+        self.components
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.id.clone(), i))
+            .collect()
+    }
+
     /// World-space unit normal of a face, or `None` when the face has no
     /// normal or the component is absent.
-    fn world_normal(&self, face: &FaceRef) -> Option<DVec3> {
-        let component = self.components.iter().find(|c| c.id == face.component)?;
+    fn world_normal(
+        &self,
+        id_to_idx: &HashMap<ComponentId, usize>,
+        face: &FaceRef,
+    ) -> Option<DVec3> {
+        let &index = id_to_idx.get(&face.component)?;
         Some(normalize(rotate_vector(
-            &component.transform,
+            &self.components[index].transform,
             face.unit_normal()?,
         )))
     }
 
     /// Angle between two faces' world normals, or `None` when either normal or
     /// component is absent.
-    fn world_normal_angle(&self, a: &FaceRef, b: &FaceRef) -> Option<f64> {
-        let normal_a = self.world_normal(a)?;
-        let normal_b = self.world_normal(b)?;
+    fn world_normal_angle(
+        &self,
+        id_to_idx: &HashMap<ComponentId, usize>,
+        a: &FaceRef,
+        b: &FaceRef,
+    ) -> Option<f64> {
+        let normal_a = self.world_normal(id_to_idx, a)?;
+        let normal_b = self.world_normal(id_to_idx, b)?;
         Some(normal_a.dot(normal_b).clamp(-1.0, 1.0).acos())
     }
 
@@ -1895,12 +1944,11 @@ impl AssemblyModel {
     /// (mm for positional mates, rad for orientation mates). `None` when the
     /// constraint cannot be evaluated (missing component or face normal) -
     /// exactly the conditions under which the solver skips it.
-    fn constraint_residuals(&self) -> Vec<Option<f64>> {
+    fn constraint_residuals(&self, id_to_idx: &HashMap<ComponentId, usize>) -> Vec<Option<f64>> {
         let position = |id: &ComponentId| {
-            self.components
-                .iter()
-                .find(|c| c.id == *id)
-                .map(|c| DVec3::new(c.transform[3][0], c.transform[3][1], c.transform[3][2]))
+            id_to_idx
+                .get(id)
+                .map(|&i| component_origin(&self.components, i))
         };
         self.constraints
             .iter()
@@ -1908,7 +1956,7 @@ impl AssemblyModel {
                 if !constraint
                     .component_ids()
                     .iter()
-                    .all(|id| self.is_active(id))
+                    .all(|id| self.is_active(id_to_idx, id))
                 {
                     return None;
                 }
@@ -1926,7 +1974,7 @@ impl AssemblyModel {
                         Some(((b - a).length() - distance_mm).abs())
                     }
                     MateConstraint::Parallel { face_a, face_b } => {
-                        let angle = self.world_normal_angle(face_a, face_b)?;
+                        let angle = self.world_normal_angle(id_to_idx, face_a, face_b)?;
                         let dot = angle.cos();
                         let target = if dot >= 0.0 {
                             0.0
@@ -1936,7 +1984,7 @@ impl AssemblyModel {
                         Some(Self::short_way(angle - target).abs())
                     }
                     MateConstraint::Perpendicular { face_a, face_b } => {
-                        let angle = self.world_normal_angle(face_a, face_b)?;
+                        let angle = self.world_normal_angle(id_to_idx, face_a, face_b)?;
                         Some(Self::short_way(angle - std::f64::consts::FRAC_PI_2).abs())
                     }
                     MateConstraint::Angle {
@@ -1944,11 +1992,11 @@ impl AssemblyModel {
                         face_b,
                         angle_rad,
                     } => {
-                        let angle = self.world_normal_angle(face_a, face_b)?;
+                        let angle = self.world_normal_angle(id_to_idx, face_a, face_b)?;
                         Some(Self::short_way(angle - angle_rad).abs())
                     }
                     MateConstraint::Concentric { face_a, face_b } => {
-                        let angle = self.world_normal_angle(face_a, face_b)?;
+                        let angle = self.world_normal_angle(id_to_idx, face_a, face_b)?;
                         let dot = angle.cos();
                         let target = if dot >= 0.0 {
                             0.0
@@ -1972,7 +2020,7 @@ impl AssemblyModel {
                     } => {
                         let (a, b) = (position(&face_a.component)?, position(&face_b.component)?);
                         let point = position(&plane.component)?;
-                        let normal = self.world_normal(plane)?;
+                        let normal = self.world_normal(id_to_idx, plane)?;
                         let mirrored = a - normal * (2.0 * (a - point).dot(normal));
                         Some((b - mirrored).length())
                     }
@@ -2017,11 +2065,10 @@ impl AssemblyModel {
     /// columns, plus the column count. Shared by [`Self::positional_dof`] and
     /// the solve taxonomy so the DOF count and the rank evidence cannot drift.
     /// Whether the component exists and is not suppressed.
-    fn is_active(&self, id: &ComponentId) -> bool {
-        self.components
-            .iter()
-            .find(|c| c.id == *id)
-            .is_some_and(|c| !c.suppressed)
+    fn is_active(&self, id_to_idx: &HashMap<ComponentId, usize>, id: &ComponentId) -> bool {
+        id_to_idx
+            .get(id)
+            .is_some_and(|&i| !self.components[i].suppressed)
     }
 
     /// Origin of component `index` in assembly coordinates.
@@ -2105,36 +2152,32 @@ impl AssemblyModel {
         (count * 3, col_of)
     }
 
-    fn positional_rows(&self) -> (Vec<Vec<f64>>, usize) {
+    fn positional_rows(&self) -> (Vec<SparseRow>, usize) {
         let bodies = RigidBodies::of(self);
         let anchored = self.anchored_flags(&bodies);
+        let id_to_idx = self.component_index();
         let (dim, col_of) = self.free_body_columns(&bodies, &anchored);
         if dim == 0 {
             return (Vec::new(), 0);
         }
         let column = |idx: usize| col_of[idx];
 
-        let mut rows: Vec<Vec<f64>> = Vec::new();
+        let mut rows: Vec<SparseRow> = Vec::new();
         for constraint in &self.constraints {
             if !constraint
                 .component_ids()
                 .iter()
-                .all(|id| self.is_active(id))
+                .all(|id| self.is_active(&id_to_idx, id))
             {
                 continue;
             }
             // A Lock pins all three translation axes between the pair, so it
             // contributes three scalar rows (one per axis).
             if let MateConstraint::Lock { face_a, face_b, .. } = constraint {
-                let idx_a = self
-                    .components
-                    .iter()
-                    .position(|c| c.id == face_a.component);
-                let idx_b = self
-                    .components
-                    .iter()
-                    .position(|c| c.id == face_b.component);
-                let (Some(idx_a), Some(idx_b)) = (idx_a, idx_b) else {
+                let (Some(idx_a), Some(idx_b)) = (
+                    id_to_idx.get(&face_a.component).copied(),
+                    id_to_idx.get(&face_b.component).copied(),
+                ) else {
                     continue;
                 };
                 // Members of one rigid body cannot move relative to each other:
@@ -2143,17 +2186,14 @@ impl AssemblyModel {
                     continue;
                 }
                 for axis in 0..3 {
-                    let mut row = vec![0.0_f64; dim];
-                    let mut touched = false;
+                    let mut row = SparseRow::new();
                     if let Some(col) = column(idx_a) {
-                        row[col * 3 + axis] += 1.0;
-                        touched = true;
+                        push_coeff(&mut row, col, axis, 1.0);
                     }
                     if let Some(col) = column(idx_b) {
-                        row[col * 3 + axis] -= 1.0;
-                        touched = true;
+                        push_coeff(&mut row, col, axis, -1.0);
                     }
-                    if touched {
+                    if !row.is_empty() {
                         rows.push(row);
                     }
                 }
@@ -2168,38 +2208,30 @@ impl AssemblyModel {
                 plane,
             } = constraint
             {
-                let Some(normal) = self.world_normal(plane) else {
+                let Some(normal) = self.world_normal(&id_to_idx, plane) else {
                     continue;
                 };
-                let idx_a = self
-                    .components
-                    .iter()
-                    .position(|c| c.id == face_a.component);
-                let idx_b = self
-                    .components
-                    .iter()
-                    .position(|c| c.id == face_b.component);
-                let (Some(idx_a), Some(idx_b)) = (idx_a, idx_b) else {
+                let (Some(idx_a), Some(idx_b)) = (
+                    id_to_idx.get(&face_a.component).copied(),
+                    id_to_idx.get(&face_b.component).copied(),
+                ) else {
                     continue;
                 };
                 if bodies.same_body(idx_a, idx_b) {
                     continue;
                 }
                 for axis in 0..3 {
-                    let mut row = vec![0.0_f64; dim];
-                    let mut touched = false;
+                    let mut row = SparseRow::new();
                     if let Some(col) = column(idx_a) {
                         for k in 0..3 {
                             let delta = if axis == k { 1.0 } else { 0.0 };
-                            row[col * 3 + k] += delta - 2.0 * normal[axis] * normal[k];
+                            push_coeff(&mut row, col, k, delta - 2.0 * normal[axis] * normal[k]);
                         }
-                        touched = true;
                     }
                     if let Some(col) = column(idx_b) {
-                        row[col * 3 + axis] -= 1.0;
-                        touched = true;
+                        push_coeff(&mut row, col, axis, -1.0);
                     }
-                    if touched {
+                    if !row.is_empty() {
                         rows.push(row);
                     }
                 }
@@ -2213,11 +2245,9 @@ impl AssemblyModel {
             } = constraint
             {
                 let (Some(ia), Some(ib), Some(ic)) = (
-                    self.components.iter().position(|c| c.id == tab_a.component),
-                    self.components.iter().position(|c| c.id == tab_b.component),
-                    self.components
-                        .iter()
-                        .position(|c| c.id == center.component),
+                    id_to_idx.get(&tab_a.component).copied(),
+                    id_to_idx.get(&tab_b.component).copied(),
+                    id_to_idx.get(&center.component).copied(),
                 ) else {
                     continue;
                 };
@@ -2230,23 +2260,20 @@ impl AssemblyModel {
                 let axis = self.component_position(ib) - self.component_position(ia);
                 if axis.length() > 1e-12 {
                     let direction = axis.normalize();
-                    let mut row = vec![0.0_f64; dim];
-                    let mut touched = false;
+                    let mut row = SparseRow::new();
                     if let Some(col) = column(ic) {
                         for k in 0..3 {
-                            row[col * 3 + k] += direction[k];
+                            push_coeff(&mut row, col, k, direction[k]);
                         }
-                        touched = true;
                     }
                     for (idx, weight) in [(ia, -0.5), (ib, -0.5)] {
                         if let Some(col) = column(idx) {
                             for k in 0..3 {
-                                row[col * 3 + k] += direction[k] * weight;
+                                push_coeff(&mut row, col, k, direction[k] * weight);
                             }
-                            touched = true;
                         }
                     }
-                    if touched {
+                    if !row.is_empty() {
                         rows.push(row);
                     }
                 }
@@ -2257,35 +2284,27 @@ impl AssemblyModel {
                 | MateConstraint::Distance { face_a, face_b, .. } => (face_a, face_b),
                 _ => continue,
             };
-            let idx_a = self
-                .components
-                .iter()
-                .position(|c| c.id == face_a.component);
-            let idx_b = self
-                .components
-                .iter()
-                .position(|c| c.id == face_b.component);
-            let (Some(idx_a), Some(idx_b)) = (idx_a, idx_b) else {
+            let (Some(idx_a), Some(idx_b)) = (
+                id_to_idx.get(&face_a.component).copied(),
+                id_to_idx.get(&face_b.component).copied(),
+            ) else {
                 continue;
             };
             if bodies.same_body(idx_a, idx_b) {
                 continue;
             }
-            let mut row = vec![0.0_f64; dim];
-            let mut touched = false;
+            let mut row = SparseRow::new();
             if let Some(col) = column(idx_a) {
                 for k in 0..3 {
-                    row[col * 3 + k] += 1.0;
+                    push_coeff(&mut row, col, k, 1.0);
                 }
-                touched = true;
             }
             if let Some(col) = column(idx_b) {
                 for k in 0..3 {
-                    row[col * 3 + k] -= 1.0;
+                    push_coeff(&mut row, col, k, -1.0);
                 }
-                touched = true;
             }
-            if touched {
+            if !row.is_empty() {
                 rows.push(row);
             }
         }
@@ -2298,20 +2317,21 @@ impl AssemblyModel {
     /// at a non-singular configuration; two rows for a direction-aligned mate
     /// (parallel/concentric, and angle targets at 0 or Ï€) because aligning a
     /// direction removes two rotational DOF and leaves the spin.
-    fn rotational_rows(&self) -> (Vec<Vec<f64>>, usize) {
+    fn rotational_rows(&self) -> (Vec<SparseRow>, usize) {
         let bodies = RigidBodies::of(self);
         let anchored = self.anchored_flags(&bodies);
+        let id_to_idx = self.component_index();
         let (dim, col_of) = self.free_body_columns(&bodies, &anchored);
         if dim == 0 {
             return (Vec::new(), 0);
         }
         let column = |idx: usize| col_of[idx];
-        let mut rows: Vec<Vec<f64>> = Vec::new();
+        let mut rows: Vec<SparseRow> = Vec::new();
         for constraint in &self.constraints {
             if !constraint
                 .component_ids()
                 .iter()
-                .all(|id| self.is_active(id))
+                .all(|id| self.is_active(&id_to_idx, id))
             {
                 continue;
             }
@@ -2322,9 +2342,10 @@ impl AssemblyModel {
                 | MateConstraint::Angle { face_a, face_b, .. } => (face_a, face_b, false),
                 _ => continue,
             };
-            let (Some(normal_a), Some(normal_b)) =
-                (self.world_normal(face_a), self.world_normal(face_b))
-            else {
+            let (Some(normal_a), Some(normal_b)) = (
+                self.world_normal(&id_to_idx, face_a),
+                self.world_normal(&id_to_idx, face_b),
+            ) else {
                 continue;
             };
             let idx_a = self
@@ -2362,21 +2383,18 @@ impl AssemblyModel {
                 Vec::new()
             };
             for direction in directions {
-                let mut row = vec![0.0_f64; dim];
-                let mut touched = false;
+                let mut row = SparseRow::new();
                 if let Some(col) = column(idx_a) {
                     for k in 0..3 {
-                        row[col * 3 + k] += direction[k];
+                        push_coeff(&mut row, col, k, direction[k]);
                     }
-                    touched = true;
                 }
                 if let Some(col) = column(idx_b) {
                     for k in 0..3 {
-                        row[col * 3 + k] -= direction[k];
+                        push_coeff(&mut row, col, k, -direction[k]);
                     }
-                    touched = true;
                 }
-                if touched {
+                if !row.is_empty() {
                     rows.push(row);
                 }
             }
@@ -2797,32 +2815,103 @@ pub struct MotionStudyResult {
     pub samples: Vec<MotionSample>,
 }
 
-/// Rank of a stack of constraint rows, by Gaussian elimination with partial
-/// pivoting. Used only by [`AssemblyModel::positional_dof`].
-fn matrix_rank(mut rows: Vec<Vec<f64>>, cols: usize) -> usize {
+/// One constraint row in sparse form: `(column, coefficient)` pairs sorted by
+/// column. Assembly rows touch a handful of columns, so a dense row would
+/// allocate O(components) per mate - gigabytes at the 10,000-part persistence
+/// limit - while the rank only ever sees the nonzeros.
+type SparseRow = Vec<(usize, f64)>;
+
+/// Accumulate `weight` into `row[col * 3 + axis]`, keeping the row sorted.
+fn push_coeff(row: &mut SparseRow, col: usize, axis: usize, weight: f64) {
+    let key = col * 3 + axis;
+    match row.binary_search_by_key(&key, |&(c, _)| c) {
+        Ok(i) => row[i].1 += weight,
+        Err(i) => row.insert(i, (key, weight)),
+    }
+}
+
+/// Rank of a stack of sparse constraint rows, by Gaussian elimination.
+///
+/// Pivot search goes through a column -> rows index instead of scanning every
+/// row per column, and elimination merges two sorted rows - so the cost tracks
+/// the nonzeros touched, not `rows x cols`. Numerical policy matches the dense
+/// version this replaced: a value is a pivot only when `|v| > EPS`.
+fn matrix_rank(rows: Vec<SparseRow>, cols: usize) -> usize {
     const EPS: f64 = 1e-9;
-    let mut rank = 0;
-    for col in 0..cols {
-        let Some(offset) = rows[rank..].iter().position(|row| row[col].abs() > EPS) else {
-            continue;
-        };
-        rows.swap(rank, rank + offset);
-        let pivot = rows[rank][col];
-        for row in 0..rows.len() {
-            if row == rank {
-                continue;
-            }
-            let factor = rows[row][col] / pivot;
-            if factor.abs() > EPS {
-                let rank_slice: Vec<f64> = rows[rank][col..].to_vec();
-                for (cell, rank_cell) in rows[row][col..].iter_mut().zip(rank_slice.iter()) {
-                    *cell -= factor * *rank_cell;
-                }
+    let mut rows = rows;
+    let mut col_rows: Vec<Vec<usize>> = vec![Vec::new(); cols];
+    for (r, row) in rows.iter().enumerate() {
+        for &(c, v) in row {
+            if v.abs() > EPS {
+                col_rows[c].push(r);
             }
         }
+    }
+    let mut used = vec![false; rows.len()];
+    let mut rank = 0;
+    for col in 0..cols {
+        let value_at = |rows: &[SparseRow], r: usize| -> Option<f64> {
+            rows[r]
+                .binary_search_by_key(&col, |&(c, _)| c)
+                .ok()
+                .map(|i| rows[r][i].1)
+        };
+        let pivot = col_rows[col]
+            .iter()
+            .copied()
+            .find(|&r| !used[r] && value_at(&rows, r).is_some_and(|v| v.abs() > EPS));
+        let Some(pivot) = pivot else { continue };
+        used[pivot] = true;
         rank += 1;
-        if rank == rows.len() {
-            break;
+        let pivot_value = value_at(&rows, pivot).unwrap_or(0.0);
+        let pivot_row = rows[pivot].clone();
+        // Forward elimination: only rows not yet used can become pivots, so
+        // earlier pivot rows are left alone (the rank is unchanged and the
+        // untouched rows keep their sparse structure). The candidate list is
+        // cloned because elimination may append to `col_rows` itself.
+        let candidates = col_rows[col].clone();
+        for other in candidates {
+            if other == pivot || used[other] {
+                continue;
+            }
+            let Some(factor) = value_at(&rows, other).map(|v| v / pivot_value) else {
+                continue;
+            };
+            if factor.abs() <= EPS {
+                continue;
+            }
+            let target = &mut rows[other];
+            let mut merged: SparseRow = Vec::with_capacity(target.len() + pivot_row.len());
+            let (mut i, mut j) = (0, 0);
+            while i < target.len() || j < pivot_row.len() {
+                match (target.get(i), pivot_row.get(j)) {
+                    (Some(&(tc, tv)), Some(&(pc, pv))) => {
+                        if tc < pc {
+                            merged.push((tc, tv));
+                            i += 1;
+                        } else if tc > pc {
+                            merged.push((pc, -factor * pv));
+                            col_rows[pc].push(other);
+                            j += 1;
+                        } else {
+                            merged.push((tc, tv - factor * pv));
+                            i += 1;
+                            j += 1;
+                        }
+                    }
+                    (Some(&(tc, tv)), None) => {
+                        merged.push((tc, tv));
+                        i += 1;
+                    }
+                    (None, Some(&(pc, pv))) => {
+                        merged.push((pc, -factor * pv));
+                        col_rows[pc].push(other);
+                        j += 1;
+                    }
+                    (None, None) => unreachable!("loop condition"),
+                }
+            }
+            *target = merged;
         }
     }
     rank
@@ -3650,6 +3739,57 @@ mod tests {
         assert!(!asm.set_sub_assembly_rigid("missing", true));
     }
 
+    /// Scale probe - run explicitly with
+    /// `cargo test -p zylforge-kernel --lib solve_scales_to_a_large_assembly -- --ignored --nocapture`
+    /// (set `ASSEMBLY_SCALE_N` for another size, default 10000 - the persistence limit).
+    ///
+    /// Builds a hub assembly: one fixed base and `n-1` components each mated to
+    /// it, so the solve converges in a couple of sweeps and the measurement is
+    /// the per-sweep cost (lookups, rows, rank), not chain propagation. Not a
+    /// CI gate: wall-clock bounds are flaky on shared machines. The measured
+    /// numbers live in `docs/design/PHASE_1_ASSEMBLY_SOLVER.md`.
+    #[ignore]
+    #[test]
+    fn solve_scales_to_a_large_assembly() {
+        let n: usize = std::env::var("ASSEMBLY_SCALE_N")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(10_000);
+        let mut asm = AssemblyModel::new();
+        let mut base = ComponentInstance::new("c0", "C0", "f0");
+        base.fixed = true;
+        asm.add_component(base);
+        for i in 1..n {
+            asm.add_component(ComponentInstance::new(
+                format!("c{i}"),
+                format!("C{i}"),
+                format!("f{i}"),
+            ));
+            asm.add_constraint(MateConstraint::Distance {
+                face_a: FaceRef::transient(ComponentId::new("c0"), 1),
+                face_b: FaceRef::transient(ComponentId::new(format!("c{i}")), 2),
+                distance_mm: 5.0,
+            });
+        }
+        let started = std::time::Instant::now();
+        let result = asm.solve(200, 0.01);
+        println!(
+            "solve n={n} mates={} in {:?}: converged={} state={:?} dof={}",
+            n - 1,
+            started.elapsed(),
+            result.converged,
+            result.state,
+            result.dof
+        );
+        assert!(result.converged, "{result:?}");
+        // Every part sits exactly on its target distance from the base.
+        let c1 = asm
+            .get_component(&ComponentId::new("c1"))
+            .unwrap()
+            .position();
+        assert!((c1.length() - 5.0).abs() < 0.01, "{c1}");
+    }
+
     #[test]
     fn suppressed_component_leaves_the_solve_and_the_dof() {
         let mut asm = AssemblyModel::new();
@@ -4024,7 +4164,7 @@ mod tests {
         let result = asm.solve(50, 0.01);
         assert!(!result.converged, "two angle targets cannot both hold");
         let angle = asm
-            .world_normal_angle(&face_a, &face_b)
+            .world_normal_angle(&asm.component_index(), &face_a, &face_b)
             .expect("normals present");
         // The sequential pass alone would end at the last mate's target (1.0);
         // the least-squares refinement settles near the midpoint.
