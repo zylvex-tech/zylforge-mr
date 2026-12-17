@@ -171,10 +171,16 @@ five mates.
 
 Mate authoring is fully exposed (kernel plan/validate → daemon gate → MCP
 types → desktop UI, one tag list checked by `capability_drift_check.py`).
-Remaining in this work item: read-only diagnostics exposure - a Tauri
-`assembly_diagnostics` command (solve on a clone, plus `conflict_set()`,
-interference and mass in one call) and a matching read-only MCP tool, so the
-six-state verdict the solver computes is visible outside the kernel tests.
+
+Read-only diagnostics exposure is in place too: the Tauri
+`assembly_diagnostics` command returns ONE report - the six-state solve
+verdict (solved on a **clone**, so the session assembly is never moved), the
+first-order conflict set (only computed for a failed solve), interference
+(absent with an explicit reason when a component's body is missing, never a
+fake "no interference"), mass properties and the mate graph. Its composition
+is a pure function (`assembly_diagnostics_report`) tested without a Tauri app
+handle: a conflicting assembly reports the failure state and names both
+conflicting mates, and the input document is byte-identical afterwards.
 
 ## Risks
 

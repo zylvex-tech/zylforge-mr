@@ -2585,8 +2585,15 @@ fn assembly_detect_interference(state: State<'_, AppState>) -> Result<String, St
 
     // Wire the real BRep overlap check against the session document's bodies.
     let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
-    let bodies: Vec<(String, Vec<u8>)> = doc
-        .bodies
+    let report = zylforge_kernel::assembly::detect_interference(&assembly, &document_bodies(&doc))
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&report).map_err(|e| e.to_string())
+}
+
+/// The session document's bodies as (feature id, STEP bytes) - the exact solids
+/// interference and the diagnostics report run against.
+fn document_bodies(doc: &zylforge_kernel::plan::GeometryDocument) -> Vec<(String, Vec<u8>)> {
+    doc.bodies
         .iter()
         .map(|b| {
             (
@@ -2594,9 +2601,102 @@ fn assembly_detect_interference(state: State<'_, AppState>) -> Result<String, St
                 b.step_bytes.clone(),
             )
         })
-        .collect();
-    let report = zylforge_kernel::assembly::detect_interference(&assembly, &bodies)
-        .map_err(|e| e.to_string())?;
+        .collect()
+}
+
+/// Measured (volume, local centroid) per placed component, matched to the
+/// session document by feature id.
+///
+/// A component whose body is not in the document contributes nothing (and is
+/// named in the mass report), never a guessed volume. A split can leave several
+/// bodies sharing one feature id - measuring the first would report one piece
+/// as the whole part, so an ambiguous match contributes nothing too.
+fn component_volumes(
+    assembly: &zylforge_kernel::assembly::AssemblyModel,
+    doc: &zylforge_kernel::plan::GeometryDocument,
+) -> std::collections::HashMap<zylforge_kernel::assembly::ComponentId, (f64, [f64; 3])> {
+    let mut volumes = std::collections::HashMap::new();
+    for component in &assembly.components {
+        let mut matches = doc
+            .bodies
+            .iter()
+            .filter(|b| b.feature_id.as_deref() == Some(component.feature_id.as_str()));
+        let Some(body) = matches.next() else { continue };
+        if matches.next().is_some() {
+            continue;
+        }
+        let handle = zylforge_kernel::geometry::ShapeHandle::from_shape_data(body.shape.clone());
+        volumes.insert(component.id.clone(), (handle.volume_mm3, handle.center_mm));
+    }
+    volumes
+}
+
+/// Compose the read-only diagnostic report for one assembly.
+///
+/// The solve runs on a CLONE: `AssemblyModel::solve` mutates placements, and a
+/// diagnostic must never move the user's components. `conflict_set` is only
+/// computed for a failed solve - it costs one trial solve per mate, and its own
+/// contract already returns empty when the assembly converges.
+///
+/// Interference needs every component's body in the document and fails closed
+/// when one is missing. A diagnostic still reports the solve verdict in that
+/// situation, so the failure travels as data (`interference: null` plus the
+/// reason) instead of discarding the whole report.
+///
+/// Kept pure (`&AssemblyModel` in, JSON out) so the composition is testable
+/// without a Tauri app handle.
+fn assembly_diagnostics_report(
+    assembly: &zylforge_kernel::assembly::AssemblyModel,
+    bodies: &[(String, Vec<u8>)],
+    volumes: &std::collections::HashMap<zylforge_kernel::assembly::ComponentId, (f64, [f64; 3])>,
+    max_iterations: usize,
+    tolerance_mm: f64,
+) -> serde_json::Value {
+    let mut probe = assembly.clone();
+    let solve = probe.solve(max_iterations, tolerance_mm);
+    let conflict_set = if solve.converged {
+        Vec::new()
+    } else {
+        assembly.conflict_set(max_iterations, tolerance_mm)
+    };
+    let (interference, interference_error) =
+        match zylforge_kernel::assembly::detect_interference(assembly, bodies) {
+            Ok(report) => (Some(report), None),
+            Err(e) => (None, Some(e.to_string())),
+        };
+    let mass_properties = assembly.mass_properties(volumes);
+    let mate_graph = assembly.mate_graph();
+    serde_json::json!({
+        "solve": solve,
+        "conflict_set": conflict_set,
+        "interference": interference,
+        "interference_error": interference_error,
+        "mass_properties": mass_properties,
+        "mate_graph": mate_graph,
+    })
+}
+
+/// One read-only assembly diagnostic call: the six-state solve verdict, the
+/// conflict set, interference, mass properties and mate topology.
+///
+/// Nothing is mutated: the solve runs on a clone, interference and mass are
+/// pure queries, and `conflict_set` probes copies. The renderer gets the same
+/// verdict the kernel computes instead of re-deriving it from components.
+#[tauri::command]
+fn assembly_diagnostics(
+    state: State<'_, AppState>,
+    max_iterations: Option<usize>,
+    tolerance_mm: Option<f64>,
+) -> Result<String, String> {
+    let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+    let report = assembly_diagnostics_report(
+        &assembly,
+        &document_bodies(&doc),
+        &component_volumes(&assembly, &doc),
+        max_iterations.unwrap_or(200),
+        tolerance_mm.unwrap_or(0.01),
+    );
     serde_json::to_string(&report).map_err(|e| e.to_string())
 }
 
@@ -2908,28 +3008,9 @@ fn assembly_audit_trail(state: State<'_, AppState>) -> Result<String, String> {
 /// `components_without_volume`, never silently assigned a guessed volume.
 #[tauri::command]
 fn assembly_mass_properties(state: State<'_, AppState>) -> Result<String, String> {
-    use std::collections::HashMap;
     let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
     let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
-
-    let mut volumes: HashMap<zylforge_kernel::assembly::ComponentId, (f64, [f64; 3])> =
-        HashMap::new();
-    for component in &assembly.components {
-        // A split can leave several bodies sharing one feature id. Measuring the
-        // first of them would report one piece as the whole part, so an
-        // ambiguous match contributes nothing and is named in the report.
-        let mut matches = doc
-            .bodies
-            .iter()
-            .filter(|b| b.feature_id.as_deref() == Some(component.feature_id.as_str()));
-        let Some(body) = matches.next() else { continue };
-        if matches.next().is_some() {
-            continue;
-        }
-        let handle = zylforge_kernel::geometry::ShapeHandle::from_shape_data(body.shape.clone());
-        volumes.insert(component.id.clone(), (handle.volume_mm3, handle.center_mm));
-    }
-    let report = assembly.mass_properties(&volumes);
+    let report = assembly.mass_properties(&component_volumes(&assembly, &doc));
     serde_json::to_string(&report).map_err(|e| e.to_string())
 }
 
@@ -3714,6 +3795,7 @@ fn main() {
             assembly_remove_mate,
             assembly_add_mate,
             assembly_solve,
+            assembly_diagnostics,
             assembly_state,
             assembly_replace_component,
             assembly_create_sub_assembly,
@@ -3903,8 +3985,8 @@ mod tests {
     use super::csv_field;
     use super::{
         ai_capability_report, airfoil_export_dat_text, airfoil_import_dat_json,
-        airfoil_preview_json, author_model_feature_state, build_provenance,
-        decision_context_from_session, edit_feature_parameters_state,
+        airfoil_preview_json, assembly_diagnostics_report, author_model_feature_state,
+        build_provenance, decision_context_from_session, edit_feature_parameters_state,
         execute_geometry_operation_gated, execute_geometry_operation_inner,
         export_geometry_operation_inner, get_feature_history_state,
         get_session_model_fingerprint_inner, get_session_project_status_state, materialize_sample,
@@ -7012,5 +7094,96 @@ mod tests {
         assert_eq!(preview["designation"], "NACA 23012");
         let bad = serde_json::json!({"family": "5", "camber_position_pct": 12.5});
         assert!(airfoil_preview_json(&bad).is_err());
+    }
+
+    /// The diagnostics report is read-only and names a real conflict: two
+    /// distances on the same face pair cannot both hold, so the solve fails,
+    /// the conflict set names both mates, and the input assembly's placements
+    /// are untouched afterwards (the solve ran on a clone).
+    #[test]
+    fn assembly_diagnostics_is_read_only_and_identifies_conflicts() {
+        use zylforge_kernel::assembly::{
+            AssemblyModel, ComponentId, ComponentInstance, FaceRef, MateConstraint,
+        };
+
+        let face = |c: &str, id: u64| FaceRef::transient(ComponentId::new(c), id);
+        let mut asm = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        asm.add_component(a);
+        asm.add_component(ComponentInstance::new("b", "B", "fb"));
+        for distance_mm in [10.0, 20.0] {
+            asm.add_constraint(MateConstraint::Distance {
+                face_a: face("a", 1),
+                face_b: face("b", 2),
+                distance_mm,
+            });
+        }
+        let before = serde_json::to_string(&asm).unwrap();
+
+        let volumes = std::collections::HashMap::new();
+        let report = assembly_diagnostics_report(&asm, &[], &volumes, 200, 0.01);
+
+        // Interference cannot run without the component bodies: it is absent
+        // (null) and the reason is named - never a fake "no interference".
+        assert_eq!(report["interference"], serde_json::Value::Null);
+        let reason = report["interference_error"]
+            .as_str()
+            .expect("the interference failure must carry its reason");
+        assert!(
+            reason.contains("not in the geometry document"),
+            "got: {reason}"
+        );
+
+        // The solve is reported honestly: not converged, and the taxonomy is a
+        // failure state - never a success claim.
+        assert_eq!(report["solve"]["converged"], serde_json::json!(false));
+        assert_ne!(
+            report["solve"]["state"],
+            serde_json::json!("FullyConstrained")
+        );
+        // Both mates are first-order conflicts: removing either lets the
+        // other solve.
+        let conflicts = report["conflict_set"]
+            .as_array()
+            .expect("conflict set array");
+        assert_eq!(
+            conflicts.len(),
+            2,
+            "both conflicting mates must be named: {conflicts:?}"
+        );
+
+        // Read-only: the assembly is byte-identical after a diagnostic.
+        assert_eq!(
+            serde_json::to_string(&asm).unwrap(),
+            before,
+            "diagnostics must never mutate the assembly"
+        );
+
+        // Mass properties ran on the same no-guess contract: with no measured
+        // volumes both components are NAMED, never assigned an invented one.
+        let missing = report["mass_properties"]["components_without_volume"]
+            .as_array()
+            .expect("missing-volume list");
+        assert_eq!(missing.len(), 2);
+        assert_eq!(
+            report["mass_properties"]["total_volume_mm3"],
+            serde_json::json!(0.0)
+        );
+
+        // A converged assembly reports an empty conflict set.
+        let mut clean = AssemblyModel::new();
+        let mut a = ComponentInstance::new("a", "A", "fa");
+        a.fixed = true;
+        clean.add_component(a);
+        clean.add_component(ComponentInstance::new("b", "B", "fb"));
+        clean.add_constraint(MateConstraint::Distance {
+            face_a: face("a", 1),
+            face_b: face("b", 2),
+            distance_mm: 10.0,
+        });
+        let report = assembly_diagnostics_report(&clean, &[], &volumes, 200, 0.01);
+        assert_eq!(report["solve"]["converged"], serde_json::json!(true));
+        assert_eq!(report["conflict_set"], serde_json::json!([]));
     }
 }

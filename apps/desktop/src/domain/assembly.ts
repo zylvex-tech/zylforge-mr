@@ -88,6 +88,18 @@ export type AssemblyModel = {
   sub_assemblies: SubAssembly[];
 };
 
+/** Mirrors `zylforge_kernel::assembly::AssemblySolveState` - the six-state
+ * vocabulary shared with the sketcher, applied to the assembly solver.
+ * Externally tagged like every Rust enum: `"FullyConstrained"` is a bare
+ * string, `{"UnderConstrained": {"dof": 3}}` carries the remaining DOF. */
+export type AssemblySolveState =
+  | "FullyConstrained"
+  | { UnderConstrained: { dof: number } }
+  | "OverConstrained"
+  | "Conflicting"
+  | "NonConverged"
+  | "Indeterminate";
+
 /** Mirrors `zylforge_kernel::assembly::SolveResult`. */
 export type SolveResult = {
   converged: boolean;
@@ -95,8 +107,16 @@ export type SolveResult = {
   max_residual_mm: number;
   max_rotational_residual_rad: number;
   dof: number;
-  /** Constraint kinds the positional solver does **not** enforce — e.g. "angle". */
+  /** Constraint kinds the positional solver does **not** enforce - e.g. "angle". */
   unsupported: string[];
+  /** Six-state verdict; never upgrades a failure to a success. */
+  state: AssemblySolveState;
+  /** Rotational DOF left free by the orientation rows. */
+  rotational_dof: number;
+  /** Constraint indices still violated at the final placement. */
+  conflicted_constraints: number[];
+  /** Linearly dependent positional rows - evidence of overspecification. */
+  redundant_rows: number;
 };
 
 export type ComponentMass = {
@@ -171,6 +191,19 @@ export type ExplodedPosition = {
   exploded_position: [number, number, number];
 };
 
+/** One read-only diagnostic call (`assembly_diagnostics`). Every section is
+ * the kernel's own verdict - the renderer never re-derives them. */
+export type AssemblyDiagnostics = {
+  solve: SolveResult;
+  /** Indices of first-order conflicting mates; empty when the solve converges. */
+  conflict_set: number[];
+  /** Absent (null) when interference could not run - see `interference_error`. */
+  interference: InterferenceReport | null;
+  interference_error: string | null;
+  mass_properties: MassPropertiesReport;
+  mate_graph: MateGraph;
+};
+
 // ---------------------------------------------------------------------------
 // IPC wrappers
 // ---------------------------------------------------------------------------
@@ -204,6 +237,24 @@ export async function solveAssembly(
   toleranceMm?: number,
 ): Promise<SolveResult> {
   const json = await invoke<string>("assembly_solve", {
+    maxIterations: maxIterations ?? null,
+    toleranceMm: toleranceMm ?? null,
+  });
+  return JSON.parse(json);
+}
+
+/**
+ * One read-only diagnostic call: solve verdict, conflict set, interference,
+ * mass properties and mate topology, all as the kernel computed them.
+ *
+ * The solve runs on a clone in the kernel, so the session assembly's
+ * placements are never moved by asking for diagnostics.
+ */
+export async function assemblyDiagnostics(
+  maxIterations?: number,
+  toleranceMm?: number,
+): Promise<AssemblyDiagnostics> {
+  const json = await invoke<string>("assembly_diagnostics", {
     maxIterations: maxIterations ?? null,
     toleranceMm: toleranceMm ?? null,
   });

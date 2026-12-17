@@ -119,6 +119,7 @@ history-retrieval IPC command.
 | `materials_all` | FEA standard-material library |
 | `manufacturing_estimate_cost` / `manufacturing_fabrication_plan` | Cost estimate and fabrication plan |
 | `assembly_detect_interference` / `assembly_generate_exploded_view` | Assembly interference and exploded view |
+| `assembly_diagnostics` | One read-only assembly report: six-state solve verdict, conflict set, interference, mass properties, mate topology (the session is never mutated) |
 | `cam_feeds_speeds_lookup` / `cam_generate_toolpath` | Feeds/speeds and toolpath (G-code) generation |
 | `engdoc_generate_bom` / `engdoc_generate_cut_list` / `engdoc_generate_assembly` / `engdoc_generate_drawing` | Engineering documents |
 
