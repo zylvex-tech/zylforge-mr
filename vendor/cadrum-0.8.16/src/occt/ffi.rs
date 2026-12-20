@@ -72,6 +72,16 @@ mod ffi_bridge {
 		#[cfg(feature = "color")]
 		fn write_step_color_stream(shape: &TopoDS_Shape, ids: &[u64], rgb: &[f32], writer: &mut RustWriter) -> bool;
 
+		// Assembly STEP (AP242): product structure with names and placements.
+		// The import returns one compound whose children are the components'
+		// local shapes in document order; names and 4x4 transforms come out in
+		// the same order. The export takes one local shape per component.
+		#[cfg(feature = "color")]
+		fn read_step_assembly_stream(reader: &mut RustReader, out_names: &mut Vec<String>, out_transforms: &mut Vec<f64>) -> UniquePtr<TopoDS_Shape>;
+
+		#[cfg(feature = "color")]
+		fn write_step_assembly_stream(shapes: &CxxVector<TopoDS_Shape>, names: &[String], transforms: &[f64], root_name: &str, writer: &mut RustWriter) -> bool;
+
 		// ==================== Builders (solid → solid with history) ====================
 
 		// Evaluate any boolean expression on N solids via BOPAlgo_CellsBuilder.

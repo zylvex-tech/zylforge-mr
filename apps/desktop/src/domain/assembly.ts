@@ -501,6 +501,19 @@ export async function exportAssemblyDocument(
   return JSON.parse(json);
 }
 
+/** Write the session assembly as a STEP AP242 file with product structure.
+ * Refuses (naming them) when a component has no unique body. */
+export async function exportAssemblyStep(
+  path: string,
+  rootName?: string,
+): Promise<{ path: string; components: number; root_name: string }> {
+  const json = await invoke<string>("assembly_export_step", {
+    path,
+    rootName: rootName ?? null,
+  });
+  return JSON.parse(json);
+}
+
 /** Generate an exploded view by scaling component offsets from centroid. */
 export async function generateExplodedView(
   scaleFactor: number,

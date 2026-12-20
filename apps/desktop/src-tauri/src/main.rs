@@ -2654,6 +2654,74 @@ fn assembly_diagnostics(
     serde_json::to_string(&report).map_err(|e| e.to_string())
 }
 
+/// Export the session assembly as a STEP AP242 file with product structure.
+///
+/// Each component's body comes from the session document by feature id; a
+/// component without exactly one body is refused BY NAME rather than exported
+/// as nothing - a silently incomplete STEP looks like a valid one. Read-only:
+/// the assembly and the document are only read.
+#[tauri::command]
+fn assembly_export_step(
+    state: State<'_, AppState>,
+    path: String,
+    root_name: Option<String>,
+) -> Result<String, String> {
+    let target = std::path::Path::new(&path);
+    let ext = target
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ext != "step" && ext != "stp" {
+        return Err("assembly export path must end with .step or .stp".into());
+    }
+    let assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    let doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+    if assembly.components.is_empty() {
+        return Err("ASSEMBLY_STEP_EXPORT_EMPTY: the assembly has no components".into());
+    }
+    let mut components = Vec::new();
+    let mut missing = Vec::new();
+    for component in &assembly.components {
+        if component.suppressed {
+            continue;
+        }
+        let mut matches = doc
+            .bodies
+            .iter()
+            .filter(|b| b.feature_id.as_deref() == Some(component.feature_id.as_str()));
+        let Some(body) = matches.next() else {
+            missing.push(component.id.0.clone());
+            continue;
+        };
+        if matches.next().is_some() {
+            missing.push(format!("{} (ambiguous: several bodies)", component.id.0));
+            continue;
+        }
+        components.push(zylforge_kernel::assembly::AssemblyStepComponent {
+            name: component.name.clone(),
+            transform: component.transform,
+            step_bytes: body.step_bytes.clone(),
+        });
+    }
+    if !missing.is_empty() {
+        return Err(format!(
+            "ASSEMBLY_STEP_EXPORT_INCOMPLETE: no unique body for component(s): {}",
+            missing.join(", ")
+        ));
+    }
+    let root = root_name.unwrap_or_else(|| "ZylForge Assembly".into());
+    let bytes = zylforge_kernel::assembly::export_step_assembly(&components, &root)
+        .map_err(|e| e.to_string())?;
+    std::fs::write(target, bytes).map_err(|e| format!("could not write assembly STEP: {e}"))?;
+    serde_json::to_string(&serde_json::json!({
+        "path": path,
+        "components": components.len(),
+        "root_name": root,
+    }))
+    .map_err(|e| e.to_string())
+}
+
 /// Generate an exploded view of an assembly.
 #[tauri::command]
 fn assembly_generate_exploded_view(
@@ -3830,6 +3898,7 @@ fn main() {
             assembly_detect_interference,
             assembly_generate_exploded_view,
             assembly_export_exploded_csv,
+            assembly_export_step,
             assembly_insert_component,
             assembly_remove_component,
             assembly_rename_component,

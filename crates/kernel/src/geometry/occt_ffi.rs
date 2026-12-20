@@ -1581,6 +1581,13 @@ impl OcctShape {
         Ok(shape)
     }
 
+    /// The underlying cadrum solid, for kernel-internal bridge calls that
+    /// need real topology (assembly STEP product structure). Not public API:
+    /// callers outside the kernel keep using the measured handle methods.
+    pub(crate) fn solid(&self) -> &Solid {
+        &self.solid
+    }
+
     /// Serialize this solid to a STEP (AP214) byte buffer via OCCT's writer.
     /// Used by the export path (§19) so a created primitive can round-trip to a
     /// real, independently-openable CAD file. Returns `Err` on writer failure.

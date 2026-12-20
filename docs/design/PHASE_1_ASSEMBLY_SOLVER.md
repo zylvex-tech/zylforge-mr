@@ -132,6 +132,16 @@ can never disagree.
   named in `conflicted_constraints`) instead of silently "satisfied".
   `create_sub_assembly` carries `rigid` (canonical tag 61 appends one byte;
   the cross-language vectors were regenerated with both encoders updated).
+- STEP AP242 assembly exchange (`assembly::step_assembly`): the XDE bridge
+  writes a real product structure - one named component per part with its
+  placement as a product location, root product named - and reads it back
+  into (name, world placement, local solids). The kernel refuses to pair a
+  file whose solid count differs from its component count (a multi-solid
+  component cannot be matched to one name without guessing), and refuses an
+  empty export. Kernel test: a two-part assembly round-trips names,
+  placements and measured volume. `assembly_export_step` exposes the export;
+  the import into the session document is a separate increment (it mutates
+  two documents and needs their undo/audit paths).
 - `Width { tab_a, tab_b, center }`: the center's projection on the tab axis sits
   at the midpoint (one scalar row `+d` on the center and `-d/2` on each tab).
   The correction moves the center first, else splits between free tabs.

@@ -329,3 +329,35 @@ impl_solid_boolean_ops!(Solid, Solid, Boolean<Solid>);
 impl_solid_boolean_ops!(Solid, &Solid, Solid);
 impl_solid_boolean_ops!(Solid, &Solid, &Solid);
 impl_solid_boolean_ops!(Solid, &Solid, Boolean<Solid>);
+
+// ==================== Assembly STEP (AP242) ====================
+
+/// Read a STEP assembly (AP242 or any schema carrying product structure).
+///
+/// Returns per leaf component, in document order: its name, its world
+/// placement as a flat row-major 4x4 (row-vector convention, matching the
+/// transforms this crate's callers use), and the decomposed local solids of
+/// the whole file. The solid count can exceed the component count when one
+/// component holds several solids - pairing is the caller's decision, never
+/// guessed here.
+#[cfg(feature = "color")]
+pub fn read_step_assembly<R: std::io::Read>(
+	reader: &mut R,
+) -> Result<(Vec<String>, Vec<[f64; 16]>, Vec<crate::Solid>), Error> {
+	crate::occt::io::read_step_assembly(reader)
+}
+
+/// Write an assembly as a STEP AP242 product structure.
+///
+/// Each component is `(name, transform, solids)`: the transform is the
+/// component's placement in the same row-vector 4x4 convention, and the solids
+/// are its LOCAL geometry (the placement is written as the product location,
+/// not baked into the shape). `root_name` names the assembly product.
+#[cfg(feature = "color")]
+pub fn write_step_assembly<'a, W: std::io::Write>(
+	components: impl IntoIterator<Item = (&'a str, &'a [[f64; 4]; 4], &'a [crate::Solid])>,
+	root_name: &str,
+	writer: &mut W,
+) -> Result<(), Error> {
+	crate::occt::io::write_step_assembly(components, root_name, writer)
+}

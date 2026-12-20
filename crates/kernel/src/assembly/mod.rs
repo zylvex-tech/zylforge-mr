@@ -6,12 +6,14 @@ pub mod diagnostics;
 pub mod history;
 pub mod persist;
 pub mod standard_parts;
+pub mod step_assembly;
 
 pub use audit::{hash_assembly, AssemblyAudit, AuditEntry};
 pub use brep_overlap::{detect_interference, detect_interference_brep};
 pub use diagnostics::AssemblyDiagnostics;
 pub use history::AssemblyHistory;
 pub use persist::{to_document as assembly_to_document, AssemblyDocument};
+pub use step_assembly::{export_step_assembly, import_step_assembly, AssemblyStepComponent};
 
 use cadrum::glam::{DMat3, DVec3};
 use serde::{Deserialize, Serialize};

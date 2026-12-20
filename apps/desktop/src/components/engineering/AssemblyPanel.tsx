@@ -5,6 +5,7 @@ import {
   assemblyMateGraph,
   detectInterference,
   exportAssemblyDocument,
+  exportAssemblyStep,
   exportExplodedCsv,
   exportMotionCsv,
   generateExplodedView,
@@ -50,6 +51,7 @@ export function AssemblyPanel({ model }: Props) {
   const [steps, setSteps] = useState("10");
   const [csvPath, setCsvPath] = useState("");
   const [exportPath, setExportPath] = useState("");
+  const [stepPath, setStepPath] = useState("");
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -217,6 +219,20 @@ export function AssemblyPanel({ model }: Props) {
       const result = await exportAssemblyDocument(path);
       setExportNotice(`Exported ${result.components} component(s) to ${result.path}.`);
     }, "Assembly export failed");
+  };
+
+  const saveStep = () => {
+    const path = stepPath.trim();
+    if (!path) {
+      setError("Enter a .step path for the assembly STEP export.");
+      return;
+    }
+    void run(async () => {
+      const result = await exportAssemblyStep(path);
+      setExportNotice(
+        `Wrote ${result.components} component(s) as a STEP product structure to ${result.path}.`,
+      );
+    }, "STEP export failed");
   };
 
   return (
@@ -556,6 +572,17 @@ export function AssemblyPanel({ model }: Props) {
           />
           <button onClick={saveDocument} disabled={loading || componentCount === 0} style={{ fontSize: 12 }}>
             Export Assembly
+          </button>
+        </div>
+        <div style={{ display: "flex", gap: 4, marginTop: 8 }}>
+          <input
+            placeholder="export .step path"
+            value={stepPath}
+            onChange={(e) => setStepPath(e.target.value)}
+            style={{ flex: 1, fontSize: 12 }}
+          />
+          <button onClick={saveStep} disabled={loading || componentCount === 0} style={{ fontSize: 12 }}>
+            Export STEP (AP242)
           </button>
         </div>
       </div>

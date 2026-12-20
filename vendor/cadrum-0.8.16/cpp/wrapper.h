@@ -506,6 +506,24 @@ bool write_step_color_stream(
     rust::Slice<const float>    rgb,
     RustWriter&                 writer);
 
+// ==================== Assembly STEP (AP242) I/O ====================
+
+// Product structure with names and placements. The reader returns one compound
+// whose children are the components' LOCAL shapes in document order; names and
+// flat row-major 4x4 world placements come out in the same order. The writer
+// takes one local shape per component with its placement.
+std::unique_ptr<TopoDS_Shape> read_step_assembly_stream(
+    RustReader&              reader,
+    rust::Vec<rust::String>&  out_names,
+    rust::Vec<double>&       out_transforms);
+
+bool write_step_assembly_stream(
+    const std::vector<TopoDS_Shape>& shapes,
+    rust::Slice<const rust::String>  names,
+    rust::Slice<const double>       transforms,
+    rust::Str                       root_name,
+    RustWriter&                     writer);
+
 } // namespace cadrum
 
 #endif // CADRUM_COLOR

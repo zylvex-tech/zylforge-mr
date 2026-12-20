@@ -166,6 +166,64 @@ pub(super) fn write_step<'a, W: Write>(solids: impl IntoIterator<Item = &'a Soli
 	}
 }
 
+/// Assembly STEP (AP242) I/O: a product structure with names and placements
+/// instead of one anonymous compound.
+///
+/// Reading returns, per leaf component in document order, its name, its world
+/// placement (row-major 4x4, row-vector convention like the rest of the Rust
+/// side) and the decomposed local solids. The lengths can differ when a
+/// component holds more than one solid - the CALLER decides how to pair and
+/// refuses honestly; this layer never guesses.
+#[cfg(feature = "color")]
+pub(crate) fn read_step_assembly<R: Read>(
+	reader: &mut R,
+) -> Result<(Vec<String>, Vec<[f64; 16]>, Vec<Solid>), Error> {
+	let mut rust_reader = RustReader::from_ref(reader);
+	let mut names: Vec<String> = Default::default();
+	let mut transforms: Vec<f64> = Default::default();
+	let inner = ffi::read_step_assembly_stream(&mut rust_reader, &mut names, &mut transforms);
+	if inner.is_null() {
+		return Err(Error::StepReadFailed);
+	}
+	let solids = CompoundShape::from_raw(inner, Default::default(), Default::default()).decompose();
+	let transforms: Vec<[f64; 16]> = transforms
+		.chunks_exact(16)
+		.map(|chunk| {
+			let mut m = [0.0; 16];
+			m.copy_from_slice(chunk);
+			m
+		})
+		.collect();
+	Ok((names, transforms, solids))
+}
+
+/// Write an assembly as a STEP AP242 product structure: one named component per
+/// entry with its placement, root named `root_name`.
+#[cfg(feature = "color")]
+pub(crate) fn write_step_assembly<'a, W: Write>(
+	components: impl IntoIterator<Item = (&'a str, &'a [[f64; 4]; 4], &'a [Solid])>,
+	root_name: &str,
+	writer: &mut W,
+) -> Result<(), Error> {
+	let mut shape_vec = ffi::shape_vec_new();
+	let mut names: Vec<String> = Vec::new();
+	let mut transforms: Vec<f64> = Vec::new();
+	for (name, transform, solids) in components {
+		names.push(name.to_string());
+		for row in transform {
+			transforms.extend_from_slice(row);
+		}
+		let compound = CompoundShape::new(solids.iter());
+		ffi::shape_vec_push(shape_vec.pin_mut(), compound.inner());
+	}
+	let mut rust_writer = RustWriter::from_ref(writer);
+	if ffi::write_step_assembly_stream(&shape_vec, &names, &transforms, root_name, &mut rust_writer) {
+		Ok(())
+	} else {
+		Err(Error::StepWriteFailed)
+	}
+}
+
 pub(super) fn write_brep<'a, W: Write>(solids: impl IntoIterator<Item = &'a Solid>, writer: &mut W) -> Result<(), Error> {
 	let compound = CompoundShape::new(solids);
 	{

@@ -2344,6 +2344,15 @@ std::unique_ptr<TopoDS_Shape> make_bspline_solid(
 #include <NCollection_Sequence.hxx>
 #include <TDF_Label.hxx>
 #include <Quantity_Color.hxx>
+// Assembly STEP (AP242): product structure with names and placements.
+#include <TDataStd_Name.hxx>
+#include <Interface_Static.hxx>
+#include <TopLoc_Location.hxx>
+#include <gp_Trsf.hxx>
+#include <gp_Mat.hxx>
+#include <gp_Vec.hxx>
+#include <gp_Ax2.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
 
 namespace cadrum {
 
@@ -2508,6 +2517,184 @@ bool write_step_color_stream(
             return false;
         }
 
+        RustWriteStreambuf sbuf(writer);
+        std::ostream os(&sbuf);
+        return cafwriter.ChangeWriter().WriteStream(os) == IFSelect_RetDone;
+    } catch (const Standard_Failure&) {
+        return false;
+    }
+}
+
+// ==================== Assembly STEP (AP242) I/O ====================
+//
+// A product structure with names and placements, built and read through XDE.
+// The single-shape functions above emit one anonymous compound - an assembly
+// needs the tree itself to survive the file.
+//
+// Conventions: the Rust side uses ROW-vector matrices (translation in row 3);
+// OCCT uses COLUMN-vector transforms (translation in column 4), so the linear
+// part crosses as its transpose and the translation row maps to column 4.
+
+// Walk one XDE assembly label, appending each leaf component's local shape
+// (unlocated, in document order) plus its world placement and name.
+static void collect_step_assembly(
+    const Handle(XCAFDoc_ShapeTool)& shapeTool,
+    const TDF_Label&                label,
+    const TopLoc_Location&          parent,
+    rust::Vec<rust::String>&        out_names,
+    rust::Vec<double>&             out_transforms,
+    TopoDS_Compound&               compound,
+    BRep_Builder&                  builder)
+{
+    NCollection_Sequence<TDF_Label> components;
+    if (!shapeTool->GetComponents(label, components, false)) return;
+    for (int i = 1; i <= components.Length(); i++) {
+        const TDF_Label comp = components.Value(i);
+        const TopLoc_Location world = parent * shapeTool->GetLocation(comp);
+        TDF_Label referred;
+        TopoDS_Shape prototype;
+        if (shapeTool->GetReferredShape(comp, referred)) {
+            prototype = shapeTool->GetShape(referred);
+        } else {
+            prototype = shapeTool->GetShape(comp);
+        }
+        if (prototype.IsNull()) continue;
+
+        TCollection_AsciiString name;
+        Handle(TDataStd_Name) attr;
+        if (referred.FindAttribute(TDataStd_Name::GetID(), attr) ||
+            comp.FindAttribute(TDataStd_Name::GetID(), attr)) {
+            name = TCollection_AsciiString(attr->Get());
+        }
+
+        // A component that is itself an assembly has no leaf geometry of its
+        // own: only its children are recorded.
+        if (!referred.IsNull() && shapeTool->IsAssembly(referred)) {
+            collect_step_assembly(shapeTool, comp, world, out_names, out_transforms,
+                                  compound, builder);
+            continue;
+        }
+
+        out_names.push_back(rust::String(name.ToCString()));
+        const gp_Trsf trsf = world.Transformation();
+        for (int r = 1; r <= 4; r++) {
+            for (int c = 1; c <= 4; c++) {
+                // Kernel row-major = transpose of the column-vector matrix.
+                if (r <= 3 && c <= 3) {
+                    out_transforms.push_back(trsf.Value(c, r));
+                } else if (r == 4 && c <= 3) {
+                    out_transforms.push_back(trsf.Value(c, 4));
+                } else if (r <= 3 && c == 4) {
+                    out_transforms.push_back(0.0);
+                } else {
+                    out_transforms.push_back(1.0);
+                }
+            }
+        }
+        builder.Add(compound, prototype);
+    }
+}
+
+std::unique_ptr<TopoDS_Shape> read_step_assembly_stream(
+    RustReader&             reader,
+    rust::Vec<rust::String>& out_names,
+    rust::Vec<double>&      out_transforms)
+{
+    try {
+        Handle(TDocStd_Document) doc = new TDocStd_Document("XmlXCAF");
+        STEPCAFControl_Reader cafreader;
+        cafreader.SetNameMode(true);
+
+        RustReadStreambuf sbuf(reader);
+        std::istream is(&sbuf);
+        if (cafreader.ReadStream("stream", is) != IFSelect_RetDone) {
+            return nullptr;
+        }
+        if (!cafreader.Transfer(doc)) {
+            return nullptr;
+        }
+
+        Handle(XCAFDoc_ShapeTool) shapeTool =
+            XCAFDoc_DocumentTool::ShapeTool(doc->Main());
+
+        BRep_Builder builder;
+        TopoDS_Compound compound;
+        builder.MakeCompound(compound);
+
+        NCollection_Sequence<TDF_Label> roots;
+        shapeTool->GetFreeShapes(roots);
+        for (int i = 1; i <= roots.Length(); i++) {
+            collect_step_assembly(shapeTool, roots.Value(i), TopLoc_Location(), out_names,
+                                  out_transforms, compound, builder);
+        }
+        return std::make_unique<TopoDS_Shape>(compound);
+    } catch (const Standard_Failure&) {
+        return nullptr;
+    }
+}
+
+bool write_step_assembly_stream(
+    const std::vector<TopoDS_Shape>& shapes,
+    rust::Slice<const rust::String>  names,
+    rust::Slice<const double>       transforms,
+    rust::Str                       root_name,
+    RustWriter&                     writer)
+{
+    if (shapes.size() != names.size() || shapes.size() * 16 != transforms.size()) {
+        return false;
+    }
+    try {
+        Handle(TDocStd_Document) doc = new TDocStd_Document("XmlXCAF");
+        Handle(XCAFDoc_ShapeTool) shapeTool =
+            XCAFDoc_DocumentTool::ShapeTool(doc->Main());
+
+        TDF_Label root = shapeTool->NewShape();
+        const std::string root_utf8(root_name.data(), root_name.size());
+        TDataStd_Name::Set(
+            root,
+            TCollection_ExtendedString(root_utf8.c_str(), Standard_True));
+
+        for (size_t i = 0; i < shapes.size(); i++) {
+            const double* m = &transforms[16 * i];
+            auto at = [m](int row, int col) { return m[row * 4 + col]; };
+
+            TopoDS_Shape shape = shapes[i];
+            // gp_Trsf is a rigid motion: an improper (mirrored) placement is
+            // split into a mirrored local shape times a proper rotation, so
+            // the world position is preserved exactly.
+            gp_Mat rot(at(0, 0), at(1, 0), at(2, 0),
+                       at(0, 1), at(1, 1), at(2, 1),
+                       at(0, 2), at(1, 2), at(2, 2));
+            if (rot.Determinant() < 0.0) {
+                for (int r = 1; r <= 3; r++) rot.SetValue(r, 3, -rot.Value(r, 3));
+                gp_Trsf mirror;
+                mirror.SetMirror(
+                    gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)));
+                shape = BRepBuilderAPI_Transform(shape, mirror, true).Shape();
+            }
+            gp_Trsf trsf;
+            trsf.SetValues(
+                rot.Value(1, 1), rot.Value(1, 2), rot.Value(1, 3), at(3, 0),
+                rot.Value(2, 1), rot.Value(2, 2), rot.Value(2, 3), at(3, 1),
+                rot.Value(3, 1), rot.Value(3, 2), rot.Value(3, 3), at(3, 2));
+
+            TDF_Label comp = shapeTool->AddShape(shape, false);
+            const std::string name_utf8(names[i].data(), names[i].size());
+            TDataStd_Name::Set(
+                comp,
+                TCollection_ExtendedString(name_utf8.c_str(), Standard_True));
+            shapeTool->AddComponent(root, comp, trsf);
+        }
+        shapeTool->UpdateAssemblies();
+
+        // AP242 with PMI-capable structure - the schema the phase targets.
+        Interface_Static::SetCVal("write.step.schema", "AP242DIS");
+
+        STEPCAFControl_Writer cafwriter;
+        cafwriter.SetNameMode(true);
+        if (!cafwriter.Transfer(doc)) {
+            return false;
+        }
         RustWriteStreambuf sbuf(writer);
         std::ostream os(&sbuf);
         return cafwriter.ChangeWriter().WriteStream(os) == IFSelect_RetDone;
