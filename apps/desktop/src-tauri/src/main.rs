@@ -2722,6 +2722,48 @@ fn assembly_export_step(
     .map_err(|e| e.to_string())
 }
 
+/// Inspect an assembly STEP file without changing the session: per component
+/// its name, placement and measured volume, plus the total.
+///
+/// Pure over the file bytes so the parsing is testable without a Tauri handle.
+fn preview_step_assembly(bytes: &[u8]) -> Result<serde_json::Value, String> {
+    let components =
+        zylforge_kernel::assembly::import_step_assembly(bytes).map_err(|e| e.to_string())?;
+    let mut rows = Vec::new();
+    let mut total_volume_mm3 = 0.0_f64;
+    for component in &components {
+        // The volume is measured from the component's own geometry, exactly
+        // as the document would measure it - never from the file's header.
+        let shapes =
+            zylforge_kernel::geometry::occt_ffi::load_step_bytes_multi(&component.step_bytes)
+                .map_err(|e| format!("component '{}': {e}", component.name))?;
+        let volume_mm3: f64 = shapes.iter().map(|shape| shape.volume_mm3()).sum();
+        total_volume_mm3 += volume_mm3;
+        rows.push(serde_json::json!({
+            "name": component.name,
+            "transform": component.transform,
+            "volume_mm3": volume_mm3,
+        }));
+    }
+    Ok(serde_json::json!({
+        "components": rows,
+        "total_volume_mm3": total_volume_mm3,
+    }))
+}
+
+/// Read-only preview of an assembly STEP file (names, placements, volumes).
+#[tauri::command]
+fn assembly_preview_step(path: String) -> Result<String, String> {
+    let target = std::path::Path::new(&path);
+    if !has_step_extension(target) {
+        return Err("assembly preview path must end with .step or .stp".into());
+    }
+    let bytes = std::fs::read(target).map_err(|e| format!("could not read {path}: {e}"))?;
+    let mut report = preview_step_assembly(&bytes)?;
+    report["path"] = serde_json::json!(path);
+    serde_json::to_string(&report).map_err(|e| e.to_string())
+}
+
 /// Generate an exploded view of an assembly.
 #[tauri::command]
 fn assembly_generate_exploded_view(
@@ -3899,6 +3941,7 @@ fn main() {
             assembly_generate_exploded_view,
             assembly_export_exploded_csv,
             assembly_export_step,
+            assembly_preview_step,
             assembly_insert_component,
             assembly_remove_component,
             assembly_rename_component,
@@ -4093,6 +4136,7 @@ mod tests {
     };
     use super::commands::window::validate_window_action;
     use super::csv_field;
+    use super::preview_step_assembly;
     use super::{
         ai_capability_report, airfoil_export_dat_text, airfoil_import_dat_json,
         airfoil_preview_json, author_model_feature_state, build_provenance,
@@ -7240,5 +7284,51 @@ mod tests {
         assert_eq!(preview["designation"], "NACA 23012");
         let bad = serde_json::json!({"family": "5", "camber_position_pct": 12.5});
         assert!(airfoil_preview_json(&bad).is_err());
+    }
+
+    /// The STEP preview measures what the assembly exporter actually wrote:
+    /// names, placements and volumes come back from the real file bytes.
+    #[test]
+    fn step_preview_measures_what_the_assembly_export_wrote() {
+        use zylforge_kernel::assembly::{export_step_assembly, AssemblyStepComponent};
+
+        let block = zylforge_kernel::geometry::OcctShape::make_box(10.0, 20.0, 30.0).expect("box");
+        let components = vec![
+            AssemblyStepComponent {
+                name: "Block".into(),
+                transform: [
+                    [1.0, 0.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0, 0.0],
+                    [0.0, 0.0, 1.0, 0.0],
+                    [0.0, 0.0, 0.0, 1.0],
+                ],
+                step_bytes: block.to_step_bytes().expect("block bytes"),
+            },
+            AssemblyStepComponent {
+                name: "Moved".into(),
+                transform: [
+                    [1.0, 0.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0, 0.0],
+                    [0.0, 0.0, 1.0, 0.0],
+                    [50.0, 0.0, 0.0, 1.0],
+                ],
+                step_bytes: block.to_step_bytes().expect("block bytes"),
+            },
+        ];
+        let bytes = export_step_assembly(&components, "Preview Assembly").expect("export");
+        let preview = preview_step_assembly(&bytes).expect("preview");
+
+        let rows = preview["components"].as_array().expect("component rows");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["name"], "Block");
+        assert_eq!(rows[1]["name"], "Moved");
+        assert_eq!(rows[1]["transform"][3][0], serde_json::json!(50.0));
+        // 10x20x30 = 6000 mm^3 per component; the total is their sum.
+        for row in rows {
+            let volume = row["volume_mm3"].as_f64().expect("volume");
+            assert!((volume - 6000.0).abs() < 1e-6, "got {volume}");
+        }
+        let total = preview["total_volume_mm3"].as_f64().expect("total");
+        assert!((total - 12_000.0).abs() < 1e-6, "got {total}");
     }
 }

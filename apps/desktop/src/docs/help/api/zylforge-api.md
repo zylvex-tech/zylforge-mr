@@ -120,6 +120,7 @@ history-retrieval IPC command.
 | `manufacturing_estimate_cost` / `manufacturing_fabrication_plan` | Cost estimate and fabrication plan |
 | `assembly_detect_interference` / `assembly_generate_exploded_view` / `assembly_export_exploded_csv` | Assembly interference, exploded view and its sampled CSV animation |
 | `assembly_export_step` | Export the assembly as a STEP AP242 product structure (names + placements; refuses by name a component with no unique body) |
+| `assembly_preview_step` | Read-only inspect of an assembly STEP file: component names, placements and measured volumes |
 | `assembly_diagnostics` | One read-only assembly report: six-state solve verdict, conflict set, interference, mass properties, mate topology (the session is never mutated) |
 | `cam_feeds_speeds_lookup` / `cam_generate_toolpath` | Feeds/speeds and toolpath (G-code) generation |
 | `engdoc_generate_bom` / `engdoc_generate_cut_list` / `engdoc_generate_assembly` / `engdoc_generate_drawing` | Engineering documents |

@@ -139,9 +139,11 @@ can never disagree.
   file whose solid count differs from its component count (a multi-solid
   component cannot be matched to one name without guessing), and refuses an
   empty export. Kernel test: a two-part assembly round-trips names,
-  placements and measured volume. `assembly_export_step` exposes the export;
-  the import into the session document is a separate increment (it mutates
-  two documents and needs their undo/audit paths).
+  placements and measured volume. `assembly_export_step` exposes the export
+  and `assembly_preview_step` the read-only inspection (names, placements
+  and measured per-component volumes); inserting the components into the
+  session is a separate increment (it mutates two documents and needs their
+  undo/audit paths).
 - `Width { tab_a, tab_b, center }`: the center's projection on the tab axis sits
   at the midpoint (one scalar row `+d` on the center and `-d/2` on each tab).
   The correction moves the center first, else splits between free tabs.

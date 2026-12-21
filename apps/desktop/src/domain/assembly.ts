@@ -514,6 +514,17 @@ export async function exportAssemblyStep(
   return JSON.parse(json);
 }
 
+/** Read-only preview of an assembly STEP file: per component its name,
+ * placement and measured volume. Never changes the session. */
+export async function previewAssemblyStep(path: string): Promise<{
+  path: string;
+  components: { name: string; transform: number[][]; volume_mm3: number }[];
+  total_volume_mm3: number;
+}> {
+  const json = await invoke<string>("assembly_preview_step", { path });
+  return JSON.parse(json);
+}
+
 /** Generate an exploded view by scaling component offsets from centroid. */
 export async function generateExplodedView(
   scaleFactor: number,

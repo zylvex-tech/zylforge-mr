@@ -9,6 +9,7 @@ import {
   exportExplodedCsv,
   exportMotionCsv,
   generateExplodedView,
+  previewAssemblyStep,
   runMotionStudy,
   solveAssembly,
   type AssemblyModel,
@@ -52,6 +53,9 @@ export function AssemblyPanel({ model }: Props) {
   const [csvPath, setCsvPath] = useState("");
   const [exportPath, setExportPath] = useState("");
   const [stepPath, setStepPath] = useState("");
+  const [stepPreview, setStepPreview] = useState<
+    { name: string; volume_mm3: number }[] | null
+  >(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -233,6 +237,22 @@ export function AssemblyPanel({ model }: Props) {
         `Wrote ${result.components} component(s) as a STEP product structure to ${result.path}.`,
       );
     }, "STEP export failed");
+  };
+
+  const inspectStep = () => {
+    const path = stepPath.trim();
+    if (!path) {
+      setError("Enter a .step path to inspect.");
+      return;
+    }
+    void run(async () => {
+      const result = await previewAssemblyStep(path);
+      setStepPreview(result.components);
+      setExportNotice(
+        `STEP file holds ${result.components.length} component(s), total volume ` +
+          `${result.total_volume_mm3.toFixed(1)} mm3.`,
+      );
+    }, "STEP preview failed");
   };
 
   return (
@@ -584,7 +604,28 @@ export function AssemblyPanel({ model }: Props) {
           <button onClick={saveStep} disabled={loading || componentCount === 0} style={{ fontSize: 12 }}>
             Export STEP (AP242)
           </button>
+          <button onClick={inspectStep} disabled={loading} style={{ fontSize: 12 }}>
+            Inspect STEP
+          </button>
         </div>
+        {stepPreview && (
+          <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 8, fontSize: 12 }}>
+            <thead>
+              <tr>
+                <th style={{ textAlign: "left", borderBottom: "1px solid #444", padding: "4px 6px" }}>Component</th>
+                <th style={{ textAlign: "left", borderBottom: "1px solid #444", padding: "4px 6px" }}>Volume (mm3)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stepPreview.map((row, i) => (
+                <tr key={i}>
+                  <td style={{ padding: "3px 6px" }}>{row.name}</td>
+                  <td style={{ padding: "3px 6px", fontFamily: "monospace" }}>{row.volume_mm3.toFixed(1)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );
