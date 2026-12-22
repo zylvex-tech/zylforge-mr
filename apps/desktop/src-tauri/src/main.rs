@@ -2764,6 +2764,109 @@ fn assembly_preview_step(path: String) -> Result<String, String> {
     serde_json::to_string(&report).map_err(|e| e.to_string())
 }
 
+/// One imported component with its parsed local geometry.
+struct ParsedStepComponent {
+    name: String,
+    transform: [[f64; 4]; 4],
+    shape: zylforge_kernel::geometry::isolated_parser::ShapeData,
+    step_bytes: Vec<u8>,
+}
+
+/// Insert parsed components into the two session documents.
+///
+/// Each component becomes one body in the geometry document (with the STEP
+/// bytes later interference and diagnostics re-read) and one placed component
+/// in the assembly whose `feature_id` names that body - the invariant that
+/// makes the two documents one assembly. Pure over the documents so the
+/// pairing is testable without a Tauri handle; `stamp` keeps the generated ids
+/// deterministic in tests.
+fn insert_step_components(
+    doc: &mut zylforge_kernel::plan::GeometryDocument,
+    assembly: &mut zylforge_kernel::assembly::AssemblyModel,
+    parsed: &[ParsedStepComponent],
+    stamp: u128,
+) -> usize {
+    for (i, component) in parsed.iter().enumerate() {
+        let feature_id = format!("step-{stamp}-{i}");
+        let body_id = doc.next_body_id();
+        doc.bodies.push(zylforge_kernel::plan::DocumentBody {
+            id: body_id,
+            label: component.name.clone(),
+            step_bytes: component.step_bytes.clone(),
+            shape: component.shape.clone(),
+            feature_id: Some(feature_id.clone()),
+            topology_digest: String::new(),
+            body_key: feature_id.clone(),
+            produced_by_role: None,
+        });
+        let mut instance = zylforge_kernel::assembly::ComponentInstance::new(
+            format!("comp-{stamp}-{i}"),
+            component.name.clone(),
+            feature_id,
+        );
+        instance.transform = component.transform;
+        assembly.add_component(instance);
+    }
+    if let Some(last) = doc.bodies.last() {
+        doc.active_body_id = Some(last.id.clone());
+    }
+    parsed.len()
+}
+
+/// Insert an assembly STEP file into the session: one body per component in
+/// the geometry document and one placed component per body in the assembly.
+///
+/// Geometry is staged through the isolated OCCT worker FIRST, so a parse
+/// failure happens before anything is touched. The assembly is then
+/// snapshotted into its history and both documents mutate together; nothing
+/// after that point can fail (all pushes are infallible), so there is no
+/// half-applied state to roll back.
+#[tauri::command]
+fn assembly_insert_step(state: State<'_, AppState>, path: String) -> Result<String, String> {
+    let target = std::path::Path::new(&path);
+    if !has_step_extension(target) {
+        return Err("assembly import path must end with .step or .stp".into());
+    }
+    let bytes = std::fs::read(target).map_err(|e| format!("could not read {path}: {e}"))?;
+    let components =
+        zylforge_kernel::assembly::import_step_assembly(&bytes).map_err(|e| e.to_string())?;
+    if components.is_empty() {
+        return Err("ASSEMBLY_STEP_IMPORT_EMPTY: the file holds no components".into());
+    }
+
+    // Stage each component's local geometry through the ISOLATED OCCT worker
+    // (the same crash-isolated path any user STEP takes). Nothing is touched
+    // until every component parsed.
+    let staging = std::env::temp_dir().join("zylforge-step-import");
+    std::fs::create_dir_all(&staging)
+        .map_err(|e| format!("could not create staging directory: {e}"))?;
+    let mut parsed = Vec::new();
+    for (i, component) in components.iter().enumerate() {
+        let temp = staging.join(format!("component-{i}.step"));
+        std::fs::write(&temp, &component.step_bytes)
+            .map_err(|e| format!("could not stage component '{}': {e}", component.name))?;
+        let shape = zylforge_kernel::geometry::isolated_parser::parse_step_isolated(&temp);
+        let _ = std::fs::remove_file(&temp);
+        let shape = shape.map_err(|e| format!("component '{}': {e}", component.name))?;
+        parsed.push(ParsedStepComponent {
+            name: component.name.clone(),
+            transform: component.transform,
+            shape,
+            step_bytes: component.step_bytes.clone(),
+        });
+    }
+
+    // Lock order assembly -> document matches every other command that holds
+    // both (diagnostics, interference, mass properties).
+    let mut assembly = state.assembly.lock().map_err(|e| e.to_string())?;
+    let mut doc = state.geometry_document.lock().map_err(|e| e.to_string())?;
+    let mut history = state.assembly_history.lock().map_err(|e| e.to_string())?;
+    history.record(assembly.clone());
+    insert_step_components(&mut doc, &mut assembly, &parsed, unix_time_ms());
+    let json = serde_json::to_string(&*assembly).map_err(|e| e.to_string())?;
+    Ok(json)
+}
+
 /// Generate an exploded view of an assembly.
 #[tauri::command]
 fn assembly_generate_exploded_view(
@@ -3942,6 +4045,7 @@ fn main() {
             assembly_export_exploded_csv,
             assembly_export_step,
             assembly_preview_step,
+            assembly_insert_step,
             assembly_insert_component,
             assembly_remove_component,
             assembly_rename_component,
@@ -4136,7 +4240,6 @@ mod tests {
     };
     use super::commands::window::validate_window_action;
     use super::csv_field;
-    use super::preview_step_assembly;
     use super::{
         ai_capability_report, airfoil_export_dat_text, airfoil_import_dat_json,
         airfoil_preview_json, author_model_feature_state, build_provenance,
@@ -4149,6 +4252,7 @@ mod tests {
         stage_upload, submission_model_document_state, validate_modelling_operation, AppState,
         SessionProjectContext, MAX_UPLOAD_BYTES, SAMPLE_STEP,
     };
+    use super::{insert_step_components, preview_step_assembly, ParsedStepComponent};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
@@ -7330,5 +7434,90 @@ mod tests {
         }
         let total = preview["total_volume_mm3"].as_f64().expect("total");
         assert!((total - 12_000.0).abs() < 1e-6, "got {total}");
+    }
+
+    /// Inserting an imported assembly keeps the two documents one assembly:
+    /// every new component's feature id names exactly one new body, the
+    /// placement travels with the component, and the STEP bytes are stored on
+    /// the body for later interference/diagnostics.
+    #[test]
+    fn inserted_step_components_stay_paired_with_their_bodies() {
+        use zylforge_kernel::assembly::AssemblyModel;
+        use zylforge_kernel::geometry::isolated_parser::ShapeData;
+        use zylforge_kernel::plan::GeometryDocument;
+
+        fn shape_data(volume_mm3: f64) -> ShapeData {
+            ShapeData {
+                volume_mm3,
+                area_mm2: 0.0,
+                center_mm: [0.0; 3],
+                bounding_box_mm: [0.0; 6],
+                is_watertight: true,
+                face_count: 0,
+                edge_count: 0,
+                faces: Vec::new(),
+                edges: Vec::new(),
+                mesh: zylforge_kernel::geometry::MeshData {
+                    schema_version: 1,
+                    vertices: Vec::new(),
+                    normals: Vec::new(),
+                    indices: Vec::new(),
+                    face_ids: Vec::new(),
+                    edges: Vec::new(),
+                    bounds_mm: [0.0; 6],
+                },
+                topology: None,
+                source_file: String::new(),
+            }
+        }
+        let mut identity = [[0.0_f64; 4]; 4];
+        for (i, row) in identity.iter_mut().enumerate() {
+            row[i] = 1.0;
+        }
+        let mut placed = identity;
+        placed[3] = [25.0, 0.0, 0.0, 1.0];
+        let parsed = vec![
+            ParsedStepComponent {
+                name: "Base".into(),
+                transform: identity,
+                shape: shape_data(1000.0),
+                step_bytes: vec![1, 2, 3],
+            },
+            ParsedStepComponent {
+                name: "Slider".into(),
+                transform: placed,
+                shape: shape_data(250.0),
+                step_bytes: vec![4, 5],
+            },
+        ];
+
+        let mut doc = GeometryDocument::default();
+        let mut assembly = AssemblyModel::new();
+        assert_eq!(
+            insert_step_components(&mut doc, &mut assembly, &parsed, 7),
+            2
+        );
+        assert_eq!(doc.bodies.len(), 2);
+        assert_eq!(assembly.components.len(), 2);
+        for (component, body) in assembly.components.iter().zip(&doc.bodies) {
+            assert_eq!(
+                body.feature_id.as_deref(),
+                Some(component.feature_id.as_str()),
+                "a component must name its body"
+            );
+            assert_eq!(
+                body.body_key, component.feature_id,
+                "the body key is the addressable identity"
+            );
+        }
+        assert_eq!(doc.bodies[0].shape.volume_mm3, 1000.0);
+        assert_eq!(doc.bodies[1].shape.volume_mm3, 250.0);
+        assert_eq!(assembly.components[1].transform[3][0], 25.0);
+        assert_eq!(doc.bodies[1].step_bytes, vec![4, 5]);
+        assert_eq!(
+            doc.active_body_id.as_deref(),
+            Some(doc.bodies[1].id.as_str()),
+            "the last inserted body becomes active"
+        );
     }
 }

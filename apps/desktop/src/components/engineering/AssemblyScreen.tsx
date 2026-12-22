@@ -849,7 +849,7 @@ export default function AssemblyScreen() {
             {constraints.length} constraint{constraints.length !== 1 ? "s" : ""} on the document
           </div>
         </div>
-        <AssemblyPanel model={model} />
+        <AssemblyPanel model={model} onAssemblyChanged={setModel} />
       </div>
     </div>
   );

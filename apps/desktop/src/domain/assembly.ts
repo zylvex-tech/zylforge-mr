@@ -525,6 +525,14 @@ export async function previewAssemblyStep(path: string): Promise<{
   return JSON.parse(json);
 }
 
+/** Insert an assembly STEP file into the session: one body per component in
+ * the geometry document and one placed component per body in the assembly.
+ * Returns the updated assembly (recorded in the assembly history). */
+export async function insertAssemblyStep(path: string): Promise<AssemblyModel> {
+  const json = await invoke<string>("assembly_insert_step", { path });
+  return JSON.parse(json);
+}
+
 /** Generate an exploded view by scaling component offsets from centroid. */
 export async function generateExplodedView(
   scaleFactor: number,

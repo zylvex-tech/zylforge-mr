@@ -9,6 +9,7 @@ import {
   exportExplodedCsv,
   exportMotionCsv,
   generateExplodedView,
+  insertAssemblyStep,
   previewAssemblyStep,
   runMotionStudy,
   solveAssembly,
@@ -24,6 +25,9 @@ import {
 
 interface Props {
   model: AssemblyModel | null;
+  /** Called with the kernel's new assembly after an operation that mutates it
+   * outside the approval flow (STEP insert). */
+  onAssemblyChanged?: (model: AssemblyModel) => void;
 }
 
 const sectionStyle = { borderTop: "1px solid #333", paddingTop: 12 } as const;
@@ -36,7 +40,7 @@ const sectionStyle = { borderTop: "1px solid #333", paddingTop: 12 } as const;
  * something (a body missing from the document, a component without density, a
  * frame that did not converge), that is displayed rather than filled in.
  */
-export function AssemblyPanel({ model }: Props) {
+export function AssemblyPanel({ model, onAssemblyChanged }: Props) {
   const [interference, setInterference] = useState<InterferenceReport | null>(null);
   const [exploded, setExploded] = useState<ExplodedPosition[] | null>(null);
   const [solve, setSolve] = useState<SolveResult | null>(null);
@@ -253,6 +257,21 @@ export function AssemblyPanel({ model }: Props) {
           `${result.total_volume_mm3.toFixed(1)} mm3.`,
       );
     }, "STEP preview failed");
+  };
+
+  const insertStep = () => {
+    const path = stepPath.trim();
+    if (!path) {
+      setError("Enter a .step path to insert.");
+      return;
+    }
+    void run(async () => {
+      const updated = await insertAssemblyStep(path);
+      onAssemblyChanged?.(updated);
+      setExportNotice(
+        `Inserted the STEP file's components (${updated.components.length} in the assembly).`,
+      );
+    }, "STEP insert failed");
   };
 
   return (
@@ -606,6 +625,9 @@ export function AssemblyPanel({ model }: Props) {
           </button>
           <button onClick={inspectStep} disabled={loading} style={{ fontSize: 12 }}>
             Inspect STEP
+          </button>
+          <button onClick={insertStep} disabled={loading} style={{ fontSize: 12 }}>
+            Insert STEP
           </button>
         </div>
         {stepPreview && (

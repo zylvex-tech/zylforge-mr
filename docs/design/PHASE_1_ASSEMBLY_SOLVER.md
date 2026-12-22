@@ -139,11 +139,15 @@ can never disagree.
   file whose solid count differs from its component count (a multi-solid
   component cannot be matched to one name without guessing), and refuses an
   empty export. Kernel test: a two-part assembly round-trips names,
-  placements and measured volume. `assembly_export_step` exposes the export
-  and `assembly_preview_step` the read-only inspection (names, placements
-  and measured per-component volumes); inserting the components into the
-  session is a separate increment (it mutates two documents and needs their
-  undo/audit paths).
+  placements and measured volume. `assembly_export_step` exposes the export,
+  `assembly_preview_step` the read-only inspection (names, placements and
+  measured per-component volumes) and `assembly_insert_step` the insertion
+  into the session: geometry is staged through the isolated OCCT worker
+  first (a parse failure touches nothing), then one body per component and
+  one placed component per body are added together, with the assembly
+  snapshotted into its history. Every component's `feature_id` names exactly
+  one body - the invariant that keeps the two documents one assembly
+  (pinned by a test).
 - `Width { tab_a, tab_b, center }`: the center's projection on the tab axis sits
   at the midpoint (one scalar row `+d` on the center and `-d/2` on each tab).
   The correction moves the center first, else splits between free tabs.
