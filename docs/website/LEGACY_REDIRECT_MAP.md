@@ -51,3 +51,25 @@ The public email addresses specified by the owner are intended routing destinati
 ## Local implementation disposition — 2026-09-18
 
 All proposed new destination routes now have static HTML, but no legacy redirect rules are activated. The `/blog.html` inventory is still pending. Legal targets remain review drafts. The legacy PHP backend, its abuse controls and mail delivery have not been verified, so `/contact.html` must not be replaced automatically. The local enquiry UI prepares drafts and has no configured network endpoint. Native server 404 and redirect behavior on cPanel remain a separate deployment gate. The local Vite preview supplies HTTP 404 for unknown routes only for review.
+
+## Fabrication journey mapping — proposed 2026-09-28
+
+The 2026-09-28 update added a `/fabrication/` journey. The proposal below maps the brief's
+`/fabrication/` child routes onto the pages that already implement them, rather than creating a
+second page for the same subject. **Nothing in this table is deployed.** No redirect rule, hosting
+file, DNS record or server configuration was changed, and this repository's build contains no
+redirect mechanism — redirects are a host-level concern and would require a separately authorised
+deployment gate.
+
+| Proposed path | Implemented as | Reason |
+|---|---|---|
+| `/fabrication/` | `/fabrication/` — **built** | The journey hub: the eight stages, the document families and the service boundaries. |
+| `/fabrication/job-packs/` | `/services/fabrication-job-pack/` | Already exists with its own builder and guidance. A second page would duplicate the subject and create two canonical URLs. |
+| `/fabrication/drawings/` | `/services/engineering-documentation/` | Already covers drawings, reports and the revision register. |
+| `/fabrication/bom-cut-lists/` | `/services/bom-cut-list/` | Already exists. |
+| `/fabrication/material-estimation/` | `/fabrication/material-estimation/` — **built** | No equivalent existed. Added with real content. |
+| `/fabrication/qa-documentation/` | `/fabrication/qa-documentation/` — **built** | No equivalent existed. Added with real content. |
+| `/fabrication/enquiry/` | `/request-job-pack/` | The enquiry form already exists and is linked as the primary call to action from `/fabrication/`. |
+
+Acceptance condition for any future redirect activation: the target must be live, return the correct
+status, and be verified on the deployed host. Until then these remain proposals.

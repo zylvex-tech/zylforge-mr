@@ -41,15 +41,16 @@ export function Home() {
             <a className="button" href="/evidence/">
               SEE ZYLFORGE IN ACTION ↗
             </a>
-            <a className="button secondary" href="/early-access/">
+            <a className="button secondary" href="/contact/">
               GET EARLY ACCESS
             </a>
-            <a className="text-link" href="/institution/">
-              EXPLORE ZYLFORGE INSTITUTION →
+            <a className="text-link" href="/learn/android/">
+              EXPLORE ZYLFORGE LEARN →
             </a>
           </div>
           <p className="caption">
-            Evidence-first engineering. Every claim backed by a verifiable trail.
+            Evidence-first engineering. Every claim backed by a verifiable
+            trail.
           </p>
         </div>
         <HoloStage />
@@ -64,9 +65,7 @@ export function Home() {
             <br />
             in action.
           </h2>
-          <p>
-            Real screenshots, real workflows, real results. No concept art.
-          </p>
+          <p>Real screenshots, real workflows, real results. No concept art.</p>
         </div>
         <div className="capture-placeholder">
           <div className="device-outline">
@@ -81,8 +80,8 @@ export function Home() {
           </div>
           <figcaption>
             <p>
-              Verified product captures replace marketing claims. Each screenshot
-              will carry version, build and capture context.
+              Verified product captures replace marketing claims. Each
+              screenshot will carry version, build and capture context.
             </p>
             <p className="caption">
               Placeholder slots. Actual evidence will include workflow
@@ -130,7 +129,7 @@ export function Home() {
               ↗
             </span>
           </a>
-          <a className="card" href="/institution/">
+          <a className="card" href="/contact/">
             <span className="index">03 /</span>
             <StatusTag status="ROADMAP" />
             <h3>Institution</h3>
@@ -241,7 +240,7 @@ export function Home() {
           Shape what comes next.
         </h2>
         <div className="actions">
-          <a className="button" href="/early-access/">
+          <a className="button" href="/contact/">
             GET EARLY ACCESS ↗
           </a>
           <a className="text-link" href="/contact/">

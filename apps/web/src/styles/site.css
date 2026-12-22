@@ -105,10 +105,21 @@ footer,
   text-decoration: none;
   display: block;
 }
-.identity svg {
+.identity svg,
+.identity .official-wordmark {
   width: 100%;
   height: auto;
   display: block;
+}
+.official-wordmark,
+.footer-wordmark {
+  object-fit: contain;
+}
+.footer-wordmark {
+  display: block;
+  width: min(285px, 100%);
+  height: auto;
+  margin-bottom: 1rem;
 }
 .identity-fallback {
   font-size: 24px;
@@ -122,6 +133,53 @@ footer,
   display: block;
   margin-top: 8px;
   letter-spacing: 0;
+}
+/* The ZylForge wordmark ships in two grounds. The owner-supplied artwork is
+   drawn on a dark blueprint ground and its metallic wordmark cannot be keyed
+   off that ground without carrying a dark residue onto a light surface, so on
+   the single light theme the artwork is shown on its own ground, as a plate. */
+.identity .wordmark-on-light,
+.footer-wordmark.wordmark-on-light {
+  display: none;
+}
+[data-theme="precision"] .identity .wordmark-on-dark,
+[data-theme="precision"] .footer-wordmark.wordmark-on-dark {
+  display: none;
+}
+[data-theme="precision"] .identity .wordmark-on-light,
+[data-theme="precision"] .footer-wordmark.wordmark-on-light {
+  display: block;
+}
+/* Parent-company identity in the footer. The Zylvex mark is white-ground
+   artwork, keyed to transparency, so it needs no plate of its own. */
+.parent-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 420px;
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.parent-brand-mark {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+.parent-brand span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.parent-brand strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.parent-brand small {
+  color: var(--muted);
+  font-size: 13px;
 }
 .logo-light {
   display: none;
@@ -188,6 +246,30 @@ select {
 }
 .theme-label select {
   width: 142px;
+}
+/* Visible, persisted decorative-motion control. */
+.motion-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.motion-toggle-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--action);
+  flex: 0 0 auto;
+}
+.motion-toggle[aria-pressed="true"] .motion-toggle-dot {
+  background: var(--muted);
 }
 .skip-link {
   position: fixed;
@@ -1091,7 +1173,8 @@ textarea {
   display: flex;
   align-items: center;
 }
-.identity > span {
+.identity > span,
+.identity > img {
   width: 100%;
 }
 .identity .logo-light {
@@ -1415,6 +1498,100 @@ select {
   margin-block: 32px 50px;
   max-width: 1050px;
 }
+.product-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: min(720px, 100%);
+  margin: clamp(1.5rem, 4vw, 3.5rem) 0 clamp(2.5rem, 5vw, 4.5rem);
+  padding: clamp(0.75rem, 2vw, 1.5rem);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+}
+.product-logo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+.company-logo {
+  max-width: min(420px, 100%);
+  margin-inline: auto;
+}
+/* Owner-supplied marks for Zylvex and ZylCode are drawn on a white ground.
+   Presenting them on a white panel keeps the artwork's own ground intact
+   rather than keying it — their metallic wordmarks cannot be keyed without a
+   visible light residue. See scripts/derive-brand-logos.py. */
+.product-logo.identity-on-light {
+  background: #ffffff;
+  border-color: color-mix(in srgb, var(--line) 55%, transparent);
+}
+/* The ZylForge artwork is drawn on a dark ground. Its panel must therefore stay
+   dark on every theme, including the light one: the keyed lockup carries a dark
+   residue that is invisible on its own ground and plainly visible on a light
+   panel. The panel follows the artwork, not the theme. #05090f is the ground
+   colour measured from the supplied source. */
+.product-logo.identity-on-dark {
+  background: #05090f;
+  border-color: color-mix(in srgb, var(--line) 55%, transparent);
+}
+/* A square mark rather than a wide lockup: keep the panel near the artwork. */
+.product-logo.identity-compact {
+  max-width: min(220px, 100%);
+  margin-inline: auto;
+}
+/* Classification chip inside a concept caption. */
+.page-concept figcaption .media-kind {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--fg);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+.rc2-concept-strip {
+  list-style: none;
+  margin: 26px 0 22px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.rc2-concept-strip li {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.rc2-concept-strip img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-bottom: 1px solid var(--line);
+}
+.rc2-concept-strip strong {
+  padding: 12px 14px 0;
+  font-size: 15px;
+}
+.rc2-concept-strip span {
+  padding: 3px 14px 0;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.rc2-concept-strip small {
+  padding: 8px 14px 15px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
 .rc2-pillar-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1696,6 +1873,9 @@ select {
   .rc2-pillar-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .rc2-concept-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .rc2-hero {
     grid-template-columns: 1fr;
   }
@@ -1704,6 +1884,7 @@ select {
   .rc2-split,
   .rc2-pillar-grid,
   .rc2-pillar-grid.rc2-three,
+  .rc2-concept-strip,
   .media-grid {
     grid-template-columns: 1fr;
   }
@@ -2034,6 +2215,65 @@ select {
     600 clamp(1rem, 2.4vw, 1.6rem)/1.5 "JetBrains Mono",
     monospace;
 }
+.lesson-diagram {
+  margin: 30px 0;
+  padding: 22px;
+  border: 1px solid var(--muted);
+  background: var(--panel);
+}
+.lesson-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--ink);
+}
+.lesson-diagram-line,
+.lesson-diagram-tick {
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.lesson-diagram-nominal {
+  stroke: var(--action);
+  stroke-width: 4;
+}
+.lesson-diagram-range {
+  fill: none;
+  stroke: var(--action);
+  stroke-width: 2;
+}
+.lesson-diagram text {
+  fill: currentColor;
+  font:
+    500 16px/1.2 "JetBrains Mono",
+    monospace;
+}
+.lesson-diagram figcaption {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.lesson-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 28px 0;
+}
+.lesson-comparison div {
+  display: grid;
+  gap: 8px;
+  padding: 20px;
+  border: 1px solid var(--muted);
+  background: var(--panel);
+}
+.lesson-comparison strong {
+  color: var(--action);
+  font:
+    600 1.5rem/1 "JetBrains Mono",
+    monospace;
+}
+.lesson-comparison span {
+  line-height: 1.5;
+}
 .lesson-next {
   display: flex;
   justify-content: space-between;
@@ -2058,6 +2298,9 @@ select {
     grid-template-columns: 1fr;
   }
   .learn-track-grid {
+    grid-template-columns: 1fr;
+  }
+  .lesson-comparison {
     grid-template-columns: 1fr;
   }
   .learn-area {
@@ -2221,5 +2464,314 @@ select {
   }
   .engineering-directions article {
     min-height: 0;
+  }
+}
+
+/* ==========================================================================
+   Ambient surface system
+   --------------------------------------------------------------------------
+   The site-level ambient layer is fixed behind the page. Page surfaces are
+   therefore translucent engineering panels rather than opaque sheets, so the
+   environment reads through the composition. Dense body text, forms and
+   reading surfaces keep a heavier mask so contrast never depends on the video
+   frame that happens to be on screen.
+
+   Panels deliberately do not use backdrop-filter: contrast must survive in a
+   browser that does not support it.
+   ========================================================================== */
+
+main,
+footer {
+  position: relative;
+  z-index: 1;
+}
+
+/* Translucent chrome so the environment reads around the navigation edges. */
+.site-header {
+  background: color-mix(in srgb, var(--canvas) 86%, transparent);
+}
+
+/* The desktop masthead must frame the work rather than consume the first
+   viewport. Keep all controls on one deliberate, compact row. */
+@media (min-width: 1151px) {
+  .header-inner {
+    min-height: 76px;
+    flex-wrap: nowrap;
+    gap: 16px;
+  }
+  .identity {
+    width: 200px;
+    min-height: 0;
+  }
+  .primary-nav {
+    gap: 16px;
+    font-size: 13px;
+  }
+  .nav-actions {
+    gap: 8px;
+  }
+  .theme-label {
+    gap: 6px;
+  }
+  .theme-label select {
+    width: 106px;
+    min-height: 38px;
+    padding: 7px 9px;
+  }
+  .motion-toggle {
+    min-height: 38px;
+    padding: 7px 9px;
+  }
+}
+footer {
+  background: color-mix(in srgb, var(--canvas) 82%, transparent);
+}
+
+/* Dense reading surface. Heavier mask plus generous inset so the ambient
+   layer is visible around the panel but never behind the body copy. */
+.editorial {
+  background: color-mix(in srgb, var(--canvas) 80%, transparent);
+  border: 1px solid var(--line);
+  padding-inline: clamp(20px, 3.2vw, 48px);
+  padding-block: 4px;
+}
+.editorial section:first-child {
+  border-top: 0;
+}
+
+/* Form entry is never placed over motion. */
+.intake {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding-inline: clamp(20px, 3.2vw, 48px);
+}
+
+/* A controlled wide cinematic window: a bounded area that deliberately lets
+   the environment through at full strength, used between dense sections. */
+.cinematic-window {
+  position: relative;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--canvas) 34%, transparent);
+  padding: clamp(28px, 5vw, 72px);
+  margin-block: 70px;
+  overflow: hidden;
+}
+.cinematic-window > * {
+  position: relative;
+  max-width: 720px;
+}
+.cinematic-window h2 {
+  font-size: clamp(1.8rem, 3.4vw, 3rem);
+}
+.cinematic-window p {
+  margin-top: 18px;
+}
+
+/* Panels used by the product, documentation and commercial surfaces. */
+.panel {
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  padding: clamp(20px, 2.4vw, 32px);
+}
+.panel-solid {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: clamp(20px, 2.4vw, 32px);
+}
+
+/* ---------------------------------------------------------------------------
+ * Platform architecture surfaces.
+ *
+ * The nine-stage chain and the capability table. Both are reading surfaces
+ * rather than overview surfaces, so the treatment is restrained: no motion, no
+ * accent fills behind text, and state carried by a coloured marker plus a
+ * written label rather than by colour alone. The marker is decorative, so it
+ * may use an accent colour; the label is text, so it uses the theme's own ink
+ * and keeps the contrast pair the theme was validated against.
+ * ------------------------------------------------------------------------- */
+.platform-pipeline,
+.capability-matrix {
+  margin-block: clamp(48px, 6vw, 88px);
+}
+.platform-pipeline-lead {
+  max-width: 68ch;
+  margin-top: 14px;
+  color: var(--muted);
+}
+.platform-chain {
+  list-style: none;
+  margin: clamp(28px, 3.4vw, 44px) 0 0;
+  padding: 0;
+  counter-reset: chain;
+}
+.platform-chain li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 3.25rem minmax(0, 1fr);
+  gap: 0 clamp(16px, 2vw, 28px);
+  padding: 0 0 clamp(24px, 3vw, 34px) 0;
+}
+/* The connector: a hairline that runs from one stage to the next. */
+.platform-chain li::before {
+  content: "";
+  position: absolute;
+  left: 1.55rem;
+  top: 2.6rem;
+  bottom: 0;
+  width: 1px;
+  background: var(--line);
+}
+.platform-chain li:last-child::before {
+  display: none;
+}
+.platform-chain-index {
+  font-family: var(--zf-font-mono, ui-monospace, monospace);
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  padding-top: 0.35rem;
+}
+.platform-chain-body {
+  grid-column: 2;
+}
+.platform-chain-body h3 {
+  font-size: 1.08rem;
+  margin: 0 0 6px;
+}
+.platform-chain-body p {
+  margin: 0;
+  max-width: 68ch;
+  color: var(--muted);
+}
+.platform-chain .platform-state {
+  grid-column: 2;
+  justify-self: start;
+  margin-top: 10px;
+}
+
+/* State marker. The dot carries the accent; the words carry the meaning. */
+.platform-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  padding: 3px 9px 3px 8px;
+  font-family: var(--zf-font-mono, ui-monospace, monospace);
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.platform-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+.platform-state[data-state="exercised"]::before {
+  background: var(--action);
+}
+.platform-state[data-state="development"]::before {
+  background: #ffb800;
+}
+.platform-state[data-state="direction"]::before {
+  background: var(--muted);
+}
+
+/* Capability table. A table is the right element for a three-column
+ * comparison; the scroll container keeps it usable on a narrow viewport
+ * without collapsing it into cards that lose the comparison. */
+.capability-table-scroll {
+  margin-top: clamp(24px, 3vw, 38px);
+  overflow-x: auto;
+}
+.capability-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+.capability-table th,
+.capability-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 14px 16px 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.capability-table thead th {
+  font-family: var(--zf-font-mono, ui-monospace, monospace);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom-color: var(--ink);
+}
+.capability-table tbody th {
+  font-weight: 600;
+  min-width: 14rem;
+}
+.capability-table tbody td {
+  color: var(--muted);
+}
+.capability-table tbody td:last-child {
+  min-width: 22rem;
+}
+.capability-table .platform-state {
+  white-space: normal;
+}
+
+@media (max-width: 760px) {
+  .platform-chain li {
+    grid-template-columns: 2.4rem minmax(0, 1fr);
+  }
+  .platform-chain li::before {
+    left: 1.15rem;
+  }
+  .capability-table tbody th {
+    min-width: 10rem;
+  }
+  .capability-table tbody td:last-child {
+    min-width: 16rem;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Homepage product-truth band.
+ *
+ * The first screen says what is available today and what is not, in three
+ * statements, before the page begins to describe anything. It is placed
+ * directly under the hero so that a visitor cannot reach the direction
+ * material without passing the availability statement.
+ * ------------------------------------------------------------------------- */
+.rc2-truth {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  margin-top: clamp(28px, 4vw, 52px);
+}
+.rc2-truth > div {
+  background: var(--canvas);
+  padding: clamp(18px, 2.2vw, 28px);
+}
+.rc2-truth h3 {
+  font-size: 0.98rem;
+  margin: 0 0 8px;
+}
+.rc2-truth p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+.rc2-truth a {
+  display: inline-block;
+  margin-top: 12px;
+}
+@media (max-width: 860px) {
+  .rc2-truth {
+    grid-template-columns: 1fr;
   }
 }

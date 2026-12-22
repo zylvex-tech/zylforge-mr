@@ -27,6 +27,13 @@ const serviceDirections = [
     href: "/services/engineering-documentation/",
     action: "Explore documentation",
   },
+  {
+    number: "05",
+    title: "Sample deliverables",
+    body: "Read an annotated outline of the sections a pack can contain, what each one is for and what it deliberately leaves out.",
+    href: "/services/sample-deliverables/",
+    action: "Review the sample structure",
+  },
 ];
 
 const stages = [

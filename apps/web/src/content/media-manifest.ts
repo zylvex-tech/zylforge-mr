@@ -32,6 +32,8 @@ export interface MediaEntry {
   posterSrc?: string;
   /** Duration in seconds, for time-based media. */
   durationSeconds?: number;
+  /** Every web asset derived from one owner-supplied source file. */
+  derivedFiles?: string[];
 }
 const common = {
   version: "web-v1-local-2026-09-18",
@@ -41,6 +43,227 @@ const common = {
   visibility: "PRIVATE_LOCAL_REVIEW" as const,
 };
 export const mediaManifest: MediaEntry[] = [
+  {
+    ...common,
+    id: "brand-zylforge-owner-logo",
+    title: "ZylForge owner-supplied logo",
+    product: "Brand",
+    type: "GENERATED_ARTIFACT",
+    evidenceStatus: "OWNER_SUPPLIED_SOURCE_ARTWORK",
+    source:
+      "Owner-supplied artwork: zylforge-logo.jpeg, 2026-09-28, from the Zylvex company document set. Web assets derived by apps/web/scripts/derive-brand-logos.py (crop, key, resize only).",
+    version: "Derived web assets, 2026-09-28",
+    captureDate: "2026-09-28",
+    claimSupported: "ZylForge identity only",
+    knownLimitation:
+      "Identity artwork only. It is not evidence of a ZylForge release, build, interface, file format or capability, and it depicts no measured result. The artwork is drawn on a dark blueprint ground and its metallic wordmark is a mid-tone that cannot be keyed off that ground without a dark residue, so the single light theme shows the artwork on its own ground as a plate rather than as a keyed mark. Production trademark, rights and final brand-clearance records remain required before public release.",
+    alt: "ZylForge logo: a blue and orange ZF chevron above the ZylForge wordmark",
+    approvalOwner: "User-supplied, 2026-09-28",
+    mediaSrc: "/media/brand/zylforge-wordmark.webp",
+    // The ZylForge mark is deliberately NOT emitted. Its metallic monogram
+    // drags a dark ground with it when keyed, so the site uses the wordmark,
+    // the plate variant and the lockup instead. This list previously named a
+    // keyed mark and a mark tile that were never produced — a manifest
+    // asserting assets that do not exist. `check-media.mjs` now resolves every
+    // referenced media path against disk and fails, which is how the two
+    // phantoms were found.
+    derivedFiles: [
+      "/media/brand/zylforge-wordmark.webp",
+      "/media/brand/zylforge-wordmark-plate.webp",
+      "/media/brand/zylforge-lockup.webp",
+      "/media/brand/zylforge-favicon.png",
+      "/media/brand/apple-touch-icon.png",
+    ],
+  },
+  {
+    ...common,
+    id: "brand-zylcode-owner-logo",
+    title: "ZylCode owner-supplied logo",
+    product: "ZylCode",
+    type: "GENERATED_ARTIFACT",
+    evidenceStatus: "OWNER_SUPPLIED_SOURCE_ARTWORK",
+    source:
+      "Owner-supplied artwork: zylcode-logo.jpeg, 2026-09-28, from the Zylvex company document set. Web assets derived by apps/web/scripts/derive-brand-logos.py (crop, key, resize only).",
+    version: "Derived web assets, 2026-09-28",
+    captureDate: "2026-09-28",
+    claimSupported: "ZylCode identity only",
+    knownLimitation:
+      "Identity artwork only. It is a brand asset, not evidence of a ZylCode release, product interface or working capability, and it depicts no measured result. The artwork is drawn on a white ground, so it is presented on a white panel rather than keyed — its metallic wordmark cannot be keyed without a visible light residue. Production rights and final brand clearance remain required before public release.",
+    alt: "ZylCode logo: a circuit-etched C monogram above the ZylCode wordmark",
+    approvalOwner: "User-supplied, 2026-09-28",
+    mediaSrc: "/media/brand/zylcode-lockup.webp",
+    derivedFiles: [
+      "/media/brand/zylcode-lockup.webp",
+      "/media/brand/zylcode-mark.png",
+    ],
+  },
+  {
+    ...common,
+    id: "brand-zylvex-owner-logo",
+    title: "Zylvex parent-company logo",
+    product: "Zylvex Technologies Limited",
+    type: "GENERATED_ARTIFACT",
+    evidenceStatus: "OWNER_SUPPLIED_SOURCE_ARTWORK",
+    source:
+      "Owner-supplied artwork: zylvex-logo.jpeg, 2026-09-28, from the Zylvex company document set. Web assets derived by apps/web/scripts/derive-brand-logos.py (crop, key, resize only). Supersedes the 2026-09-24 candidate, which carried a third-party generator watermark and was withdrawn.",
+    version: "Derived web assets, 2026-09-28",
+    captureDate: "2026-09-28",
+    claimSupported: "Zylvex parent-company identity only",
+    knownLimitation:
+      "Identity artwork only. It establishes nothing about company registration, certification, accreditation, headcount, offices or revenue, and it depicts no measured result. The artwork is drawn on a white ground, so it is presented on a white panel rather than keyed — its metallic wordmark cannot be keyed without a visible light residue. Production trademark, rights and final brand-clearance records remain required before public release.",
+    alt: "Zylvex logo: a circular Z monogram above the Zylvex wordmark",
+    approvalOwner: "User-supplied, 2026-09-28",
+    mediaSrc: "/media/brand/zylvex-lockup.webp",
+    derivedFiles: [
+      "/media/brand/zylvex-lockup.webp",
+      "/media/brand/zylvex-mark.png",
+    ],
+  },
+  {
+    ...common,
+    id: "editorial-job-pack-hero-v2",
+    title: "Fabrication Job Pack workshop table",
+    product: "Services",
+    type: "GENERATED_ARTIFACT",
+    evidenceStatus: "CONCEPT",
+    source:
+      "OpenAI image generation, 2026-09-24; prompt recorded in docs/website/IMAGE_GENERATION_2026-09-24.md",
+    version: "WebP editorial derivative",
+    captureDate: "2026-09-24",
+    claimSupported: "Fabrication brief and planning context only",
+    knownLimitation:
+      "Generated editorial concept, not a customer job pack, approved drawing, quotation or delivered fabrication work.",
+    alt: "Editorial concept of a steel bracket, caliper and fabrication drawings on a workshop table",
+    approvalOwner: "Private review pending",
+    mediaSrc: "/media/generated/job-pack-hero-editorial-v2.webp",
+  },
+  {
+    ...common,
+    id: "editorial-engineering-workspace-v2",
+    title: "Engineering workspace concept",
+    product: "ZylForge Engineering",
+    type: "GENERATED_ARTIFACT",
+    evidenceStatus: "CONCEPT",
+    source:
+      "OpenAI image generation, 2026-09-24; prompt recorded in docs/website/IMAGE_GENERATION_2026-09-24.md",
+    version: "WebP editorial derivative",
+    captureDate: "2026-09-24",
+    claimSupported: "Engineering design and review context only",
+    knownLimitation:
+      "Generated editorial concept, not a ZylForge application capture, model output or validated engineering result.",
+    alt: "Editorial concept of a machined bracket with a cyan geometry overlay in an engineering workspace",
+    approvalOwner: "Private review pending",
+    mediaSrc: "/media/generated/engineering-workspace-editorial-v2.webp",
+  },
+  {
+    ...common,
+    id: "editorial-zylcode-workspace-v2",
+    title: "ZylCode workspace concept",
+    product: "ZylCode",
+    type: "GENERATED_ARTIFACT",
+    evidenceStatus: "CONCEPT",
+    source:
+      "OpenAI image generation, 2026-09-24; prompt recorded in docs/website/IMAGE_GENERATION_2026-09-24.md",
+    version: "WebP editorial derivative",
+    captureDate: "2026-09-24",
+    claimSupported: "Software workflow context only",
+    knownLimitation:
+      "Generated editorial concept, not a released ZylCode interface, execution record or working capability.",
+    alt: "Editorial concept of a dark software engineering workspace with a dependency map and verification panels",
+    approvalOwner: "Private review pending",
+    mediaSrc: "/media/generated/zylcode-workspace-editorial-v2.webp",
+  },
+  {
+    ...common,
+    id: "editorial-learn-workshop-v2",
+    title: "Practical engineering learning workshop",
+    product: "ZylForge Learn",
+    type: "GENERATED_ARTIFACT",
+    evidenceStatus: "CONCEPT",
+    source:
+      "OpenAI image generation, 2026-09-24; prompt recorded in docs/website/IMAGE_GENERATION_2026-09-24.md",
+    version: "WebP editorial derivative",
+    captureDate: "2026-09-24",
+    claimSupported: "Practical engineering-learning context only",
+    knownLimitation:
+      "Generated editorial concept, not a ZylForge Learn class, product capture or institution record.",
+    alt: "Editorial concept of two learners measuring a metal fixture at a workshop bench",
+    approvalOwner: "Private review pending",
+    mediaSrc: "/media/generated/learn-workshop-editorial-v2.webp",
+  },
+  {
+    ...common,
+    id: "immersive-fabrication-hero-concept",
+    title: "Fabrication fixture to CAD concept",
+    product: "Engineering / Services",
+    type: "CONCEPT_ILLUSTRATION",
+    evidenceStatus: "CONCEPT",
+    source:
+      "OpenAI image generation, 2026-09-24; prompt retained in task transcript",
+    version: "Immersive local review",
+    captureDate: "2026-09-24",
+    claimSupported: "Editorial requirement-to-fabrication context only",
+    knownLimitation:
+      "Generated concept art; not a ZylForge product capture, validated model, customer fixture or delivered Job Pack.",
+    alt: "Generated concept scene of a steel fabrication fixture transitioning into cyan CAD geometry",
+    approvalOwner: "Internal editorial review pending",
+    mediaSrc: "/media/generated/zylforge-fabrication-hero-concept.webp",
+  },
+  {
+    ...common,
+    id: "immersive-job-pack-journey-concept",
+    title: "Measured part to Job Pack concept",
+    product: "Services",
+    type: "CONCEPT_ILLUSTRATION",
+    evidenceStatus: "CONCEPT",
+    source:
+      "OpenAI image generation, 2026-09-24; prompt retained in task transcript",
+    version: "Immersive local review",
+    captureDate: "2026-09-24",
+    claimSupported: "Editorial fabrication-planning context only",
+    knownLimitation:
+      "Generated concept art; not a customer part, quotation, issued drawing, inspection record or delivered service.",
+    alt: "Generated concept scene of a measured steel bracket, drawings and fabrication inspection tools",
+    approvalOwner: "Internal editorial review pending",
+    mediaSrc: "/media/generated/job-pack-journey-concept.webp",
+  },
+  {
+    ...common,
+    id: "immersive-zylcode-spatial-concept",
+    title: "ZylCode spatial architecture concept",
+    product: "ZylCode",
+    type: "CONCEPT_ILLUSTRATION",
+    evidenceStatus: "PLANNED",
+    source:
+      "OpenAI image generation, 2026-09-24; prompt retained in task transcript",
+    version: "Immersive local review",
+    captureDate: "2026-09-24",
+    claimSupported: "Editorial planned-direction context only",
+    knownLimitation:
+      "Generated concept art; not an interface, repository capture, execution record, proof result or released capability.",
+    alt: "Generated concept scene of connected translucent software architecture blocks on a technical table",
+    approvalOwner: "Internal editorial review pending",
+    mediaSrc: "/media/generated/zylcode-spatial-concept.webp",
+  },
+  {
+    ...common,
+    id: "immersive-african-learning-ecosystem-zylvex-concept",
+    title: "African engineering learning ecosystem with Zylvex garment marks",
+    product: "Learn / AERI",
+    type: "CONCEPT_ILLUSTRATION",
+    evidenceStatus: "CONCEPT",
+    source:
+      "OpenAI image generation using user-supplied Zylvex logo reference, 2026-09-24; prompt retained in task transcript",
+    version: "Immersive local review",
+    captureDate: "2026-09-24",
+    claimSupported: "Editorial learning and ecosystem context only",
+    knownLimitation:
+      "Generated concept art; garment marks are illustrative. This is not a real AERI programme, participant, staff photograph, site, course, outcome or ZylForge product capture.",
+    alt: "Generated editorial concept of African engineering learners examining a fabrication fixture with a CAD overlay",
+    approvalOwner: "Internal editorial review pending",
+    mediaSrc:
+      "/media/generated/learning-ecosystem-zylvex-garments-concept.webp",
+  },
   {
     ...common,
     id: "rc2-engineering-concept",
@@ -252,13 +475,13 @@ export const mediaManifest: MediaEntry[] = [
     type: "EDITORIAL_MEDIA",
     evidenceStatus: "EDITORIAL",
     source: "apps/web/public/media/video/zylvex-brand-film-web-720p.mp4",
-    version: "Derived from zylvex-brand-film-clean.mp4 (owner-supplied master)",
+    version: "Web derivative (720p), cut from the source film",
     captureDate: "2026-09-18",
     platform: "Homepage / browser",
     claimSupported:
       "Brand and positioning only. Establishes no product capability, result, client or delivery.",
     knownLimitation:
-      "Parent-company brand film, not product evidence. Audio track removed from the web derivative. Runtime shown is the full owner-supplied master. Labelled Concept/Editorial per MEDIA_PRODUCTION_BRIEF.md.",
+      "Parent-company brand film, not product evidence. The audio track has been removed from the web derivative, and the runtime shown is that of the full source film. Published as editorial media.",
     missingEvidence:
       "Genuine ZylForge Engineering product film captured from an installed build (MEDIA_PRODUCTION_BRIEF.md item 2).",
     alt: "Zylvex brand film: abstract engineering and precision-manufacturing visuals.",
@@ -306,16 +529,19 @@ export const mediaManifest: MediaEntry[] = [
   {
     ...common,
     id: "app-icon",
-    title: "Compact application icon",
+    title: "Home-screen application icon",
     product: "Website",
     type: "GENERATED_ARTIFACT",
-    evidenceStatus: "PROVISIONAL_LOCAL_RELEASE_CANDIDATE",
+    evidenceStatus: "OWNER_SUPPLIED_SOURCE_ARTWORK",
     source: "apps/web/public/media/brand/apple-touch-icon.png",
+    version:
+      "Derived web asset, 2026-09-28 — derived from the owner-supplied zylforge-logo.jpeg (2026-09-28) by apps/web/scripts/derive-brand-logos.py.",
+    captureDate: "2026-09-28",
     claimSupported: "Identity only",
     knownLimitation:
-      "Raster derivative of unchanged provisional compact SVG. Production approval NOT GRANTED; trademark NOT VERIFIED.",
-    alt: "ZylForge compact Z mark",
-    approvalOwner: "Haroon Ahmed Amin",
+      "Identity artwork only. It establishes nothing about availability, a build, a file format or any capability. Supersedes the 2026-09-18 raster derivative of the provisional compact SVG, which was approved by Haroon Ahmed Amin; that approval is NOT carried forward, because it named a different file. This asset's approval record is pending. Production trademark, rights and final brand-clearance records remain required before public release.",
+    alt: "ZylForge ZF chevron on the artwork's dark blueprint ground",
+    approvalOwner: "Pending — owner supplied the source artwork, 2026-09-28",
   },
   ...importedEditorial(),
 ];
@@ -328,6 +554,17 @@ export const mediaManifest: MediaEntry[] = [
  * the genuine evidence that must eventually replace it.
  */
 function importedEditorial(): MediaEntry[] {
+  /**
+   * `published` is the transcoded WebP derivative that actually ships. It is
+   * supplied only for assets that passed an editorial review of the image
+   * content itself. Assets without it stay private local-review material: the
+   * source JPEG is retained for provenance, but nothing is published.
+   *
+   * Review exclusions (source kept, derivative deliberately NOT produced):
+   * fabricated telemetry readouts, fabricated FEA/solver colour plots,
+   * screens that impersonate a runtime UI, third-party company branding,
+   * annotated character-design sheets, and invented inspection verdicts.
+   */
   const imported = (
     id: string,
     title: string,
@@ -339,6 +576,7 @@ function importedEditorial(): MediaEntry[] {
     missingEvidence: string,
     alt: string,
     evidenceStatus = "CONCEPT",
+    published?: string,
   ): MediaEntry => ({
     ...common,
     id,
@@ -354,6 +592,7 @@ function importedEditorial(): MediaEntry[] {
     knownLimitation: limitation,
     missingEvidence,
     alt,
+    ...(published ? { mediaSrc: published } : {}),
   });
   const dir = "apps/web/public/media/";
   return [
@@ -367,6 +606,8 @@ function importedEditorial(): MediaEntry[] {
       "AI-generated style editorial image. Not a ZylForge product output, facility or event.",
       "Genuine ZylForge Engineering desktop workbench capture (installed build, Windows, stated version).",
       "Stylised illustration of an engineering institute. Editorial concept, not a photograph of a real facility.",
+      "CONCEPT",
+      "/media/hero/engineering-team-robotics.webp",
     ),
     imported(
       "editorial-hero-collaboration",
@@ -378,6 +619,8 @@ function importedEditorial(): MediaEntry[] {
       "AI-generated style editorial image. Depicts no real people, clients or ZylForge usage.",
       "Genuine team or founder editorial photograph with cleared rights.",
       "Stylised illustration of engineers collaborating at a workbench. Editorial concept.",
+      "CONCEPT",
+      "/media/hero/engineering-pair-review.webp",
     ),
     imported(
       "editorial-hero-laboratory",
@@ -389,6 +632,8 @@ function importedEditorial(): MediaEntry[] {
       "AI-generated style editorial image. Not a real workplace or event.",
       "Real Port Harcourt location photograph with cleared rights.",
       "Stylised illustration of an engineer before a laboratory wall. Editorial concept.",
+      "CONCEPT",
+      "/media/hero/engineering-laboratory-sunset.webp",
     ),
     imported(
       "editorial-hero-static-fire",
@@ -447,6 +692,8 @@ function importedEditorial(): MediaEntry[] {
       "Not a ZylForge solver result. No accuracy or benchmark meaning.",
       "Verified analysis-view capture only if validated runtime evidence exists.",
       "Stylised illustration of mathematics transitioning into an engineering model. Concept art.",
+      "CONCEPT",
+      "/media/engineering/lattice-structure-study.webp",
     ),
     imported(
       "concept-welding-robots",
@@ -458,6 +705,8 @@ function importedEditorial(): MediaEntry[] {
       "Not a record of delivered work or a real workshop.",
       "Real fabrication process photograph with cleared rights.",
       "Stylised illustration of robotic arms welding a steel chassis. Concept art.",
+      "CONCEPT",
+      "/media/engineering/robotic-welding-cell.webp",
     ),
     imported(
       "concept-steel-lifecycle",
@@ -468,7 +717,9 @@ function importedEditorial(): MediaEntry[] {
       "Illustrates requirement-to-part themes",
       "Not a ZylForge workflow capture.",
       "Genuine ZylForge Engineering BOM/cut-list or report output capture.",
-      "Stylised illustration of steel part lifecycle stages. Concept art.",
+      "Stylised three-panel illustration of a part moving from raw stock to a machined component. Concept art. The source image carried a burnt-in caption strip naming a material grade and a machining process; that strip was cropped away before publication so the image makes no process or capability statement.",
+      "CONCEPT",
+      "/media/engineering/part-lifecycle-stages.webp",
     ),
     imported(
       "concept-fea-turbine",
@@ -513,7 +764,9 @@ function importedEditorial(): MediaEntry[] {
       "Illustrates institutional learning themes",
       "Not a record of an institution pilot or deployment.",
       "Institutional imagery only after a real, approved pilot exists.",
-      "Stylised illustration of students using AR visors. Concept art.",
+      "Stylised illustration of students examining a machine with AR visors in a workshop that carries AERI signage. Concept art; the signage is the initiative's own name, not evidence of a real site or pilot.",
+      "CONCEPT",
+      "/media/learn/students-ar-workshop.webp",
     ),
     imported(
       "concept-aerospace-component",
@@ -524,7 +777,9 @@ function importedEditorial(): MediaEntry[] {
       "Illustrates fabrication quality themes",
       "Not a fabricated ZylForge part or client deliverable.",
       "Approved sample job pack plus real workshop photograph with cleared rights.",
-      "Stylised illustration of a finished aerospace component. Concept art.",
+      "Stylised illustration of a milling operation cutting a bladed aerospace-style component under coolant. Concept art, not a ZylForge machine or a delivered part.",
+      "CONCEPT",
+      "/media/services/cnc-machining-coolant.webp",
     ),
     imported(
       "concept-prototyping-institute",
@@ -536,7 +791,9 @@ function importedEditorial(): MediaEntry[] {
       "Illustrates workshop themes",
       "Not a real facility or delivered engagement.",
       "Real workshop or facility photograph with cleared rights.",
-      "Stylised illustration of an engineering institute prototyping space. Concept art.",
+      "Stylised illustration of a campus prototyping yard at sunset where people work on a drone and robotic equipment. Concept art, not a real ZylForge or partner site.",
+      "CONCEPT",
+      "/media/services/institute-campus-prototyping.webp",
     ),
     imported(
       "concept-workshop-engineer",
@@ -559,7 +816,9 @@ function importedEditorial(): MediaEntry[] {
       "Illustrates precision-assembly themes",
       "Not a ZylForge project. No aerospace programme is represented.",
       "Verified physical evidence or removal from promotional use.",
-      "Stylised illustration of satellite assembly in a cleanroom. Concept art.",
+      "Stylised illustration of technicians assembling a satellite in a cleanroom. Concept art, not a ZylForge project or any real space programme.",
+      "CONCEPT",
+      "/media/services/cleanroom-assembly.webp",
     ),
     imported(
       "unverified-evidence-1",

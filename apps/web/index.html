@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link
       rel="icon"
-      type="image/svg+xml"
-      href="/media/brand/zylforge-mark-compact.svg"
+      type="image/png"
+      href="/media/brand/zylforge-favicon.png"
     />
     <!--seo-->
     <script>
@@ -21,6 +21,9 @@
           "midnight",
           "ocean",
         ];
+        // Only "precision" is a light theme. Kept in step with
+        // themeRegistry.ts colorScheme and the --ambient-atmosphere tokens.
+        var light = ["precision"];
         var t;
         try {
           t = localStorage.getItem("zf-theme");
@@ -31,12 +34,28 @@
             : "zylforge";
         document.documentElement.dataset.theme = t;
         document.documentElement.style.colorScheme =
-          t === "precision" ? "light" : "dark";
+          light.indexOf(t) >= 0 ? "light" : "dark";
+        // Resolved before first paint so the correct ambient master and the
+        // correct motion treatment are used with no flash of the wrong one.
+        document.documentElement.dataset.atmosphere =
+          light.indexOf(t) >= 0 ? "light" : "dark";
+        var m;
+        try {
+          m = localStorage.getItem("zf-reduce-motion");
+        } catch (e) {}
+        var reduce =
+          m === "reduce" ||
+          (m !== "allow" &&
+            matchMedia("(prefers-reduced-motion: reduce)").matches);
+        document.documentElement.dataset.reduceMotion = reduce
+          ? "true"
+          : "false";
       })();
     </script>
   </head>
   <body>
     <div id="root"><!--app-html--></div>
+    <!--route-payload-->
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -78,3 +78,93 @@ The original review rows retain their 2026-09-17 product evidence baseline. The 
 - Public product wording is implemented in `apps/web/src/content/products.ts` and `information.ts`; the homepage uses the same restricted scope in `apps/web/src/site/Home.tsx`. No verified-capability counts, certifications, prices, store downloads, solver readouts or testimonials were added.
 
 Evidence: [browser results](evidence/website-browser-checks.json), [media ledger](evidence/media-manifest.json), [implementation report](ZYLFORGE_WEB_V1_IMPLEMENTATION_REPORT.md). Evidence timestamps distinguish website behavior from product validation.
+
+---
+
+## Product-evidence continuation — 2026-09-28
+
+The 2026-09-17 rows above are **unchanged**. They remain the record of what was known at that
+revision. This section adds rows for capabilities that did not exist then, and it adds a
+capability-class vocabulary so that a website reader can tell a runtime-verified behaviour from a
+planned one.
+
+Source of the new rows: the engineering repository `C:\Projects\zylforge-mr`, inspected **read-only**
+on 2026-09-28 at `main` @ `49c5abe`. The website repository was not merged with it and no file in it
+was modified. Every state below is quoted from a dated artefact in that repository; nothing here is
+inferred from source code existing.
+
+### Capability classes (this revision)
+
+| Class | Meaning | Permitted public treatment |
+|---|---|---|
+| **VERIFIED CURRENT CAPABILITY** | A named behaviour was executed on an installed build and the result was measured and recorded. | May be described as something the product does, with the measurement and its date. |
+| **DEVELOPING CAPABILITY** | Implemented and tested in the repository, but not confirmed on an installed runtime. | May be described as under active development. Must not be described as working or available. |
+| **PLANNED DIRECTION** | Designed and intended; not implemented to a standard that can be shown. | May be described as a direction, never as a feature. |
+| **CONCEPT / RESEARCH** | Explored, documented or prototyped only. | May be described as exploration. Never as a product behaviour. |
+| **NOT PUBLICLY CLAIMABLE** | No admissible evidence, or a claim previously withdrawn. | Must not appear as a positive assertion on any page. |
+| **AVAILABLE HUMAN SERVICE** | Not a product capability. A human-delivered service that is genuinely offered, with its scope agreed per job. | May be described as an offer, with the review step and the absence of a price or turnaround attached. Never as automated delivery. |
+
+**One extension to the brief's five classes is recorded deliberately.** The brief's five classes
+describe *product* claims, and the fabrication Job Pack is not a product capability — it is a
+human-delivered service, and no product claim about it would be accurate in either direction. Classing
+it VERIFIED CURRENT CAPABILITY would imply a product behaviour that does not exist; classing it
+PLANNED DIRECTION would deny a service that is genuinely offered. `AVAILABLE HUMAN SERVICE` is added
+for that one row, and for that reason only.
+
+**Identity wording is not classed here.** Corporate identity is not a capability claim and the
+2026-09-17 §Approved identity wording table above already governs it. The continuation section adds
+no identity row: the ZylForge / Zylvex relationship continues to be governed by **ID-002**, unchanged.
+
+### The rule this revision exists to enforce
+
+**`RUNTIME_VERIFIED` may never be inferred from `IMPLEMENTED`, from `TESTED`, or from `UI_WIRED`.**
+
+Those three words describe the repository, not the product. A kernel function can exist, its unit
+test can pass, and its control can render in the interface, while the behaviour has never once been
+exercised on a build a user could install. Three of the four capabilities below are in exactly that
+position, and the website wording differs between them for that reason alone.
+
+### New claim rows
+
+| Claim ID | Product | Proposed public wording | Class | Capability ID | Evidence path | Last verification | Prohibited overclaim |
+|---|---|---|---|---|---|---|---|
+| CLM-029 | Engineering geometry | ZylForge's deterministic solid modelling executes real boolean geometry in an isolated OCCT kernel, and a cut operation has been measured end to end on an installed build. | VERIFIED CURRENT CAPABILITY | CAD-009 | `.evidence/master-2026-09-27/CAD009_RUNTIME_JOURNEY.md`; `docs/audit/WAVE_A_ACCEPTANCE_2026-09-27.md` | 2026-09-27 | No "any part you can draw"; no claim that a profile can be placed anywhere — origin-anchored profiles are a documented limit; no claim that the viewport and the operation panel agree, because they do not yet. |
+| CLM-030 | Engineering geometry | Cut Extrude is a distinct operation with its own target, profile and depth, and its result survives save, reopen, undo and redo. | VERIFIED CURRENT CAPABILITY | CAD-009 | `.evidence/master-2026-09-27/cad009-state-{1,2,3}.zylforge.json`; `crates/kernel/src/model/regenerate.rs` | 2026-09-27 | No claim of general boolean modelling; no claim of a face-stable reference system — face ids do not survive regeneration and the build says so. |
+| CLM-031 | Engineering sketching | ZylForge includes a 2D sketch tool that produces constrained line geometry, and its solver is exercised by automated tests in the repository. | DEVELOPING CAPABILITY | CAD-003 | `apps/desktop/src/components/engineering/SketchCanvas.tsx`; `docs/audit/FORENSIC_CONTINUATION_2026-09-27.md` | 2026-09-27 | Must not read as "drawing is verified on the installed app" — the installed runtime record is absent. No sketch undo/redo claim; canvas-local undo is not implemented. |
+| CLM-032 | Engineering sketch solver | The sketch solver resolves lines, circles and the common constraint set; arcs and splines are a documented kernel gap. | DEVELOPING CAPABILITY | CAD-003 / solver | `docs/audit/SKETCH_SOLVER_RECONCILIATION_2026-09-27.md` | 2026-09-27 | No "fully constrained sketching"; no claim of arc or spline solving in the kernel; tangent semantics are simplified in the kernel and must not be presented as full tangency. |
+| CLM-033 | Engineering workplanes | ZylForge's parametric foundation now includes geometric base and offset workplane architecture with sketch attachment and deterministic regeneration under active verification. | DEVELOPING CAPABILITY | CAD-013 | `crates/kernel/src/model/workplane.rs`; `docs/audit/WAVE_A_ACCEPTANCE_2026-09-27.md` §7 | 2026-09-27 | **Do not write "fully production-ready workplane system".** Installed-runtime verification is BLOCKED, and planar-face attachment is not implemented — only base and offset planes exist. |
+| CLM-034 | Engineering provenance | ZylForge records structured engineering events at the boundaries of an operation — intent, approval or rejection, execution, measurement, save, reopen, verification — with the build and session they belong to. | VERIFIED CURRENT CAPABILITY | SYS-001 | `crates/kernel/src/telemetry.rs`; `apps/desktop/src-tauri/src/commands/telemetry.rs`; `.evidence/telemetry.jsonl` | 2026-09-27 | No claim of a network or cloud audit service; the sink is a local JSONL file. No claim that every action is recorded — the buffer flushes on an explicit call. Never claim a signed or tamper-proof record. |
+| CLM-035 | Engineering provenance | A verification event is only emitted when work actually ran; skipped, mocked or simulated work cannot produce a pass. | VERIFIED CURRENT CAPABILITY | SYS-001 | `docs/audit/WAVE_A_ACCEPTANCE_2026-09-27.md` §8 | 2026-09-27 | Do not extend this to a general product guarantee — it is a property of the telemetry emitter, not of every code path. |
+| CLM-036 | Engineering approval | A consequential geometry operation is planned, shown, and then separately approved before it executes. | DEVELOPING CAPABILITY | CAD-009 / approval gate | `apps/desktop/src-tauri/src/commands/geometry.rs` | 2026-09-27 | Must not read as "every operation is human-approved in all workflows" — the existing 2026-09-17 CLM-008 prohibition still applies unchanged. |
+| CLM-037 | Engineering AI | The AI engineer interprets an engineering intent and proposes a typed operation; the operation is executed by deterministic kernel tools rather than by the model. | DEVELOPING CAPABILITY | AI Engineer | `docs/audit/AI_ENGINEER_RUNTIME_COMMISSIONING_2026-09-25.md` | 2026-09-25 | **No multimodal or image-understanding claim.** Vision remains UNVERIFIED without a real multimodal provider journey. No claim of autonomous engineering. No claim that a provider is configured by default. |
+| CLM-038 | Engineering modelling breadth | Revolve, Hole, Shell, patterns, mirror, sweep and loft are engineering roadmap items. | PLANNED DIRECTION | Wave B | `docs/audit/ZYLFORGE_MASTER_EXECUTION_REPORT_2026-09-27.md` | 2026-09-27 | Must not be presented as available, and must not be presented as "coming soon" with a date. Source code existing is not delivery. |
+| CLM-039 | Engineering test totals | *(no public wording)* | NOT PUBLICLY CLAIMABLE | — | `docs/audit/WAVE_A_ACCEPTANCE_2026-09-27.md` §4 records 868 passing workspace tests at that gate; `docs/audit/SKETCH_SOLVER_RECONCILIATION_2026-09-27.md` records 793 in a different run. | 2026-09-27 | **A test count is not a marketing claim and must not appear on the site.** Two dated records disagree, which is itself the reason: the number tracks a working tree, not a release. |
+| CLM-040 | Fabrication Job Pack service | A fabrication job pack is a human-reviewed deliverable assembled from your requirement; scope, deliverable and timing are agreed during review. | AVAILABLE HUMAN SERVICE | — | No automated delivery backend exists; the website prepares a local draft only. | 2026-09-28 | **Do not imply that job packs are generated autonomously by AI.** The service may use ZylForge-supported engineering workflows; it does not claim unsupported automation, a fixed turnaround, a price, or automatic acceptance. |
+| CLM-041 | ZylForge flagship mark | The site serves the owner-supplied ZylForge artwork as its identity. | NOT PUBLICLY CLAIMABLE | — | Owner-supplied `zylforge-logo.jpeg`, `zylcode-logo.jpeg`, `zylvex-logo.jpeg` (2026-09-28); derived by `apps/web/scripts/derive-brand-logos.py`; record: `docs/website/BRAND_LOGO_USAGE_2026-09-28.md` | 2026-09-28 | **A brand asset is not a capability claim and must never be presented as evidence of one.** It establishes nothing about availability, a build, a file format or any capability. The earlier revision recorded this as BLOCKED because no approved source existed; the owner then supplied one, so no mark was recreated and none is now provisional. Rights and trademark clearance remain open, and the superseded home-screen icon's approval was **not** carried forward because it named a different file. |
+
+### Supersession recorded
+
+Two 2026-09-27 documents disagree, and the later one governs.
+
+- `docs/audit/FORENSIC_CONTINUATION_2026-09-27.md` (06:37) records CAD-013 and SYS-001 as
+  **NOT_IMPLEMENTED** and CAD-009 as **UI_WIRED; TESTED; UNVERIFIED**. It was written *before* the
+  Wave-A implementation and its own "next wave" paragraph names the work Wave A then did.
+- `docs/audit/WAVE_A_ACCEPTANCE_2026-09-27.md` (later) records CAD-013 and SYS-001 as implemented
+  with evidence, and CAD-009 as **ACCEPTED**.
+
+The later document governs. This is recorded explicitly because a reader who finds the earlier file
+first would otherwise conclude the opposite, and because the earlier file is the one that shows how
+narrow the evidence was before the installed-build journey.
+
+### What this revision does not do
+
+- It does not upgrade any 2026-09-17 row. Engineering as a whole remains UNVERIFIED as a released
+  product; there is still no installer, account or release.
+- It does not claim Wave B has been executed. Only its first task (sketch-solver reconciliation) has
+  a dated record, and that record documents kernel gaps as gaps.
+- It does not turn a capability state into a page. Every wording above is bounded by the route
+  allow-list rules in §Rules, and the site is checked against the prohibited phrases by
+  `scripts/verify-static.mjs`.
+
+Evidence for the website consequences of this section:
+[ZYLFORGE_PRODUCT_TRUTH_UPDATE_2026-09-28.md](ZYLFORGE_PRODUCT_TRUTH_UPDATE_2026-09-28.md).

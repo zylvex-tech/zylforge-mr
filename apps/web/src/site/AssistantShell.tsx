@@ -1,18 +1,16 @@
 import { useState } from "react";
-import { pages } from "../content/pages";
+import { PAGE_INDEX } from "../content/page-index";
 export function AssistantShell() {
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const matches = submitted
-    ? pages
-        .filter(
-          (p) =>
-            p.path !== "/assistant/" &&
-            `${p.title} ${p.description} ${p.eyebrow}`
-              .toLowerCase()
-              .includes(submitted.toLowerCase()),
-        )
-        .slice(0, 5)
+    ? PAGE_INDEX.filter(
+        (p) =>
+          p.path !== "/assistant/" &&
+          `${p.title} ${p.description} ${p.eyebrow}`
+            .toLowerCase()
+            .includes(submitted.toLowerCase()),
+      ).slice(0, 5)
     : [];
   return (
     <section className="interactive-block" aria-labelledby="assistant-title">

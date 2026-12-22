@@ -1,0 +1,272 @@
+{
+  "generatedAt": "2026-09-24T06:12:28.352Z",
+  "stagingPackage": "C:/Projects/zylforge-media-staging",
+  "note": "Owner-supplied generated media. Production eligibility false for every item. Local release candidate use only.",
+  "totals": {
+    "families": 7,
+    "videoBytes": 7684331,
+    "posterBytes": 156416,
+    "totalBytes": 7840747
+  },
+  "records": [
+    {
+      "id": "ambient-dark",
+      "sourceId": "OWNER-M01",
+      "family": "Global engineering dark",
+      "verdict": "OWNER_MEDIA_APPROVED_FOR_LOCAL_RC",
+      "placement": "AMBIENT_BACKGROUND",
+      "loopVerdict": "SEAMLESS",
+      "loopable": true,
+      "caption": "Concept visual — owner-supplied generated media",
+      "width": 1280,
+      "height": 720,
+      "durationSeconds": 10,
+      "audioStreams": 0,
+      "productionEligibility": false,
+      "files": {
+        "webm": {
+          "path": "/media/motion/ambient-dark.webm",
+          "bytes": 349771,
+          "sha256": "18d7c6a910bb38909d2730130c9cf1dbeffcb10c066ad0957dc09b043a29065a",
+          "sourcePath": "assets/motion/owner-supplied/review/derivatives/01-global-engineering-dark-720p.webm",
+          "sourceSha256": "18d7c6a910bb38909d2730130c9cf1dbeffcb10c066ad0957dc09b043a29065a"
+        },
+        "mp4": {
+          "path": "/media/motion/ambient-dark.mp4",
+          "bytes": 601539,
+          "sha256": "7f6581c3760e137be16941e8d1fe3170340bbd505035d500a87d650dcf8f45eb",
+          "sourcePath": "assets/motion/owner-supplied/review/derivatives/01-global-engineering-dark-720p.mp4",
+          "sourceSha256": "7f6581c3760e137be16941e8d1fe3170340bbd505035d500a87d650dcf8f45eb"
+        },
+        "poster": {
+          "path": "/media/motion/ambient-dark-poster.webp",
+          "bytes": 27264,
+          "sha256": "eae24ce9b58ec89573b98bd0c6b4aecbe018a3d73ebb1fdc272acee967e90302",
+          "derivedFrom": "01-global-engineering-dark-720p.mp4 first frame"
+        }
+      }
+    },
+    {
+      "id": "ambient-light",
+      "sourceId": "OWNER-M07",
+      "family": "Global engineering light",
+      "verdict": "OWNER_MEDIA_APPROVED_FOR_LOCAL_RC",
+      "placement": "AMBIENT_BACKGROUND",
+      "loopVerdict": "SEAMLESS",
+      "loopable": true,
+      "caption": "Concept visual — owner-supplied generated media",
+      "width": 1280,
+      "height": 720,
+      "durationSeconds": 10,
+      "audioStreams": 0,
+      "productionEligibility": false,
+      "files": {
+        "webm": {
+          "path": "/media/motion/ambient-light.webm",
+          "bytes": 140619,
+          "sha256": "118c5f3721577633a738e862b409d0ad1f63544cf1dd4afb5844ab8916e90b3c",
+          "sourcePath": "assets/motion/owner-supplied/review/derivatives/07-global-engineering-light-720p.webm",
+          "sourceSha256": "118c5f3721577633a738e862b409d0ad1f63544cf1dd4afb5844ab8916e90b3c"
+        },
+        "mp4": {
+          "path": "/media/motion/ambient-light.mp4",
+          "bytes": 531401,
+          "sha256": "84ca696e4ed087d954c544c9a37b051177b56bc995b39e62c46efd269d33990b",
+          "sourcePath": "assets/motion/owner-supplied/review/derivatives/07-global-engineering-light-720p.mp4",
+          "sourceSha256": "84ca696e4ed087d954c544c9a37b051177b56bc995b39e62c46efd269d33990b"
+        },
+        "poster": {
+          "path": "/media/motion/ambient-light-poster.webp",
+          "bytes": 14440,
+          "sha256": "5af14cf3160542d6a49a6fe30c049458df1cbdfa3235859623d20a5c0616111f",
+          "derivedFrom": "07-global-engineering-light-720p.mp4 first frame"
+        }
+      }
+    },
+    {
+      "id": "job-pack",
+      "sourceId": "OWNER-M02",
+      "family": "Fabrication Job Pack",
+      "verdict": "OWNER_MEDIA_INLINE_ONLY",
+      "placement": "INLINE_EDITORIAL",
+      "loopVerdict": "ACCEPTABLE_WITH_CROSSFADE",
+      "loopable": false,
+      "caption": "Concept illustration — not an issued fabrication pack",
+      "width": 1280,
+      "height": 720,
+      "durationSeconds": 10,
+      "audioStreams": 0,
+      "productionEligibility": false,
+      "files": {
+        "webm": {
+          "path": "/media/motion/job-pack.webm",
+          "bytes": 764410,
+          "sha256": "1a73c2e6130b5526be314deda557e1663569078d963aa6b17a05b9f5986d2f39",
+          "sourcePath": "assets/motion/owner-supplied/review/derivatives/02-fabrication-job-pack-720p.webm",
+          "sourceSha256": "1a73c2e6130b5526be314deda557e1663569078d963aa6b17a05b9f5986d2f39"
+        },
+        "mp4": {
+          "path": "/media/motion/job-pack.mp4",
+          "bytes": 997077,
+          "sha256": "472bf57c5a1e756430bc61db2a134b129d8c12e36c0d5485eef5fcd14ba6c24a",
+          "sourcePath": "assets/motion/owner-supplied/review/derivatives/02-fabrication-job-pack-720p.mp4",
+          "sourceSha256": "472bf57c5a1e756430bc61db2a134b129d8c12e36c0d5485eef5fcd14ba6c24a"
+        },
+        "poster": {
+          "path": "/media/motion/job-pack-poster.webp",
+          "bytes": 37780,
+          "sha256": "cded898c9dd1ec2ea453c140a8ead6c2d45c6ce30421609249ecfa20ef9fcef4",
+          "derivedFrom": "02-fabrication-job-pack-720p.mp4 first frame"
+        }
+      }
+    },
+    {
+      "id": "cad-to-physical",
+      "sourceId": "OWNER-M03",
+      "family": "CAD to physical",
+      "verdict": "OWNER_MEDIA_INLINE_ONLY",
+      "placement": "INLINE_CONCEPT",
+      "loopVerdict": "NOT_LOOPABLE",
+      "loopable": false,
+      "caption": "Concept illustration — no validated geometry claim",
+      "width": 1280,
+      "height": 720,
+      "durationSeconds": 10,
+      "audioStreams": 0,
+      "productionEligibility": false,
+      "files": {
+        "webm": {
+          "path": "/media/motion/cad-to-physical.webm",
+          "bytes": 291676,
+          "sha256": "41b69bf1f9ce13f1016e6076b9c43ef9cd8437ca2a9aa8c14feb8a83ee16930a",
+          "sourcePath": "assets/motion/owner-supplied/review/derivatives/03-cad-to-physical-720p.webm",
+          "sourceSha256": "41b69bf1f9ce13f1016e6076b9c43ef9cd8437ca2a9aa8c14feb8a83ee16930a"
+        },
+        "mp4": {
+          "path": "/media/motion/cad-to-physical.mp4",
+          "bytes": 523847,
+          "sha256": "50602c9504187ee5466a999886c766a4c46f08ced952d1307aabf34151d23ee8",
+          "sourcePath": "assets/motion/owner-supplied/review/derivatives/03-cad-to-physical-720p.mp4",
+          "sourceSha256": "50602c9504187ee5466a999886c766a4c46f08ced952d1307aabf34151d23ee8"
+        },
+        "poster": {
+          "path": "/media/motion/cad-to-physical-poster.webp",
+          "bytes": 10948,
+          "sha256": "c1fb702e06e4649ba722966422fbe308a3be2156d4e191e3454058972852fe8e",
+          "derivedFrom": "03-cad-to-physical-720p.mp4 first frame"
+        }
+      }
+    },
+    {
+      "id": "zylcode",
+      "sourceId": "OWNER-M04",
+      "family": "ZylCode evidence flow",
+      "verdict": "OWNER_MEDIA_GALLERY_ONLY",
+      "placement": "GALLERY_ONLY",
+      "loopVerdict": "NOT_LOOPABLE",
+      "loopable": false,
+      "caption": "Concept visual — no execution, Proof Engine, R3 or availability claim",
+      "width": 1280,
+      "height": 720,
+      "durationSeconds": 10,
+      "audioStreams": 0,
+      "productionEligibility": false,
+      "files": {
+        "webm": {
+          "path": "/media/motion/zylcode.webm",
+          "bytes": 354289,
+          "sha256": "5b48cbc260e769be4e733fa5534fd111d3a6ea6d6e13d91d00ca4a1b2b77f8f7",
+          "sourcePath": "assets/motion/owner-supplied/review/derivatives/04-zylcode-evidence-flow-720p.webm",
+          "sourceSha256": "5b48cbc260e769be4e733fa5534fd111d3a6ea6d6e13d91d00ca4a1b2b77f8f7"
+        },
+        "mp4": {
+          "path": "/media/motion/zylcode.mp4",
+          "bytes": 816607,
+          "sha256": "fcb98186be1c993532f73915f8239dc88c0e3fb159f5637c5bebf8ac373c2cf0",
+          "sourcePath": "assets/motion/owner-supplied/review/derivatives/04-zylcode-evidence-flow-720p.mp4",
+          "sourceSha256": "fcb98186be1c993532f73915f8239dc88c0e3fb159f5637c5bebf8ac373c2cf0"
+        },
+        "poster": {
+          "path": "/media/motion/zylcode-poster.webp",
+          "bytes": 12696,
+          "sha256": "b555f5749799df64b107cf3a83728d83bc6270f2fcedd35932d6939002fc5104",
+          "derivedFrom": "04-zylcode-evidence-flow-720p.mp4 first frame"
+        }
+      }
+    },
+    {
+      "id": "learn",
+      "sourceId": "OWNER-M05",
+      "family": "Learn engineering",
+      "verdict": "OWNER_MEDIA_INLINE_ONLY",
+      "placement": "INLINE_EDITORIAL",
+      "loopVerdict": "NOT_LOOPABLE",
+      "loopable": false,
+      "caption": "Editorial illustration — not app runtime or programme proof",
+      "width": 1280,
+      "height": 720,
+      "durationSeconds": 10,
+      "audioStreams": 0,
+      "productionEligibility": false,
+      "files": {
+        "webm": {
+          "path": "/media/motion/learn.webm",
+          "bytes": 371698,
+          "sha256": "c69847a9c37afd352816a24c716b3fc972b863e66cb96201c184e3c407594aaa",
+          "sourcePath": "assets/motion/owner-supplied/review/derivatives/05-learn-engineering-720p.webm",
+          "sourceSha256": "c69847a9c37afd352816a24c716b3fc972b863e66cb96201c184e3c407594aaa"
+        },
+        "mp4": {
+          "path": "/media/motion/learn.mp4",
+          "bytes": 647922,
+          "sha256": "3884c191ad5bbb5ba13f6f4db7ab7c8b654d53d5a8d3c17d664d2195e110a799",
+          "sourcePath": "assets/motion/owner-supplied/review/derivatives/05-learn-engineering-720p.mp4",
+          "sourceSha256": "3884c191ad5bbb5ba13f6f4db7ab7c8b654d53d5a8d3c17d664d2195e110a799"
+        },
+        "poster": {
+          "path": "/media/motion/learn-poster.webp",
+          "bytes": 20500,
+          "sha256": "9609b25a95d36a58fccb0e3e99239f97c2b22d02382eaa23f4794efdcbcae4bf",
+          "derivedFrom": "05-learn-engineering-720p.mp4 first frame"
+        }
+      }
+    },
+    {
+      "id": "aeri",
+      "sourceId": "OWNER-M06",
+      "family": "AERI opportunity",
+      "verdict": "OWNER_MEDIA_INLINE_ONLY",
+      "placement": "INLINE_EDITORIAL_ILLUSTRATION",
+      "loopVerdict": "NOT_LOOPABLE",
+      "loopable": false,
+      "caption": "Editorial illustration — not a real event or participant record",
+      "width": 1280,
+      "height": 720,
+      "durationSeconds": 8,
+      "audioStreams": 0,
+      "productionEligibility": false,
+      "files": {
+        "webm": {
+          "path": "/media/motion/aeri.webm",
+          "bytes": 587447,
+          "sha256": "c595c399c2f9b2bb36ca5841f78a1447db9c15dda820948c46543e161c018cd8",
+          "sourcePath": "assets/motion/owner-supplied/review/derivatives/06-aeri-opportunity-720p.webm",
+          "sourceSha256": "c595c399c2f9b2bb36ca5841f78a1447db9c15dda820948c46543e161c018cd8"
+        },
+        "mp4": {
+          "path": "/media/motion/aeri.mp4",
+          "bytes": 706028,
+          "sha256": "8f96729dee939ba58302e05938155bd219c8f539328a39443291f7d0c609df5d",
+          "sourcePath": "assets/motion/owner-supplied/review/derivatives/06-aeri-opportunity-720p.mp4",
+          "sourceSha256": "8f96729dee939ba58302e05938155bd219c8f539328a39443291f7d0c609df5d"
+        },
+        "poster": {
+          "path": "/media/motion/aeri-poster.webp",
+          "bytes": 32788,
+          "sha256": "524001766eeadaa8df04a8c00a198b1d467a4675064fea8c21ad152aac739df6",
+          "derivedFrom": "06-aeri-opportunity-720p.mp4 first frame"
+        }
+      }
+    }
+  ]
+}

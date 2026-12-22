@@ -62,6 +62,11 @@ export const informationPages: PageContent[] = [
       s(
         "What a release record must show",
         "A meaningful release entry identifies version, date, supported platforms, installation route, known limitations and test/runtime evidence. Website build checks establish website behavior only. They do not validate the engineering or mobile products.",
+        undefined,
+        [
+          ["Check whether anything is downloadable", "/downloads/"],
+          ["Current product and service status", "/status/"],
+        ],
       ),
     ],
     action: "/evidence/",
@@ -132,6 +137,11 @@ export const informationPages: PageContent[] = [
       s(
         "This website",
         "Fonts and page assets are bundled locally. Theme preference is stored in your browser when available. The enquiry form prepares a local draft and does not submit to a server; copying or saving it is an explicit user action. See the privacy notice for this limited website scope.",
+        undefined,
+        [
+          ["Security and disclosure", "/security/"],
+          ["Privacy summary", "/privacy/"],
+        ],
       ),
     ],
     action: "/legal/privacy/",
@@ -149,7 +159,7 @@ export const informationPages: PageContent[] = [
       ),
       s(
         "Mobile and software availability",
-        "Android visualizations are educational previews. Authentication UI, purchases and provider behavior need runtime verification. iOS distribution is pending. ZylCode release readiness and current CI are not established by the website audit.",
+        "Android visualizations are educational previews. Authentication UI, purchases and provider behavior need runtime verification. iOS distribution is pending. ZylCode is not yet available as a public release.",
       ),
       s(
         "Commercial and legal scope",
@@ -157,7 +167,7 @@ export const informationPages: PageContent[] = [
       ),
       s(
         "Visual material",
-        "Workflow illustrations are concepts, not product captures or numerical results. Sample document structures contain no approved quantities. Product evidence will require its own provenance and review.",
+        "Workflow illustrations are concepts, not product captures or numerical results. Sample document structures contain no approved quantities. Published product material requires appropriate review.",
       ),
     ],
     action: "/contact/",
@@ -180,6 +190,8 @@ export const informationPages: PageContent[] = [
       s(
         "How we describe progress",
         "Plans remain plans until verified. Public availability needs a reviewed release, and engineering capability needs evidence appropriate to the claim. Read the limitations and release pages before relying on a specific workflow.",
+        undefined,
+        [["Roles and responsible contacts", "/company/team/"]],
       ),
     ],
     action: "/company/zylvex-technologies/",
@@ -211,7 +223,7 @@ export const informationPages: PageContent[] = [
     title: "Tell us what you want to build.",
     eyebrow: "Contact",
     description:
-      "Prepare a concise enquiry about a product, learning need or partnership. This local candidate does not send messages to a backend.",
+      "Prepare a concise enquiry about a product, learning need or partnership. This form prepares a draft in your browser and does not send messages.",
     sections: [
       s(
         "A useful first message",
@@ -237,7 +249,7 @@ export const informationPages: PageContent[] = [
       ),
       s(
         "No payment or automatic booking",
-        "Currency selection records your preference only. Prices, tax, delivery terms and acceptance criteria belong in an agreed quotation. This local form prepares a draft; it does not send a request or start the named 48-hour period.",
+        "Currency selection records your preference only. Prices, tax, delivery terms and acceptance criteria belong in an agreed quotation. This local form prepares a draft; it does not send a request or start a delivery period.",
       ),
     ],
     form: "quote",
@@ -245,7 +257,7 @@ export const informationPages: PageContent[] = [
   {
     path: "/legal/privacy/",
     title: "Website privacy notice.",
-    eyebrow: "Local candidate · Privacy",
+    eyebrow: "Privacy",
     description:
       "This notice describes this website implementation. Product applications and external providers require their own reviewed privacy terms.",
     sections: [
@@ -260,6 +272,11 @@ export const informationPages: PageContent[] = [
       s(
         "Before publication",
         "The final controller contact, retention periods, processing basis and enquiry delivery arrangements need owner and legal review. Do not treat this implementation notice as the approved privacy policy for all ZylForge products.",
+        undefined,
+        [
+          ["Cookie and storage inventory", "/legal/cookies/"],
+          ["Accessibility approach and gaps", "/accessibility/"],
+        ],
       ),
     ],
     action: "/contact/",
@@ -267,7 +284,7 @@ export const informationPages: PageContent[] = [
   {
     path: "/legal/terms/",
     title: "Website use and service boundaries.",
-    eyebrow: "Local candidate · Terms",
+    eyebrow: "Terms",
     description:
       "These review notes explain current website boundaries. Final public terms require approval before a public launch.",
     sections: [
@@ -310,14 +327,14 @@ export const informationPages: PageContent[] = [
   },
   {
     path: "/gallery/",
-    title: "Media, classified before it is shown.",
+    title: "A visual gallery for ZylForge.",
     eyebrow: "Gallery",
     description:
-      "A first-class gallery is being prepared. Every image will carry its classification and provenance before it appears here.",
+      "Explore a curated collection of concept artwork, editorial material and future product captures, each clearly labelled for context.",
     sections: [
       s(
         "What the gallery will show",
-        "Real product captures, engineering outputs and clearly-labelled concept illustrations, each with the classification recorded in the media ledger: REAL_PRODUCT, ENGINEERING_OUTPUT, CONCEPT_ILLUSTRATION or EDITORIAL_MEDIA. Nothing will be captioned as a product capture unless it is one.",
+        "The gallery brings together concept illustrations, editorial material and, when available, genuine product captures. Every item is labelled so artwork is not mistaken for a product screen or delivered result.",
       ),
       s(
         "Why some images wait",
@@ -335,11 +352,11 @@ export const informationPages: PageContent[] = [
     sections: [
       s(
         "Can I download ZylForge today?",
-        "No public download is offered by this website. Release availability follows verified release evidence published on the releases page. No release date is promised.",
+        "No public download is offered by this website. Availability details will be published on the releases page. No release date is promised.",
       ),
       s(
         "What is actually running?",
-        "ZylForge Engineering is in development (UNVERIFIED as a product). ZylCode and the iOS learning direction are PLANNED. The Android learning experience is an educational PREVIEW. Human-delivered services are UNVERIFIED pending scope review.",
+        "ZylForge Engineering is in development. ZylCode and the iOS learning direction are coming later. The Android learning experience is an educational preview. Human-delivered services are agreed through scope review.",
       ),
       s(
         "Are the images on this site real product screenshots?",

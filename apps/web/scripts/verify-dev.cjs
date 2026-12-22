@@ -14,12 +14,12 @@ const fs = require("node:fs");
   for (const path of ["/", "/products/zylcode/index.html", "/request-quote/"]) {
     await page.goto("http://127.0.0.1:5174" + path);
     await page.locator("h1").waitFor();
-    await page.locator(".identity svg:visible").waitFor();
+    await page.locator(".identity .official-wordmark:visible").waitFor();
     assert.equal(await page.locator("h1").count(), 1);
   }
   assert.deepEqual(errors, []);
   await page.goto("http://127.0.0.1:5174/");
-  await page.locator(".identity svg:visible").waitFor();
+  await page.locator(".identity .official-wordmark:visible").waitFor();
   await page.screenshot({
     path: "../../docs/website/evidence/website-desktop-first-screen.png",
   });

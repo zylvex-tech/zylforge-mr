@@ -1,0 +1,184 @@
+/**
+ * Ambient background layer.
+ *
+ * Stacking, bottom to top:
+ *   poster / video  → scrim → engineering grid → accent glow → vignette
+ *
+ * The layer is fixed and behind everything. Page surfaces above it are
+ * translucent so the motion reads through the composition without ever
+ * sitting behind dense body text.
+ */
+
+.ambient {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  /* Local stacking context so nothing inside can escape the page. */
+  isolation: isolate;
+  background: var(--canvas);
+}
+
+.poster,
+.video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+/* Only the poster matching the active atmosphere is painted. The inline
+   bootstrap script sets data-atmosphere before first paint, so the correct
+   image is used with no flash of the wrong treatment. */
+:global(html[data-atmosphere="dark"]) .poster[data-atmosphere="light"],
+:global(html[data-atmosphere="light"]) .poster[data-atmosphere="dark"] {
+  display: none;
+}
+
+.poster {
+  opacity: var(--ambient-opacity, 0.32);
+}
+
+.video {
+  opacity: 0;
+  transition: opacity 900ms ease-out;
+}
+
+.video[data-attached="true"] {
+  opacity: var(--ambient-opacity, 0.32);
+}
+
+/* Surfaces that permit ambient motion but are not full-bleed overviews show
+   the environment at a lighter weight, because those pages carry denser
+   content than a hero. */
+.ambient[data-fullbleed="false"] .poster,
+.ambient[data-fullbleed="false"] .video[data-attached="true"] {
+  opacity: calc(var(--ambient-opacity, 0.32) * 0.72);
+}
+
+/* The scrim carries the theme canvas so text sits on a predictable surface
+   whatever the video frame happens to be doing. */
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--canvas);
+  opacity: var(--ambient-scrim, 0.6);
+}
+
+/* Restrained engineering grid. Slow drift only; no particle effects. */
+.grid {
+  position: absolute;
+  inset: -10%;
+  opacity: 0.5;
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--ink) 5%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--ink) 5%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 96px 96px;
+  mask-image: radial-gradient(
+    ellipse 120% 90% at 50% 0%,
+    #000 20%,
+    transparent 78%
+  );
+  animation: ambientDrift 96s linear infinite alternate;
+}
+
+@keyframes ambientDrift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-2.5%, -1.5%, 0);
+  }
+}
+
+/* A single restrained accent bloom. No neon, no constant glow. */
+.glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 70% 55% at 78% 12%,
+    color-mix(in srgb, var(--action) 16%, transparent),
+    transparent 62%
+  );
+}
+
+/* Edge vignette keeps the frame from bleeding into the viewport edges. */
+.vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--canvas) 82%, transparent),
+      transparent 22%
+    ),
+    linear-gradient(
+      to top,
+      color-mix(in srgb, var(--canvas) 88%, transparent),
+      transparent 26%
+    ),
+    radial-gradient(
+      ellipse 130% 100% at 50% 50%,
+      transparent 55%,
+      color-mix(in srgb, var(--canvas) 55%, transparent) 100%
+    );
+}
+
+/* Reduced motion: keep the complete visual design, drop the movement.
+   The poster remains, so the atmosphere is unchanged. */
+:global(html[data-reduce-motion="true"]) .video {
+  display: none;
+}
+
+:global(html[data-reduce-motion="true"]) .grid {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grid {
+    animation: none;
+  }
+  .video {
+    display: none;
+  }
+}
+
+/* Narrow viewports never attach a video source; the poster carries the
+   atmosphere at a lighter weight. */
+@media (max-width: 767px) {
+  .grid {
+    background-size: 64px 64px;
+  }
+  .glow {
+    background: radial-gradient(
+      ellipse 90% 40% at 70% 8%,
+      color-mix(in srgb, var(--action) 12%, transparent),
+      transparent 62%
+    );
+  }
+}
+
+/* Printing and forced colours must not depend on the video or the gradients. */
+@media print {
+  .ambient {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .ambient {
+    display: none;
+  }
+}

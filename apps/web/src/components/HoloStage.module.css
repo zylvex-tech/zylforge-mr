@@ -16,7 +16,11 @@
     linear-gradient(90deg, rgba(0, 212, 200, 0.09) 1px, transparent 1px);
   background-size: 34px 34px;
   background-position: center;
-  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 30%, transparent 72%);
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    #000 30%,
+    transparent 72%
+  );
   mask-image: radial-gradient(circle at 50% 50%, #000 30%, transparent 72%);
   opacity: 0.55;
 }
@@ -25,7 +29,11 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 52%, rgba(0, 212, 200, 0.22), transparent 62%);
+  background: radial-gradient(
+    circle at 50% 52%,
+    rgba(0, 212, 200, 0.22),
+    transparent 62%
+  );
   filter: blur(6px);
   z-index: -1;
 }

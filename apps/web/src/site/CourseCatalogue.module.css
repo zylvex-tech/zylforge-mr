@@ -1,0 +1,80 @@
+.catalogue {
+  padding-block: clamp(42px, 6vw, 96px);
+}
+.intro {
+  max-width: 760px;
+}
+.intro h2 {
+  margin-top: 10px;
+  font-size: clamp(1.8rem, 3vw, 3rem);
+}
+.intro p:last-child,
+.catalogue article > p,
+.catalogue aside p {
+  color: var(--muted);
+  margin-top: 14px;
+}
+.tracks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 34px;
+}
+.tracks article {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 24px;
+}
+.tracks article > span {
+  color: var(--action);
+  font: 0.7rem var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.07em;
+}
+.tracks h3 {
+  font-size: 1.35rem;
+  margin-top: 14px;
+}
+.tracks ul {
+  list-style: none;
+  margin: 20px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.tracks li {
+  border-bottom: 1px solid var(--line);
+}
+.tracks a {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  color: var(--ink);
+}
+.tracks small {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.catalogue aside {
+  border: 1px solid var(--line);
+  padding: 22px;
+  background: var(--panel);
+  margin-top: 18px;
+}
+.catalogue aside a {
+  display: inline-block;
+  color: var(--action);
+  font-weight: 600;
+  margin-top: 10px;
+}
+@media (max-width: 680px) {
+  .tracks {
+    grid-template-columns: 1fr;
+  }
+  .tracks a {
+    display: block;
+  }
+  .tracks small {
+    display: block;
+    margin-top: 5px;
+  }
+}

@@ -1,4 +1,15 @@
 /* Provisional website mapping. Source palettes in audit; lighter interaction colors are documented contrast adaptations, not canonical brand validation. */
+/*
+ * --ambient-opacity and --ambient-scrim drive the site-level ambient motion
+ * layer. Opacity is the effective visibility of the poster or video; scrim is
+ * how strongly the theme canvas is laid over it, so text keeps a predictable
+ * surface whatever the video frame is doing. Both were set by contrast testing
+ * across all eight themes; see docs/website/IMMERSIVE_THEME_VALIDATION.md.
+ *
+ * --ambient-atmosphere records which of the two masters a theme uses. It must
+ * agree with colorScheme above and with the runtime data-atmosphere attribute;
+ * scripts/verify-motion.mjs asserts all three agree.
+ */
 :root,
 html[data-theme="zylforge"] {
   color-scheme: dark;
@@ -10,6 +21,9 @@ html[data-theme="zylforge"] {
   --on-action: #09090b;
   --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
   --focus: var(--ink);
+  --ambient-opacity: 0.34;
+  --ambient-scrim: 0.1;
+  --ambient-atmosphere: dark;
 }
 html[data-theme="forge"] {
   color-scheme: dark;
@@ -21,6 +35,9 @@ html[data-theme="forge"] {
   --on-action: #1e1e20;
   --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
   --focus: var(--ink);
+  --ambient-opacity: 0.32;
+  --ambient-scrim: 0.1;
+  --ambient-atmosphere: dark;
 }
 html[data-theme="precision"] {
   color-scheme: light;
@@ -32,6 +49,9 @@ html[data-theme="precision"] {
   --on-action: #ffffff;
   --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
   --focus: var(--ink);
+  --ambient-opacity: 0.26;
+  --ambient-scrim: 0.06;
+  --ambient-atmosphere: light;
 }
 html[data-theme="blueprint"] {
   color-scheme: dark;
@@ -43,6 +63,9 @@ html[data-theme="blueprint"] {
   --on-action: #0c1e38;
   --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
   --focus: var(--ink);
+  --ambient-opacity: 0.36;
+  --ambient-scrim: 0.1;
+  --ambient-atmosphere: dark;
 }
 html[data-theme="alloy"] {
   color-scheme: dark;
@@ -54,6 +77,9 @@ html[data-theme="alloy"] {
   --on-action: #1e293b;
   --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
   --focus: var(--ink);
+  --ambient-opacity: 0.3;
+  --ambient-scrim: 0.1;
+  --ambient-atmosphere: dark;
 }
 html[data-theme="field"] {
   color-scheme: dark;
@@ -65,6 +91,9 @@ html[data-theme="field"] {
   --on-action: #2d2820;
   --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
   --focus: var(--ink);
+  --ambient-opacity: 0.3;
+  --ambient-scrim: 0.1;
+  --ambient-atmosphere: dark;
 }
 html[data-theme="midnight"] {
   color-scheme: dark;
@@ -76,6 +105,9 @@ html[data-theme="midnight"] {
   --on-action: #0f0f23;
   --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
   --focus: var(--ink);
+  --ambient-opacity: 0.38;
+  --ambient-scrim: 0.08;
+  --ambient-atmosphere: dark;
 }
 html[data-theme="ocean"] {
   color-scheme: dark;
@@ -87,4 +119,7 @@ html[data-theme="ocean"] {
   --on-action: #0c1222;
   --line: color-mix(in srgb, var(--ink) 24%, var(--panel));
   --focus: var(--ink);
+  --ambient-opacity: 0.38;
+  --ambient-scrim: 0.08;
+  --ambient-atmosphere: dark;
 }

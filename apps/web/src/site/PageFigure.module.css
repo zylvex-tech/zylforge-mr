@@ -1,0 +1,278 @@
+/*
+ * Page figures.
+ *
+ * Every colour comes from a theme variable so the figure works in all four
+ * themes without a per-theme override. Nothing here is a fixed pixel width: the
+ * layouts are grid-based and collapse to one column below 720px, which is what
+ * keeps them legible at 320px rather than merely non-overflowing.
+ */
+.figure {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  padding: 26px 26px 18px;
+  margin-block: 40px 0;
+}
+
+.caption {
+  display: block;
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+  max-width: 74ch;
+}
+
+.kind {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--action);
+  margin-bottom: 8px;
+}
+
+.note {
+  display: block;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* ---------- flow: ordered stages ---------- */
+.flow {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+}
+
+.flow li {
+  background: var(--canvas);
+  padding: 20px 18px 22px;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.flow strong {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.stepIndex {
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--action);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- boundary: zones with connectors ---------- */
+.boundary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 18px;
+}
+
+.zone {
+  position: relative;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--action);
+  border-radius: 3px;
+  background: var(--canvas);
+  padding: 18px;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.zone strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.connector {
+  position: absolute;
+  right: -14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* ---------- ladder: ordered states ---------- */
+.ladder {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 6px;
+  display: grid;
+  gap: 0;
+}
+
+.ladder li {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 14px;
+  padding-bottom: 20px;
+  position: relative;
+}
+
+.ladder li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 16px;
+  bottom: 0;
+  width: 1px;
+  background: var(--line);
+}
+
+.marker {
+  width: 11px;
+  height: 11px;
+  margin-top: 4px;
+  border-radius: 50%;
+  border: 1px solid var(--muted);
+  background: var(--canvas);
+  z-index: 1;
+}
+
+.ladder li[data-state="reached"] .marker {
+  border-color: var(--action);
+  background: var(--action);
+}
+
+.ladder li[data-state="current"] .marker {
+  border-color: var(--action);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--action) 22%, transparent);
+}
+
+.ladder li[data-state="ahead"] .marker {
+  border-style: dashed;
+}
+
+.ladder strong {
+  display: block;
+  font-size: 14px;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+
+/* ---------- stack: layered ---------- */
+.stack {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.stack li {
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 16px 18px;
+  margin-left: calc(var(--depth, 0) * 14px);
+  display: grid;
+  gap: 6px;
+}
+
+.stack strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+/* ---------- gate: conditions ---------- */
+.gate {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+}
+
+.gate li {
+  background: var(--canvas);
+  padding: 16px 18px;
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.mark {
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.gate li[data-met="true"] .mark {
+  color: var(--action);
+}
+
+.gate strong {
+  display: block;
+  font-size: 13px;
+  color: var(--ink);
+  margin-bottom: 5px;
+}
+
+/* ---------- register: two-column index ---------- */
+.register {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.register th,
+.register td {
+  text-align: left;
+  padding: 12px 16px 12px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  line-height: 1.6;
+}
+
+.register thead th {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.register tbody th {
+  color: var(--ink);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.register td {
+  color: var(--muted);
+}
+
+@media (max-width: 720px) {
+  .figure {
+    padding: 18px 16px 14px;
+  }
+  .connector {
+    display: none;
+  }
+  .stack li {
+    margin-left: 0;
+  }
+  .register tbody th {
+    white-space: normal;
+  }
+}

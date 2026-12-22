@@ -41,6 +41,35 @@ P1 = blocks the flagship presentation. P2 = needed before product-focused public
 
 Each acquisition must record: title, product, media type (REAL_PRODUCT_CAPTURE / RUNTIME_RECORDING / PHYSICAL_PHOTOGRAPH / GENERATED_ARTIFACT / CONCEPT_ILLUSTRATION / EDITORIAL_MEDIA / PROTOTYPE / TEST_EVIDENCE), status, source path, version/commit, capture date, platform, claim supported, known limitation, alt text, approval owner. Entries land in `apps/web/src/content/media-manifest.ts` with the honest classification before any page references them. Media without a manifest entry must not ship in `dist/`.
 
+### Runtime capture intake — mandatory fields
+
+The following fields are mandatory for every proposed real-product screenshot
+or recording. A supplied image is held internally until every field is present
+and the file passes individual review.
+
+| Group | Required record |
+|---|---|
+| Build identity | Product name; displayed version; installer/package filename; source revision or commit when available; package hash; signing state. |
+| Platform | OS edition and version/build; architecture; device or machine model; relevant graphics/runtime details where they affect the shown journey. |
+| Capture facts | Local capture date/time with timezone; original filename; SHA-256; original pixel dimensions; operator; source folder/device; whether the file is original or an export. |
+| Journey | Named start state; ordered steps; test model/project and its non-confidential origin; expected visible result; actual visible result; completion/failure state; related issue IDs. |
+| Evidence boundary | The exact claim the capture may support; explicit non-claims; known defects in frame or present in the session; whether it is unsigned, development-only, or non-public. |
+| Rights and review | Consent/redaction record; approval owner; reviewer; review date; target route if approved; natural caption and alt text written only after review. |
+
+### Recapture rules
+
+- Capture a full, uncropped application window at least once per journey, with
+  build identity available in the same capture package.
+- Retain the original files and hashes. Web derivatives may be made only after
+  the original has been reviewed.
+- Do not crop out relevant failures, errors, warnings, or application chrome in
+  a way that changes the meaning of the journey.
+- A clean runtime capture is not a general feature or release approval. Review
+  every image independently and caption only what the image visibly shows.
+- Screens containing stuck controls, contradictory state, misleading empty
+  verification, or visible service errors stay out of public media until fixed
+  and cleanly recaptured.
+
 ## Imported JPEG position (2026-09-18)
 
 The 18 untracked JPEGs in `apps/web/public/media/{hero,engineering,learn,services,evidence}` remain untracked by policy, hash-locked by `check-media.mjs`, and classified CONCEPT_ILLUSTRATION/EDITORIAL_MEDIA with MISSING_EVIDENCE fields in the manifest. They may illustrate pages only with captions that identify them as conceptual/editorial; none may be captioned as a product capture, workshop record, physical result or customer work. Each entry names the genuine capture that must eventually replace it.

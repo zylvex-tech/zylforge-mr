@@ -28,4 +28,13 @@ export const learningPages: PageContent[] = [
     sections: [],
     action: "/learn/paths/",
   },
+  {
+    path: "/learn/foundations/tolerance-range/",
+    title: "Read a tolerance range.",
+    eyebrow: "Learn · Foundations · Worked example",
+    description:
+      "Turn a nominal dimension with a plus-or-minus tolerance into an allowed range, compare two measurements, and keep arithmetic separate from inspection approval.",
+    sections: [],
+    action: "/learn/paths/",
+  },
 ];

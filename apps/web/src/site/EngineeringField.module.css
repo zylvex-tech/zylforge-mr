@@ -1,0 +1,34 @@
+/**
+ * Engineering field layer.
+ *
+ * Positioned inside the ambient stack, above the poster and video and below
+ * the scrim, so the scrim can still guarantee a predictable surface for text.
+ * The canvas itself carries no opacity of its own: the alphas are set per
+ * stroke in the component, which is what allows the grid, the accent streams
+ * and the amber pulses to sit at different weights in one layer.
+ *
+ * Decorative and inert: no pointer events, no text, no interactive affordance.
+ */
+.field {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+/* Reduced motion keeps the drawn atmosphere but removes the movement; the
+   component draws a single static frame in that case. The canvas is still
+   painted, because the grid is the part that carries the identity. */
+@media print {
+  .field {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .field {
+    display: none;
+  }
+}

@@ -11,7 +11,11 @@
 
 ZylForge needs an extensive, original product website for its Engineering, ZylCode, Learn and human-delivered Services pillars. It must help a visitor understand the work, inspect evidence and limitations, learn useful material, and take an honest next step. AERI is a Zylvex Technologies Limited initiative, not a fifth product pillar. The website must be related to the Zylvex corporate identity while retaining a distinct ZylForge product experience.
 
-The local build currently prerenders **143 routes: 142 sitemap routes and a 404 page**. Route existence is not content completion. The homepage, Services hub, Job Pack draft flow, Learn hub and three worked lessons have substantive first passes. The main Engineering page now has a deeper first-pass narrative. Most capability, solution, AERI and resource detail routes remain brief outlines. The 63 `/docs/` topic routes are explicitly version-unapproved scaffolds; they are not technical manuals. Four generated concept illustrations are placed for Engineering, Learn, Services and AERI. Genuine product captures remain to be acquired. The site is not deployed or indexed.
+The local build currently prerenders **98 routes: 97 sitemap routes and a 404 page**. Route existence is not content completion. The homepage, Services hub, Job Pack draft flow, Learn hub and four worked lessons have substantive first passes. The main Engineering page now has a deeper first-pass narrative, and its five capability pages were rewritten to six sections each. Most capability, solution, AERI and resource detail routes remain brief outlines.
+
+**Correction, 25 September 2026.** This document previously recorded 143 routes and 63 `/docs/` topic routes. Those 63 routes were a single template with the route name substituted, so they were withdrawn from the route table and replaced by 17 documentation articles drawn from `src/content/docs-articles.ts`, each with topic-specific structure. `src/content/documentationPages.ts` (63 entries, 1,390 lines) is now dead code and is scheduled for deletion. A further 47 articles are authored in `docs-articles.ts` but not routed: 31 are written (26 `CONCEPT`, 5 `PLANNED`) and 16 are correctly held back (9 `SCAFFOLD`, 7 `BLOCKED`). Section 8 below still lists the full intended 63-topic architecture as the target; **46 of those topics are not currently built.** Publishing a written article requires adding its slug to `PUBLISHED_DOC_SLUGS`.
+
+Four generated concept illustrations are placed for Engineering, Learn, Services and AERI. Genuine product captures remain to be acquired. The site is not deployed or indexed.
 
 **Source hierarchy:** `docs/brand/BRAND.md` governs identity; `docs/website/PUBLIC_CLAIM_MATRIX.md` governs public capability wording; `docs/website/rc2/BLUEPRINT.md` governs the approved architecture; this document is the practical page and media completion brief. If a claim lacks version-specific evidence, state the limit or leave the content unpublished.
 
@@ -20,6 +24,12 @@ The local build currently prerenders **143 routes: 142 sitemap routes and a 404 
 Every public page needs a clear audience and question, an original answer with useful detail, current scope/status, an appropriate next action, accessible media with provenance, related-page links, unique title and description, and a mobile layout. A route containing a hero and three generic paragraphs is **scaffold**, not finished. Product claims require a named release/build and source, test and runtime evidence. Examples must say when they are illustrative. Real client work requires approval, rights and redaction. A page may be complete as an honest status page even when its product is not released.
 
 Documentation has a higher bar: supported product/version/platform; prerequisites; exact steps; expected result; failure cases; limitations; source/reviewer; and a date for the content review. Educational lessons need a concept, worked example with units, practice, answer/check, misconceptions and boundaries. Legal pages need owner/legal review. No invented certification, solver accuracy, machine readiness, availability, client results, prices or release dates.
+
+**Owner decision, 25 September 2026 — the depth floor.** Every public route carries **at least 2,000 words of visible text inside `<main>`**. Three routes are exempt by this decision, and the exemption is recorded in the gate itself rather than left implicit: `/404/` (a not-found page is a signpost, not an article), and the two product pages `/products/zylforge-engineering/` and `/products/zylcode/`, whose status is being revised directly by the owner.
+
+The floor is a **proxy for substance, not a substitute for it.** It does not repeal the paragraph above: padding a page to reach the count is still a defect, and a route that meets 2,000 words by restating its own hero in eight sections has not become finished. The floor is measured by `npm run check:depth`, which reads the built HTML rather than the content modules — text authored into a field the renderer ignores does not count, and that is the point of measuring it that way.
+
+The floor also creates an obligation that runs the other way. A longer page has more room to overclaim, so the depth pass must **not** raise the confidence of any page. Every deepened route keeps a closing section stating what it does not establish, and the claim sweep in §3 continues to apply unchanged.
 
 ## 3. Global experience requirements
 
@@ -230,7 +240,7 @@ The `/docs/` routes are a content architecture, not published instructions. Each
 5. **Resources and documentation:** Build navigation/search and replace documentation scaffolds in verified versioned batches. Prioritize Start, Engineering, Services and Support topics before the long tail.
 6. **Launch preparation:** Finish media rights/provenance, legal review, accessibility/device testing, operational forms, release/download evidence, redirects, performance, analytics/privacy decisions and staging checks. Only then consider removing `noindex` or deploying.
 
-There is no credible fixed completion date for all 143 routes yet: product captures, versioned procedures, legal review and service operations depend on accountable owners. Track each route as **scaffold → substantive draft → evidence reviewed → publication approved**, with the exact missing item recorded. Completing a page means satisfying its content and test criteria; it does not upgrade product availability.
+There is no credible fixed completion date for all 98 built routes yet — nor for the 46 documentation topics still unbuilt: product captures, versioned procedures, legal review and service operations depend on accountable owners. Track each route as **scaffold → substantive draft → evidence reviewed → publication approved**, with the exact missing item recorded. Completing a page means satisfying its content and test criteria; it does not upgrade product availability.
 
 ## 10. Acceptance and tracking
 

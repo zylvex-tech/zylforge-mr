@@ -61,16 +61,14 @@ export const rc2Pages: PageContent[] = [
   },
   {
     path: "/resources/",
-    title: "Find the evidence behind the story.",
-    eyebrow: "Shared website · Local review",
+    title: "Published learning resources.",
+    eyebrow: "Learning library",
     description:
-      "Find your next reference: Navigate reviewed documentation, media classifications, release status, known limits and direct support.",
-    status: "UNVERIFIED",
-    action: "/contact/",
+      "Browse the current collection of lessons, worksheets and guides for measurement, fabrication planning and engineering workflow.",
     sections: [
       {
         heading: "What this route is for",
-        body: "Find your next reference: Navigate reviewed documentation, media classifications, release status, known limits and direct support.",
+        body: "Browse the current collection of lessons, worksheets and guides for measurement, fabrication planning and engineering workflow.",
         items: [
           "Documentation",
           "Gallery and videos",
@@ -118,146 +116,208 @@ export const rc2Pages: PageContent[] = [
   },
   {
     path: "/products/zylforge-engineering/cad/",
-    title: "Cad: scope before a result.",
-    eyebrow: "Engineering · Local review",
+    title: "CAD and geometry: what a model has to answer for.",
+    eyebrow: "Engineering · Geometry and modelling",
     description:
-      "Cad: Geometry/model workflow, verified operations, supported formats by release The desktop source contains related engineering work; exact operations and output coverage remain version-specific.",
+      "The geometry questions a model must resolve, the operations and file formats a release has to state before you rely on them, and the precision and failure limits a reviewer should check.",
     status: "UNVERIFIED",
     action: "/contact/",
     sections: [
       {
-        heading: "What this route is for",
-        body: "Cad: Geometry/model workflow, verified operations, supported formats by release The desktop source contains related engineering work; exact operations and output coverage remain version-specific.",
+        heading: "A shape is not yet an answer",
+        body: "Geometry work exists to settle specific questions: which faces mate, which dimensions are critical, how much tolerance the process can hold, what material and finish are assumed, and how many are needed. A model that looks correct can still leave every one of those undecided. The useful question is not whether a shape was produced, but which decisions it closes and which it leaves open.",
+      },
+      {
+        heading: "Operations a release has to state before you depend on them",
+        body: "Common parametric operations include profile sketches, extrude, revolve, boolean union, subtract and intersect, fillet, chamfer, loft between sections, sweep along a path, and patterns. For any of these to be usable in real work, a release must say three things: that the operation is supported, what inputs it requires, and how it fails when the input is unsuitable. This page does not list which operations are available in any build — that comes from the release record, not from a website.",
         items: [
-          "Define the cad input",
-          "Review the available operation and failure path",
-          "Record the resulting artifact and version",
-          "Get human approval where required",
+          "Supported operation, and the build it applies to",
+          "Required inputs and any missing-field limitation",
+          "Behaviour on invalid or degenerate input",
+          "What the operation does not guarantee",
         ],
       },
       {
-        heading: "Review the boundary",
-        body: "No analysis result, file-format compatibility or manufacturing readiness is certified by this website page. Capture an installed workflow and its limitations before promoting a capability.",
+        heading: "File formats are version-specific, not universal",
+        body: "Interchange formats such as STEP, IGES and STL carry different geometry representations and lose different things. Import and export coverage varies by release and by the shape being exchanged. A file that opens does not prove the geometry survived intact, and a round trip is not guaranteed to be lossless. Test your exact file, at your exact version, before committing a workflow to it.",
       },
       {
-        heading: "What happens next",
-        body: "Review the relevant release or evidence page, then prepare a scoped enquiry if you need access. Geometry/model workflow, verified operations, supported formats by release",
+        heading: "Precision and failure limits",
+        body: "Kernel operations run against a tolerance. Self-intersecting profiles, zero-thickness walls, tangent faces and near-degenerate edges are the usual sources of failure or of a result that is topologically valid but physically unusable. A completed operation is evidence that the kernel did not error — it is not evidence that the part is manufacturable or fit for purpose.",
+      },
+      {
+        heading: "How to check a geometry claim",
+        body: "A defensible geometry claim names the build and platform, states a known input, shows the resulting output, and records what happened in the failure cases too. Reproducing it independently on the same version is the test. Anything weaker — a screenshot, a marketing figure, a model that was described rather than exercised — does not establish that the operation works.",
+      },
+      {
+        heading: "What this page does not establish",
+        body: "No operation is certified as available, no file format is certified as compatible, no precision or accuracy is guaranteed, and no manufacturing readiness is implied. This page describes the scope a release must cover and the limits a reviewer should test. Ask for the release record for the exact build you intend to use.",
       },
     ],
   },
   {
     path: "/products/zylforge-engineering/fea/",
-    title: "Fea: scope before a result.",
-    eyebrow: "Engineering · Local review",
+    title: "Analysis: the assumptions decide the answer.",
+    eyebrow: "Engineering · Analysis",
     description:
-      "Fea: Solver scope, validation evidence, limitations and responsible-use boundaries The desktop source contains related engineering work; exact operations and output coverage remain version-specific.",
+      "What an analysis setup has to declare, how mesh and convergence affect trust in a result, what a benchmark can and cannot prove, and the limits of using a solver result responsibly.",
     status: "UNVERIFIED",
     action: "/contact/",
     sections: [
       {
-        heading: "What this route is for",
-        body: "Fea: Solver scope, validation evidence, limitations and responsible-use boundaries The desktop source contains related engineering work; exact operations and output coverage remain version-specific.",
+        heading: "A colour plot is not a result",
+        body: "Analysis answers a question about a specific physical situation. Change the load direction, the restraint, the material model or the contact assumption, and the numbers move — often by more than the margin being designed against. A stress picture without its assumptions is a picture. The assumptions are the analysis.",
+      },
+      {
+        heading: "What a setup has to declare",
+        body: "Before any solver output means anything, the setup must state the load cases and magnitudes, where they act, and in what direction; the restraints and what they physically represent; the material data with its source and its limits; and the idealisations made — symmetry, rigid bodies, thin-wall assumptions, ignored features.",
         items: [
-          "Define the fea input",
-          "Review the available operation and failure path",
-          "Record the resulting artifact and version",
-          "Get human approval where required",
+          "Load case, magnitude, direction and application region",
+          "Restraints, and the physical support they stand for",
+          "Material model, property source and valid range",
+          "Idealisations applied, and what each one excludes",
+          "Units, stated explicitly and consistently",
         ],
       },
       {
-        heading: "Review the boundary",
-        body: "No analysis result, file-format compatibility or manufacturing readiness is certified by this website page. Capture an installed workflow and its limitations before promoting a capability.",
+        heading: "Mesh, convergence and why they matter",
+        body: "A finite element result depends on the discretisation. A coarse mesh can understate a peak stress; a distorted element can produce a number that is numerically stable and physically meaningless. The defensible practice is to refine the mesh in the region of interest and show that the quantity being read has stopped changing materially. A single mesh with no convergence check is an unverified number.",
       },
       {
-        heading: "What happens next",
-        body: "Review the relevant release or evidence page, then prepare a scoped enquiry if you need access. Solver scope, validation evidence, limitations and responsible-use boundaries",
+        heading: "What a benchmark proves, and what it does not",
+        body: "A benchmark compares a solver against a case with a known analytical or measured answer. It is meaningful when the case, the boundary conditions, the material data and the comparison quantity are all stated, and when the result is reproducible on a named build. A benchmark establishes behaviour on that case. It does not transfer to a different geometry, load path or material, and it does not establish general accuracy.",
+      },
+      {
+        heading: "Interpreting a result responsibly",
+        body: "Linear-elastic analysis describes a linear-elastic idealisation. It does not describe yielding, buckling, fatigue, creep, contact nonlinearity or residual stress unless those effects are explicitly modelled and verified. A converged solution to the wrong idealisation is still wrong. Interpretation belongs to a qualified engineer who can state what the model does not represent, and who owns the decision that follows.",
+      },
+      {
+        heading: "What this page does not establish",
+        body: "No solver accuracy, benchmark agreement, certification, safety factor or fitness-for-service is claimed here. Analysis capability and its validated scope remain under review. A website cannot carry an accuracy figure: that requires a reproducible benchmark on a named build, with its environment and its limitations recorded.",
       },
     ],
   },
   {
     path: "/products/zylforge-engineering/cam/",
-    title: "Cam: scope before a result.",
-    eyebrow: "Engineering · Local review",
+    title: "Manufacturing preparation: the machine is part of the model.",
+    eyebrow: "Engineering · Manufacturing preparation",
     description:
-      "Cam: Manufacturing preparation scope, machine/post boundaries and evidence The desktop source contains related engineering work; exact operations and output coverage remain version-specific.",
+      "What stock and setup decisions precede a toolpath, where the post-processing boundary sits, why the target machine must be reviewed before cutting, and who carries the safety responsibility.",
     status: "UNVERIFIED",
     action: "/contact/",
     sections: [
       {
-        heading: "What this route is for",
-        body: "Cam: Manufacturing preparation scope, machine/post boundaries and evidence The desktop source contains related engineering work; exact operations and output coverage remain version-specific.",
+        heading: "Preparation begins before the toolpath",
+        body: "Manufacturing preparation starts with decisions that no toolpath can make on your behalf: what stock size and condition the part comes from, how it will be held, which faces are datums, what the first operation establishes, and how the part is re-fixtured for the second. Getting these wrong produces a program that runs cleanly and a part that is out of tolerance.",
         items: [
-          "Define the cam input",
-          "Review the available operation and failure path",
-          "Record the resulting artifact and version",
-          "Get human approval where required",
+          "Stock form, size and allowance for each machined face",
+          "Workholding and the datums each setup establishes",
+          "Operation sequence and how the part is re-referenced",
+          "Tooling available on the actual machine",
+          "Inspection points and who performs them",
         ],
       },
       {
-        heading: "Review the boundary",
-        body: "No analysis result, file-format compatibility or manufacturing readiness is certified by this website page. Capture an installed workflow and its limitations before promoting a capability.",
+        heading: "Toolpath is not machine code",
+        body: "A toolpath describes cutter motion in the model's terms. A machine runs its own dialect. The step between them — post-processing — encodes the machine's kinematics, its controller, its work offsets, its tool-change behaviour and its safe-retract conventions. A post written for one controller is not valid for another. Treat the post as a configuration that must match a specific machine, not as a generic exporter.",
       },
       {
-        heading: "What happens next",
-        body: "Review the relevant release or evidence page, then prepare a scoped enquiry if you need access. Manufacturing preparation scope, machine/post boundaries and evidence",
+        heading: "The target machine has to be reviewed, not assumed",
+        body: "Before a program is trusted on a machine, someone has to confirm the machine's travel limits against the part, its spindle and feed capabilities against the material and tooling, its tool-change clearances, and its controller behaviour. Where a simulator is used, the simulation is only as good as the machine model behind it, and a clean simulation is not proof of a correct part.",
+      },
+      {
+        heading: "Safety is a human responsibility",
+        body: "A cutting program moves a heavy machine at speed near a person. Verification reduces risk; it does not remove it. First-run proving — single-block execution, reduced feed and rapid overrides, dry runs with the tool clear, and an operator ready at the stop — is a human procedure, not a software feature. Responsibility for a safe run sits with the operator and the workshop, never with the software that generated the file.",
+      },
+      {
+        heading: "How to verify a manufacturing claim",
+        body: "A defensible claim names the machine, its controller, the post version, the material and the tooling; states the part that was actually cut; and records the measured result against the drawing, including where it did not conform. Cutting an unverified program in production, on an unproven post, is not a test — it is an incident waiting to happen.",
+      },
+      {
+        heading: "What this page does not establish",
+        body: "No toolpath strategy, post-processor, controller compatibility, collision guarantee, machine readiness or shop-floor outcome is claimed. Manufacturing output requires a documented review of the target machine and process. Ask for that record, for your machine, before you cut metal.",
       },
     ],
   },
   {
     path: "/products/zylforge-engineering/drawings/",
-    title: "Drawings: scope before a result.",
-    eyebrow: "Engineering · Local review",
+    title: "Drawings and schedules: a handoff is a controlled document.",
+    eyebrow: "Engineering · Drawings and documents",
     description:
-      "Drawings: Drawings, BOM, cut lists, reports and document outputs The desktop source contains related engineering work; exact operations and output coverage remain version-specific.",
+      "Why revision control is the point of a drawing, what a dimensioned view has to carry, how a BOM and cut list relate to the model, and what a reviewer must check before accepting a handoff.",
     status: "UNVERIFIED",
     action: "/contact/",
     sections: [
       {
-        heading: "What this route is for",
-        body: "Drawings: Drawings, BOM, cut lists, reports and document outputs The desktop source contains related engineering work; exact operations and output coverage remain version-specific.",
+        heading: "The revision is the document",
+        body: "A drawing without a revision is not a controlled document; it is a picture of a part at an unknown moment. Fabrication depends on everyone working from the same revision, and on a change being traceable from the drawing to the model and back. If two people can hold different files and both believe they are current, the document has failed regardless of how well it is dimensioned.",
         items: [
-          "Define the drawings input",
-          "Review the available operation and failure path",
-          "Record the resulting artifact and version",
-          "Get human approval where required",
+          "Revision identifier, and the change it records",
+          "Who released it, and when",
+          "Which model revision it corresponds to",
+          "What changed since the previous revision",
         ],
       },
       {
-        heading: "Review the boundary",
-        body: "No analysis result, file-format compatibility or manufacturing readiness is certified by this website page. Capture an installed workflow and its limitations before promoting a capability.",
+        heading: "What a dimensioned view has to carry",
+        body: "A drawing communicates intent through dimensions, tolerances, datums and notes. Critical dimensions need explicit tolerances rather than a blanket title-block default. Datums must match how the part is actually held and measured. Surface finish, material condition, edge treatment and any process requirement belong on the drawing, because a fabricator cannot infer them from geometry.",
       },
       {
-        heading: "What happens next",
-        body: "Review the relevant release or evidence page, then prepare a scoped enquiry if you need access. Drawings, BOM, cut lists, reports and document outputs",
+        heading: "BOM and cut list are different documents",
+        body: "A bill of materials lists what the assembly contains — part numbers, descriptions, materials, quantities. A cut list tells a fabricator what to cut from what stock, including allowance for the process. They serve different readers and they fail in different ways: a BOM error produces a wrong assembly, a cut-list error produces scrap. Both must trace back to the same controlled revision.",
+      },
+      {
+        heading: "Export scope is part-specific",
+        body: "Exported drawings, reports and schedules inherit the limitations of their source geometry and of the export format. Dimensions may be recomputed rather than carried, annotations may not survive, and a PDF is a snapshot with no link back to the model. Decide what the recipient needs to do with the file, then verify that the exported version still supports it.",
+      },
+      {
+        heading: "The reviewer's checklist",
+        body: "Before a handoff is accepted, a reviewer should confirm the revision is current and identified, that critical dimensions and tolerances are explicit, that the material and finish are stated, that quantities match the requirement, that assumptions and unresolved questions are visible, and that the recipient knows which inspection points are theirs. Anything unresolved should appear on the document, not in someone's memory.",
+      },
+      {
+        heading: "What this page does not establish",
+        body: "No drawing, report, BOM or cut list produced by this software is represented here, and no export format is certified. A generated document is not a reviewed one, and a reviewed one is not an approved one. Approval is a human act by a named person, and no document on this site has been approved.",
       },
     ],
   },
   {
     path: "/products/zylforge-engineering/ai/",
-    title: "Ai: scope before a result.",
-    eyebrow: "Engineering · Local review",
+    title: "ZylMind: a proposal is not an approval.",
+    eyebrow: "Engineering · ZylMind",
     description:
-      "Ai: AI assistant model, providers, permissions, evidence and human approval The desktop source contains related engineering work; exact operations and output coverage remain version-specific.",
+      "The intended role of ZylMind in engineering work, where a local workflow and a connected provider differ, why proposed output and validated output must be kept apart, and who approves what.",
     status: "UNVERIFIED",
     action: "/contact/",
     sections: [
       {
-        heading: "What this route is for",
-        body: "Ai: AI assistant model, providers, permissions, evidence and human approval The desktop source contains related engineering work; exact operations and output coverage remain version-specific.",
+        heading: "What ZylMind is intended to do",
+        body: "ZylMind is the assistant direction within ZylForge Engineering: a way to help capture requirements, suggest a modelling approach, explain an unfamiliar operation, draft documentation and organise work. It is aimed at reducing the friction around engineering decisions, not at making them. The intended value is in helping an engineer move faster through the parts of the job that are not the judgement.",
+      },
+      {
+        heading: "Proposed output and validated output are different things",
+        body: "Anything the assistant produces is a proposal. It has not been checked against the laws of the specific problem, the material data, the manufacturing process or the drawing standard in use. Validated output is what has been verified by the deterministic kernel and reviewed by a human. Confusing the two is the single most dangerous failure mode in an AI-assisted engineering tool, and it is why the distinction is stated everywhere rather than once.",
         items: [
-          "Define the ai input",
-          "Review the available operation and failure path",
-          "Record the resulting artifact and version",
-          "Get human approval where required",
+          "Proposed: generated, unreviewed, carries no authority",
+          "Checked: passed the deterministic kernel or a stated rule",
+          "Reviewed: examined by a named person against stated criteria",
+          "Approved: a human decision that carries responsibility",
         ],
       },
       {
-        heading: "Review the boundary",
-        body: "No analysis result, file-format compatibility or manufacturing readiness is certified by this website page. Capture an installed workflow and its limitations before promoting a capability.",
+        heading: "Local and connected work have different boundaries",
+        body: "A local workflow and a provider-backed workflow are not the same thing with different speeds; they have different data boundaries. When a provider is configured, material may leave the machine. Which provider, what is sent, what is retained and under whose terms are configuration decisions that must be made deliberately and stated plainly. Universal offline behaviour, zero telemetry and never-leaves-the-device are assertions this site does not make, because no egress audit supports them.",
       },
       {
-        heading: "What happens next",
-        body: "Review the relevant release or evidence page, then prepare a scoped enquiry if you need access. AI assistant model, providers, permissions, evidence and human approval",
+        heading: "Permissions and what the assistant cannot do",
+        body: "An assistant that can act can act wrongly. The intended boundary is that ZylMind may propose and organise, and may not approve a design, sign a release, override a constraint verdict or execute an irreversible operation. Those are human acts, bound to a named identity and recorded. A permission model that exists only in documentation is not a control — it has to be enforced by the system that performs the action.",
+      },
+      {
+        heading: "Privacy, and the honest version of it",
+        body: "Engineering files are often commercially sensitive. Before connecting any provider, a user needs to know what leaves the machine, where it goes, how long it is kept, who can access it and how to delete it. That information has to come from the actual configuration in use, not from a general statement about privacy. Until a reviewed provider configuration exists for a given deployment, the honest position is that the boundary is not yet established.",
+      },
+      {
+        heading: "What this page does not establish",
+        body: "No model, provider, accuracy, offline scope or privacy guarantee is claimed. Approval must be assessed for each workflow, and a visual status indicator does not approve a design. Cryptographic integrity is a separate concern from engineering validation: a signature can show that a record is unchanged and attributable without saying anything about whether the design is sound.",
       },
     ],
   },
@@ -391,7 +451,7 @@ export const rc2Pages: PageContent[] = [
         body: "Scope first. Quote next.: There are no published software prices, checkout or automatic service rates on this site.",
         items: [
           "No invented plan prices",
-          "No automatic 48-hour delivery promise",
+          "Timing is agreed after scope review",
           "Request a scoped quotation",
         ],
       },
@@ -785,10 +845,10 @@ export const rc2Pages: PageContent[] = [
   },
   {
     path: "/learn/courses/",
-    title: "Courses are coming online.",
-    eyebrow: "Learn · Local review",
+    title: "Learning paths and published resources.",
+    eyebrow: "Learn · Web library",
     description:
-      "Courses: No complete course, progress record, assessment or certificate is offered in this local website preview.",
+      "Start with four worked foundation lessons, then follow published guides for fabrication preparation, engineering reasoning and review. No credential, completion record or certificate is offered.",
     status: "PREVIEW",
     action: "/learn/foundations/units-and-estimation/",
     sections: [
@@ -949,6 +1009,12 @@ export const rc2Pages: PageContent[] = [
       {
         heading: "What happens next",
         body: "Review the relevant release or evidence page, then prepare a scoped enquiry if you need access. ZylForge-facing AERI introduction with clear Zylvex ownership",
+        links: [
+          ["Programmes within the AERI direction", "/aeri/programmes/"],
+          ["Partnership roles and process", "/aeri/partners/"],
+          ["How impact would be counted", "/aeri/impact/"],
+          ["Express interest in a programme", "/aeri/apply/"],
+        ],
       },
     ],
   },
@@ -1070,31 +1136,18 @@ export const rc2Pages: PageContent[] = [
   },
   {
     path: "/videos/",
-    title: "Films and workflow recordings with a clear next step.",
-    eyebrow: "Shared website · Local review",
+    title: "One editorial film, and what a product film would require.",
+    eyebrow: "Films · Editorial classification",
     description:
-      "Films and workflow recordings: Find relevant public information and a clear next action This page groups the relevant public information and points to a route with a more specific status.",
+      "The Zylvex brand film is the only film published here. It sets positioning and shows no ZylForge product operation. Product footage requires a genuine capture from a running build.",
     status: "UNVERIFIED",
-    action: "/contact/",
-    sections: [
-      {
-        heading: "What this route is for",
-        body: "Films and workflow recordings: Find relevant public information and a clear next action This page groups the relevant public information and points to a route with a more specific status.",
-        items: [
-          "Read the films and workflow recordings context",
-          "Review status and evidence",
-          "Use a relevant enquiry route",
-        ],
-      },
-      {
-        heading: "Current boundary",
-        body: "This topic is a local-review scaffold. Operational, legal and release details need an approved source before publication.",
-      },
-      {
-        heading: "What happens next",
-        body: "Review the relevant release or evidence page, then prepare a scoped enquiry if you need access. Find relevant public information and a clear next action.",
-      },
-    ],
+    action: "/evidence/",
+    /**
+     * The body is owned by `VideosIndex` in App.tsx, which reads the film's
+     * classification straight from the media ledger. Only the hero is used
+     * from here, so the template sections are intentionally absent.
+     */
+    sections: [],
   },
   {
     path: "/case-studies/",
@@ -1379,16 +1432,14 @@ export const rc2Pages: PageContent[] = [
   },
   {
     path: "/docs/",
-    title: "Product documentation, with visible version boundaries.",
-    eyebrow: "Shared website · Local review",
+    title: "Guides for the work ahead.",
+    eyebrow: "Documentation",
     description:
-      "Documentation: Find entry points for Engineering, ZylCode, Learn, Services and developer material.",
-    status: "UNVERIFIED",
-    action: "/resources/",
+      "Start with practical fabrication Job Pack guides, then explore the published engineering, software and learning material.",
     sections: [
       {
         heading: "What this route is for",
-        body: "Documentation: Find entry points for Engineering, ZylCode, Learn, Services and developer material.",
+        body: "Start with practical fabrication Job Pack guides, then explore the published engineering, software and learning material.",
         items: [
           "Getting started",
           "Engineering concepts",
@@ -1397,12 +1448,12 @@ export const rc2Pages: PageContent[] = [
         ],
       },
       {
-        heading: "Publication state",
-        body: "Topic pages are documentation scaffolds until a reviewer supplies verified version-specific instructions. No invented command is published.",
+        heading: "Published guides",
+        body: "This library includes only the guides that have enough reviewed information to be useful. Product-specific procedures arrive with a corresponding release.",
       },
       {
         heading: "What happens next",
-        body: "Review the relevant release or evidence page, then prepare a scoped enquiry if you need access. Find reviewed source and version information",
+        body: "Choose a guide that fits your work, or start a Job Pack when you need to organise a fabrication request.",
       },
     ],
   },

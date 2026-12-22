@@ -1,9 +1,9 @@
 import type { ProductStatus } from "../content/types";
-/* Labels restate public claim-matrix vocabulary; they must not soften it. */
+/* Internal status codes remain in the claim controls; visitors get plain language. */
 const STATUS_TEXT: Record<ProductStatus, string> = {
-  UNVERIFIED: "In development · UNVERIFIED",
-  PLANNED: "Planned · PLANNED",
-  PREVIEW: "Preview · PREVIEW",
+  UNVERIFIED: "In development",
+  PLANNED: "Coming later",
+  PREVIEW: "Educational preview",
 };
 export function StatusBadge({ status }: { status: ProductStatus }) {
   return (

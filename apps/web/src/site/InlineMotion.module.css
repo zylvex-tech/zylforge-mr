@@ -1,0 +1,66 @@
+/**
+ * Inline editorial motion.
+ *
+ * The frame is an opaque panel so the caption always sits on a solid surface
+ * and contrast never depends on video pixels.
+ */
+
+.figure {
+  margin: 0;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  overflow: hidden;
+  /* No media-induced layout shift: the video keeps its aspect ratio. */
+  display: flex;
+  flex-direction: column;
+}
+
+.video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: var(--canvas);
+  object-fit: cover;
+}
+
+.caption {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.85rem 1rem 0.95rem;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.captionTitle {
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: var(--ink);
+}
+
+.captionText {
+  font-size: 0.85rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.captionMeta {
+  font-family: var(--mono, ui-monospace, "JetBrains Mono", monospace);
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* A visible focus ring on the media controls themselves. */
+.video:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 767px) {
+  .caption {
+    padding: 0.75rem 0.85rem 0.85rem;
+  }
+}

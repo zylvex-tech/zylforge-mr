@@ -42,3 +42,51 @@
 - Placement: homepage Services section, Services hub, Fabrication Job Pack page and classified gallery.
 
 The remaining editorial artwork is listed in `ZYLFORGE_RC2_MEDIA_SHOT_LIST.md`. Product UI and workflow proof must come from actual reviewed application captures, not synthetic images.
+
+## Published editorial derivatives (content review, 22 September 2026)
+
+The imported JPEGs under `apps/web/public/media/{hero,engineering,learn,services}`
+were registered as private local-review material only. A second pass reviewed the
+image content itself and published transcoded WebP derivatives for the ten assets
+that carry no fabricated claim. Conversion is performed by
+`apps/web/scripts/import-media.mjs`; the copy list lives in
+`apps/web/scripts/prerender.mjs`.
+
+| Ledger ID | Published derivative | Placement |
+|---|---|---|
+| `editorial-hero-laboratory` | `/media/hero/engineering-laboratory-sunset.webp` | Home media strip, `/company/` |
+| `editorial-hero-institute` | `/media/hero/engineering-team-robotics.webp` | `/products/`, gallery |
+| `editorial-hero-collaboration` | `/media/hero/engineering-pair-review.webp` | `/solutions/engineers/`, gallery |
+| `concept-mathematics` | `/media/engineering/lattice-structure-study.webp` | `/products/zylforge-engineering/cad/`, home strip, gallery |
+| `concept-welding-robots` | `/media/engineering/robotic-welding-cell.webp` | `/products/zylforge-engineering/cam/`, gallery |
+| `concept-steel-lifecycle` | `/media/engineering/part-lifecycle-stages.webp` | `/products/zylforge-engineering/drawings/`, gallery |
+| `concept-ar-students` | `/media/learn/students-ar-workshop.webp` | Learn routes, home strip, gallery |
+| `concept-aerospace-component` | `/media/services/cnc-machining-coolant.webp` | `/services/bom-cut-list/`, `/solutions/workshops/`, home strip, gallery |
+| `concept-prototyping-institute` | `/media/services/institute-campus-prototyping.webp` | `/aeri/programmes/`, `/aeri/partners/`, `/services/fabrication-planning/` |
+| `concept-satellite-cleanroom` | `/media/services/cleanroom-assembly.webp` | `/solutions/manufacturers/`, gallery |
+
+All ten remain classified **CONCEPT_ILLUSTRATION** / **EDITORIAL_MEDIA**. Each
+page caption states that the image is generated, and each ledger entry records
+the genuine capture that must replace it.
+
+### Reviewed out — not published
+
+These sources stay registered for provenance but no derivative was produced.
+Re-adding any of them requires a new content review.
+
+| Source | Reason for exclusion |
+|---|---|
+| `hero/Rocket_static_fire_test_twilight_…jpeg` | Fabricated telemetry readouts and a third-party company name. |
+| `hero/Machined_titanium_symbol_engraving_…jpeg` | A generated wordmark; the brand logo must come from reviewed source artwork. |
+| `engineering/Aerospace_turbine_in_CAD_…jpeg` | Fabricated FEA colour plot. |
+| `engineering/Titanium_turbine_blade_FEA_simul…jpeg` | Fabricated solver colour plot. |
+| `engineering/Animated_infographic_showing_Zyl…jpeg` | Impersonates a runtime UI screen; fabricated data panels. |
+| `engineering/Exploded_view_rocket_engine_diagram_…jpeg` | Third-party company branding. |
+| `learn/AI_engineer_with_AR_XR_specialist_…jpeg` | Annotated character-design sheet. |
+| `learn/Engineer_learns_TIG_welding_AR_…jpeg` | Fabricated process parameters and an invented "penetration: acceptable" inspection verdict. |
+| `services/Mechanical_engineer_in_workshop_…jpeg` | Annotated character-design sheet. |
+
+One published image was altered: `concept-steel-lifecycle` carried a burnt-in
+caption strip naming a material grade and a machining process. That strip was
+cropped away before publication so the image makes no process or capability
+statement. The crop is recorded in the ledger entry and in `import-media.mjs`.

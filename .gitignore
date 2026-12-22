@@ -6,6 +6,18 @@ target/
 dist/
 build/
 .vite/
+# Output moved aside by scripts/clean-dist.mjs when a bulk delete is refused
+dist.stale-*/
+dist-ssr.stale-*/
+# Every other build-output directory: the SSR bundle (`dist-ssr/`) and the dated
+# snapshots earlier passes left behind (`dist-immersive/`, `dist-ecosystem-*/`,
+# `dist-review-*/`, `dist-build-continuation-*/`, …). Measured 2026-09-28: 28
+# such directories were untracked AND unignored, so they showed in every
+# `git status` and could be committed by accident. No tracked path begins with
+# `dist-` (verified with `git ls-files`), so this cannot hide source.
+dist-*/
+# Vite config-loading temp files, leaked if a build is interrupted
+vite.config.ts.timestamp-*
 *.log
 
 # Rust / Tauri generated artifacts
@@ -108,7 +120,44 @@ ZYLFORGE_BOOTSTRAP_REPORT.md
 # Tasks / agent working files
 tasks/
 
-# Media assets (generated)
+# Media assets (local generation scratch output, not a build input)
 media-assets/
+
+# --- Published website media -------------------------------------------------
+# The blanket `*.png` rule above is aimed at root-level audit screenshots, but
+# it matches PNGs in every directory. Three classes of published website media
+# are caught by it and must be re-included explicitly, because an asset that git
+# refuses to track can never reach a fresh clone:
+#
+#   brand/      the site identity — favicon, apple-touch-icon, Zylvex/ZylCode
+#   editorial/  four concept PNGs referenced by the gallery
+#   social/     og-image.png, the OpenGraph card referenced by every page head
+#
+# All three survive today only because they were committed before the blanket
+# rule existed — gitignore does not apply to already-tracked files. The
+# negations below make that explicit rather than accidental, so deleting and
+# re-adding one does not silently drop it.
+#
+# Everything else under public/media is WebP, which no rule ignores.
+# `scripts/check-media.mjs` now FAILS the build if a *published* media asset is
+# git-ignored, and it evaluates these rules in-process rather than shelling out
+# to git, so the check cannot pass without having asked. It found `social/`
+# missing from this list on 2026-09-28.
+!apps/web/public/media/brand/*.png
+!apps/web/public/media/editorial/*.png
+!apps/web/public/media/social/*.png
+
+# Website review JPEGs are private provenance sources: never published
+# (verify-static.mjs fails the build if a .jpeg reaches dist) and never
+# committed. The published assets beside them are the reviewed WebP
+# derivatives.
+apps/web/public/media/**/*.jpeg
+apps/web/public/media/**/*.jpg
+
+# Unreferenced PNG siblings under generated/ are pre-compression sources of the
+# published .webp derivatives. The site references only the .webp, so these stay
+# ignored by the blanket `*.png` rule above. They are model output and therefore
+# NOT deterministically reproducible — classified SOURCE_ASSET, not REGENERABLE,
+# in docs/media/MEDIA_REPRODUCIBILITY_POLICY.md.
 
 config.toml

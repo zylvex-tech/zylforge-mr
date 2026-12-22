@@ -144,6 +144,7 @@ export function Intake({
           <label>
             Enquiry type
             <select
+              aria-label="Enquiry type"
               name="Enquiry"
               defaultValue={
                 kind === "quote" || kind === "jobpack"
@@ -168,7 +169,7 @@ export function Intake({
           {(kind === "quote" || kind === "jobpack") && (
             <label>
               Preferred quotation currency
-              <select name="Currency">
+              <select aria-label="Preferred quotation currency" name="Currency">
                 <option>NGN</option>
                 <option>USD</option>
                 <option>GBP</option>
@@ -180,7 +181,11 @@ export function Intake({
             <>
               <label>
                 Drawing or dimension source
-                <select name="Source drawings" defaultValue="To be confirmed">
+                <select
+                  aria-label="Drawing or dimension source"
+                  name="Source drawings"
+                  defaultValue="To be confirmed"
+                >
                   <option>To be confirmed</option>
                   <option>Dimensioned drawing available</option>
                   <option>Sketch or measurements available</option>
@@ -189,7 +194,11 @@ export function Intake({
               </label>
               <label>
                 Unit system
-                <select name="Units" defaultValue="Millimetres">
+                <select
+                  aria-label="Unit system"
+                  name="Units"
+                  defaultValue="Millimetres"
+                >
                   <option>Millimetres</option>
                   <option>Inches</option>
                   <option>Not yet decided</option>

@@ -1,7 +1,7 @@
 const tracks = [
   {
     name: "Engineering foundations",
-    status: "Three worked lessons available",
+    status: "Four worked lessons available",
     detail:
       "Units, measurement, coordinates, materials and checking assumptions.",
     lessons: [
@@ -14,39 +14,63 @@ const tracks = [
         "/learn/foundations/coordinates-and-clearance/",
       ],
       ["Mass and weight", "/learn/foundations/mass-and-weight/"],
+      ["Read a tolerance range", "/learn/foundations/tolerance-range/"],
     ],
   },
   {
     name: "Design reasoning",
-    status: "Coming online",
+    status: "Published orientation guide",
     detail:
       "Requirements, sketches, constraints, dimensions, revisions and review.",
+    lessons: [
+      [
+        "Core concepts: requirement, review and evidence",
+        "/docs/engineering/concepts/",
+      ],
+    ],
   },
   {
     name: "Digital geometry",
-    status: "Coming online",
+    status: "Published orientation guide",
     detail:
       "Solids, coordinate systems, assemblies and interchange boundaries.",
+    lessons: [
+      ["Geometry and modelling concepts", "/docs/engineering/geometry/"],
+    ],
   },
   {
     name: "Analysis literacy",
-    status: "Coming online",
+    status: "Published orientation guide",
     detail: "Loads, boundary conditions, convergence and interpretation.",
+    lessons: [["Analysis literacy", "/docs/engineering/fea/"]],
   },
   {
     name: "Manufacturing preparation",
-    status: "Coming online",
+    status: "Published guides and checklist",
     detail: "Stock, process choice, allowances, cut lists and drawings.",
+    lessons: [
+      ["Prepare a fabrication brief", "/docs/services/job-pack-guide/"],
+      ["Job Pack input checklist", "/docs/services/input-checklist/"],
+      ["Job Pack deliverables", "/docs/services/deliverables/"],
+    ],
   },
   {
     name: "Software for engineers",
-    status: "Coming online",
+    status: "Published orientation guides",
     detail: "Repositories, tests, automation, evidence and provenance.",
+    lessons: [
+      ["ZylCode project context", "/docs/zylcode/"],
+      ["ZylCode evidence and review", "/docs/zylcode/memory-evidence/"],
+    ],
   },
   {
     name: "Practice and projects",
-    status: "Coming online",
+    status: "Published reference guides",
     detail: "Guided exercises, common mistakes and reasoned checks.",
+    lessons: [
+      ["Review and acceptance", "/docs/services/review-acceptance/"],
+      ["Support and frequently asked questions", "/docs/support/faq/"],
+    ],
   },
   {
     name: "Educators and institutions",
@@ -64,7 +88,7 @@ export function LearningPaths() {
           <h2 id="path-intro">Build a habit of checking.</h2>
         </div>
         <p>
-          The path begins with complete worked examples. Each future topic must
+          The path begins with complete worked examples. Each published topic
           explain the reasoning, show numbers and units, and make its limits
           visible before it is called a lesson. The other tracks show the
           intended breadth of Learn, not published course availability.
@@ -72,7 +96,7 @@ export function LearningPaths() {
       </section>
       <section aria-labelledby="path-tracks">
         <p className="eyebrow">Curriculum map</p>
-        <h2 id="path-tracks">Eight tracks. A clear starting point.</h2>
+        <h2 id="path-tracks">Eight tracks. One growing foundation.</h2>
         <div className="learn-track-grid">
           {tracks.map((track, index) => (
             <article className="learn-track" key={track.name}>
@@ -246,6 +270,147 @@ export function MassWeightLesson() {
         <a href="/learn/foundations/coordinates-and-clearance/">
           ← Previous lesson
         </a>
+        <a href="/learn/foundations/tolerance-range/">Next lesson →</a>
+      </nav>
+    </article>
+  );
+}
+
+export function ToleranceLesson() {
+  return (
+    <article className="learn-lesson" aria-labelledby="tolerance-goal">
+      <div className="lesson-notice">
+        <strong>Learning example</strong>
+        <p>
+          This shows notation and arithmetic only. It is not an inspection
+          instruction, a drawing requirement or an acceptance decision. Use the
+          governing drawing, measurement method and responsible review for real
+          work.
+        </p>
+      </div>
+      <section aria-labelledby="tolerance-goal">
+        <p className="eyebrow">01 / Read the callout</p>
+        <h2 id="tolerance-goal">
+          A nominal size is not the whole instruction.
+        </h2>
+        <p>
+          Imagine a study drawing labels one length as 50.0 mm ± 0.5 mm. The
+          nominal value is 50.0 mm. The plus-or-minus value describes an equal
+          arithmetic range around that nominal value in this example.
+        </p>
+        <figure className="lesson-diagram">
+          <svg
+            viewBox="0 0 720 240"
+            role="img"
+            aria-labelledby="tolerance-diagram-title tolerance-diagram-desc"
+          >
+            <title id="tolerance-diagram-title">
+              A tolerance range from 49.5 to 50.5 millimetres
+            </title>
+            <desc id="tolerance-diagram-desc">
+              A horizontal number line marks the lower limit, nominal size and
+              upper limit.
+            </desc>
+            <line
+              x1="100"
+              y1="122"
+              x2="620"
+              y2="122"
+              className="lesson-diagram-line"
+            />
+            <line
+              x1="100"
+              y1="105"
+              x2="100"
+              y2="139"
+              className="lesson-diagram-tick"
+            />
+            <line
+              x1="360"
+              y1="88"
+              x2="360"
+              y2="156"
+              className="lesson-diagram-nominal"
+            />
+            <line
+              x1="620"
+              y1="105"
+              x2="620"
+              y2="139"
+              className="lesson-diagram-tick"
+            />
+            <text x="100" y="177" textAnchor="middle">
+              49.5 mm
+            </text>
+            <text x="360" y="64" textAnchor="middle">
+              50.0 mm nominal
+            </text>
+            <text x="620" y="177" textAnchor="middle">
+              50.5 mm
+            </text>
+            <path d="M100 92H620" className="lesson-diagram-range" />
+            <text x="360" y="214" textAnchor="middle">
+              illustrative arithmetic range: 1.0 mm wide
+            </text>
+          </svg>
+          <figcaption>
+            Concept diagram. A real drawing can use different tolerance systems
+            and rules.
+          </figcaption>
+        </figure>
+      </section>
+      <section aria-labelledby="tolerance-range">
+        <p className="eyebrow">02 / Calculate both limits</p>
+        <h2 id="tolerance-range">Subtract once. Add once.</h2>
+        <div className="lesson-calculation">
+          Lower limit: 50.0 − 0.5 = 49.5 mm
+        </div>
+        <div className="lesson-calculation">
+          Upper limit: 50.0 + 0.5 = 50.5 mm
+        </div>
+        <p>
+          The allowed arithmetic interval is therefore 49.5 mm through 50.5 mm.
+          Keep the unit in every line: a bare number cannot show whether a
+          measurement, a tolerance or a unit conversion was intended.
+        </p>
+      </section>
+      <section aria-labelledby="tolerance-compare">
+        <p className="eyebrow">03 / Compare observations</p>
+        <h2 id="tolerance-compare">Ask a bounded question.</h2>
+        <p>
+          A reading of 50.3 mm falls numerically between the two example limits.
+          A reading of 50.7 mm falls above the example upper limit. That is a
+          useful check of the number-line logic; it is not enough by itself to
+          decide whether an actual part is acceptable.
+        </p>
+        <div
+          className="lesson-comparison"
+          aria-label="Example measurement comparison"
+        >
+          <div>
+            <strong>50.3 mm</strong>
+            <span>inside this example&apos;s arithmetic range</span>
+          </div>
+          <div>
+            <strong>50.7 mm</strong>
+            <span>above this example&apos;s upper limit</span>
+          </div>
+        </div>
+      </section>
+      <section aria-labelledby="tolerance-limits">
+        <p className="eyebrow">04 / Keep the decision context</p>
+        <h2 id="tolerance-limits">Measurement has a method.</h2>
+        <ul>
+          <li>Confirm the drawing revision and the feature being measured.</li>
+          <li>Use the specified datum, instrument and measurement method.</li>
+          <li>
+            Consider measurement uncertainty and environmental conditions.
+          </li>
+          <li>Follow the documented inspection and disposition process.</li>
+        </ul>
+      </section>
+      <nav className="lesson-next" aria-label="Continue learning">
+        <a href="/learn/foundations/mass-and-weight/">← Previous lesson</a>
         <a href="/learn/paths/">All learning paths →</a>
       </nav>
     </article>

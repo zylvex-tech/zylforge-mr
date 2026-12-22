@@ -1,0 +1,269 @@
+/**
+ * Fabrication Job Pack builder.
+ *
+ * Two-column on wide screens: the form on the left, the prepared brief on the
+ * right. Everything sits on opaque panels because form entry is never placed
+ * over ambient motion.
+ */
+
+.builder {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: clamp(24px, 3.4vw, 56px);
+  padding-block: clamp(40px, 5vw, 76px);
+  align-items: start;
+}
+
+.intro {
+  grid-column: 1 / -1;
+  max-width: 880px;
+}
+
+.intro h2 {
+  font-size: clamp(1.9rem, 3.4vw, 3.1rem);
+  margin-top: 10px;
+}
+
+.intro > p {
+  margin-top: 18px;
+}
+
+.notice {
+  border-left: 3px solid var(--action);
+  padding: 14px 18px;
+  background: var(--panel);
+  border-radius: 2px;
+}
+
+.notice strong {
+  color: var(--ink);
+}
+
+.intro figure {
+  margin-top: 26px;
+  max-width: 720px;
+}
+
+.journey {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.journey img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.journey figcaption {
+  padding: 10px 14px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.form {
+  display: block;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: clamp(20px, 2.4vw, 34px);
+}
+
+.group {
+  border: 0;
+  border-top: 1px solid var(--line);
+  padding: 22px 0 6px;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+}
+.group:first-of-type {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.group legend {
+  font-weight: 600;
+  font-size: 0.95rem;
+  letter-spacing: -0.01em;
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+.hint {
+  grid-column: 1 / -1;
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin: 0 0 2px;
+}
+
+.group label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--ink);
+  min-width: 0;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.choices {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+  gap: 8px 18px;
+}
+
+.processes {
+  grid-column: 1 / -1;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--canvas) 66%, var(--panel));
+  padding: 14px;
+}
+
+.processes > p {
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 600;
+  margin: 0 0 10px;
+}
+
+.choice {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 10px !important;
+  min-height: 44px;
+  font-size: 0.85rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.choice input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  flex: 0 0 auto;
+  accent-color: var(--action);
+}
+
+.errors {
+  border: 1px solid var(--action);
+  background: color-mix(in srgb, var(--action) 8%, var(--panel));
+  padding: 14px 18px;
+  margin-top: 20px;
+  font-size: 0.85rem;
+}
+.errors p {
+  color: var(--ink);
+  font-weight: 600;
+}
+.errors ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  color: var(--muted);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-top: 24px;
+}
+
+.progress {
+  font-family: var(--mono, ui-monospace, "JetBrains Mono", monospace);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0;
+}
+
+.result {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: clamp(20px, 2.4vw, 34px);
+  position: sticky;
+  top: 130px;
+}
+
+.result h3 {
+  font-size: 1.15rem;
+}
+
+.resultNote,
+.boundary {
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin-top: 10px;
+}
+
+.resultEmpty {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+/* A discarded brief is a state change the visitor caused, not an empty panel,
+   so it reads as normal-strength text with a rule rather than muted filler. */
+.stale {
+  font-size: 0.9rem;
+  color: var(--ink);
+  border-left: 2px solid var(--action);
+  padding-left: 12px;
+}
+
+.draft {
+  margin-top: 16px;
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--ink);
+  padding: 16px;
+  font-family: var(--mono, ui-monospace, "JetBrains Mono", monospace);
+  font-size: 0.72rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.resultActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.copyState {
+  font-size: 0.78rem;
+  color: var(--muted);
+  min-height: 1.2em;
+  margin-top: 8px;
+}
+
+.boundary {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+@media (max-width: 1023px) {
+  .builder {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .result {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

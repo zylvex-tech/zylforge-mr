@@ -6,7 +6,7 @@ export const productPages: PageContent[] = [
     title: "Engineering, from requirement to review.",
     eyebrow: "ZylForge Engineering · In development",
     description:
-      "A workbench for connecting design intent, model preparation and the information a workshop needs. Product availability follows verified release evidence.",
+      "A workbench for connecting design intent, model preparation and the information a workshop needs. Availability details will be published with a release.",
     sections: [
       s(
         "Start with the requirement",
@@ -28,7 +28,7 @@ export const productPages: PageContent[] = [
       ),
       s(
         "Current access and limitations",
-        "No public download is offered here. Analysis accuracy, machine-specific output and end-to-end workflow coverage are not established by this website build. Request controlled access and ask for the relevant release evidence.",
+        "No public download is offered here. Analysis accuracy, machine-specific output and end-to-end workflow coverage are not established in this preview. Request controlled access and ask for the relevant release details.",
       ),
     ],
     form: "access",
@@ -55,7 +55,16 @@ export const productPages: PageContent[] = [
       ),
       s(
         "Release status",
-        "Release readiness is not established. Cross-platform CI must pass and be tied to a reviewed release before availability changes. The website audit did not independently verify a current ZylCode CI run or locate a complete product-specific runtime. No release date or download is promised.",
+        "ZylCode is planned and is not available for download. Availability will be announced only with a reviewed public release. No release date is promised.",
+        undefined,
+        [
+          ["The proposed project workflow", "/products/zylcode/workflow/"],
+          [
+            "Repository intelligence",
+            "/products/zylcode/repository-intelligence/",
+          ],
+          ["Agent roles and boundaries", "/products/zylcode/agents/"],
+        ],
       ),
     ],
     form: "access",
@@ -74,7 +83,7 @@ export const productPages: PageContent[] = [
       ),
       s(
         "Why a reserved page",
-        "The Engineering OS direction includes connecting surfaces such as Engineering, ZylCode and Learn. Before any of that is described as a capability, it needs a reviewed claim-matrix row and release evidence, following the same rule as every other product page.",
+        "The Engineering OS direction includes connecting surfaces such as Engineering, ZylCode and Learn. Connections will be described publicly only when their scope and availability are established.",
       ),
       s(
         "Relationship to other products",
@@ -173,7 +182,7 @@ export const productPages: PageContent[] = [
     sections: [
       s(
         "A service with an agreed scope",
-        "The primary proposed offer is the ZylForge 48-Hour Fabrication Job Pack. The name does not create an unconditional delivery guarantee. Turnaround, capacity and the start of any delivery period must be confirmed with the accepted scope.",
+        "The current offer is a ZylForge Fabrication Job Pack. Turnaround, capacity and the start of any delivery period are confirmed only after scope is agreed.",
       ),
       s(
         "Possible deliverables",
@@ -198,7 +207,7 @@ export const productPages: PageContent[] = [
   },
   {
     path: "/services/fabrication-job-pack/",
-    title: "The ZylForge 48-Hour Fabrication Job Pack.",
+    title: "The ZylForge Fabrication Job Pack.",
     eyebrow: "Scope first · Human review",
     description:
       "Turn an initial fabrication brief into an agreed set of project documents. Deliverables and turnaround are subject to review and acceptance.",
@@ -209,7 +218,7 @@ export const productPages: PageContent[] = [
       ),
       s(
         "How the request progresses",
-        "Submit an initial brief, clarify source information, agree deliverables and timing, then review the resulting pack. The 48-hour period is not automatic on form submission; its start and exclusions need explicit agreement.",
+        "Submit an initial brief, clarify source information, agree deliverables and timing, then review the resulting pack. Turnaround is agreed during scoping; submitting the form does not start a delivery period.",
       ),
       s(
         "Your review responsibilities",

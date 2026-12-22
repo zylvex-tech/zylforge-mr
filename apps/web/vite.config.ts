@@ -45,6 +45,16 @@ export default defineConfig({
       },
     },
   ],
-  publicDir: false,
-  build: { target: "es2020", sourcemap: false },
+  // Serve reviewed media during local development. Production media remains
+  // governed by prerender.mjs's explicit copy list below.
+  publicDir: "public",
+  // `scripts/clean-dist.mjs` clears the output first, so Vite must not repeat it
+  // with a single recursive delete (which some filesystem guards reject).
+  build: {
+    target: "es2020",
+    sourcemap: false,
+    emptyOutDir: false,
+    copyPublicDir: false,
+    outDir: process.env.ZF_OUTPUT_DIR || "dist",
+  },
 });

@@ -6,7 +6,7 @@ const learningAreas = [
       "Units, geometry, materials and how to check a result before trusting it.",
     href: "/learn/foundations/units-and-estimation/",
     label: "Start a worked example",
-    state: "Three worked lessons available",
+    state: "Four worked lessons available",
   },
   {
     number: "02",
@@ -15,7 +15,7 @@ const learningAreas = [
       "A proposed sequence from first principles to design and manufacturing context.",
     href: "/learn/paths/",
     label: "Explore the path outline",
-    state: "Three lessons · more coming online",
+    state: "Four lessons · more coming online",
   },
   {
     number: "03",
@@ -80,6 +80,11 @@ export function LearnHub() {
             </article>
           ))}
         </div>
+        <p className="learn-library-link">
+          <a className="button secondary" href="/resources/">
+            Browse the published resource library →
+          </a>
+        </p>
       </section>
       <section className="learn-feature" aria-labelledby="learn-feature-title">
         <div>
@@ -128,6 +133,29 @@ export function LearnHub() {
           <small>A coordinate has meaning only with a reference.</small>
         </div>
       </section>
+      <section className="learn-feature" aria-labelledby="learn-third-title">
+        <div>
+          <p className="eyebrow">New foundations lesson</p>
+          <h2 id="learn-third-title">What does ± actually allow?</h2>
+          <p>
+            Read a nominal dimension, calculate both ends of its tolerance
+            range, and distinguish an arithmetic check from a real inspection
+            decision. A diagram makes the interval visible before the numbers
+            do.
+          </p>
+          <a className="button" href="/learn/foundations/tolerance-range/">
+            Read the tolerance lesson ↗
+          </a>
+        </div>
+        <div
+          className="learn-equation"
+          aria-label="Fifty millimetres plus or minus zero point five millimetres gives an illustrative range from forty-nine point five to fifty point five millimetres"
+        >
+          <span>50.0 ± 0.5 mm</span>
+          <strong>49.5 — 50.5 mm</strong>
+          <small>Read the range. Then check the method.</small>
+        </div>
+      </section>
       <section
         className="learn-platforms"
         aria-labelledby="learn-platforms-title"
@@ -144,6 +172,23 @@ export function LearnHub() {
           </p>
           <a href="/learn/android/">Android preview →</a>
           <a href="/learn/ios/">iOS development status →</a>
+        </div>
+      </section>
+      <section className="learn-platforms" aria-labelledby="learn-more-title">
+        <div>
+          <p className="eyebrow">More of Learn</p>
+          <h2 id="learn-more-title">Who each direction is for.</h2>
+        </div>
+        <div>
+          <p>
+            These routes describe the wider Learn direction. Each carries its
+            own publication status and does not borrow availability from the
+            lessons above.
+          </p>
+          <a href="/learn/tools/">Tools and platforms →</a>
+          <a href="/learn/ai-tutor/">AI tutor boundary →</a>
+          <a href="/learn/institutions/">Institutions and pilots →</a>
+          <a href="/learn/educators/">For educators →</a>
         </div>
       </section>
     </div>
